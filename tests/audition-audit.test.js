@@ -8,6 +8,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { testByDefs } from './helpers/bydefs.js';
 import { readFileSync } from 'node:fs';
 
 import { installFakeDom, settle, answer, change, openDialog } from './helpers/fakedom.js';
@@ -26,10 +27,9 @@ after(() => restore());
 const AUDITED = JSON.parse(readFileSync(new URL('./audition-audit.json', import.meta.url), 'utf8'));
 const HOW = 'state it in the definition: sendAll.memory: true (the send writes what the unit keeps), sendAll.memory: false (edit buffer only: nothing is kept), or sendAll.question for a send that asks first (js/devices/generic/sendto.js, "whole sends that write what the unit keeps")';
 
-test('every sound object states whether its whole send writes what the unit keeps', { timeout: 240000 }, async () => {
+testByDefs(import.meta.url, 'every sound object states whether its whole send writes what the unit keeps', async (t, ids) => {
   const { auditionRefusal, sendKeeps } = await import('../js/devices/generic/sendto.js');
-  const rows = await auditionCandidates();
-  assert.ok(rows.length > 900, `the walk found ${rows.length} sound objects with a whole send`);
+  const rows = await auditionCandidates(ids);
   const seen = new Set();
   for (const r of rows) {
     const who = `${r.id} ${r.key}`;
@@ -56,10 +56,14 @@ test('every sound object states whether its whole send writes what the unit keep
       assert.equal(sendKeeps(r.obj), false, who);
     } else assert.equal(sendKeeps(r.obj), true, who);
   }
+  return { objects: rows.length, found: [...seen] };
+}, { total({ objects, found }) {
+  assert.ok(objects > 900, `the walk found ${objects} sound objects with a whole send`);
+  const seen = new Set(found);
   for (const [id, keys] of Object.entries(AUDITED)) {
     for (const key of Object.keys(keys)) assert.ok(seen.has(`${id}.${key}`), `${id} ${key} is on tests/audition-audit.json, but it is no sound object with a whole send any more: take it off`);
   }
-});
+} });
 
 // ------------------------------------------------------------ the rule at work (a JP-8080: a performance with its two patches)
 

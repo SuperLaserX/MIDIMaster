@@ -1,20 +1,22 @@
 // SysEx console: send any message, see every reply, decoded.
 
 import { h, clear } from '../../../core/ui/dom.js';
+import { fieldError } from '../../../core/ui/states.js';
 import { describeMessage } from '../../../core/midi/describe.js';
 import { hex } from '../../../core/bits.js';
 
 export function consoleView(root, g) {
   const templates = [
-    { label: 'Identity request (all devices)', bytes: () => [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7] },
-    { label: 'Identity request (device ID)', bytes: (c) => [0xf0, 0x7e, c.deviceId & 0x7f, 0x06, 0x01, 0xf7] },
+    ...(g.def?.sendOnly ? [] : [{ label: 'Identity request (all devices)', bytes: () => [0xf0, 0x7e, 0x7f, 0x06, 0x01, 0xf7] },
+    { label: 'Identity request (device ID)', bytes: (c) => [0xf0, 0x7e, c.deviceId & 0x7f, 0x06, 0x01, 0xf7] }]),
     { label: 'GM System On', bytes: () => [0xf0, 0x7e, 0x7f, 0x09, 0x01, 0xf7] },
     ...(g.def?.requests || []).map((r) => ({ label: r.label, bytes: r.bytes })),
     ...(g.def?.templates || []),
   ];
   const sel = h('select', { onchange: () => { if (sel.value !== '') inp.value = hex(templates[Number(sel.value)].bytes(g.ctx)).toUpperCase(); } },
     h('option', { value: '' }, 'Templates...'), ...templates.map((t, i) => h('option', { value: String(i) }, t.label)));
-  const inp = h('input', { type: 'text', class: 'mono', placeholder: 'F0 7E 7F 06 01 F7', style: { minWidth: '420px', flex: '1' } });
+  const inp = h('input', { type: 'text', class: 'mono', placeholder: 'F0 7E 7F 06 01 F7', 'aria-label': 'Bytes to send, in hex', style: { minWidth: 'min(420px, 100%)', flex: '1' }, oninput: () => fieldError(inp, wrong, null) });
+  const wrong = h('div.field-error', { hidden: true }); // what is wrong with the text, under the field
   const out = h('div.log', { style: { height: '320px' } });
   const decode = g.host.shell.device?.instance?.decode;
 
@@ -25,8 +27,15 @@ export function consoleView(root, g) {
   }
 
   async function send() {
-    const bytes = inp.value.trim().split(/[\s,]+/).filter(Boolean).map((x) => parseInt(x, 16));
-    if (!bytes.length || bytes.some((b) => Number.isNaN(b) || b < 0 || b > 255)) { g.error(new Error('Enter hex bytes separated by spaces.'), 'Console'); return; }
+    const words = inp.value.trim().split(/[\s,]+/).filter(Boolean);
+    const bad = words.find((x) => !/^(0x)?[0-9a-f]{1,2}$/i.test(x));
+    if (!words.length || bad !== undefined) {
+      fieldError(inp, wrong, words.length ? `"${bad}" is not a hex byte. Write each byte as two characters, 0 to 9 and A to F, with a space between bytes.` : 'Type the bytes to send, in hex, with a space between bytes.');
+      inp.focus?.();
+      return;
+    }
+    fieldError(inp, wrong, null);
+    const bytes = words.map((x) => parseInt(x, 16));
     const never = g.def?.neverSend?.(Uint8Array.from(bytes)); // (opt-in) messages a definition never lets out: a text why
     if (never) { g.error(new Error(`Not sent: ${never}.`), 'Console'); return; }
     try {
@@ -40,8 +49,8 @@ export function consoleView(root, g) {
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
   root.append(
     h('h1', 'SysEx Console'),
-    h('div.sub', `Sends exactly the bytes you type to the ${g.entry.model}, throttled like every other SysEx message, and shows everything that comes back.`),
-    h('div.card.col', h('div.row', sel, inp, h('button.btn.primary', { onclick: send }, 'Send'), h('button.btn', { onclick: () => clear(out) }, 'Clear'))),
+    h('div.sub', `Sends exactly the bytes you type to the ${g.entry.model}, throttled like every other SysEx message${g.def?.sendOnly ? '' : ', and shows everything that comes back'}.`),
+    h('div.card.col', h('div.row', sel, inp, h('button.btn.primary', { onclick: send }, 'Send'), h('button.btn', { onclick: () => clear(out) }, 'Clear')), wrong),
     out);
   return { destroy() { off(); offMidi(); } };
 }

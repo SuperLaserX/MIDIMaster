@@ -16,7 +16,7 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { toast } from '../../core/ui/dom.js';
 import { tidy, hashBytes } from './translate-helpers.js';
-import { DSI, isIdentityRequest } from './dsi-common.js';
+import { DSI, isIdentityRequest, pitchOf } from './dsi-common.js';
 import { LISTS, SOUND, SAMPLES } from './dsi-tempest-data.js';
 import { ID, NAME_LENGTH, SOUND_SIZE, STREAM_SIZE, ours, isSound, soundFrame, decodeSound, KINDS, nameOf, setName, initSound } from './dsi-tempest-sound.js';
 import * as BEATS from './dsi-tempest-beat.js';
@@ -91,7 +91,7 @@ function toCommon(d) {
     const shape = v(`Oscillator ${n}`, 'Shape');
     if (!shape) continue;
     osc.push({ wave: shape === 1 ? 'saw' : shape === 2 ? 'triangle' : shape === 3 ? 'saw' : 'pulse', level: un(n === 1 ? 127 - mix : mix, 127),
-      semitone: v(`Oscillator ${n}`, 'Pitch') - 36, cents: v(`Oscillator ${n}`, 'Fine') - 50 });
+      coarse: v(`Oscillator ${n}`, 'Pitch') - 36, fine: v(`Oscillator ${n}`, 'Fine') - 50 });
   }
   for (const n of [3, 4]) {
     const s = v(`Oscillator ${n}`, 'Sample');
@@ -117,8 +117,9 @@ function fromCommon(c, base) {
     if (!o) { set(`Oscillator ${n}`, 'Shape', 0); return; }
     set(`Oscillator ${n}`, 'Shape', { saw: 1, triangle: 2, pulse: 54, square: 54, sine: 2 }[o.wave] ?? 1, `oscillator ${n}`);
     if (o.wave === 'sine') r.approximated.push(`oscillator ${n}: sine -> triangle`);
-    if (o.semitone != null) set(`Oscillator ${n}`, 'Pitch', 36 + o.semitone);
-    if (o.cents != null) set(`Oscillator ${n}`, 'Fine', 50 + o.cents);
+    const p = pitchOf(o);
+    if (p.coarse != null) set(`Oscillator ${n}`, 'Pitch', 36 + p.coarse);
+    if (p.fine != null) set(`Oscillator ${n}`, 'Fine', 50 + p.fine);
   });
   if (oscs.length === 2) set('Oscillators', '1/2 Mix', 127 * ((oscs[1].level ?? 1) / ((oscs[0].level ?? 1) + (oscs[1].level ?? 1) || 1)));
   else if (oscs.length === 1) set('Oscillators', '1/2 Mix', 0);

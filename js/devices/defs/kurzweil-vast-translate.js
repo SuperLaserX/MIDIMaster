@@ -10,9 +10,10 @@ import { canonicalOf } from '../../core/mainlib/aliases.js';
 import { tidy, nearestName, hashBytes, optionFeatures, placeFeatureReported, ownFeature, ownSynthWaves, romSynthWave, featureChoice, clamp } from './translate-helpers.js';
 
 /** D: the unit's data; M, X: its model and its parameters; family: whose objects these are; zoneProgram: where a zone has its program; isFm(d, l): whether
- *  the layer at l is an FM voice in place of a keymap. */
-export function vastTranslators({ D, M, X, family = 'kurzweil-pc3', zoneProgram = 0x4b8, isFm = () => false, setupWord = 'setup' }) {
-const { HEAD, P, S, T, readObject, objectForm, layerAt, layersOf, zoneAt, zonesOf, isKb3, nameOf, setName, s16, s8, u16, put16 } = M;
+ *  the layer at l is an FM voice in place of a keymap; setupFamily: another name for its setups, when the programs have the numbers of others;
+ *  byName: the units of that family have their factory programs in different orders. */
+export function vastTranslators({ D, M, X, family = 'kurzweil-pc3', setupFamily = `${family}-setup`, zoneProgram = 0x4b8, isFm = () => false, setupWord = 'setup', byName = false }) {
+const { HEAD, P, S, T, readObject, objectForm, layerAt, layersOf, zoneAt, zonesOf, isKb3, nameOf, setName, s16, s8, u16, put16, slotOf } = M;
 const { FACTORY, textOf, algorithmOf, putFunction, blockAfter } = X;
 const FAMILY = family, NAMING = 'kurzweil-k2000';
 const u01 = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x)), num = (x, d) => (Number.isFinite(x) ? x : d);
@@ -88,7 +89,11 @@ function pc3Translator({ init, initSetup, newLayer, newZone }) {
       const d = readObject(T.PROGRAM, fromBase64(c.extra.program));
       if (d) {
         const gone = Array.from({ length: isKb3(d) ? 0 : layersOf(d) }, (_, n) => (isFm(d, layerAt(n)) ? 0 : u16(d, layerAt(n) + 0x8e))).filter((id) => id > 0 && id < P.USER_IDS && !KM[id]);
-        return { data: named(d), report: { ...r, mapped: ['the whole program'], ...(gone.length ? { dropped: [`Keymap ${[...new Set(gone)].join(', ')}: this unit does not have ${gone.length > 1 ? 'them' : 'it'}`] } : {}) }, choices: [] };
+        const chains = [0x59, 0x65, 0x71].map((o) => u16(d, HEAD + o)).filter((id) => id > 0 && id < P.USER_IDS && !FACTORY[T.CHAIN].has(id));
+        const missing = (what, ids) => { const all = [...new Set(ids)]; return all.length ? [`${what} ${all.join(', ')}: this unit does not have ${all.length > 1 ? 'them' : 'it'}`] : []; };
+        const algs = Array.from({ length: isKb3(d) ? 0 : layersOf(d) }, (_, n) => algorithmOf(d, layerAt(n))).filter((a) => a > 138 && !D.ALGS[a]); // (the newer units have more)
+        const dropped = [...missing('Keymap', gone), ...missing('Algorithm', algs), ...missing('Effects Chain', chains)];
+        return { data: named(d), report: { ...r, mapped: ['the whole program'], ...(dropped.length ? { dropped } : {}) }, choices: [] };
       }
     }
     const choices = [], d = named(init()), used = (c?.osc || []).filter((o) => o && o.on !== false && o.level !== 0);
@@ -162,12 +167,24 @@ function pc3Translator({ init, initSetup, newLayer, newZone }) {
   const zoneOn = (d, a) => d[a + 2] === 2 || d[a + 2] === 6;
   const setupToCommon = (d) => {
     const parts = Array.from({ length: zonesOf(d) }, (_, z) => { const a = zoneAt(z), id = u16(d, a + zoneProgram); return { on: zoneOn(d, a), channel: d[a + 3] - 1, program: id, name: FACTORY[T.PROGRAM].get(id) ?? `Program ${id}`, transpose: s16(d, a + 0x15), low: d[a + 0x12], high: d[a + 0x13] }; });
-    return { model: COMMON_MODEL, kind: 'performance', name: nameOf(d), keyMode: parts.filter((p) => p.on).length > 1 ? 'layer' : 'single', parts, extra: { family: `${FAMILY}-setup`, setup: toBase64(objectForm(T.SETUP, d)) } };
+    return { model: COMMON_MODEL, kind: 'performance', name: nameOf(d), keyMode: parts.filter((p) => p.on).length > 1 ? 'layer' : 'single', parts, extra: { family: setupFamily, setup: toBase64(objectForm(T.SETUP, d)) } };
   };
+  /** Units with the same sounds in another order: a zone's factory program goes by its name. */
+  function renumber(s, parts, r) {
+    const now = FACTORY[T.PROGRAM], moved = [];
+    (parts ?? []).slice(0, zonesOf(s)).forEach((p, z) => {
+      if (!p?.name || now.get(p.program) === p.name) return;
+      const to = [...now].find(([, n]) => n === p.name)?.[0], a = zoneAt(z);
+      if (to === undefined) { if (!/^Program \d+$/.test(p.name)) r.dropped.push(`Zone ${z + 1}'s program ${p.name}: choose one here`); return; }
+      put16(s, a + zoneProgram, to); const [b0, i0] = slotOf(p.program), [b1, i1] = slotOf(to); if (u16(s, a + 0x0b) === b0 && s[a + 0x0d] === i0) { put16(s, a + 0x0b, b1); s[a + 0x0d] = i1; }
+      moved.push(z + 1);
+    });
+    if (moved.length) r.mapped.push(`Programs of zone ${moved.join(', ')}, by name`);
+  }
   function setupFromCommon(c, base = null) {
     const r = emptyReport(), d = initSetup(), x = c?.extra;
     d.set((base ?? d).subarray(0, HEAD), 0);
-    if (x?.family === `${FAMILY}-setup` && x.setup) { const s = readObject(T.SETUP, fromBase64(x.setup)); if (s) { s.set(d.subarray(0, HEAD), 0); r.mapped.push(`the whole ${setupWord}`); return { data: s, report: r, choices: [] }; } }
+    if (x?.family === setupFamily && x.setup) { const s = readObject(T.SETUP, fromBase64(x.setup)); if (s) { s.set(d.subarray(0, HEAD), 0); if (byName) renumber(s, c.parts, r); r.mapped.push(`the whole ${setupWord}`); return { data: s, report: r, choices: [] }; } }
     const parts = (c?.parts || []).slice(0, S.ZONES);
     if (c?.name) setName(d, c.name);
     d[HEAD + S.COUNT] = Math.max(1, parts.length);

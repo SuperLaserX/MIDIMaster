@@ -71,7 +71,8 @@
 //              as the pattern's setup, its own sequencer kept still; current() turns false when the user stopped
 //              meanwhile: send nothing more; resolve false when nothing was changed, so nothing is put back; Stop waits
 //              for a prepare still running before the put-back), finish(api) -> Promise (the unit put back), channel(part)
-//              -> 0-15 | null, knob(part, ctl, value, ch) -> messages (a knob event as the unit takes it), start(part,
+//              -> 0-15 | null, knob(part, ctl, value, ch) -> messages (a knob event as the unit takes it), beforeNote(part, event,
+//              ch) -> messages (sent just before a note: its own settings, on a unit that takes them so), start(part,
 //              pattern, ch) -> messages (sent at the top of each pass), setup(part, pattern, ch, prev) -> messages (a
 //              song step with another pattern: the part's sound for it; [] when it is the same as prev's), preparing }
 //   The transport then offers "Editor plays" (the pattern as edited, its notes, knob motion and tempo, looped or once)
@@ -118,6 +119,7 @@
 
 import { h, clear, toast, dialog, downloadBlob, pickFiles, safeFileName, shortNote } from '../../../core/ui/dom.js';
 import { transportBar } from '../../../core/ui/transport.js';
+import { icon } from '../../../core/ui/icons.js';
 import { sendOut, asList } from '../objects.js';
 import { formDialog, confirmDialog } from '../../../core/ui/dom.js';
 import { patternMessages, songMessages, createPlayer } from '../groove/player.js';
@@ -204,17 +206,21 @@ export function audition(g, def, part, note, vel = 100, ms = 220) {
   setTimeout(() => sendOut(g, [0x80 | ch, note & 127, 0]), ms);
 }
 
+/** The information mark beside the control it explains (its text is the tooltip), or null without a text. */
+export const infoMark = (text) => (text ? h('span.info-mark', { title: text, role: 'img', 'aria-label': text, tabindex: 0 }, icon('circle-info')) : null);
+
 /**
- * The transport bar of a groove page (def.groove.transport), or null. local: groovePreview(...).local (the editor
+ * The transport bar of a groove page (def.groove.transport), or null. el.notes: the lines that belong to it (unitNote,
+ * the warning), for the page to place under its first row. local: groovePreview(...).local (the editor
  * plays the pattern itself); loopBeats() / barBeats(): quarter notes in the pattern (or song) and in one of its bars,
  * for the position shown (it starts again when the pattern loops). transport.unitNote: a plain line shown while the
  * unit plays (what to set on the unit so it follows Start / Stop); local.warning() (groovePreview's, from
  * preview.warning): a warning shown while the editor plays. beforeStart(): run as the unit is started from the
  * editor, before Start goes (e.g. the pattern's named kit sent, row 56e). onHalt(): Stop was pressed (or the editor's
- * playback ended): a recording ends there (groove-record.js). transport.unit: false: only the editor plays (no "Unit
+ * playback ended): a recording ends there (groove-record.js). record: the Rec button (transport.js). transport.unit: false: only the editor plays (no "Unit
  * plays" choice; the K2000's songs).
  */
-export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null, loopBeats = null, barBeats = null, beforeStart = null, onHalt = null } = {}) {
+export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null, loopBeats = null, barBeats = null, beforeStart = null, onHalt = null, record = null } = {}) {
   const t = def.groove.transport;
   if (!t) return null;
   const st = (g.grooveState ??= {});
@@ -267,12 +273,13 @@ export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null, l
     // at: when a clock is due (a Web MIDI timestamp; the port then sends it on time)
     send: (b, at) => { if (!g.connected) return; const port = t.port?.(g); if (port) port.send(Uint8Array.from(b), at); else g.client.sendNow(Uint8Array.from(b)); },
     clock: t.clock || 'none', clockOn: !!st.clock, onClock: (on) => { st.clock = on; }, clockNote: t.clockNote, clockLabel: t.clockLabel,
-    onPos, disabled: why(), local, loopBeats, barBeats, ready, onHalt, unit: t.unit,
+    onPos, disabled: why(), local, loopBeats, barBeats, ready, onHalt, unit: t.unit, record,
   });
   showNote(bar.editorPlays());
   // the page may be drawn before the ports open (the editor opened on a groove page): Play follows the connection
   const offConn = g.transport?.on?.('connection', () => bar.setDisabled?.(why()));
-  const el = h('div.groove-transport', h('div.row', bar, t.note ? h('span.small.muted', { title: t.note }, 'ⓘ') : null), unitNote, warnBox);
+  const el = h('div.groove-transport', h('div.row', bar, infoMark(t.note)));
+  el.notes = h('div.groove-notes', unitNote, warnBox);
   el.destroy = () => { offConn?.(); offPreview?.(); bar.destroy(); }; el.stop = bar.stop; el.setTempo = bar.setTempo; el.bar = bar;
   return el;
 }
@@ -329,6 +336,7 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
     channel, loop: ps.loop,
     knob: pv.knob ? (part, ctl, value, ch, e) => pv.knob(part, ctl, value, ch, e) : null,
     start: pv.start ? (part, pat) => pv.start(part, pat, channel(part)) : null,
+    beforeNote: pv.beforeNote ? (part, e, ch) => pv.beforeNote(part, e, ch) : null,
     setup: pv.setup ? (part, pat, ch, prev) => pv.setup(part, pat, ch, prev) : null,
   });
   const build = (p) => patternMessages(p, opts());
@@ -442,13 +450,13 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
  * A batch without send (the TR-8S: Get all only; the page's own Send sends a pattern) shows no changes list and no Send.
  */
 export function batchBar(g, def, { onChange } = {}) {
-  const B = def.groove.batch;
+  const B = def.groove.batch, done = B?.local ? 'saved' : 'sent';   // a copy that lives in a file is saved, not sent
   const el = h('div.groove-batch.row');
   if (!B) { el.destroy = () => {}; el.refresh = () => {}; return el; }
   const api = () => grooveApi(g, def);
   async function getAll() {
     const pending = B.pending?.(api()) ?? [];
-    if (pending.length && !(await confirmDialog('Get all', `Read the whole memory from the ${g.entry?.model ?? 'unit'} again? Your ${pending.length} change${pending.length === 1 ? '' : 's'} not sent stay on top of what is read.`, 'Read'))) return;
+    if (pending.length && !(await confirmDialog('Get all', `Read the whole memory from the ${g.entry?.model ?? 'unit'} again? Your ${pending.length} change${pending.length === 1 ? '' : 's'} not ${done} stay on top of what is read.`, 'Read'))) return;
     try { await B.refresh(api()); g.emit('groove-batch', { reload: true }); onChange?.(); } catch (err) { g.error?.(err, 'Get all'); } finally { g.setBusy?.(0); }
   }
   async function sendAll() {
@@ -467,13 +475,13 @@ export function batchBar(g, def, { onChange } = {}) {
     el.append(
       age ? h('span.small.muted', { title: age.title ?? '' }, age.text) : null,
       empty ? h('span.small.muted', empty) : null,
-      h('button.btn.small', { onclick: getAll, disabled: !g.connected, title: B.refreshTitle ?? `Read the whole memory from the ${g.entry?.model ?? 'unit'} again` }, B.refreshLabel ?? 'Get all'),
+      h('button.btn.small', { onclick: getAll, disabled: !g.connected && !B.local, title: B.refreshTitle ?? `Read the whole memory from the ${g.entry?.model ?? 'unit'} again` }, icon(B.local ? 'rotate-right' : 'download'), B.refreshLabel ?? 'Get all'),
       !B.send ? null : pending.length
-        ? h('details.groove-pending', h('summary.small', `${pending.length} change${pending.length === 1 ? '' : 's'} not sent`),
+        ? h('details.groove-pending', h('summary.small', `${pending.length} change${pending.length === 1 ? '' : 's'} not ${done}`),
           h('ul.small', pending.map((it) => h('li', h('span', it.label), it.detail ? h('span.muted', ` ${it.detail}`) : null, ' ',
             h('button.btn.small.ghost', { title: 'Undo this change: back to the copy read from the unit', onclick: () => { it.undo(); g.emit('groove-batch', { reload: true }); onChange?.(); } }, 'Undo')))))
-        : h('span.small.muted', 'No changes to send'),
-      B.send ? h(`button.btn.small${pending.length ? '.primary' : ''}`, { onclick: sendAll, disabled: !g.connected || !pending.length, title: B.note ?? 'Send every change to the unit (guided)' }, B.sendLabel ?? 'Send…') : null);
+        : h('span.small.muted', `No changes to ${B.local ? 'save' : 'send'}`),
+      B.send ? h(`button.btn.small${pending.length ? '.primary' : ''}`, { onclick: sendAll, disabled: (!g.connected && !B.local) || !pending.length, title: B.note ?? 'Send every change to the unit (guided)' }, icon(B.local ? 'floppy-disk' : 'paper-plane'), B.sendLabel ?? 'Send…') : null);
   }
   const off = g.on?.('groove-batch', render);
   render();

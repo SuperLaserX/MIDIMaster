@@ -20,4 +20,25 @@ export const UX = {
   // U15. true: a sound that was changed and not stored is kept on this computer when its device is left, and is in
   // the editor again at the next open (devices/generic/kept.js); nothing is sent then. false: nothing is kept
   keepEdits: true,
+  // D5 / U7. Ctrl + this letter (Cmd on a Mac) opens the search over pages, settings, actions and devices; '' : no key,
+  // the button in the top bar stays
+  searchKey: 'k',
+  // U12. true: the sidebar of an open device has its pages in groups (Sounds, Patterns, Unit, Library, Tools);
+  // false: one list
+  navGroups: true,
+  // UI 10. true: Rec on a pattern page arms the recording (its options show, Play starts it with the count-in; while the
+  // pattern plays, Rec starts it at once); false: Rec always starts at once and the options are always there
+  recordArm: true,
+  // UI 21. A drop-down list of more choices than this opens with a search line at its top (core/ui/longlist.js);
+  // 0: every list opens as the browser shows it
+  listSearch: 40,
+  // true: a card with the frequencies and gains of an equalizer shows its curve, found by the names of the settings
+  // (devices/generic/eqfind.js); false: only the curves that a definition describes itself (groupInfo.eq)
+  eqByName: true,
+  // true: one value for each key (tunings, scales) is a table with a row for each octave or part (devices/generic/keytable.js);
+  // false: a knob or a box for each key
+  keyTables: true,
+  // true: the equal cards of a section that says so (sections: {rows: {match, title}}) are one table, a row for each card;
+  // false: a card for each
+  rowTables: true,
 };

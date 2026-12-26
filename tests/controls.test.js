@@ -257,17 +257,21 @@ test('editor: knobs type in shown units, lists, CC lists, graphs and the right-c
   const ev = rightClick(byLabel('Attack'));
   assert.ok(ev.defaultPrevented);
   const menu = document.body.findAll((e) => e.tagName === 'WA-DROPDOWN').pop();
-  const item = menu.findAll((e) => e.tagName === 'WA-DROPDOWN-ITEM')[0];
+  const names = (m) => m.findAll((e) => e.tagName === 'WA-DROPDOWN-ITEM').map((e) => e.textContent);
+  const item = menu.findAll((e) => e.tagName === 'WA-DROPDOWN-ITEM').pop();
   assert.equal(item.textContent, 'Map to a MIDI input...');
   item.click();
   await settle(2);
   assert.deepEqual(mapped, [['patch', 'att']]);
   assert.ok(!menu.parentNode, 'the menu closes');
   canMap = false;
-  assert.ok(!rightClick(byLabel('Decay')).defaultPrevented, 'no controller chosen: the browser menu');
+  const lastMenu = () => names(document.body.findAll((e) => e.tagName === 'WA-DROPDOWN').pop());
+  rightClick(byLabel('Decay'));
+  assert.ok(lastMenu().includes('Copy value') && !lastMenu().some((x) => /^Map/.test(x)), 'no controller chosen: the menu without the mapping');
   canMap = true;
   delete g.host.shell.mapControl;
-  assert.ok(!rightClick(byLabel('Decay')).defaultPrevented, 'no hook: the browser menu');
+  rightClick(byLabel('Decay'));
+  assert.ok(!lastMenu().some((x) => /^Map/.test(x)), 'no hook: the same');
   view.destroy();
 });
 

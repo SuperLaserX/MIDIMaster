@@ -49,3 +49,8 @@ test('user instruments: the same table and sound as the unit\'s own import; both
   let z = F.emptyWaves(); for (const b of upTo(256)) z.table[2 * b + 1] = 9 + 0 * (z.table[2 * b] = 0); z = F.addWave(z, 8, { name: 'High', channels: one }); for (const b of upTo(256)) z.table[2 * b] = z.table[2 * b + 1] = 255; assert.ok(z.blocks.has(256));
   const v = U.unit(), f = F.writeFile(M, 'backup', { ...back, waves: z }); v.files.set(path, f); assert.equal(v.loadBackup(0), 1); v.saveBackup(0, true); same(v.files.get(path), f, 'the second chip');
 });
+test('program changes select the kits: bank select MSB 1 for kits 129 to 200', { skip }, () => {
+  const u = U.unit(), c = u.c, BANK = 0x0fff0000, call = (f, ...a) => (u.call ? u.call(f, a) : u.b.call(f, ...a)); let kit = null; u.b.breaks.set(0x0c1443d4, () => { kit = c.r[6] | 0; return u.b.ret(0); }); // the function that takes a new kit
+  c.w8(0x0c9a3eaf, 1); c.w8(0x0c9a3a6c + 1088, 9); // Program Change Rx on, channel 10
+  for (const [bank, program, want] of [[0, 5, 5], [0, 127, 127], [1, 0, 128], [1, 71, 199], [1, 1, 129], [1, 100, 199], [2, 3, null]]) { kit = null; c.w8(BANK, bank); c.w8(BANK + 1, 0); call(0x0c1503b0, call(0x0c150ba8), program, BANK); assert.equal(kit, want, `${bank} ${program}`); }
+});

@@ -2,6 +2,7 @@
 // Skips without the images (they stay on this computer). The long check of every page is `node tools/korg/dsm1/check.mjs`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import def from '../js/devices/defs/korg-dsm1.js';
 import * as P from '../js/devices/defs/korg-dsm1-params.js';
@@ -219,4 +220,9 @@ test('a complete dump: the unit is left as it was, and the dump sent back gives 
   for (const m of kept) { assert.equal(def.skipOnSend(m), null); const got = b.paced(def.rewriteOnSend(m, b.ctx) || [m]); assert.ok(got.every((r) => [0x21, 0x23].includes(fnOf(r))), `${fnOf(m).toString(16)}`); }
   for (let i = 0; i < 32; i++) { assert.ok(P.sameSound(await program.slots.fetch(b.api, 0, i), K.pattern(i * 3)), `program ${i + 1}`); assert.ok(P.sameCombi(await combination.slots.fetch(b.api, 0, i), K.combiPattern(i * 2 + 1, i % 8)), `combination ${i + 1}`); }
   assert.ok(P.sameMultisound(u8(b.unit.ms(P.codeOf(2, 0))), ms));
+});
+
+test('another maker, model or channel in the header is ignored', opt, async () => {
+  const x = start(); x.api.send(M.play(CTX)); const d = Uint8Array.from(x.unit.edit()); d[10] = (d[10] + 5) % 32;
+  await ignoresOthers({ write: M.value(CTX, 10, d), request: M.request(CTX), send: (m) => x.unit.ask(m), memory: () => x.unit.edit() });
 });

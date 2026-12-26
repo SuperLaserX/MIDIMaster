@@ -38,12 +38,16 @@
 //                                        the whole kit); without it each parameter goes the normal way
 
 import { beforeWrite } from '../beforewrite.js';
-import { h, clear, toast, badge } from '../../../core/ui/dom.js';
+import { icon } from '../../../core/ui/icons.js';
+import { h, clear, toast, badge, dialog, contextMenu } from '../../../core/ui/dom.js';
 import { plainIcons } from '../../../core/ui/inline-icons.js';
 import { readParam, writeShown, paramRange, formatParam } from '../../../core/model/memmap.js';
 import { sendOut, loadObject, canFetch } from '../objects.js';
 import { lazySelect } from './lazyselect.js';
 import { nameInput } from '../namefield.js';
+import { editState, look, noteTold, sameBytes } from '../edits.js';
+import { teller } from '../tell.js';
+import { copyPart, copiedPart, partParams as settingsOf, partFits, pastePart } from '../partcopy.js';
 
 /**
  * The parts table and the channel list of a multitimbral object (obj.multi), for its MIDI channels page or a tab of
@@ -182,6 +186,75 @@ export function multiParts(g, obj, { render, openPart = null }) {
     toast(`${m.label || 'Parts'} 1-${n} now receive on channels 1-${n}`, 'good', 2000);
   }
 
+  // ------------------------------------------------------------ a part's settings copied to others (partcopy.js)
+  const labelOf = (i) => (m.partLabel ? m.partLabel(i) : `Part ${i + 1}`);
+  const placeOf = (i) => ({ section: m.section(i), title: labelOf(i) });
+  const device = g.entry?.id ?? g.entry?.model;
+  const { tell } = teller(g, obj, (out, key) => sendOut(g, out, key));
+  const canCopy = () => count() > 1 && !obj.readOnly && settingsOf(obj, placeOf(0)).length > 0;
+  const keysOf = (i, role) => { const col = roleCol(role); return new Set(col ? partParams(i, col).map((p) => p.key) : []); };
+  const drumOf = (i, d) => { try { return !!m.drumPart?.(i, d, g.ctx); } catch { return false; } };
+
+  /** The data with the copied part in part i. The MIDI channel stays unless `channel`. The patch stays where one of the
+   *  two parts plays a drum kit and the other a patch: the same number names something else there. */
+  function withPart(i, d, x, channel) {
+    const where = placeOf(i), ch = keysOf(i, 'channel'), patch = keysOf(i, 'patch');
+    const keep = (p) => !channel && ch.has(p.key);
+    const next = pastePart(obj, where, d, g.ctx, x, keep);
+    return drumOf(i, next) === !!x.drum ? next : pastePart(obj, where, d, g.ctx, x, (p) => keep(p) || patch.has(p.key));
+  }
+  const takes = (i) => partFits(device, obj, placeOf(i), data(), g.ctx);
+  /** Other data in the object as one step of undo; the unit is told the settings that changed. */
+  function put(next, said) {
+    const before = Uint8Array.from(data());
+    if (sameBytes(before, next)) { toast('The settings are the same already.', 'info'); return; }
+    const E = editState(g, obj, before, { fresh: !g.loadedKeys?.has(obj.key) });
+    if (E) look(E, before);
+    g.objectData[obj.key] = Uint8Array.from(next);
+    if (E) look(E, next);
+    const told = tell(before, next);
+    if (E) noteTold(E, before, next, told);
+    g.emit?.('object', obj.key);
+    g.keepSoon?.();
+    render();
+    if (said) toast(said, 'good', 8000, { actions: [{ label: 'Undo', run: () => { if (sameBytes(data(), next)) put(before, null); else toast('The settings changed since then. Use Undo on the page.', 'warn'); } }] });
+  }
+  function copyFrom(i) {
+    copyPart(device, obj, placeOf(i), data(), g.ctx);
+    copiedPart().drum = drumOf(i, data());
+    return copiedPart();
+  }
+  const hasChannel = () => !!roleCol('channel');
+  /** Copy part i to the parts that are ticked. */
+  async function copyTo(i) {
+    const x = copyFrom(i), was = data(), others = Array.from({ length: count() }, (_, k) => k).filter((k) => k !== i && takes(k));
+    if (!others.length) { toast(`No other part has the same settings as ${labelOf(i)}.`, 'warn'); return; }
+    const box = (text) => { const inp = h('input', { type: 'checkbox' }); return { inp, el: h('label.row', inp, text) }; };
+    const ticks = others.map((k) => ({ k, ...box(labelOf(k)) })), channel = hasChannel() ? box('Also copy the MIDI channel') : null;
+    const all = h('button.btn.small', { type: 'button', onclick: () => { const on = ticks.some((t) => !t.inp.checked); for (const t of ticks) t.inp.checked = on; } }, 'All parts');
+    const list = await dialog(`Copy the settings of ${labelOf(i)}`, h('div.col', h('div.row', h('b', 'Copy to'), all), h('div.part-ticks', ticks.map((t) => t.el)), channel?.el), [
+      { label: 'Cancel', value: null }, { label: 'Copy', primary: true, value: () => ticks.filter((t) => t.inp.checked).map((t) => t.k) }]);
+    if (!list) return;
+    if (!list.length) { toast('No part was selected. Nothing was copied.', 'info'); return; }
+    if (data() !== was && !sameBytes(data(), was)) { toast('The settings changed while the dialog was open. Copy again.', 'warn'); return; }
+    let next = data();
+    for (const k of list) next = withPart(k, next, x, !!channel?.inp.checked);
+    put(next, `${labelOf(i)} copied to ${list.length === 1 ? labelOf(list[0]) : `${list.length} parts`}.`);
+  }
+  function partMenu(ev, i) {
+    const x = copiedPart(), fits = !!x && takes(i), stays = hasChannel() ? ' The MIDI channel stays.' : '';
+    ev.preventDefault?.();
+    contextMenu(ev, [
+      { label: 'Copy settings', icon: icon('copy'), run: () => { copyFrom(i); toast(`${labelOf(i)} copied.`, 'info'); } },
+      { label: fits ? `Paste ${x.title}` : 'Paste settings', icon: icon('paste'), disabled: !fits, title: fits ? `Put the settings of ${x.title} in ${labelOf(i)}.${stays}` : x ? `${x.title} has other settings.` : 'Copy a part first.',
+        run: () => put(withPart(i, data(), x, false), `${x.title} pasted in ${labelOf(i)}.${stays}`) },
+      null,
+      { label: 'Copy to other parts...', icon: icon('clone'), run: () => copyTo(i) },
+    ]);
+  }
+  const menuOf = (i, label) => h('button.icon-btn.part-menu', { type: 'button', title: 'Copy this part, paste', 'aria-label': `Menu of ${label}`, 'aria-haspopup': 'menu',
+    onclick: (ev) => { const r = ev.currentTarget?.getBoundingClientRect?.(); partMenu({ target: ev.currentTarget, clientX: r?.left, clientY: r?.bottom }, i); } }, icon('ellipsis-vertical'));
+
   /** The mode notice, the note, the parts table (with Channels in order) and the channel list. */
   function panel() {
     const note = typeof m.note === 'function' ? m.note(g.ctx) : m.note;
@@ -199,7 +272,7 @@ export function multiParts(g, obj, { render, openPart = null }) {
   }
 
   function partsTable() {
-    const rows = [];
+    const rows = [], menus = canCopy();
     let drums = false;
     for (let i = 0; i < count(); i++) {
       const on = isOn(i);
@@ -207,7 +280,7 @@ export function multiParts(g, obj, { render, openPart = null }) {
       drums ||= drum;
       const label = m.partLabel ? m.partLabel(i) : `Part ${i + 1}`;
       rows.push(h('tr' + (on ? '' : '.off') + (drum ? '.drum-part' : ''),
-        h('td.mono', openPart ? h('button.btn.small.part-open', { type: 'button', title: `All of ${label}'s settings`, onclick: () => openPart(i) }, label) : label,
+        h('td.mono', menus ? { oncontextmenu: (ev) => partMenu(ev, i) } : {}, menus ? menuOf(i, label) : null, openPart ? h('button.btn.small.part-open', { type: 'button', title: `All of ${label}'s settings`, onclick: () => openPart(i) }, label) : label,
           drum ? h('span', ' ', badge(drumLabel.toLowerCase(), 'ram', { title: `This part plays a ${drumLabel.toLowerCase()}` })) : null),
         m.columns.map((col) => h('td', h('div.row.multi-cell', col.role === 'name' ? nameCell(i) : drum && col.role === 'patch' ? kitCell(i) : partParams(i, col).map(cell))))));
     }
@@ -268,10 +341,11 @@ export function multiView(root, g, _params = {}, obj) {
     const name = obj.name?.(data());
     root.append(
       h('div.row.obj-head',
-        h('h1.grow', m.page || 'MIDI channels', name ? h('span.muted', `  ${obj.label}: ${name}`) : null),
-        canFetch(obj) ? h('button.btn.primary', { onclick: fetchObject, title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}` }, 'Get from device') : null,
-        obj.sendAll ? h('button.btn', { onclick: async () => { const out = obj.sendAll.build(data(), g.ctx); if (g.def?.beforeWrite && !(await beforeWrite(g, obj, out[0]?.length ? out : [out]))) return; sendOut(g, out); } }, obj.sendAll.label) : null,
-        h('button.btn', { onclick: () => g.nav(obj.key), title: `All of the ${obj.label.toLowerCase()} settings` }, `Open ${obj.page || obj.label}`)),
+        h('h1', m.page || 'MIDI channels', name ? h('span.obj-name', `  ${obj.label}: ${name}`) : null),
+        h('div.obj-actions',
+        canFetch(obj) ? h('button.btn.primary', { onclick: fetchObject, title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}` }, icon('download'), 'Get from device') : null,
+        obj.sendAll ? h('button.btn', { onclick: async () => { const out = obj.sendAll.build(data(), g.ctx); if (g.def?.beforeWrite && !(await beforeWrite(g, obj, out[0]?.length ? out : [out]))) return; sendOut(g, out); } }, icon('paper-plane'), obj.sendAll.label) : null,
+        h('button.btn', { onclick: () => g.nav(obj.key), title: `All of the ${obj.label.toLowerCase()} settings` }, `Open ${obj.page || obj.label}`))),
       !loaded() && canFetch(obj)
         ? h('div.notice', g.loading.has(obj.key) ? `Reading the ${obj.label.toLowerCase()} from the ${g.entry.model}...`
           : `Default values shown. Click Get from device to read the ${obj.label.toLowerCase()} from the ${g.entry.model}.`)

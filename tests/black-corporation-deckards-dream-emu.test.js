@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import def from '../js/devices/defs/black-corporation-deckards-dream.js';
+import def, { tuneKey } from '../js/devices/defs/black-corporation-deckards-dream.js';
 import * as X from '../js/devices/defs/black-corporation-dd-codec.js';
 import * as P from '../js/devices/defs/black-corporation-dd-params.js';
 import { tuningInit, tuningFrame, decodeTuning, tuningName, setKeyPitch, setTuningName } from '../js/devices/defs/oberheim-ob6-tuning.js';
@@ -44,6 +44,7 @@ for (const u of UNITS) {
       ['store', X.store(model, 8, 127, a), 8, 127], ['ask', X.M.request(model, 8, 127)], ['store', X.store(model, 0, 0, b), 0, 0], ['ask', X.M.hello(model)], ['ask', X.M.hello(3 - model)],
       ['ask', X.M.tuningState(model)], ['play', a, tuningFrame(t)], ['ask', X.M.tuningName(model, 4)], ['din', X.store(model, 3, 3, a)],
       ['recall', a, 5, 77, ...program.slots.recall(5, 77, ctx)], ['save', tuningFrame(t), X.M.tuningSave(model, 'Mine')],
+      ['save', tuningFrame(t), tuneKey(60, 1000000), tuneKey(119, 5), tuneKey(120, 5), X.M.tuningSave(model, 'Mine')],
     ];
     return { cases, check(r) {
       assert.deepEqual(r[0], { waiting: true, bytes: Array.from(a) }); assert.deepEqual(X.programIn(r[1][0]), { model, bank: 8, number: 127, data: a });
@@ -54,6 +55,8 @@ for (const u of UNITS) {
       assert.equal(r[9].bank, 5); for (let i = 0; i < 67; i++) assert.equal(r[9].values[i], a[i], `value ${i}`);
       assert.ok(r[10][0].some((x) => x.trim() === 'Mine')); const back = decodeTuning(r[10][2]).data; // saved by the unit, and read again: keys 0 to 119
       assert.equal(tuningName(back), 'Mine'); assert.deepEqual(Array.from(back.subarray(17, 17 + 360)), Array.from(t.subarray(17, 17 + 360)));
+      const one = Uint8Array.from(t); setKeyPitch(one, 60, 1000000); setKeyPitch(one, 119, 5); // single keys: only they change, key 120 is ignored
+      assert.deepEqual(Array.from(decodeTuning(r[11][2]).data.subarray(17, 17 + 360)), Array.from(one.subarray(17, 17 + 360)));
     } };
   }));
 

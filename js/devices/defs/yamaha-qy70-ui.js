@@ -11,6 +11,9 @@ import * as Q from './yamaha-qy70-format.js';
 import * as S from './yamaha-qy70-seq.js';
 import * as W from './yamaha-qy70-work.js';
 import { noteText } from './yamaha-qy70-xg.js';
+import { itemUndo, itemWatch } from './yamaha-item-undo.js';
+
+export { PAGE_UNDO } from './yamaha-item-undo.js';
 
 const DRAW = 'qy70-items', STATE = 'qy70-state';
 const KIND = { songs: 'song', styles: 'style' }, MAX = { songs: Q.SONGS, styles: Q.STYLES };
@@ -41,19 +44,26 @@ export function current(g, kind) {
 }
 
 // ---- Page parts ---------------------------------------------------------------------------------------------------
-/** A page that is drawn again when what is open changes. draw(box, render) may return { destroy }. */
-export function itemsPage(root, g, draw) {
+// Undo of the song or style shown, over every tab of its pages (yamaha-item-undo.js).
+const TITLES = { song: 'Song', style: 'Pattern', phrases: 'Phrases' };
+/** A page that is drawn again when what is open changes. draw(box, render, undo) may return { destroy }. kind: 'songs' or
+ *  'styles', page: the key of its tabs: undo is the element with Undo and Redo of the one shown. */
+export function itemsPage(root, g, draw, kind = null, page = null) {
+  const item = () => current(g, kind);
+  const U = kind ? itemUndo({ w: work(g), page, titles: TITLES, item, W, nameOf: Q.nameOf, phraseOf: W.userPhrase, mark: (x) => mark(g, x), refresh: () => refresh(g) }) : null;
   const box = h('div.qy-files');
   root.append(box);
   let inner = null, again = false, gone = false;
   const render = () => {
     if (again || gone) return;
     again = true;
-    try { inner?.destroy?.(); inner = null; keepScroll(box, () => { clear(box); inner = draw(box, render) ?? null; }); } finally { again = false; }
+    try { inner?.destroy?.(); inner = null; keepScroll(box, () => { clear(box); inner = draw(box, render, U?.el ?? null) ?? null; }); } finally { again = false; }
   };
-  const off = g.on(DRAW, render);
+  const watch = U ? itemWatch(U, item) : null;
+  const off = g.on(DRAW, () => { watch?.(); render(); }), offState = U ? g.on(STATE, watch) : null;
+  watch?.();
   render();
-  return { destroy() { gone = true; off?.(); inner?.destroy?.(); } };
+  return { destroy() { gone = true; off?.(); offState?.(); U?.destroy(); inner?.destroy?.(); } };
 }
 function savedBadge(g, item) {
   const el = h('span'), draw = () => { clear(el); if (work(g).unsaved.has(item)) el.append(badge('not stored', 'warn', { title: 'Changed in the editor: neither stored on the QY70 nor saved to a file yet' })); };
@@ -75,15 +85,15 @@ export function tabs(g, key, list, onPick) {
   return h('div.tabs', list.map(([k, l]) => h(`button${w.tabs[key] === k ? '.active' : ''}`, { onclick: () => { w.tabs[key] = k; onPick(); } }, l)));
 }
 /** Head of a Song / Pattern / Phrases page. */
-export function pageHead(g, kind, { title, name, buttons = [] }) {
+export function pageHead(g, kind, { title, name, buttons = [], undo = null }) {
   const w = work(g), x = current(g, kind), saved = savedBadge(g, x);
-  return { destroy: saved.destroy, el: h('div.obj-top', h('div.row', h('h2', title),
+  return { destroy: saved.destroy, el: h('div.obj-top', h('div.row', h('h1', title),
     select(w[kind].map((s) => [s.no, W.itemLabel(s)]), x.no, (no) => { w.no[kind] = no; refresh(g); }, { 'aria-label': title }),
     name, saved.el, h('button.btn.small.primary', { disabled: !g.connected, onclick: () => storeItem(g, kind, x), title: `Store this ${KIND[kind]} on the QY70 at its number` }, 'Store'),
-    button('Save .syx', () => saveFile(g, kind, x), { title: `Save this ${KIND[kind]} to a file` }), buttons),
+    button('Save .syx', () => saveFile(g, kind, x), { title: `Save this ${KIND[kind]} to a file` }), buttons, undo),
   shortNote(`A copy, not live: the QY70 changes only with Store. ${HOW}`)) };
 }
-export const nothingOpen = (g, kind, title) => h('div', h('div.obj-top', h('h2', title), shortNote(`Works on a copy; Store writes it to the QY70. ${HOW}`)),
+export const nothingOpen = (g, kind, title) => h('div', h('div.obj-top', h('h1', title), shortNote(`Works on a copy; Store writes it to the QY70. ${HOW}`)),
   h('div.empty', `No ${KIND[kind]} is open. `, h('button.btn.small.primary', { disabled: !g.connected, onclick: () => pickFromUnit(g, kind) }, 'Read from the QY70'), ' ', button('Open file', () => openFiles(g)), ' ', button(`New ${KIND[kind]}`, () => addNew(g, kind))));
 
 // ---- The unit -----------------------------------------------------------------------------------------------------
@@ -201,7 +211,7 @@ const share = (blocks) => `${((blocks * 100) / Q.MEMORY_BLOCKS).toFixed(1)}%`;
 export function memoryPage(root, g) {
   return itemsPage(root, g, (box) => {
     const w = work(g), off = !g.connected, edit = (kind, x) => h('a.btn.small.ghost', { href: `#/d/yamaha-qy70/seq-${kind === 'songs' ? 'song' : 'pattern'}`, onclick: () => { w.no[kind] = x.no; } }, 'Edit');
-    box.append(h('div.obj-top', h('div.row', h('h2', 'Memory'), h('button.btn.small.primary', { disabled: off, onclick: () => readList(g) }, w.lists ? 'Read the list again' : 'Read the list'), button('Open file', () => openFiles(g), { title: 'QY70 dumps (.syx) and MIDI files' })),
+    box.append(h('div.obj-top', h('div.row', h('h1', 'Memory'), h('button.btn.small.primary', { disabled: off, onclick: () => readList(g) }, w.lists ? 'Read the list again' : 'Read the list'), button('Open file', () => openFiles(g), { title: 'QY70 dumps (.syx) and MIDI files' })),
       shortNote(`The QY70's 20 songs and 64 user styles. ${HOW} The editor works on copies: only Store changes the unit. To delete a song or style, use the QY70's own Clear job.`)));
     const unit = (kind) => {
       const list = w.lists[kind].filter(Boolean);
@@ -215,7 +225,7 @@ export function memoryPage(root, g) {
       kind === 'songs' ? `${many(x.tracks.slice(0, Q.TRACKS).filter((t) => t.length).length, 'track')}, ${many(W.songMeasures(x), 'measure')}` : many(x.phrases.filter((t) => t.length).length, 'user phrase'), share(Q.blocksUsed(x)),
       h('td.row.slot-btns', edit(kind, x), button('Store', () => storeItem(g, kind, x), { disabled: off, title: 'Store it on the QY70 at this number' }), button('.syx', () => { saveFile(g, kind, x); refresh(g); }, { title: 'Save to a file' }),
         kind === 'songs' ? button('MIDI', () => { const r = W.songToMidi(x); saveMidi(Q.nameOf(x), r.bytes, r.report); }, { title: 'Save as a MIDI file' }) : null,
-        button('✕', async () => { if (!w.unsaved.has(x) || await confirmDialog(`Close ${KIND[kind]}`, `${W.itemLabel(x)} is not stored. Take it out of the editor?`, 'Close', true)) { w[kind] = w[kind].filter((y) => y !== x); w.unsaved.delete(x); refresh(g); } }, { title: 'Take out of the editor; the QY70 is not changed', 'aria-label': 'Close' }))])) : h('p.small.muted', `No ${kind} are open.`));
+        button(['xmark'], async () => { if (!w.unsaved.has(x) || await confirmDialog(`Close ${KIND[kind]}`, `${W.itemLabel(x)} is not stored. Take it out of the editor?`, 'Close', true)) { w[kind] = w[kind].filter((y) => y !== x); w.unsaved.delete(x); refresh(g); } }, { title: 'Take out of the editor; the QY70 is not changed', 'aria-label': 'Close' }))])) : h('p.small.muted', `No ${kind} are open.`));
     box.append(card('In the editor', h('div.row', button('New song', () => addNew(g, 'songs')), button('New style', () => addNew(g, 'styles'))), h('h3', { style: { marginTop: '12px' } }, 'Songs'), mine('songs'), h('h3', { style: { marginTop: '12px' } }, 'User styles'), mine('styles')));
     if (w.replaced.length) {
       box.append(card('Replaced on the QY70', h('p.small.muted', 'Kept here until you leave this device.'), table(['Number', 'Name', 'Replaced at', ''], w.replaced.map((r) => [place(r.kind, r.item.no), Q.nameOf(r.item) || '(no name)', r.at.toLocaleTimeString(),
@@ -248,7 +258,7 @@ export function setupPage(root, g) {
       if (!r) return;
       if (r.ok) { w.unsaved.delete('settings'); refresh(g); toast('The settings are stored', 'good'); } else toast('The QY70 did not keep the settings as sent. Read them again.', 'warn', 6000);
     };
-    box.append(h('div.obj-top', h('div.row', h('h2', 'Setup'), h(`button.btn.small${b ? '.ghost' : '.primary'}`, { disabled: off, onclick: read }, 'Read from the QY70'),
+    box.append(h('div.obj-top', h('div.row', h('h1', 'Setup'), h(`button.btn.small${b ? '.ghost' : '.primary'}`, { disabled: off, onclick: read }, 'Read from the QY70'),
       b ? h('button.btn.small.primary', { disabled: off, onclick: store }, 'Store') : null, saved.el, b ? button('Save .syx', () => { downloadBlob(Uint8Array.from([Q.enterBulk(), Q.settingsMessage(b), Q.leaveBulk()].flat()), 'QY70_settings.syx'); w.unsaved.delete('settings'); g.emit(STATE); }) : null, button('Open file', () => openFiles(g, '.syx'))),
     shortNote(`The Utility settings, not live: the QY70 takes them with Store. ${HOW}`)));
     if (!b) { box.append(h('div.empty', 'The settings are not read yet.')); return { destroy: saved.destroy }; }

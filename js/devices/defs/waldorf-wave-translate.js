@@ -12,6 +12,7 @@ import { tidy, hashBytes, nearestName, clamp } from './translate-helpers.js';
 import { WAVETABLE_NAMES } from './waldorf-wave-params.js';
 import { WAVETABLE_NAMES as FAMILY_NAMES } from './waldorf-protein-data.js';
 import { SOUND, PERF, INSTRUMENTS, EXTERNALS, instAt, extAt, cleanSound, cleanPerf, initSound, initPerf } from './waldorf-wave-codec.js';
+import { fromMicrowave, userTable } from './waldorf-wave-microwave.js';
 
 const FAMILY = 'waldorf-wave';
 /** Table t's name as the Microwave, Protein and their translators write it (theirs 0-31 are ours; 56-87 are ours 32-63). */
@@ -67,6 +68,13 @@ export function soundFromCommon(c, base) {
   if (c?.extra?.family === FAMILY && c.extra.sound) {
     r.mapped.push('the whole sound (the same instrument)');
     return { data: cleanSound(fromBase64(c.extra.sound)), report: r };
+  }
+  const mw = c?.extra?.family === 'waldorf-microwave' ? c.extra.sound : c?.extra?.microwave1; // also a sound of the Waldorf M that is one of the Microwave's
+  if (mw) {
+    const src = fromBase64(mw), t = userTable(src);
+    r.mapped.push('the whole sound, as the Wave itself converts it');
+    if (t !== null) r.approximated.push(`the Microwave's user wavetable ${src[0x17] + 1}: plays the Wave's user table ${t}, so send that wavetable too`);
+    return { data: fromMicrowave(src), report: r };
   }
   const d = Uint8Array.from(base?.length === SOUND ? base : initSound());
   const U = (b, v, what) => { if (num(v)) { d[b] = fromUnit(v); if (what) r.mapped.push(what); } };

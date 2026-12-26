@@ -15,7 +15,7 @@ async function load(t) {
 
 test('Alesis DM Pro: slots, presets, storing and the complete dump on the unit\'s own OS', { timeout: 300000 }, async (t) => {
   const m = await load(t); if (!m) return;
-  assert.equal((await m.behaviour({ bank: true })).length, 16);
+  assert.equal((await m.behaviour({ bank: true })).length, 18);
 });
 test('Alesis DM Pro: parameters, values and display texts on the unit\'s own OS (a part of the plan)', { timeout: 300000 }, async (t) => {
   const m = await load(t); if (!m) return;

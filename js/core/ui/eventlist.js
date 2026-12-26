@@ -14,6 +14,7 @@
 // default. With options: [[value, text]] the column is a dropdown.
 
 import { h, clear } from './dom.js';
+import { icon } from './icons.js';
 import { noteName, parseNote } from './stepgrid.js';
 
 /** "bar:beat:tick" (1-based bar and beat) for a tick. */
@@ -71,7 +72,7 @@ export function eventList(opts) {
         h('td', input(String(note ? e.vel : e.value), 5, (t) => { const v = Number(t); const [lo, hi] = note ? [1, 127] : range(e.ctl); if (!Number.isInteger(v) || v < lo || v > hi) return false; replace(i, note ? { vel: v } : { value: v }); emit(); })),
         h('td', note ? input(String(e.gate), 5, (t) => { const v = Number(t); if (!Number.isInteger(v) || v < 1) return false; replace(i, { gate: v }); emit(); }) : ''),
         ...fields.map((f) => h('td', note ? f.options ? pick(f, e[f.key] ?? f.default ?? f.options[0]?.[0], (v) => { replace(i, { [f.key]: v }); emit(); }) : input(String(e[f.key] ?? f.default ?? ''), 4, (t) => { const v = Number(t); if (!Number.isInteger(v) || v < (f.min ?? 0) || v > (f.max ?? 127)) return false; replace(i, { [f.key]: v }); emit(); }) : '')),
-        h('td', h('button.btn.small.ghost', { title: 'Remove this event', onclick: () => { events = events.filter((_x, k) => k !== i); emit(); render(); } }, '✕')));
+        h('td', h('button.btn.small.ghost', { title: 'Remove this event', 'aria-label': 'Remove this event', onclick: () => { events = events.filter((_x, k) => k !== i); emit(); render(); } }, icon('xmark'))));
     });
     el.append(h('table.evtable',
       h('thead', h('tr', h('th', 'Position'), opts.part == null ? h('th', 'Part') : null, h('th', 'Note / knob'), h('th', 'Velocity / value'), h('th', 'Length'), ...fields.map((f) => h('th', { title: f.help ?? '' }, f.label)), h('th', ''))),

@@ -14,14 +14,16 @@ import { splitSysex } from '../core/midi/describe.js';
 import { dataMessages } from '../devices/patches.js';
 import { CATEGORY_LABEL } from '../core/mainlib/categories.js';
 import { loadDef, getDevice } from '../devices/registry.js';
-import { sendToDevice, fitFor, fileActions, runFileAction, auditionPatch, auditionKept, auditionPutBack } from '../devices/generic/sendto.js';
+import { sendToDevice, fitFor, fileActions, runFileAction } from '../devices/generic/sendto.js';
+import { auditionSwitch, patchRows } from '../devices/generic/audition.js';
 import { icon } from '../core/ui/icons.js';
+import { emptyState } from '../core/ui/states.js';
 import { equivalentsCard } from './equivalents.js';
 import { choicesForm, alwaysGroups, openBadge } from '../devices/generic/views/choices.js';
 import { setChoices } from '../devices/patches.js';
 import {
   settingsView, importReportView, categorySelect, categoryOf, samplesView, targetsFor, filterRows, filterBar,
-  chooseSub, folderStatus, kindLabel, subLabel, deviceSelect, translationView,
+  chooseSub, folderStatus, kindLabel, subLabel, deviceSelect,
 } from '../core/ui/mainlib.js';
 
 // the filters, kept between sessions (core/settings.js pageState)
@@ -316,24 +318,27 @@ export function mainLibraryView(root, shell) {
         canPickFolders ? h('button.btn', { title: 'Add a sub-library folder from another place. The folder stays where it is.', onclick: guard(registerFolder, 'Register') }, 'Register a folder...') : null),
       search,
       subs.length ? h('div.table-wrap', h('table.list',
-        h('thead', h('tr', h('th', { title: 'Tick two or more to merge them' }, allBox), h('th', 'Name'), h('th', 'Device'), h('th', 'Patches'), searching() ? h('th', 'Matches') : null, h('th', 'Patches from'), h('th', 'Where'), h('th', ''))),
+        h('thead', h('tr', h('th', { title: 'Tick two or more to merge them' }, allBox), h('th', 'Name'), h('th.roomy', 'Device'), h('th', 'Patches'), searching() ? h('th', 'Matches') : null, h('th.roomy', 'Patches from'), h('th.roomy', 'Where'), h('th', ''))),
         h('tbody', subs.map((s) => {
           const info = st.subInfo.get(s.id) || {};
           const box = h('input', { type: 'checkbox', checked: st.subChecked.has(s.id), title: 'Tick two or more to merge them', onchange: () => { if (box.checked) st.subChecked.add(s.id); else st.subChecked.delete(s.id); keepScroll(subsBox, renderSubs); } });
+          const from = (info.devices || []).join(', '), where = s.external ? `Own folder: ${s.folder || 'elsewhere'}` : lib.state === 'none' ? 'This browser (no folder yet)' : `${lib.folderName}/${s.path}`;
           return h('tr' + (st.f.sub === s.id ? '.sel' : ''),
             h('td', box),
             h('td', h('a.link', { href: '#', title: searching() ? 'Show its matching patches' : 'Show its patches', onclick: (ev) => { ev.preventDefault(); if (searching()) showMatches(s.id); else { st.f.sub = st.f.sub === s.id ? '' : s.id; saveFilter(); renderSubs(); renderBrowse(); } } }, s.name),
+              h('div.brief.small.muted', [s.device ? s.device.model : from || 'mixed', where].join(', ')),
               info.reachable === false ? h('div.small.c-warn', 'Files not reachable: reconnect the folder.') : null),
-            h('td', s.device ? h('span.badge.live', s.device.model) : h('span.small.muted', 'mixed')),
+            h('td.roomy', s.device ? h('span.badge.live', s.device.model) : h('span.small.muted', 'mixed')),
             h('td.mono', String(info.count ?? '')),
             searching() ? h('td.mono', h('a.link', { href: '#', onclick: (ev) => { ev.preventDefault(); showMatches(s.id); } }, String(matches.get(s.id) || 0))) : null,
-            h('td.small', (info.devices || []).join(', ')),
-            h('td.small.muted', s.external ? `Own folder: ${s.folder || 'elsewhere'}` : lib.state === 'none' ? 'This browser (no folder yet)' : `${lib.folderName}/${s.path}`),
+            h('td.small.roomy', from),
+            h('td.small.muted.roomy', where),
             h('td.row',
               h('button.btn.small', { title: 'Name and device', onclick: guard(() => editSub(s), 'Edit') }, 'Edit'),
               h('button.btn.small', { title: 'Save all patches of this sub-library in one JSON file', onclick: guard(() => exportSub(s), 'Export') }, 'Export'),
               h('button.btn.small.danger', { onclick: guard(() => unregister(s), 'Unregister') }, 'Unregister')));
-        })))) : h('div.empty', all.length ? 'No sub-library has a matching patch.' : 'No sub-libraries yet. Import files below to make one, or register a sub-library folder.'),
+        })))) : all.length ? emptyState({ icon: 'filter', title: 'No sub-library has a matching patch' })
+          : emptyState({ icon: 'database', title: 'No sub-libraries yet', text: 'Import files below to make one, or register a sub-library folder.' }),
       progressBox('subs'));
   }
 
@@ -634,144 +639,40 @@ export function mainLibraryView(root, shell) {
   /** The device that is open (its module), if it can take Head Library patches. */
   const openDevice = () => { const g = shell.device?.instance?.context; return g?.def?.objects ? g : null; };
 
-  // ---- Audition: the switch in the list head (when a device is open). On: a patch the person selects goes to that
-  // unit's edit buffer at once (sendto.js auditionPatch), a patch of another model converted by its translator.
-  // Never stored; off at first and not kept; when the person moves fast only the last selection is sent.
-  const au = { on: false, want: null, timer: null, running: false };
-  const auditionLine = h('div.small.ml-audition', { 'aria-live': 'polite', hidden: true });
-  /** The line under the list head: what was sent, or why not (more: details behind "More"). */
-  function auditionSay(text, kind = 'muted', more = null) {
-    clear(auditionLine);
-    auditionLine.hidden = !text;
-    if (!text) return;
-    const cls = kind === 'muted' ? 'muted' : `c-${kind}`;
-    auditionLine.append(more ? h(`details.note-more.${cls}`, h('summary', text), h('div', more)) : h(`span.${cls}`, text));
-  }
-  // What the device's editor pages held before Audition replaced it (sendto.js keeps it on the device module): offered
-  // back under the Audition line, the newest first, also after Audition is off or the page was left.
-  const keptLine = h('div.small.row.ml-kept', { hidden: true });
-  function keptShow() {
-    const dev = openDevice();
-    const kept = dev ? auditionKept(dev) : [];
-    clear(keptLine);
-    keptLine.hidden = !kept.length;
-    if (!kept.length) return;
-    const text = (k) => `Before Audition, the ${k.page} page held ${k.name ? `"${k.name}"` : 'other data'}.`;
-    const put = (k) => h('button.btn.small', { title: `Put it into the ${k.page} page again${dev.connected ? `, and into the ${dev.entry.model}'s edit buffer` : ''}.`, onclick: guard(() => putBack(dev, k), 'Put back') }, 'Put back');
-    keptLine.append(h('span.muted', text(kept[0])), put(kept[0]),
-      kept.length > 1 ? h('details.note-more', h('summary', `Earlier: ${kept.length - 1}`), h('div.col', kept.slice(1).map((k) => h('div.row', h('span.muted', text(k)), put(k))))) : null);
-  }
-  async function putBack(dev, k) {
-    au.want = null;
-    clearTimeout(au.timer);
-    while (au.running) await new Promise((r) => setTimeout(r, 30)); // a send that is going out ends first
-    const res = await auditionPutBack(dev, k);
-    if (res && !st.destroyed) auditionSay(`${res.name ? `"${res.name}"` : 'What it held'} is in the ${res.page} page again${res.sent ? ` and in the ${dev.entry.model}'s edit buffer` : '. Nothing was sent'}.`, 'good');
-    keptShow();
-  }
-  /** Off, saying why once: nothing more is sent until the person switches it on again. */
-  function auditionOff(why) {
-    au.on = false;
-    au.want = null;
-    clearTimeout(au.timer);
-    auditionSay(why, 'warn');
-    if (!st.destroyed) keepScroll(browseBox, renderBrowse);
-  }
-  /** Send `row` after a short pause; a later call replaces it (only the last selection is sent). */
-  function audition(row, pause = 250) {
-    au.want = row;
-    clearTimeout(au.timer);
-    au.timer = setTimeout(() => auditionPump().catch((err) => shell.error(err, 'Audition')), pause);
-  }
-  async function auditionPump() {
-    if (au.running) return;
-    au.running = true;
-    try {
-      while (au.want && !st.destroyed) {
-        const row = au.want;
-        au.want = null;
-        const dev = openDevice();
-        if (!dev) { auditionOff('Audition is off: no device is open.'); break; }
-        let res = null;
-        try { res = await auditionPatch(dev, st.lib, row); } catch (err) {
-          // a send that failed: said once, and nothing more is sent
-          auditionOff(`Audition is off. The send failed: ${err?.message || err}`);
-          toast(`Audition stopped: "${row.name}" was not sent to the ${dev.entry.model}.`, 'warn', 6000);
-          break;
-        }
-        if (st.destroyed) break;
-        const model = dev.entry.model;
-        if (res.ok) {
-          const open = res.open ? ` ${res.open} choice${res.open === 1 ? '' : 's'} left open: the ${res.obj.page || res.obj.label} page shows ${res.open === 1 ? 'it' : 'them'}.` : '';
-          const parts = (res.parts.length ? ` With its patches: ${res.parts.join(', ')}.` : '')
-            + (res.left?.length ? ` Not sent: its ${res.left.map((x) => x.role).join(', ')} patch${res.left.length === 1 ? '' : 'es'} (a send that writes into the ${model}'s memory, or that this connection cannot carry).` : '');
-          keptShow();
-          if (res.translated) {
-            const lost = { mapped: [], same: [], approximated: res.report.approximated || [], dropped: res.report.dropped || [] };
-            const none = !lost.approximated.length && !lost.dropped.length;
-            auditionSay(`Sent to the ${model}: "${res.name}", converted from the ${res.from}.${open}${parts}`, 'good',
-              none ? h('div.small.muted', 'Every setting has a place on this model.') : translationView(lost, 'translate'));
-          } else auditionSay(`Sent to the ${model}: "${res.name}".${parts}`, 'good');
-        } else if (res.code === 'port' || res.code === 'link') auditionOff(`Audition is off. ${res.why}`); // the unit is not reachable
-        else auditionSay(`Not sent. ${res.why}`, 'warn'); // this patch only: the line says why, the next selection goes on
-      }
-    } finally { au.running = false; }
-  }
+  // Audition: the switch in the list head, when a device is open (devices/generic/audition.js)
+  const au = auditionSwitch({ device: openDevice, lib: () => st.lib, redraw: () => keepScroll(browseBox, renderBrowse), gone: () => st.destroyed, error: (err, context) => shell.error(err, context) });
 
   function renderBrowse() {
     const lib = st.lib;
     const dev = openDevice();
-    keptShow();
+    au.show();
     const shown = filterRows(st.rows, st.f);
     const page = shown.slice(0, st.limit);
-    if (au.on && !dev?.connected) { au.on = false; au.want = null; clearTimeout(au.timer); }
-    const auBtn = dev ? h('button.btn.toggle.switch.ml-audition-btn' + (au.on ? '.on' : ''), {
-      type: 'button', 'aria-pressed': au.on ? 'true' : 'false', disabled: !dev.connected,
-      title: dev.connected
-        ? `On: a patch you select is sent to the ${dev.entry.model}'s edit buffer at once. A patch of another model is converted first. Nothing is stored.`
-        : 'First select the MIDI output on the Connect page',
-      onclick: () => { au.on = !au.on; au.want = null; clearTimeout(au.timer); auditionSay(''); keepScroll(browseBox, renderBrowse); },
-    }, h('span.lamp'), h('span', 'Audition')) : null;
     // the list's keys: Up and Down move (and audition when the switch is on), Enter opens the patch, Space sends it once
-    const curKey = () => st.cur ?? (st.open ? keyOf(st.open.row) : null);
-    const rowEls = new Map();
+    const open = guard((r) => { clearTimeout(st.openTimer); return openPatch(r); }, 'Open');
     const hadFocus = typeof document !== 'undefined' && !!document.activeElement?.classList?.contains('ml-rows');
-    const moveTo = (r) => {
-      const was = curKey();
-      st.cur = keyOf(r);
-      if (was !== st.cur) { const a = rowEls.get(was); a?.classList.remove('sel'); a?.setAttribute('aria-selected', 'false'); }
-      const b = rowEls.get(st.cur);
-      b?.classList.add('sel');
-      b?.setAttribute('aria-selected', 'true');
-      b?.scrollIntoView?.({ block: 'nearest' });
-      if (b) listEl.setAttribute('aria-activedescendant', b.getAttribute('id'));
-      if (au.on) audition(r);
-      clearTimeout(st.openTimer);
-      st.openTimer = setTimeout(guard(() => (st.destroyed ? null : openPatch(r)), 'Open'), 250); // its detail, once the person stops
-    };
-    const listKey = (ev) => {
-      if (ev.target !== listEl || !page.length || ev.ctrlKey || ev.altKey || ev.metaKey) return;
-      const at = page.findIndex((r) => keyOf(r) === curKey());
-      const go = (k) => { ev.preventDefault(); moveTo(page[Math.max(0, Math.min(page.length - 1, k))]); };
-      if (ev.key === 'ArrowDown') go(at + 1);
-      else if (ev.key === 'ArrowUp') go(at < 0 ? page.length - 1 : at - 1);
-      else if (ev.key === 'Home') go(0);
-      else if (ev.key === 'End') go(page.length - 1);
-      else if (ev.key === 'PageDown') go(at + 10);
-      else if (ev.key === 'PageUp') go(at < 0 ? 0 : at - 10);
-      else if (ev.key === 'Enter' && at >= 0) { ev.preventDefault(); clearTimeout(st.openTimer); guard(openPatch, 'Open')(page[at]); }
-      else if (ev.key === ' ' && at >= 0) {
-        ev.preventDefault();
-        if (dev?.connected) audition(page[at], 0);
-      }
-    };
-    let listEl = null;
     const subName = new Map(lib.subs().map((s) => [s.id, s.name]));
     const checkedShown = shown.filter((r) => st.checked.has(keyOf(r)));
     const all = h('input', {
       type: 'checkbox', checked: !!page.length && page.every((r) => st.checked.has(keyOf(r))), title: 'Select all shown',
       onchange: () => { for (const r of page) { if (all.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); } keepScroll(browseBox, renderBrowse); },
     });
+    const list = st.rows.length ? patchRows({
+      rows: page, keyOf, cur: () => st.cur ?? (st.open ? keyOf(st.open.row) : null), setCur: (k) => { st.cur = k; },
+      head: [h('th', all), h('th', 'Name'), h('th.roomy', 'Category'), h('th.roomy', 'Device'), h('th.roomy', 'Kind'), h('th.roomy', 'Sub-library')],
+      cells: (r) => {
+        const box = h('input', { type: 'checkbox', checked: st.checked.has(keyOf(r)), onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); keepScroll(browseBox, renderBrowse); } });
+        return [h('td', box),
+          h('td', r.name, r.samples ? h('span.small.muted', `  ${r.samples} smp`) : null, ' ', openBadge(openCount(r), openTitle(r)), h('div.brief.small.muted', [CATEGORY_LABEL[r.category] || r.category, r.model, kindLabel(r.kind), subName.get(r.sub)].filter(Boolean).join(', '))),
+          h('td.small.roomy', CATEGORY_LABEL[r.category] || r.category),
+          h('td.small.roomy', r.model),
+          h('td.small.roomy', kindLabel(r.kind)),
+          h('td.small.muted.roomy', subName.get(r.sub) || '')];
+      },
+      moved: (r) => { if (au.on) au.want(r); clearTimeout(st.openTimer); st.openTimer = setTimeout(guard(() => (st.destroyed ? null : openPatch(r)), 'Open'), 250); }, // its detail, once the person stops
+      click: (r) => { st.cur = keyOf(r); if (au.on) au.want(r); open(r); },
+      open, once: (r) => { if (dev?.connected) au.want(r, 0); },
+    }) : null;
     const bulk = checkedShown.length ? h('div.row.ml-bulk',
       h('b', `${checkedShown.length} selected`),
       dev
@@ -788,35 +689,20 @@ export function mainLibraryView(root, shell) {
         // a filter hides patches: said beside the count, with the way back
         filtered() ? h('span.row.filter-mark', badge('Filtered', 'warn', { title: 'The search text or a list below hides patches.' }), h('button.btn.small', { title: 'Show every patch again', onclick: clearFilter }, 'Clear filters')) : null,
         h('span.grow'),
-        auBtn,
+        au.button(),
         h('button.btn', { title: 'Your own names for the same feature (Union Saw = Super saw). MIDIMaster uses them when it translates patches.', onclick: () => { st.equiv = true; equiv = null; renderEquiv(); equivBox.scrollIntoView?.({ block: 'nearest' }); } }, 'Equivalents...'),
         h('button.btn', { title: 'Find patches that are in the library more than once', onclick: () => { st.dedup ??= { sub: st.f.sub || '', mode: 'name', sameDevice: true, prefer: '', groups: null }; renderDedup(); dedupBox.scrollIntoView?.({ block: 'nearest' }); } }, 'Find duplicates...')),
       filterBar(st.rows, st.f, () => { st.limit = PAGE; saveFilter(); renderBrowse(); renderSubs(); }, { subs: lib.subs() }),
       bulk,
-      auditionLine,
-      keptLine,
-      st.rows.length ? h('div.table-wrap.ml-table', listEl = h('table.list.ml-rows', { role: 'grid', tabindex: 0, 'aria-label': 'Patches', onkeydown: listKey },
-        h('thead', h('tr', h('th', all), h('th', 'Name'), h('th', 'Category'), h('th', 'Device'), h('th', 'Kind'), h('th', 'Sub-library'))),
-        h('tbody', page.map((r, k) => {
-          const box = h('input', { type: 'checkbox', checked: st.checked.has(keyOf(r)), onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); keepScroll(browseBox, renderBrowse); } });
-          const on = curKey() === keyOf(r);
-          const tr = h('tr' + (on ? '.sel' : ''), { id: `ml-row-${k}`, 'aria-selected': on ? 'true' : 'false', onclick: guard(() => { st.cur = keyOf(r); clearTimeout(st.openTimer); if (au.on) audition(r); return openPatch(r); }, 'Open') },
-            h('td', box),
-            h('td', r.name, r.samples ? h('span.small.muted', `  ${r.samples} smp`) : null, ' ', openBadge(openCount(r), openTitle(r))),
-            h('td.small', CATEGORY_LABEL[r.category] || r.category),
-            h('td.small', r.model),
-            h('td.small', kindLabel(r.kind)),
-            h('td.small.muted', subName.get(r.sub) || ''));
-          rowEls.set(keyOf(r), tr);
-          return tr;
-        })))) : h('div.empty', 'The library is empty. Import files to start.'),
+      au.line,
+      au.kept,
+      list ? h('div.table-wrap.ml-table', list.el) : emptyState({ icon: 'inbox', title: 'The library is empty', text: 'Import files to start.' }),
       st.rows.length ? h('div.small.muted.key-hints',
         h('span', h('kbd', icon('arrow-up', { label: 'Up' })), h('kbd', icon('arrow-down', { label: 'Down' })), ' Move'),
         h('span', h('kbd', 'Enter'), ' Open'),
         dev?.connected ? h('span', h('kbd', 'Space'), ` Send to the ${dev.entry.model}`) : null) : null,
       shown.length > page.length ? h('button.btn.small', { onclick: () => { st.limit += PAGE * 3; renderBrowse(); } }, `Show more (${shown.length - page.length} not shown)`) : null);
-    if (listEl && rowEls.has(curKey())) listEl.setAttribute('aria-activedescendant', rowEls.get(curKey()).getAttribute('id'));
-    if (hadFocus && listEl) listEl.focus({ preventScroll: true });
+    if (hadFocus) list?.focus();
   }
 
   async function bulkMove(rows) {
@@ -1112,7 +998,7 @@ export function mainLibraryView(root, shell) {
     downloadBlob(bytes, `${safeFileName(patch.name)}.syx`, 'application/octet-stream');
   }
 
-  return { destroy() { st.destroyed = true; clearTimeout(au.timer); clearTimeout(st.openTimer); au.want = null; off?.(); } };
+  return { destroy() { st.destroyed = true; clearTimeout(st.openTimer); au.stop(); off?.(); } };
 }
 
 /** Open translation choices of an index row (all devices), and which devices they are for. */

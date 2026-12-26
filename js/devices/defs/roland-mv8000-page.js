@@ -94,7 +94,7 @@ export function filePage(unit, S) {
         h('div.card.col', h('div.card-title', h('h2', 'Samples')), f.samples.length ? h('div.table-wrap', h('table.table', h('thead', h('tr', ...['No.', 'Name', 'Length', '', 'Original key', 'Category', 'BPM', 'Partial', ''].map((t) => h('th', t)))), h('tbody', f.samples.map(row)))) : h('p.muted', 'The file has no samples.'),
           shortNote('Samples are 16-bit at 44.1 kHz. The page converts other files. A WAV file that you save here and load again gives the same bytes.')));
     }
-    root.append(h('div.card.col', h('div.card-title', h('h2', 'Patch file')), buttons, status,
+    root.append(h('div.card.col', buttons, status,
       shortNote(`The ${unit} keeps a patch with its samples in one file. Edit the patch on the Patch page. This page sends nothing: "Save patch file" makes a new file.`),
       shortNote(`Set the ${unit} to USB mode to copy its files. Its patches are in the folder PATCHES. Then load the file with Load Patch.`)), content);
     if (g.demo && !S.file.samples.length && !S.file.own) { const x = demoFile(); S.file = newFile({ name: 'Demo', samples: x.samples, own: true }); setPatch(x.patch); }

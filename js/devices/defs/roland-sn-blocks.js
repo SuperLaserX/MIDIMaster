@@ -31,11 +31,11 @@ export function lookOf(TEXTS, look, first) {
   return amount ? { format: (v) => list[v - first] ?? String(v) } : { options: list.map((s, i) => [first + i, s]) };
 }
 
-/** Envelope graph of a card from its parameters' labels: {attack, decay, sustain, release} (labels) or {times, levels}. */
+/** Envelope graph of a card from its parameters' labels: {keys: {attack, decay, sustain, release}} (labels) or {times, levels}. */
 export const adsr = (a, d, s, r) => (ps) => {
   const key = (label) => ps.find((p) => p.label === label)?.key;
   const k = [a, d, s, r].map(key);
-  return k.some((x) => !x) ? false : { attack: k[0], decay: k[1], sustain: k[2], release: k[3] };
+  return k.some((x) => !x) ? false : { keys: { attack: k[0], decay: k[1], sustain: k[2], release: k[3] } };
 };
 
 /**

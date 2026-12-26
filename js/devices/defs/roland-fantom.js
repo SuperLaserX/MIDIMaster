@@ -8,12 +8,13 @@
 // Fantom-Xa have no such command: they save by themselves after every write to a user memory (cfg.autoSave).
 
 import { readText, readParam } from '../../core/model/memmap.js';
-import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1 } from '../../core/midi/roland.js';
+import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1, isDamaged, DAMAGED } from '../../core/midi/roland.js';
 import { categoryFromRoland } from '../../core/mainlib/categories.js';
 import { byteName, charRange, paramChanges } from '../generic/namefield.js';
 import { addUnit, noteName, num3, readN, srxLabel, SRX_TITLES } from './roland-xv-map.js';
-import { xvBlocks, TONE_CARDS, ENVELOPES, NAME_HELP } from './roland-xv-build.js';
+import { xvBlocks, rangeEnds, TONE_CARDS, ENVELOPES, NAME_HELP } from './roland-xv-build.js';
 import { xvTranslator, setXvName } from './roland-xv-translate.js';
+import { MULTI_ROWS, multisamplePage, sampleNamesAction, simulatedNames, sampleLook, multiLook } from './roland-multisample.js';
 import { samplesWithAudio, simulatedAudio } from './roland-sample-audio.js';
 
 const A = (s) => addrToInt(s.split(' ').map((x) => parseInt(x, 16)));
@@ -67,19 +68,25 @@ export const sentence = (s) => s.replace(/ \(.*\)$/, '').split(' ').map((w, i) =
 export const by = (rules, rows) => { const g = rows.map((r) => { const hit = rules.find(([re]) => re.test(r[0])); return typeof hit?.[1] === 'function' ? hit[1](re1(hit[0], r[0])) : hit?.[1]; }); return (i) => g[i]; };
 const re1 = (re, s) => re.exec(s)[1];
 
-/** The unit's tables as roland-xv-map.js takes them. */
-function unitBlocks({ TEXTS, ROWS, FX_TYPES }, { kit = 'Rhythm set', extra = [] } = {}) {
+/** Rows and effect types of an OS's tables with their texts: { rows(list), fx(list) }. */
+export function tableTexts(TEXTS) {
   const texts = TEXTS.map((l) => (Array.isArray(l) ? l : l.split('|')));
   // "---" in a list of outputs is no output, an empty text is a choice this unit leaves out: not offered
   const look = (l, min) => { if (typeof l !== 'number') return l; const t = texts[l]; return t.some((s) => !s || s === '---') ? t.map((s, i) => [min + i, s]).filter(([, s]) => s && s !== '---') : t; };
   const row = ([name, bytes, min, max, def, l]) => [name.replace(/^(.* )?Name (\d+)$/, 'Name $2'), bytes, min, max, def, WRITTEN[name] ?? look(l, min)];
   const fx = (list) => list.map((t) => ({ ...t, ...(t.dest === undefined ? {} : { dest: look(t.dest, 0) }), p: t.p.map((x) => [...x.slice(0, 5), look(x[5], x[2]), ...x.slice(6)]) }));
-  const rows = Object.fromEntries(Object.entries(ROWS).map(([k, l]) => [k, l.map(row)]));
+  return { rows: (l) => l.map(row), fx };
+}
+
+/** The unit's tables as roland-xv-map.js takes them. */
+function unitBlocks({ TEXTS, ROWS, FX_TYPES }, { kit = 'Rhythm set', extra = [], multisamples } = {}) {
+  const { rows: read, fx } = tableTexts(TEXTS);
+  const rows = Object.fromEntries(Object.entries(ROWS).map(([k, l]) => [k, read(l)]));
   // the input effect is a block of its own: its type first
   const input = rows.extInput.splice(5).map((r, i) => (i ? r : ['Input effect type', ...r.slice(1)]));
   const names = [[/^Name /, 'Name']];
   return {
-    rows: { ...rows, pInput: input },
+    rows: { ...rows, pInput: input, ...(multisamples ? MULTI_ROWS : {}) },
     types: { mfx: fx(FX_TYPES.mfx), chorus: fx(FX_TYPES.chorus), reverb: fx(FX_TYPES.reverb), input: [{ name: '---', p: [] }, ...fx(FX_TYPES.input)] },
     shape: { chorus: { params: 20 }, input: { name: 'Input effect', first: 1, params: 20, place: 3 } },
     cards: {
@@ -96,6 +103,7 @@ function unitBlocks({ TEXTS, ROWS, FX_TYPES }, { kit = 'Rhythm set', extra = [] 
       chord: by([...names, [/./, 'Notes']], rows.chord),
       rhythmCtl: by([[/^Beam/, 'D Beam'], [/^Pattern/, 'Pattern'], [/./, 'Knobs and switches']], ROWS.rhythmCtl),
       group: by([...names, [/^((?:Pad|Note) \d+) /, (s) => s], [/./, kit]], rows.group),
+      multi: () => 'Name', multiKey: () => 'Sample',
       ...Object.fromEntries(extra.map((x) => [x.fw, by([...names, ...x.cards], rows[x.fw])])),
     },
   };
@@ -110,7 +118,7 @@ function banksOf({ SOUNDS }, USER, presetNotes = {}, own = null) {
   const cards = (msb, kind) => user(msb, kind).map((b) => ({ ...b, label: b.label.replace('USER', 'CARD'), lsb: 32 + b.lsb, user: false, card: true }));
   const srx = (msb) => Object.entries(SRX_BANKS).flatMap(([id, l]) => l.map((lsb, k) => ({ label: `${srxLabel(Number(id))}${l.length > 1 ? ` ${k * 128 + 1}-${k * 128 + 128}` : ''}`, msb, lsb, from: k * 128, count: 128, board: Number(id) })));
   const fixed = (label, msb, lsb, names) => ({ label, msb, lsb, from: 0, count: names.length, known: names });
-  if (own) return own(fixed, user, SOUNDS, gm, GM_KITS);
+  if (own) return own(fixed, user, SOUNDS, gm, GM_KITS, srx);
   return {
     patch: [...user(87, 'patch'), ...Object.entries(SOUNDS.patch).map(([k, s], i) => fixed(`PRESET ${k}${presetNotes[k] ? ` (${presetNotes[k]})` : ''}`, 87, 64 + i, list(s))),
       ...gm.flatMap((names, lsb) => (names ? [{ ...fixed(lsb ? `GM2 variation ${lsb}` : 'GM2', 121, lsb, range(128, (i) => names[i] ?? '')) }] : [])), ...cards(87, 'patch'), ...srx(93)],
@@ -119,13 +127,18 @@ function banksOf({ SOUNDS }, USER, presetNotes = {}, own = null) {
   };
 }
 
-/** Wave group type, group ID and wave L / R of a tone or a key's wave (the shape of waveParams() in roland-xv-map.js). */
+/**
+ * Wave group type, group ID and wave L / R of a tone or a key's wave (the shape of waveParams() in roland-xv-map.js).
+ * own: { type: its group IDs [[ID, name]], srx: the type of the SRX boards, first: { type: the ID that a change to it sends }, rest: any other ID of its own waves plays the first group, none: types without waves on this unit }
+ */
 export function waveChoice(banks, types, bankNames, own = {}) {
   const offer = (names) => [[0, 'OFF'], ...names.map((s, i) => [i + 1, `${String(i + 1).padStart(4, '0')} ${s}`])];
   const lists = banks.map(offer);
   const now = (list, v, label) => (list.some(([x]) => x === v) ? list : [...list, [v, label(v)]]);
+  const offered = types.map((s, i) => [i, s]).filter(([i, s]) => s !== '---' && !own.none?.includes(i));
   return {
-    type: (label) => ({ label, relayout: true, wave: 'type', options: types.map((s, i) => [i, s]).filter(([, s]) => s !== '---') }),
+    firstId: (type) => own.first?.[type] ?? 1,
+    type: (label) => ({ label, relayout: true, wave: 'type', ...(own.none?.length ? { dynamic: (d, _c, p) => ({ options: now(offered, d[p.offset], (v) => `${types[v] ?? v} (none here)`) }) } : { options: offered }) }),
     id: (label) => ({
       label, relayout: true, wave: 'id',
       dynamic: (d, _c, p) => {
@@ -139,7 +152,7 @@ export function waveChoice(banks, types, bankNames, own = {}) {
     wave: (label, back) => ({
       label, wave: 'number',
       dynamic: (d, _c, p) => {
-        const list = d[p.offset - back - 1] === 0 ? lists[readN(d, p.offset - back) - 1] : null;
+        const g = readN(d, p.offset - back), list = d[p.offset - back - 1] === 0 ? lists[g - 1] ?? (own.rest && g ? lists[0] : null) : null;
         return list ? { options: now(list, p.read(d), String) } : { input: 'number', format: (v) => (v ? String(v) : 'OFF') };
       },
     }),
@@ -150,12 +163,12 @@ export function waveChoice(banks, types, bankNames, own = {}) {
  * cfg: { id, name, sysex (model ID bytes), identity (reply bytes after 41), answers (is a reply, the same bytes, this unit's?),
  *   fw (TEXTS, ROWS, FX_TYPES, WAVES_A, WAVES_B, SOUNDS of the unit's OS), unitSetup, coverage, refused: why its memories may stay closed
  *   and what helps; second: { of, where, bank, sound }: the second sound of patch mode if it is not the pads', null: there is none;
- *   groupNote; kit: its word for a rhythm set; user: its user memories where they differ from USER_AT, with their place in their bank: { patch: [address, distance, count], chord: null };
+ *   sampleIds: the wave group IDs of its samples if they are not 1 PRESET, 2 USER, 3 CARD, null: it has no samples; groupNote; kit: its word for a rhythm set; user: its user memories where they differ from USER_AT, with their place in their bank: { patch: [address, distance, count], chord: null };
  *   banks: its sound banks instead of the Fantom's, made by (fixed, user, SOUNDS, gm) => { patch, rhythm, performance }; presets: how many preset arpeggios, chords, rhythm groups and patterns there
- *   are when they have no user memory; oneStyle: true: both modes play the same arpeggio, chord and rhythm data; noChord: true: its OS holds a chord memory that nothing uses; extra: objects made of one block of its own, whose first 12 bytes are the name: [{ kind, fw: the block, at: where the one in use lies, user, label, plural, icon, note, rename: its labels, cards: [[label, card]], pick: a sound it names, as soundPicker takes it }]; waveBanks: names of the internal wave groups; waveIds: the group IDs of other wave types, as own of waveChoice; presetNotes: { F: 'S88 only' }: words after a preset bank's letter; autoSave: true: no command opens the memories or saves them. The user opens the
+ *   are when they have no user memory; oneStyle: true: both modes play the same arpeggio, chord and rhythm data; groupPatterns: 8: a rhythm group that is chosen selects the first of its patterns, 8 for each; 'pad 1': it selects the pattern of its pad 1, which only the unit knows: the editor sends its own pattern again; groupKit: true: a rhythm group that is chosen selects its recommended rhythm set for the rhythm part (in a performance the part of the Pad Transmit Channel), and the editor sends its own again; noChord: true: its OS holds a chord memory that nothing uses; extra: objects made of one block of its own, whose first 12 bytes are the name: [{ kind, fw: the block, at: where the one in use lies, user, label, plural, icon, note, rename: its labels, cards: [[label, card]], pick: a sound it names, as soundPicker takes it }]; waveBanks: names of the internal wave groups; waveIds: the group IDs of other wave types, as own of waveChoice; presetNotes: { F: 'S88 only' }: words after a preset bank's letter; autoSave: true: no command opens the memories or saves them. The user opens the
  *   Librarian page for a store, and the unit saves by itself; 'alone': it needs no page, and it knows the save command }
  */
-export function fantom(cfg) {
+export function fantom(cfg) { // cfg.multisamples: { user, most: how many there are, samples: how many samples, note, keep: how they are kept }: the page Multisample
   const { name: N, id, sysex: MODEL, fw } = cfg;
   addUnit(id, unitBlocks(fw, cfg));
   const USER = Object.fromEntries(Object.entries({ ...USER_AT, ...cfg.user }).filter(([, u]) => u));
@@ -164,9 +177,13 @@ export function fantom(cfg) {
   const styleCount = (kind) => USER[kind]?.[2] ?? cfg.presets[kind];
   const KIT = cfg.kit ?? 'Rhythm set', kitWord = KIT.toLowerCase();
   const BANKS = banksOf(fw, USER, cfg.presetNotes, cfg.banks);
-  const WAVES = [fw.WAVES_A, fw.WAVES_B].filter(Boolean);
+  const INT = cfg.waveBanks ?? ['A', 'B'], WAVES = [fw.WAVES_A, fw.WAVES_B].filter(Boolean).slice(0, INT.length);
   const has = (b) => !!fw.ROWS[b.fw];
   const WAVE_TYPES = [fw.TEXTS[fw.ROWS.tone.find(([l]) => l === 'Wave Group Type')[5]]].flat();
+  // samples: under another group ID the OS finds none (docs/devices/roland-fantom-x.md)
+  const [SAMPLED, MULTI] = [/^SAMP/, /^(MULTI|MSAM)/].map((r) => WAVE_TYPES.findIndex((s) => r.test(s))), IDS = cfg.sampleIds === undefined ? [[1, 'PRESET'], [2, 'USER'], [3, 'CARD']] : cfg.sampleIds;
+  const USER_ID = IDS?.find(([, s]) => s === 'USER')[0];
+  const WAVE_IDS = { rest: true, ...cfg.waveIds, ...(IDS ? { [SAMPLED]: IDS, [MULTI]: IDS.filter(([, s]) => s !== 'PRESET'), first: { [SAMPLED]: USER_ID, [MULTI]: USER_ID } } : { none: [SAMPLED, MULTI] }) };
   const SECOND = cfg.second === null ? null : cfg.second ?? { of: 'the pads', where: 'pads', bank: 'Pad bank', sound: 'Pad sound' };
   const PRESETS = Object.fromEntries(Object.entries({ arp: 'arpeggio', chord: 'chord', group: 'group', pattern: 'pattern' }).map(([k, s]) => [k, fw.SOUNDS[s] ? fw.SOUNDS[s].split('|') : []])); // empty: the unit's lists do not name them
 
@@ -187,7 +204,12 @@ export function fantom(cfg) {
     const list = range(b?.count ?? 128, (i) => i).filter((i) => !b?.known || b.known[i] || i === now).map((i) => [i, `${num3((b?.from ?? 0) + (b?.plus ?? 0) + i + 1)} ${b ? soundName(kind, b, i, ctx) : ''}`.trim()]);
     return list.some(([v]) => v === now) ? list : [...list, [now, num3(now + 1)]];
   }
-  const { build, soundPicker, defaults: first, cardOrder, nameFieldOf } = xvBlocks({ sysex: MODEL, model: id, caps: { wave: waveChoice(WAVES, WAVE_TYPES, cfg.waveBanks ?? ['A', 'B'], cfg.waveIds) }, bankOptions, programOptions });
+  let wave = waveChoice(WAVES, WAVE_TYPES, INT, WAVE_IDS);
+  if (cfg.multisamples) { // the names of its samples and multisamples, once read
+    const own = wave, { most, samples } = cfg.multisamples, look = { [SAMPLED]: [samples, sampleLook], [MULTI]: [most, multiLook(most)] };
+    wave = { ...own, wave: (label, back) => { const w = own.wave(label, back); return { ...w, dynamic: (d, ctx, p) => { const [top, f] = look[d[p.offset - back - 1]] ?? []; return f && p.read(d) <= top ? f(ctx, p.read(d)) : w.dynamic(d, ctx, p); } }; } };
+  }
+  const { build, soundPicker, defaults: first, cardOrder, nameFieldOf } = xvBlocks({ sysex: MODEL, model: id, caps: { wave }, bankOptions, programOptions });
   const style = (l) => sentence(l);
 
   // ------------------------------------------------------------------ objects
@@ -224,7 +246,7 @@ export function fantom(cfg) {
   for (const part of PART) soundPicker(perfBuilt, part, 4, ['patch', 'rhythm'], ['Patch Bank', 'Patch Number']);
   for (const p of perfBuilt.params) if (p.block === 'part') p.plain = p.label === 'Patch Bank' || p.label === 'Patch Number' ? p.label : p.plain;
   // bank and program of whatever is connected to MIDI OUT: numbers only
-  for (const p of perfBuilt.params) if (p.block === 'zone' && /program number|bank select/.test(p.label)) Object.assign(p, { options: range(p.max - p.min + 1, (i) => [p.min + i, p.format ? p.format(p.min + i) : String(p.min + i + (/program/.test(p.label) ? 1 : 0))]), input: undefined });
+  for (const p of perfBuilt.params) if (p.block === 'zone' && /program number|bank select/.test(p.label)) Object.assign(p, { options: range(p.max - p.min + 1, (i) => { const v = p.min + i; return [v, /program/.test(p.label) && v < 128 ? String(v + 1) : p.format ? p.format(v) : String(v)]; }), input: undefined });
 
   const sysBuilt = build([
     { fw: 'setup', key: 's', address: SETUP, section: 'setup', label: style },
@@ -268,16 +290,29 @@ export function fantom(cfg) {
     named(b, /^Chord form$/i, /^Chord (bank|group)$/i, 'chord');
     named(b, /^Rhythm pattern group number$/i, /^Rhythm pattern group bank$/i, 'group');
   }
+  const [PATTERN, GROUP] = [/^Rhythm pattern style$/i, /^Rhythm pattern group number$/i].map((re) => sysBuilt.params.find((p) => re.test(p.label)));
+  // what follows a rhythm group that is sent: the unit has chosen the recommended rhythm set of that group, and some units a pattern
+  const three = (built, part, at) => (ctx, d) => [dt1(MODEL, ctx.deviceId, intToAddr((built.rebase?.(part.address) ?? part.address) + at), Array.from(d.slice(part.offset + at, part.offset + at + 3)))];
+  const PAD_PART = perfBuilt.params.find((p) => p.address === CTL + 0x23); // Pad Transmit Channel (reserved in the units without pads): the part that gets the group's rhythm set
+  const kitAgain = cfg.groupKit ? { system: three(sysBuilt, sysBuilt.parts[0], AT.pad), performance: (ctx, d) => three(perfBuilt, PART[d[PAD_PART.offset]] ?? PART[9], 4)(ctx, d) } : {};
+  const afterGroup = {};
+  if (cfg.groupPatterns) {
+    const bank = cfg.groupPatterns === 'pad 1' && sysBuilt.params.find((p) => /^Rhythm pattern bank$/i.test(p.label));
+    afterGroup.system = (ctx, d) => [...(bank ? [bank.send(d[bank.offset], ctx, d)] : []), PATTERN.send(0, ctx, d), ...(kitAgain.system?.(ctx, d) ?? [])];
+  } else if (kitAgain.system) afterGroup.system = kitAgain.system;
+  const groupsOf = (built) => built.params.filter((p) => !p.hidden && /^Rhythm pattern group (bank|number)$/i.test(p.label));
+  if (kitAgain.performance && groupsOf(perfBuilt).length) afterGroup.performance = kitAgain.performance;
+  for (const [k, built] of [['system', sysBuilt], ['performance', perfBuilt]]) if (afterGroup[k]) for (const p of groupsOf(built)) { const { send } = p; p.send = (v, ctx, d) => [send(v, ctx, d), ...afterGroup[k](ctx, d)]; }
+  if (cfg.groupPatterns > 0) {
+    const first = (v) => v * cfg.groupPatterns;
+    Object.assign(GROUP, {
+      relayout: true, get: (d) => d[GROUP.offset], set: (d, v) => { d[GROUP.offset] = v; d.set([first(v) >> 4, first(v) & 15], PATTERN.offset); },
+    });
+  }
   named(sysBuilt, /^Rhythm pattern style$/i, /^Rhythm pattern bank$/i, 'pattern');
   named(groupBuilt, /rhythm pattern number$/i, /rhythm pattern group$/i, 'pattern');
 
-  // the OS moves the other end of a tone's or a wave's range along when the two would cross
-  for (const { params } of [patchBuilt, rhythmBuilt]) params.forEach((low, i) => {
-    if (!/range lower$/i.test(low.label)) return;
-    const high = params[i + 1];
-    low.after = (d) => { if (d[low.offset] > d[high.offset]) d[high.offset] = d[low.offset]; };
-    high.after = (d) => { if (d[high.offset] < d[low.offset]) d[low.offset] = d[high.offset]; };
-  });
+  for (const built of [patchBuilt, rhythmBuilt]) rangeEnds(built, MODEL);
 
   const TONE1 = patchBuilt.params.find((p) => p.section === 'tmt' && /^Tone 1 switch$/i.test(p.label));
   const defaults = (built) => {
@@ -293,9 +328,12 @@ export function fantom(cfg) {
     USER[x.kind] = x.user;
     if (x.pick) soundPicker(x.built, x.built.parts[0], ...x.pick);
   }
-  const BUILT = { system: sysBuilt, patch: patchBuilt, performance: perfBuilt, rhythm: rhythmBuilt, arp: arpBuilt, pattern: patternBuilt, chord: chordBuilt, group: groupBuilt, ...Object.fromEntries(EXTRA.map((x) => [x.kind, x.built])) };
-  const LABEL = { system: 'System', patch: 'Patch', performance: 'Performance', rhythm: KIT, arp: 'Arpeggio', pattern: 'Rhythm pattern', chord: 'Chord', group: 'Rhythm group', ...Object.fromEntries(EXTRA.map((x) => [x.kind, x.label])) };
-  const NAME_AT = { patch: [0, 12], performance: [0, 12], rhythm: [0, 12], ...Object.fromEntries(EXTRA.map((x) => [x.kind, [0, 12]])), ...Object.fromEntries(Object.entries(STYLE).map(([k, s]) => [k, [s.name, 16]])) };
+  // which sample each of the 128 keys of a multisample plays
+  const MS = cfg.multisamples, multiBuilt = MS && build([{ fw: 'multi', key: 'n', address: MS.user[0], section: 'common' }, ...range(128, (k) => ({ fw: 'multiKey', key: `k${k}`, address: MS.user[0] + A('00 00 10 00') + k * 128, section: `k${k}` }))]);
+  if (MS) USER.multi = MS.user;
+  const BUILT = { system: sysBuilt, patch: patchBuilt, performance: perfBuilt, rhythm: rhythmBuilt, arp: arpBuilt, pattern: patternBuilt, chord: chordBuilt, group: groupBuilt, ...Object.fromEntries(EXTRA.map((x) => [x.kind, x.built])), ...(MS ? { multi: multiBuilt } : {}) };
+  const LABEL = { system: 'System', patch: 'Patch', performance: 'Performance', rhythm: KIT, arp: 'Arpeggio', pattern: 'Rhythm pattern', chord: 'Chord', group: 'Rhythm group', multi: 'Multisample', ...Object.fromEntries(EXTRA.map((x) => [x.kind, x.label])) };
+  const NAME_AT = { patch: [0, 12], performance: [0, 12], rhythm: [0, 12], multi: [0, 12], ...Object.fromEntries(EXTRA.map((x) => [x.kind, [0, 12]])), ...Object.fromEntries(Object.entries(STYLE).map(([k, s]) => [k, [s.name, 16]])) };
   const nameOf = (kind) => (d) => readText(d, ...NAME_AT[kind]);
 
   // ------------------------------------------------------------------ reading and writing
@@ -405,16 +443,21 @@ export function fantom(cfg) {
     put(other);
     const open = (await read(api, at, 1))[0] === other;
     put(was);
-    api.send(open ? [save(api.ctx), pcMode(api.ctx, 0)] : [pcMode(api.ctx, 0)]);
-    if (open) api.toast?.(`The ${N} saves its memories. Keep it on for some seconds.`, 'info'); else tell(api);
-    return open;
+    if (!open) { api.send([pcMode(api.ctx, 0)]); return tell(api); }
+    try { return await saved(api, 'memories'); } finally { api.send([pcMode(api.ctx, 0)]); }
   }
-  /** The save of a unit whose memories are always open: it does not answer. */
-  const saveAlone = (api) => { api.send([save(api.ctx)]); api.toast?.(`The ${N} saves its settings. Keep it on for some seconds.`, 'info'); };
+  /** Save and wait. The save has no answer of its own, but the unit answers a request sent after it only when its memory is written. */
+  async function saved(api, what) {
+    api.send([save(api.ctx)]); api.toast?.(`The ${N} saves its ${what}. Keep it on until they are saved.`, 'info');
+    try { await read(api, SYSTEM, 4, { timeout: 15000 }); } catch { api.toast?.(`The ${N} did not answer after the save. Check the connection, then save again.`, 'warn'); return false; }
+    api.toast?.(`The ${N} saved its ${what}.`, 'good'); return true;
+  }
+  /** The save of a unit whose memories are always open. */
+  const saveAlone = (api) => saved(api, 'settings');
   const parsed = (m) => parseDt1(Uint8Array.from(m), MODEL);
   const isCommand = (m) => parsed(m)?.addr[0] === COMMAND;
   const isUser = (m) => { const p = parsed(m); return !!p?.ok && p.addr[0] >= 0x20 && p.addr[0] < 0x70; };
-  const tidySend = (msgs, ctx) => { const out = msgs.filter((m) => !isCommand(m)); return out.some(isUser) ? keep(ctx, out) : out; };
+  const tidySend = (msgs, ctx) => { const out = msgs.filter((m) => !isCommand(m) && !isDamaged(m, MODEL)); return out.some(isUser) ? keep(ctx, out) : out; };
   const fromSyx = (built, kind) => (msgs) => {
     const d = defaults(built);
     let base = null;
@@ -483,11 +526,16 @@ export function fantom(cfg) {
     if (names.length) api.g.host.device.update({ fantomNames: { ...(api.ctx.settings?.fantomNames || {}), [`${kind} ${b.msb}/${b.lsb}`]: names } });
   }
   const SAVES = cfg.autoSave ? `, and the ${N} saves it by itself${cfg.autoSave === 'alone' ? '' : '. Open its Librarian page first'}` : `, then the ${N} saves its user memories`;
+  // the unit rewrites its flash right after the store and says nothing of it: the question does
+  const keepOn = (label) => (cfg.autoSave === 'alone' ? { storeQuestion: (bank, i) => `Store the editor contents into ${label(bank, i)}? This replaces what is there. Keep the ${N} switched on: it saves right after the store.` } : {});
+  const slotLabelOf = (kind) => (bank, i) => `${BANKS[kind][bank].label.replace(/^(USER|CARD) .*/, '$1')} ${num3((BANKS[kind][bank].plus ?? 0) + BANKS[kind][bank].from + i + 1)}`;
+  const userLabel = (_bank, i) => `USER ${num3(i + 1)}`;
   const slotsOf = (kind, label) => ({
+    ...keepOn(slotLabelOf(kind)),
     label,
     banks: () => BANKS[kind].map((b, i) => [i, b.label]),
     count: (bank) => BANKS[kind][bank].count,
-    slotLabel: (bank, i) => `${BANKS[kind][bank].label.replace(/^(USER|CARD) .*/, '$1')} ${num3((BANKS[kind][bank].plus ?? 0) + BANKS[kind][bank].from + i + 1)}`,
+    slotLabel: slotLabelOf(kind),
     name: nameOf(kind),
     names: (bank, ctx) => { const b = BANKS[kind][bank]; const s = b.known ?? scanned(ctx, kind, b); return b.user || !s ? null : range(b.count, (i) => s[i] ?? ''); },
     recall: (bank, i, ctx) => selectMsgs(ctx, kind, BANKS[kind][bank], i),
@@ -520,8 +568,9 @@ export function fantom(cfg) {
     const perf = target.style === 'perform' && s.perf !== undefined;
     const bytes = [preset, ...(s.wide ? [i >> 4, i & 15] : [i])];
     const obj = perf ? 'performance' : 'system';
-    if (ctx?.loaded?.has(obj)) ctx.data[obj].set(bytes, perf ? perfBuilt.parts.find((p) => p.fw === 'perfCtl').offset + s.perf : s.setup);
-    return [dt1(MODEL, ctx.deviceId, intToAddr(perf ? CTL + s.perf : SETUP + s.setup), bytes)];
+    const known = ctx?.loaded?.has(obj);
+    if (known) ctx.data[obj].set(bytes, perf ? perfBuilt.parts.find((p) => p.fw === 'perfCtl').offset + s.perf : s.setup);
+    return [dt1(MODEL, ctx.deviceId, intToAddr(perf ? CTL + s.perf : SETUP + s.setup), bytes), ...(known && kind === 'group' ? afterGroup[obj]?.(ctx, ctx.data[obj]) ?? [] : [])];
   }
   /** Select a preset and wait for it; its name, null: the unit did not load it. It loads when its number changes, so another one goes first. */
   async function loadPreset(api, kind, i) {
@@ -565,18 +614,26 @@ export function fantom(cfg) {
   }
   /** User memories the unit cannot be told to select: Play writes the sound to where the one in use lies. */
   const memorySlots = (kind, label) => ({
-    label, banks: () => [[0, 'USER']], count: () => USER[kind][2], slotLabel: (_bank, i) => `USER ${num3(i + 1)}`, name: nameOf(kind),
+    label, banks: () => [[0, 'USER']], count: () => USER[kind][2], slotLabel: userLabel, name: nameOf(kind), ...keepOn(userLabel),
     play: async (api, _bank, i) => api.send(writeParts(BUILT[kind], await fetchParts(api, BUILT[kind], userAddress(kind, i)), api.ctx.deviceId)),
     fetch: (api, _bank, i) => fetchParts(api, BUILT[kind], userAddress(kind, i)), fetchName: (api, _bank, i) => readName(api, kind, userAddress(kind, i)),
     store: (_bank, i, ctx, data) => keep(ctx, writeParts(BUILT[kind], data, ctx.deviceId, userAddress(kind, i))), stored: (api, _bank, i, data) => stored(api, kind, i, data),
     writable: () => true, autoNames: [0], namesOnOpen: () => true,
     note: () => `Play copies it to where the ${N} keeps the one in use. Store writes the editor's version into this memory${SAVES}.`,
   });
+  const MULTISAMPLES = () => {
+    const { init, params, size, toSyx, fromSyx } = syx('multi'), { play, ...slots } = memorySlots('multi', 'Multisamples');
+    return multisamplePage({
+      built: multiBuilt, id: USER_ID, most: MS.samples, played: false, init, params, size, toSyx, fromSyx, name: nameOf('multi'), setName: setXvName, nameField: nameFieldOf(multiBuilt),
+      note: MS.note, actions: [sampleNamesAction({ N, MODEL })],
+      slots: { ...slots, storeQuestion: (bank, i) => `Store the editor contents into ${userLabel(bank, i)}? This replaces what is there. ${MS.keep}`, note: () => `Store writes the editor's version into this memory. ${MS.keep}` },
+    }).page;
+  };
   const styleSlots = (kind, label) => {
     const n = styleCount(kind);
     if (!USER[kind]) return presetSlots(kind, label, n);
     return {
-      label, banks: () => [[0, 'USER'], [1, 'PRESET']], count: () => n, slotLabel: (bank, i) => `${bank ? 'PRESET' : 'USER'} ${num3(i + 1)}`,
+      ...keepOn(userLabel), label, banks: () => [[0, 'USER'], [1, 'PRESET']], count: () => n, slotLabel: (bank, i) => `${bank ? 'PRESET' : 'USER'} ${num3(i + 1)}`,
       name: nameOf(kind), names: (bank, ctx) => { const l = bank ? range(n, (i) => presetName(kind, i, ctx)) : []; return l.some(Boolean) ? l.map((x) => x ?? '') : null; },
       recall: (bank, i, ctx) => styleMsgs(ctx, kind, bank, i),
       fetch: async (api, bank, i) => {
@@ -609,7 +666,7 @@ export function fantom(cfg) {
     };
     const D = Object.fromEntries(Object.entries(BUILT).map(([k, b]) => [k, defaults(b)]));
     const copy = (kind, from, to) => { const built = BUILT[kind]; for (const p of built.parts) for (let i = 0; i < p.size; i++) { const o = p.address - built.parts[0].address + i; mem.set(to + o, mem.get(from + o)); } };
-    for (const kind of Object.keys(USER)) range(USER[kind][2], (i) => put(kind, userAddress(kind, i), D[kind], `${{ performance: 'Perform', rhythm: 'Drums', pattern: 'Pattern', group: 'Group' }[kind] ?? LABEL[kind].split(' ')[0]} ${num3(i + 1)}`));
+    for (const kind of Object.keys(USER)) range(USER[kind][2], (i) => put(kind, userAddress(kind, i), D[kind], `${{ performance: 'Perform', rhythm: 'Drums', pattern: 'Pattern', group: 'Group', multi: 'Multi' }[kind] ?? LABEL[kind].split(' ')[0]} ${num3(i + 1)}`));
     let [saves, pc] = [0, 0];
     const sim = { refuse: false, samples: SAMPLE && simulatedAudio({ MODEL, init: SAMPLE.init }) }; // refuse: a unit whose user memories stay closed
     const at3 = (a) => [mem.get(a), mem.get(a + 1), mem.get(a + 2)];
@@ -656,6 +713,7 @@ export function fantom(cfg) {
           return [];
         }
         if (d[op] === 0x11) {
+          if (MS && d[op + 1] === COMMAND) return simulatedNames(Array.from(d.slice(op + 1, op + 5)), Array.from(d.slice(op + 5, op + 9)), reply);
           if (SAMPLE && d[op + 1] === COMMAND) return sim.samples.rq1(Array.from(d.slice(op + 1, op + 5)), Array.from(d.slice(op + 5, op + 9)), reply) ?? [];
           const a = addrToInt(Array.from(d.slice(op + 1, op + 5)));
           const size = addrToInt(Array.from(d.slice(op + 5, op + 9)));
@@ -696,8 +754,8 @@ export function fantom(cfg) {
   // ------------------------------------------------------------------ the shared library
   const names = WAVES.flat();
   const TR = xvTranslator({ patch: patchBuilt, performance: perfBuilt, rhythm: rhythmBuilt }, {
-    id, name: N, parts: PART, partCount: PARTS, family: 'roland-fantom', sameBlocks: true, ownBoards: !!cfg.waveIds, rhythmBanks: [86, 92, 120],
-    waves: { id: 1, names, synth: SYNTH, at: (i) => (i < WAVES[0].length ? [0, 1, i + 1] : [0, 2, i - WAVES[0].length + 1]), nameOf: (type, g, n) => (type === 0 ? WAVES[g - 1]?.[n - 1] ?? null : null) },
+    id, name: N, parts: PART, partCount: PARTS, family: 'roland-fantom', sameBlocks: true, ownBoards: !!cfg.waveIds?.srx, rhythmBanks: [86, 92, 120],
+    waves: { id: 1, names, synth: SYNTH, at: (i) => (i < WAVES[0].length ? [0, 1, i + 1] : [0, 2, i - WAVES[0].length + 1]), nameOf: (type, g, n) => (type === 0 && g ? (WAVES[g - 1] ?? WAVES[0])[n - 1] ?? null : null) },
     mfx: { flanger: 24, phaser: 11, tremolo: 17, rotary: 21, eq: 1, delay: 43, reverb: 64, overdrive: 35, distortion: 36 },
     chorus: { rate: 5, rateMax: 200, depth: 7 }, delay: { time: [2, 5, 8], off: [1, 4, 7], feedback: 10 },
   });
@@ -719,14 +777,14 @@ export function fantom(cfg) {
     return {
       init: () => defaults(built), params: built.params, size: built.size,
       receive: (raw, data) => { const d = Uint8Array.from(data); return lay(built, d, raw) ? d : null; },
-      sendAll: { label: `Send to ${N}`, memory, build: (d, ctx) => writeParts(built, d, ctx.deviceId) },
+      sendAll: { label: `Send to ${N}`, memory, build: (d, ctx) => [...writeParts(built, d, ctx.deviceId), ...(afterGroup[kind]?.(ctx, d) ?? [])] }, // the group in the block chose other sounds
       toSyx: (d, ctx) => writeParts(built, d, ctx.deviceId, built.parts[0].address).flat(),
       fromSyx: fromSyx(built, kind), fetch: (api) => fetchParts(api, built),
     };
   };
   const ask = (address, size) => (ctx) => rq1(MODEL, ctx.deviceId, intToAddr(address), size);
-  const PLURAL = Object.fromEntries(Object.entries({ patch: 'User patches', performance: 'User performances', rhythm: `User ${kitWord}s`, arp: 'User arpeggios', pattern: 'User rhythm patterns', chord: 'User chords', group: 'User rhythm groups', ...Object.fromEntries(EXTRA.map((x) => [x.kind, x.plural])) }).filter(([k]) => USER[k]));
-  const dumpOf = (kind) => range(USER[kind][2], (i) => ({ label: `User ${LABEL[kind].toLowerCase()} ${num3(i + 1)}`, entry: PLURAL[kind], group: PLURAL[kind], bytes: ask(userAddress(kind, i), USER[kind][1]) }));
+  const PLURAL = Object.fromEntries(Object.entries({ patch: 'User patches', performance: 'User performances', rhythm: `User ${kitWord}s`, arp: 'User arpeggios', pattern: 'User rhythm patterns', chord: 'User chords', group: 'User rhythm groups', multi: 'User multisamples', ...Object.fromEntries(EXTRA.map((x) => [x.kind, x.plural])) }).filter(([k]) => USER[k]));
+  const dumpOf = (kind) => range(USER[kind][2], (i) => ({ label: `User ${LABEL[kind].toLowerCase()} ${num3(i + 1)}`, entry: PLURAL[kind], group: PLURAL[kind], ...(kind === 'multi' ? { optional: PLURAL[kind] } : {}), bytes: ask(userAddress(kind, i), USER[kind][1]) }));
   const kinds = Object.keys(PLURAL);
   const styleName = (kind) => {
     const keys = BUILT[kind].params.filter((p) => p.group === 'Name').map((p) => p.key);
@@ -757,7 +815,7 @@ export function fantom(cfg) {
     ...cfg.def,
     speedTest: { target: { object: 'patch', label: 'Patch' } },
     describe, simulate, libraryItems, tidySend, afterSend,
-    skipOnSend: (m) => (isCommand(m) ? 'command' : null),
+    skipOnSend: (m) => (isCommand(m) ? 'command' : isDamaged(m, MODEL) ? DAMAGED : null),
     identity: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x41 && cfg.answers(Array.from(raw.slice(6, 14))),
     recognise: (raw) => !!parseDt1(raw, MODEL)?.ok,
     isOwn: isOurs,
@@ -814,7 +872,7 @@ export function fantom(cfg) {
         note: 'Up to 16 notes and 32 steps. The notes give the order; the keys you hold give the pitches.', slots: styleSlots('arp', 'Arpeggios'),
       },
       {
-        key: 'pattern', page: 'Rhythm pattern', icon: '▥', label: 'Rhythm pattern', mainlib: false, ...syx('pattern'), ...styleName('pattern'), name: nameOf('pattern'),
+        key: 'pattern', page: 'Rhythm pattern', icon: '◍', label: 'Rhythm pattern', mainlib: false, ...syx('pattern'), ...styleName('pattern'), name: nameOf('pattern'),
         sections: [{ key: 'notes', label: 'Notes' }], cols: 3, groupInfo: stepCards,
         note: 'Up to 16 keys of the ' + kitWord + ' and 32 steps.', slots: styleSlots('pattern', 'Rhythm patterns'),
       },
@@ -832,6 +890,7 @@ export function fantom(cfg) {
         key: x.kind, page: x.label, icon: x.icon, label: x.label, mainlib: false, ...syx(x.kind), sections: [{ key: 'common', label: x.label }], cols: 3, name: nameOf(x.kind),
         nameField: nameFieldOf(x.built), setName: setXvName, note: x.note, slots: memorySlots(x.kind, x.plural),
       })),
+      ...(MS ? [MULTISAMPLES()] : []),
       ...(SAMPLE ? [SAMPLE] : []),
       {
         key: 'system', page: 'System', icon: '⚙', label: 'System', mainlib: false, autoLoad: true, ...syx('system'), cols: 3,

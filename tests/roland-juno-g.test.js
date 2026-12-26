@@ -35,12 +35,11 @@ test('a patch goes to the Fantom-X and back block by block, its waves by name; s
     assert.deepEqual(wave(patch, got.data), [0, 1, 0]);
     assert.match(got.report.dropped.join(), /Samples/);
   }
-  const own = patch.init(); // the group its manual does not list
+  const own = patch.init(); // the engine plays its group 1 whatever the group ID of an INT wave says
   writeParam(own, par(patch, 'Wave group ID'), 2); writeParam(own, par(patch, 'Wave number L (mono)'), 9);
-  assert.equal(patch.toCommon(own).osc[0].wave, `rom:${T.WAVES[1][8]}`);
+  assert.equal(patch.toCommon(own).osc[0].wave, `rom:${T.WAVES[0][8]}`);
   const far = onX.fromCommon(patch.toCommon(own), onX.init());
-  assert.deepEqual(wave(onX, far.data), [0, 1, 0]);
-  assert.match(far.report.dropped.join(), /Wave StaMk1pp_xlp \(not in the Fantom-X\)/);
+  assert.deepEqual(wave(onX, far.data), [0, 1, X.WAVES[0].indexOf(T.WAVES[0][8]) + 1]);
 });
 
 test('a performance for the other unit says that its sounds have to be chosen again', () => {

@@ -7,12 +7,14 @@
 //   03 kind program bank: asks for a dump, answered by 43 kind program bank size(5) data sum(2)   7F 43: nothing there
 //   02 kind program bank size(5) data sum(2): a dump to the unit, answered by 42, or 7F 01 when it cannot take it
 //   05 kind program bank sub layer(2) offset(5) size 0 0 0 0 value(5): 1 to 4 bytes of what is there, answered by 45
+//   09: asks for what the display shows and which buttons are lit, answered by 49 (ensoniq-mr-display.js)
 //   kinds: 0 system, 1 sound, 2 performance, 3 drum kit. sub (of a sound): 1 its settings, 2 one layer
 // Model 00 is answered by all of them (the keyboards also take 01). 07 erases memory and is never sent.
 import { charRange } from '../generic/namefield.js';
 import { writeParam } from '../../core/model/memmap.js';
 import { mrTranslator } from './ensoniq-mr-translate.js';
 import * as P from './ensoniq-mr-params.js';
+import { displayPage, parseDisplay, demoDisplay } from './ensoniq-mr-display.js';
 
 export const MODELS = {
   rack: { id: 'ensoniq-mrrack', name: 'MR-Rack', keys: false, member: 0, version: [1, 53] },
@@ -202,6 +204,7 @@ function simulate(M) {
       if (d[0] === 0xf0 && d[1] === 0x7e && d[3] === 6 && d[4] === 1) return [[0xf0, 0x7e, 0, 6, 2, 0x0f, 9, 0, M.member, 0, 0, 0, 0, 0, 0xf7]];
       if ((d[0] & 0xf0) === 0xb0 || (d[0] & 0xf0) === 0xc0) { if (d[1] === 0x20 || (d[0] & 0xf0) === 0xc0) st.channels.set(d[0], d[(d[0] & 0xf0) === 0xc0 ? 1 : 2]); return []; }
       if (!isMr(d)) return null;
+      if (d[5] === 9) return [d.length === 7 ? frame(0, 0x49, ...demoDisplay(M.keys, nameOf(st.edit))) : nack(1)];
       const [kind, prog, bank] = d.subarray(6, 9);
       if (d[5] === 3) { const x = held(kind, prog, bank); if (!x) return [nack(0x43)]; const m = dump(0, kind, prog, bank, x); m[5] = 0x43; return [m]; }
       if (d[5] === 2) {
@@ -418,6 +421,7 @@ export function mrDevice(model) {
       return `${who} ${{ 2: `${k}, damaged`, 3: `request: ${k}${raw[6] ? ` ${raw[8]}:${three(raw[7])}` : ''}`, 5: `change: ${k}`, 6: 'request: waves of a board', 9: 'request: display', 0x42: 'answer: taken', 0x43: `${k}, damaged`, 0x45: 'answer: changed', 0x46: 'waves of a board', 0x49: 'display', 0x7f: raw[6] === 0x43 ? 'answer: nothing there' : 'answer: not taken' }[raw[5]] ?? `message ${raw[5]}`}`;
     },
     objects: [sound, kit, performance, sys],
+    pages: [{ key: 'display', label: 'Unit display', icon: '▭', view: displayPage({ unit: N, keys, request: (ctx) => frame(devOf(ctx), 9) }) }],
     libraryItems: (msgs) => msgs.flatMap((m, k) => {
       const x = parse(m);
       if (!x) return [];
@@ -442,6 +446,6 @@ export function mrDevice(model) {
       `Bank Select (controller 0 = 0, controller 32 = bank) and a program change select a sound: bank 1 is ${ram}, 4${keys ? ', 5 and 6' : ' and 5'} ROM, 8 and 9 General MIDI, 11 on single drums.`,
       ...(keys ? [`In Sound mode the ${N} listens on its base MIDI channel, with a track selected on each track's own.`] : ['A program change on the Stak MIDI Channel selects a performance when Perf ProgChgRecv is On.']),
     ],
-    _model: M, _test: { st, parse, encodeSound, decodeSound, writeParam, soundAt, spans, PIANO },
+    _model: M, _test: { st, parse, parseDisplay, encodeSound, decodeSound, writeParam, soundAt, spans, PIANO },
   };
 }

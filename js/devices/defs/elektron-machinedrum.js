@@ -142,10 +142,10 @@ const BANKS = [...'ABCDEFGH'].map((c, i) => [i, `Bank ${c}`]);
 const songNames = new Map();
 const lockNote = 'A step is a sixteenth note. Trigs at full velocity are accents. Parameter locks, slides, the kit and the speed: Steps page. A MIDI file holds the trigs only.';
 /** Read the pattern's kit, so its rows and locks have names; no kit is no error. */
-export async function patternKit(api, p) { try { shownKit = await kitFor(api, p.image[F.PATTERN.kit] & 63); } catch { shownKit = null; } return shownKit; }
+export async function patternKit(api, p) { try { shownKit = await kitFor(api, p.image[F.PATTERN.kit] & 63); } catch (err) { if (err?.cancelled) throw err; shownKit = null; } return shownKit; }
 export const groove = {
   pages: ['pattern', 'song'], ppq: G.PPQ, parts: [{ key: 'D', label: 'Tracks', kind: 'drum', channel: 0, kit: '0', vel: G.PLAIN }],
-  kits: async (key, api) => { let d = kitAt(api.g, Number(key)); if (!d && api.g.connected) { try { d = await kitFor(api, Number(key)); } catch { d = null; } } shownKit = d; return G.kitRows(key ?? 0, d); },
+  kits: async (key, api) => { let d = kitAt(api.g, Number(key)); if (!d && api.g.connected) { try { d = await kitFor(api, Number(key)); } catch (err) { if (err?.cancelled) throw err; d = null; } } shownKit = d; return G.kitRows(key ?? 0, d); },
   patterns: {
     label: 'Pattern', banks: BANKS, count: 16, slotLabel: (b, i) => P.patternText(16 * b + i),
     empty: (b, i) => G.toModel(G.emptyPattern(), 16 * b + i),

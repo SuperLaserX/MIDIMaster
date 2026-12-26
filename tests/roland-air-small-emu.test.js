@@ -55,6 +55,23 @@ test('TR-08: controllers and notes', opt('bq3'), async () => {
   assert.deepEqual(listed[0], Object.values(sent).slice(0, 11)); assert.deepEqual(listed[1].slice(0, 5), Object.values(sent).slice(11));
 });
 
+test('TR-08 and TR-09: the mode for a computer, message by message against the demo unit', opt('bq3'), async () => {
+  const F = (n) => [0xf0, 0, 0x20, 0x7f, n, 0xf7], bend = (v) => [0xea, v & 127, v >> 7];
+  const list = [F(0), bend(1000), [0x9a, 83, 127], F(1), F(3), bend(1000), F(0), bend(1000), [0x9a, 83, 0], [0x9a, 83, 126], bend(1000), [0x9a, 83, 127], bend(400), bend(937), bend(3000), [0x9a, 85, 127], bend(1000), F(0), F(2), F(0), bend(1000), F(2),
+    [0xf0, 0, 0x20, 0x7f, 0xf7], [0xf0, 0, 0x20, 0x7f, 1, 0, 0xf7], [0xf0, 0, 0x21, 0x7f, 1, 0xf7], F(1), F(0), [0x9a, 83, 127], F(2), F(1), F(0), F(2)];
+  for (const [k, name, def] of [['bq3', 'tr08', tr08], ['bq2', 'tr09', tr09]]) for (const playing of [0, 1]) {
+    if (!existsSync(FW[k])) continue;
+    const { steps } = await os(k).ask({ computer: [name, playing, list] }), sim = def.simulate({ channel: 9 }); sim.handle([playing ? 0xfa : 0xfc]);
+    for (const [i, m] of list.entries()) {
+      const s = steps[i], label = `${name} ${i} ${m}`;
+      assert.deepEqual((sim.handle(m) ?? []).map((x) => (x.length > 2 ? x : [x[0]])), s.sent.map(([, ...b]) => b), label); assert.ok(s.sent.every(([port]) => port === 3), 'one port');
+      assert.deepEqual([sim.state.computer, sim.state.sync], s.state, label);
+      const tempo = s.set.find(([n]) => n === 2); if (tempo) assert.equal(sim.state.tempo, tempo[1], label); else assert.ok(m[0] !== 0xea || !s.taken, label);
+    }
+    assert.equal(sim.state.tempo, 30000);
+  }
+});
+
 async function files(k, kindName, def, key) {
   const kind = def._test.KINDS[key], o = page(def, key), { ask } = os(k);
   for (const seed of ['low', 'high', 37, 101]) {

@@ -57,7 +57,7 @@ export function missingPortNote(expect, { inputs = [], outputs = [] } = {}, labe
  * Shows input/output selects for the shared MIDI transport. expect: the device's own port names ({input, output}
  * regexes, def.ports): when none is listed, a note says why a port can be missing.
  */
-export function portPicker({ transport, input = '', output = '', onChange, onEnable, label = 'the device', expect = null }) {
+export function portPicker({ transport, input = '', output = '', onChange, onEnable, label = 'the device', expect = null, outputOnly = false }) {
   const inSel = h('select', { onchange: () => apply() });
   const outSel = h('select', { onchange: () => apply() });
   const wrap = h('div.col');
@@ -76,13 +76,13 @@ export function portPicker({ transport, input = '', output = '', onChange, onEna
 
   function apply() {
     const { inputs, outputs } = transport.ports();
-    const i = inputs.find((p) => p.name === inSel.value);
+    const i = outputOnly ? null : inputs.find((p) => p.name === inSel.value);
     const o = outputs.find((p) => p.name === outSel.value);
     // what the person selected is what the lists show from now on ("(none)" too), not the names the page opened with
     input = inSel.value;
     output = outSel.value;
     transport.open(i?.id, o?.id);
-    onChange?.({ input: inSel.value, output: outSel.value });
+    onChange?.(outputOnly ? { output: outSel.value } : { input: inSel.value, output: outSel.value }); // (outputOnly: the input chosen before stays remembered)
   }
 
   async function enable() {
@@ -107,7 +107,7 @@ export function portPicker({ transport, input = '', output = '', onChange, onEna
     fill();
     wrap.append(
       h('div.row',
-        h('label.field', `Input (from ${label})`, inSel),
+        outputOnly ? null : h('label.field', `Input (from ${label})`, inSel),
         h('label.field', `Output (to ${label})`, outSel),
         rescanButton({ transport, small: false })),
       status, missing);

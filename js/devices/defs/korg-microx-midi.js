@@ -22,7 +22,7 @@
 // 42 is short (mode, note receive and clock, memory protect bits), and mode 4 is the Sequencer (5 Sampling, 7 Disk).
 
 import { SIZE } from './korg-microx-params.js';
-import { MICROX, ALL_MODELS } from './korg-microx-model.js';
+import { MICROX, ALL_MODELS, countsOf } from './korg-microx-model.js';
 
 export const MODEL = 0x7a;
 /** The TRITON Le's and the TR's family byte. */
@@ -161,6 +161,17 @@ export function dumpWhere(raw) {
   return null;
 }
 
+/** Why a dump must never go to the unit, or null: it names a bank or number the model does not have (the OSs of this design put such a dump
+ *  at that place all the same, over other data: docs/devices/korg-karma.md). */
+export const neverFor = (model) => (raw) => {
+  const w = isMxOf(model)(raw) ? dumpWhere(raw) : null;
+  if (!w || w.t === 0) return null;
+  const object = DUMP_OBJECT[raw[4]];
+  const count = countsOf(model)[object];
+  const out = object === 'program' || object === 'combination' ? w.bank >= count / 128 : w.n >= count;
+  return out ? `a dump for a memory the ${model.name} does not have: it overwrites other data` : null;
+};
+
 export const NAMES = {
   0x12: 'mode request', 0x10: 'current program request', 0x19: 'current combination request', 0x16: 'current multi request',
   0x0e: 'global request', 0x0f: 'all data request', 0x1c: 'program dump request', 0x1d: 'combination dump request',
@@ -293,7 +304,7 @@ export const serial = (f) => (...args) => { const run = busy.then(() => f(...arg
 
 /** The unit's mode (12 -> 42), for use inside a serial read (calling readMode there would wait for itself). */
 export async function modeNow(api) {
-  try { noteModeData(await ask(api, msg.modeRequest(api.ctx), 0x42)); } catch { /* no reply: keep what is known */ }
+  try { noteModeData(await ask(api, msg.modeRequest(api.ctx), 0x42)); } catch (err) { if (err?.cancelled) throw err; /* no reply: keep what is known */ }
   return unit.mode;
 }
 export const readMode = serial(modeNow);

@@ -25,10 +25,13 @@ export async function realUnit(which, sim) {
   const answers = (m) => m[0] === 0xf0 && (m[1] === 0x7e || [0x40, 0x4c, 0x51, 0x10, 0x1c, 0x0e].includes(m[6]));
   return {
     ask, end: () => { p.stdin.end(); },
-    async handle(m) { const r = await ask({ send: hex(m), ...(answers(m) ? { wait: 40000 } : { settle: (m[0] & 0xf0) === 0xb0 && m.length > 3 ? 6000 : 200 }) }); return r.out.map(unhex); },
+    async handle(m) { const r = await ask({ send: hex(m), ...(answers(m) ? { wait: 40000 } : { settle: (m[0] & 0xf0) === 0xb0 && m.length > 3 ? 6000   : (m[0] & 0xf0) === 0xb0 ? 500 : 250 }) }); return r.out.map(unhex); },
     edit: async () => unhex((await ask({ edit: 1 })).edit), stored: async (i) => unhex((await ask({ stored: i })).stored), wav: (q) => ask({ ...q, wav: hex(q.wav) }), run: (n) => ask({ run: n }),
   };
 }
+
+/** What differs, short. */
+export const alike = (a, b, what = '') => { const l = [...a].flatMap((v, i) => (v === b[i] ? [] : [`${i.toString(16)}: ${v}, not ${b[i]}`])); assert.equal(a.length, b.length, what); assert.ok(!l.length, `${what} ${l.length} bytes: ${l.slice(0, 5).join('; ')}`); };
 
 /** unit: { handle } */
 export function bench(def, unit = def.simulate(), { channel = 0, ask = () => true } = {}) {
@@ -63,7 +66,7 @@ export async function scene(x) {
   const { api, g, st, D, def, T, kept } = x, { readPattern, sendChanges, pattern, global, groove } = T, ctx = () => g.ctx;
   const gl0 = await global.fetch(api); g.setObjectData('global', gl0);
   const cur = await pattern.fetch(api); assert.equal(cur.length, B.PATTERN); g.setObjectData('pattern', cur);
-  assert.equal(B.nameOf(await readPattern(api, 0)), 'Demo 1'); await readPattern(api, 249); assert.deepEqual(await pattern.fetch(api), cur, 'reading a memory leaves the pattern being edited');
+  assert.equal(B.nameOf(await readPattern(api, 0)), 'Demo 1'); await readPattern(api, 249); alike(await pattern.fetch(api), cur, 'reading a memory leaves the pattern being edited');
   // changes on the groove pages wait, then go out and come back; what they replace is kept first
   const edits = [[0, 5, wildPattern(D, 4)], [0, 124, wildPattern(D, 1)], [1, 0, wildPattern(D, 2)], [1, 124, wildPattern(D, 3)]];
   for (const [bank, i, d] of edits) st.edits.set(bank * 125 + i, d);
@@ -72,15 +75,15 @@ export async function scene(x) {
   assert.equal(T.pending(api).length, 5); const all = [...st.edits];
   assert.deepEqual(await sendChanges(api), [], x.said.join(' | ')); assert.equal(T.pending(api).length, 0); assert.match(x.asked.at(-1)[1], /Pattern 002, Pattern 006, Pattern 125, Pattern 126, Pattern 250/);
   assert.equal(kept.length, 1); assert.match(kept[0].name, /pattern 002 Demo 2/); assert.equal(kept[0].bytes.length, 18735, 'empty patterns are not kept');
-  for (const [i, d] of all) assert.deepEqual(await readPattern(api, i), d, B.patternLabel(i));
-  assert.deepEqual(await pattern.fetch(api), cur);
+  for (const [i, d] of all) alike(await readPattern(api, i), d, B.patternLabel(i));
+  alike(await pattern.fetch(api), cur);
   // the pattern being edited, and Store of the Pattern settings page
-  const whole = wildPattern(D, 2); for (const y of pattern.sendAll.build(whole, ctx())) await g.unit.handle(y); assert.deepEqual(await pattern.fetch(api), whole);
+  const whole = wildPattern(D, 2); for (const y of pattern.sendAll.build(whole, ctx())) await g.unit.handle(y); alike(await pattern.fetch(api), D.taken(whole), 'whole');
   for (const y of pattern.slots.store(0, 193, ctx(), whole)) { const w = def.awaitOnSend(y), r = await g.unit.handle(y); assert.ok(r.some((z) => w.answer(z) && w.ok(z))); }
-  assert.deepEqual(await readPattern(api, 193), whole);
+  alike(await readPattern(api, 193), whole);
   // selecting patterns
-  for (const i of [1, 193, 249]) { for (const y of pattern.slots.recall(0, i, ctx())) await g.unit.handle(y); assert.deepEqual(await pattern.fetch(api), await readPattern(api, i), String(i)); }
+  for (const i of [1, 193, 249]) { for (const y of pattern.slots.recall(0, i, ctx())) await g.unit.handle(y); alike(await pattern.fetch(api), D.taken(await readPattern(api, i)), String(i)); }
   const gl = Uint8Array.from(gl0); for (const p of D.GLOBAL_PARAMS) if (!p.readOnly && !['rx', 'tx'].includes(p.key)) { const l = p.options?.map((o) => o[0]); gl[p.offset] = l ? l.at(-1) : p.max; }
   for (const y of global.sendAll.build(gl, ctx())) assert.ok((await g.unit.handle(y)).some(D.is(0x23)));
-  assert.deepEqual(await global.fetch(api), gl);
+  alike(await global.fetch(api), gl);
 }

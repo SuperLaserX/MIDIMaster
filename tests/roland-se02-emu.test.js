@@ -16,6 +16,7 @@ import { rq1, dt1, intToAddr } from '../js/core/midi/roland.js';
 import def, { ccValue } from '../js/devices/defs/roland-se02.js';
 import { PATCH, STEP, CONTROLS, PARTS, STEPS } from '../js/devices/defs/roland-se02-data.js';
 import { readBackup, writeBackup, fileKind } from '../js/devices/defs/roland-se02-files.js';
+import { wrongHeaders } from './helpers/roland-header.js';
 
 const FW = 'z:/firmwares/Roland/SE-02/se02_sys_v111.zip';
 const EMU = fileURLToPath(new URL('../tools/roland/air/se02_run.py', import.meta.url));
@@ -81,6 +82,18 @@ test('SE-02: the unit says who it is on both inputs, and listens to device ID 10
     assert.deepEqual(Array.from(raw).slice(5, 10), [0x41, ...def.identity.family, ...def.identity.model]);
     assert.equal((await u.raw(q(0x10))).length, 1);
     for (const m of [q(0), q(0x11), q(0x7f), q(0x10, [0, 0, 0, 0x45]), q(0x10, MODEL, [7, 0, 0, 0]), q(0x10, MODEL, [0x21, 0x10, 0, 0]), q(0x10, MODEL, [5, 0, 0, 1])]) assert.equal((await u.raw(m)).length, 0);
+  }
+  u.port = 0;
+});
+
+test('SE-02: a whole message with a wrong header changes nothing and gets no answer', opt, async () => {
+  const d = await patch.fetch(u.api), p = patch.params.find((x) => x.max > 100 && !x.options), ask = rq1(MODEL, 0x10, [5, 0, 0, 0], 2), was = readParam(d, p), v = was === 5 ? 6 : 5;
+  const send = (x) => { const e = d.slice(); writeParam(e, p, x); const m = p.send(x, u.ctx, e); return typeof m[0] === 'number' ? [m] : m; }, [write] = send(v), value = async () => readParam(await patch.fetch(u.api), p);
+  for (const port of [0, 2]) {
+    u.port = port;
+    for (const [what, m] of wrongHeaders(ask, MODEL)) assert.equal((await u.raw(m)).length, 0, `a request with ${what}`);
+    for (const [what, m] of wrongHeaders(write, MODEL)) { await u.raw(m); assert.equal(await value(), was, `a write with ${what}`); }
+    await u.raw(write); assert.equal(await value(), v, p.key); for (const m of send(was)) await u.raw(m); assert.equal(await value(), was);
   }
   u.port = 0;
 });

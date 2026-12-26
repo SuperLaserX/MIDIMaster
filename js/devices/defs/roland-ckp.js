@@ -1,5 +1,5 @@
-// The parts that the editors of the Roland VR-760 and VK-88 share: blocks of parameters from the tables of their operating systems
-// (roland-ckp-fw.js), the 64 registrations with addresses of their own, files, dumps and the simulator. docs/devices/roland-vr760.md
+// The parts that the editors of the Roland VR-760, VK-88, VK-8 and VK-8M share: blocks of parameters from the tables of their operating
+// systems (roland-ckp-fw.js), the stored registrations with addresses of their own, files, dumps and the simulator. docs/devices/roland-vr760.md
 import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1 } from '../../core/midi/roland.js';
 import { ROWS } from './roland-ckp-fw.js';
 
@@ -19,7 +19,7 @@ export const SPEAKER = [['spread', 'Spread'], ['level', 'Level'], ['rise time', 
 /** A bank or program byte pair for external instruments: 128 is off. */
 export const orOff = (from = 0) => ({ options: [[128, 'Off'], ...range(128, (i) => [i, String(i + from)])] });
 
-const TEMP = A('10 00 00 00'), user = (i) => A('20 00 00 00') + (i << 14), COUNT = 64, PER_BANK = 8;
+const TEMP = A('10 00 00 00');
 export const regLabel = (i) => `${(i >> 3) + 1}${(i & 7) + 1}`;
 /** The value of a parameter in the bytes, and its bytes for a value. */
 const digits = (v, n) => (n > 1 ? range(n, (i) => (v >> (4 * (n - 1 - i))) & 15) : [v]);
@@ -28,10 +28,15 @@ const valueAt = (d, at, n) => { let v = d[at]; if (n > 1) { v = 0; for (let i = 
 /**
  * unit: {N, id (of ROWS), model, blocks: {registration, system: [{row, key, at, section(card)}]}, looks: {row: {byte: [card, label, more]}},
  * custom: {row: {byte: (add, base, block) => ...}} for bytes with parameters of their own, first(kind, data): changes a new object,
- * check(data, parts): more rules for valid values, name: [offset, length] of the name of a registration, channel(ctx): the control channel, gap}.
+ * check(data, parts): more rules for valid values, name: [offset, length] of the name of a registration, channel(ctx): the control channel, gap,
+ * stored: {word: what the unit calls a registration, banks, perBank, label(i)}, family: the family number of the identity reply}.
  */
 export function ckp(unit) {
   const { N, model: MODEL, looks, custom = {} } = unit, rows = ROWS[unit.id];
+  // stored registrations: numbered from 0 in the editor; the unit counts eight to a bank, also when it has fewer buttons
+  const { word: WORD = 'Registration', banks: BANKS = 8, perBank: PER_BANK = 8, label = regLabel } = unit.stored ?? {}, COUNT = BANKS * PER_BANK;
+  const number = (i) => 8 * Math.floor(i / PER_BANK) + (i % PER_BANK), user = (i) => A('20 00 00 00') + (number(i) << 14);
+  const slotAt = (n) => (n % 8 < PER_BANK && n >> 3 < BANKS ? (n >> 3) * PER_BANK + (n % 8) : null);
 
   function build(blocks) {
     const params = [], parts = [];
@@ -86,7 +91,7 @@ export function ckp(unit) {
   const write = (kind, data, dev, at = null) => { const d = safe(kind, data); return BUILT[kind].parts.map((p) => dt1(MODEL, dev, intToAddr(place(kind, p, at)), Array.from(d.slice(p.offset, p.offset + p.size)))); };
   /** Where an address belongs: {kind, at, a: the address as the registration that plays has it}. */
   function whereIs(a) {
-    const at = a >= user(0) && a < user(COUNT) ? (a - user(0)) >> 14 : null, b = at === null ? a : a - user(at) + TEMP;
+    const at = a >= user(0) && a < user(0) + (64 << 14) ? slotAt((a - user(0)) >> 14) : null, b = at === null ? a : a - user(at) + TEMP;
     const kind = Object.keys(BUILT).find((k) => BUILT[k].parts.some((p) => b >= p.address && b < p.address + p.size));
     return kind ? { kind, at, a: b } : null;
   }
@@ -103,7 +108,7 @@ export function ckp(unit) {
     for (const m of msgs) { const p = parseDt1(m, MODEL), w = p?.ok ? whereIs(addrToInt(p.addr)) : null; if (w?.kind === kind) { first ??= w.at; if (w.at === first) lay(kind, d, m); } }
     return first === undefined ? null : safe(kind, d);
   };
-  const recall = (ctx, i) => { const ch = unit.channel(ctx); return [[0xb0 | ch, 0, 85], [0xb0 | ch, 32, 0], [0xc0 | ch, i]]; };
+  const recall = (ctx, i) => { const ch = unit.channel(ctx); return [[0xb0 | ch, 0, 85], [0xb0 | ch, 32, 0], [0xc0 | ch, number(i)]]; };
   const [nameAt, nameSize] = unit.name ?? [0, 0];
   let tones = null; // the sounds behind the tones (roland-ckp-tone.js)
   const nameOf = (d) => (nameSize ? String.fromCharCode(...d.slice(nameAt, nameAt + nameSize)).replace(/\s+$/, '') : '');
@@ -124,9 +129,9 @@ export function ckp(unit) {
       handle(d) {
         const s = d[0] & 0xf0;
         if (s === 0xb0) { if (d[1] === 0 && (d[0] & 15) === control()) bank = d[2]; return []; }
-        if (s === 0xc0) { if (bank === 85 && (d[0] & 15) === control() && d[1] < COUNT) { load(d[1]); refresh(); } return []; }
+        if (s === 0xc0) { if (bank === 85 && (d[0] & 15) === control() && slotAt(d[1]) !== null) { load(slotAt(d[1])); refresh(); } return []; }
         if (d[0] !== 0xf0) return null;
-        if (d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return [[0xf0, 0x7e, 0x10, 0x06, 0x02, 0x41, MODEL[1], 0x01, 0, 0, 0, 1, 0, 0, 0xf7]];
+        if (d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return [[0xf0, 0x7e, 0x10, 0x06, 0x02, 0x41, MODEL[1], 0x01, 0, unit.family ?? 0, 0, 1, 0, 0, 0xf7]];
         if (!isOurs(d)) return null;
         const p = parseDt1(d, MODEL);
         if (p) { if (p.ok) p.data.forEach((v, i) => { const a = addrToInt(p.addr) + i; if (mem.has(a)) mem.set(a, v); }); refresh(); return []; }
@@ -141,12 +146,12 @@ export function ckp(unit) {
   const isOurs = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x41 && MODEL.every((b, i) => raw[3 + i] === b);
   const isData = (raw) => !!parseDt1(raw, MODEL);
   const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(' ');
-  const LABEL = { registration: 'Registration', system: 'System' };
+  const LABEL = { registration: WORD, system: 'System' };
   function describe(raw) {
     const p = parseDt1(raw, MODEL);
     if (p) {
       const a = addrToInt(p.addr), w = whereIs(a);
-      return `${N} DT1 ${hex(p.addr)} (${p.data.length} bytes)${w ? `: ${LABEL[w.kind]}${w.at === null ? '' : ` ${regLabel(w.at)}`}` : tones?.place(a) ? `: ${tones.place(a).label}` : p.addr[0] === 0x7f ? ': end of a bulk dump' : ''}${p.ok ? '' : ' checksum error'}`;
+      return `${N} DT1 ${hex(p.addr)} (${p.data.length} bytes)${w ? `: ${LABEL[w.kind]}${w.at === null ? '' : ` ${label(w.at)}`}` : tones?.place(a) ? `: ${tones.place(a).label}` : p.addr[0] === 0x7f ? ': end of a bulk dump' : ''}${p.ok ? '' : ' checksum error'}`;
     }
     return isOurs(raw) && raw[5] === 0x11 ? `${N} RQ1 ${hex(raw.slice(6, 10))} size ${addrToInt(Array.from(raw.slice(10, 14)))}` : null;
   }
@@ -163,8 +168,8 @@ export function ckp(unit) {
         if (addrToInt(p.addr) === t.base) items.get(t.key).name = tones.nameOf(Uint8Array.from(p.data));
         continue;
       }
-      const key = !w ? 'other' : w.at === null ? w.kind : `registration ${regLabel(w.at)}`;
-      if (!items.has(key)) items.set(key, { key, label: !w ? 'Other messages' : w.at === null ? (w.kind === 'system' ? 'System' : 'Registration that plays') : `Registration ${regLabel(w.at)}`, object: w?.kind ?? null, name: '', msgs: [] });
+      const key = !w ? 'other' : w.at === null ? w.kind : `registration ${label(w.at)}`;
+      if (!items.has(key)) items.set(key, { key, label: !w ? 'Other messages' : w.at === null ? (w.kind === 'system' ? 'System' : `${WORD} that plays`) : `${WORD} ${label(w.at)}`, object: w?.kind ?? null, name: '', msgs: [] });
       const it = items.get(key);
       it.msgs.push(m);
       if (w?.kind === 'registration' && nameSize) it.name = nameOf(fromSyx('registration')(it.msgs));
@@ -180,25 +185,25 @@ export function ckp(unit) {
     toSyx: (d, ctx) => write(kind, d, ctx.deviceId).flat(), fromSyx: fromSyx(kind), fetch: (api) => fetch(api, kind),
   });
   const slots = {
-    label: 'Registrations', banks: () => range(COUNT / PER_BANK, (b) => [b, `Bank ${b + 1}`]), count: () => PER_BANK, slotLabel: (bank, i) => regLabel(8 * bank + i), name: nameOf,
-    recall: (bank, i, ctx) => recall(ctx, 8 * bank + i),
-    fetch: (api, bank, i) => fetch(api, 'registration', 8 * bank + i),
-    ...(nameSize ? { fetchName: async (api, bank, i) => { const b = await readBlock(api.g.client, MODEL, api.ctx.deviceId, intToAddr(user(8 * bank + i) + nameAt), nameSize); return String.fromCharCode(...b).trimEnd(); } } : { scannable: () => false }),
-    writable: () => true, store: (bank, i, ctx, d) => write('registration', d, ctx.deviceId, 8 * bank + i),
+    label: `${WORD}s`, banks: () => range(COUNT / PER_BANK, (b) => [b, `Bank ${b + 1}`]), count: () => PER_BANK, slotLabel: (bank, i) => label(PER_BANK * bank + i), name: nameOf,
+    recall: (bank, i, ctx) => recall(ctx, PER_BANK * bank + i),
+    fetch: (api, bank, i) => fetch(api, 'registration', PER_BANK * bank + i),
+    ...(nameSize ? { fetchName: async (api, bank, i) => { const b = await readBlock(api.g.client, MODEL, api.ctx.deviceId, intToAddr(user(PER_BANK * bank + i) + nameAt), nameSize); return String.fromCharCode(...b).trimEnd(); } } : { scannable: () => false }),
+    writable: () => true, store: (bank, i, ctx, d) => write('registration', d, ctx.deviceId, PER_BANK * bank + i),
   };
   const def = {
     sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
     minGap: 40,
     gapAfter: (raw) => ((raw[0] & 0xf0) === 0xc0 ? 300 : 0),
-    speedTest: { target: { object: 'registration', label: 'Registration' } },
+    speedTest: { target: { object: 'registration', label: WORD } },
     describe, simulate, libraryItems,
-    identity: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x41 && raw[6] === MODEL[1] && raw[7] === 0x01,
+    identity: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x41 && raw[6] === MODEL[1] && raw[7] === 0x01 && (unit.family === undefined || raw[9] === unit.family),
     recognise: (raw) => !!parseDt1(raw, MODEL)?.ok, isOwn: isOurs, isRequest: (raw) => isOurs(raw) && raw[5] === 0x11,
     fullDump: [
-      { request: 'Registration that plays', ...step('registration') }, { request: 'System', ...step('system') },
-      ...range(COUNT, (i) => ({ label: `Registration ${regLabel(i)}`, entry: `Registrations, bank ${(i >> 3) + 1}`, group: 'Registrations', bytes: ask('registration', i), ...step('registration') })),
+      { request: `${WORD} that plays`, ...step('registration') }, { request: 'System', ...step('system') },
+      ...range(COUNT, (i) => ({ label: `${WORD} ${label(i)}`, entry: `${WORD}s, bank ${Math.floor(i / PER_BANK) + 1}`, group: `${WORD}s`, bytes: ask('registration', i), ...step('registration') })),
     ],
-    requests: [{ label: 'Registration that plays', bytes: ask('registration') }, { label: 'System', bytes: ask('system') }],
+    requests: [{ label: `${WORD} that plays`, bytes: ask('registration') }, { label: 'System', bytes: ask('system') }],
   };
   return { BUILT, part, safe, defaults, fetch, write, whereIs, recall, nameOf, object, slots, def, MODEL, user, withTones: (t) => { tones = t; return t; } };
 }

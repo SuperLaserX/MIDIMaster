@@ -1,5 +1,6 @@
 // Envelope graphs: the shape an envelope's settings give, drawn as SVG, with a handle at the end of each
-// stage to drag (left / right: the stage's time or rate; up / down: its level). An ADSR, a DAHDSR, an AD or
+// stage to drag or to move with the arrow keys (left / right: the stage's time or rate; up / down: its level; Shift:
+// by 10), and the name of each stage at the top. An ADSR, a DAHDSR, an AD or
 // AR and rate / level or time / level envelopes with any number of stages each draw their own shape.
 //
 // A spec (groupInfo[group].envelope in an object definition, see generic/views/editor.js):
@@ -15,15 +16,18 @@
 //                the stored values of the levels the stage runs between (rate envelopes such as the DX's)
 //   level(v, key) -> 0..1 (bipolar: -1..1)   optional; default: the value's place in its range
 //   bipolar: true  levels around a centre line (pitch envelopes)
+//   unused(stage) -> true   optional, stage list: a stage that does nothing now: its handle is faint, and where it lies on
+//                another one a press takes the other
 //   label: 'Filter'  a caption over the graph
 //
 // The graph reads values through get(key) -> {v, min, max, text, label} and changes them with set(key, v).
 
-import { h, svg } from './dom.js';
+import { svg } from './dom.js';
+import { graphFrame, placeHandles, captionOf, stepValue } from './graphs.js';
 import { nearestValue } from '../model/memmap.js';
 
-const H = 92;
 const PAD = 8;
+const NAMES = 18; // the row of the stage names
 const compress = (s) => Math.log1p(Math.max(0, s) / 0.02); // seconds -> width: short and long stages both show
 
 /** The width a stage time takes (0..1 for stored values, compressed seconds when the spec reads times). */
@@ -145,104 +149,128 @@ export function findEnvelopes(group, params) {
   return out.length > 1 ? out.map((e) => ({ ...e, label: e.label || 'Envelope' })) : out.map((e) => ({ ...e, label: '' }));
 }
 
-/** Watch the element's size: the drawing keeps its proportions (round handles) at any card width. */
-function sized(el, st, redraw) {
-  if (typeof ResizeObserver === 'undefined') return;
-  const ro = new ResizeObserver(() => {
-    const r = st.root.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const w = Math.round((r.width * H) / r.height);
-    if (w !== st.W) { st.W = w; redraw(); }
-  });
-  ro.observe(st.root);
+const words = (s) => String(s ?? '').trim().split(/\s+/).filter(Boolean);
+
+/**
+ * The names of the stages, from the labels of their settings (the unit's words): what all of them start with is left
+ * out ("VCF EG Attack Time" -> "Attack"), and "Time" / "Rate" where another word stays. keys: the setting of each stage.
+ */
+export function stageNames(labels) {
+  const all = labels.map(words), named = all.filter((w) => w.length);
+  let n = 0;
+  if (named.length > 1) while (named.every((w) => w.length > n + 1 && w[n] === named[0][n])) n++;
+  return all.map((w) => { const rest = w.slice(n), short = rest.filter((x) => !/^(time|rate)$/i.test(x)); return (short.length ? short : rest).join(' '); });
 }
+
+/** A name that fits a width in pixels: whole, its first three letters, its first letter; '' when none fits. */
+const fit = (name, w) => [name, name.length > 4 ? name.slice(0, 3) : name, name.slice(0, 1)].find((s) => s.length * 6.4 + 4 <= w) ?? '';
 
 /**
  * An envelope graph. opts: {spec, get(key), set(key, v), prev, label}. Returns the element; pass it back as
- * prev to update it in place (a drag keeps going through the redraws its own changes cause).
+ * prev to update it in place (a drag and the keyboard focus go on through the redraws their own changes cause).
  */
 export function envelopeGraph(opts) {
   let el = opts.prev?.envGraph ? opts.prev : null;
   if (!el) {
-    const root = svg('svg', { class: 'env-svg env-graph', viewBox: `0 0 300 ${H}`, preserveAspectRatio: 'none' });
-    const caption = h('div.env-caption.small.muted');
-    el = h('div.env-wrap', root, caption);
-    const st = { root, caption, drag: null, opts: null, W: 300 };
-    el.envGraph = st;
-    root.addEventListener('pointerdown', (ev) => {
-      const i = Number(ev.target?.getAttribute?.('data-pt'));
-      const pt = st.shape?.points[i];
-      if (!pt || !st.opts.set) return;
-      ev.preventDefault();
-      root.setPointerCapture?.(ev.pointerId);
-      const r = root.getBoundingClientRect();
-      st.drag = { i, x: ev.clientX, y: ev.clientY, pt, total: st.shape.total, rect: r, time: pt.time ? st.opts.get(pt.time)?.v : null, level: pt.level ? st.opts.get(pt.level)?.v : null, slope: pt.slope ? st.opts.get(pt.slope)?.v : null };
+    const st = graphFrame({
+      cls: 'env-graph', width: 300, height: 118, redraw: () => draw(st),
+      press(i, ev) {
+        const pt = st.shape?.points[i], { get, set } = st.opts;
+        if (!pt || !set) return false;
+        const v = (k) => (k ? get(k)?.v ?? null : null);
+        st.drag = { i, x: ev.clientX, y: ev.clientY, pt, total: st.shape.total, rect: st.root.getBoundingClientRect(), time: v(pt.time), level: v(pt.level), slope: v(pt.slope) };
+        return true;
+      },
+      say: (i) => { const p = st.places.find((x) => x.i === i); return p ? p.said : null; },
+      step(i, [dx, dy], n) {
+        const pt = st.shape?.points[i], { get, set } = st.opts;
+        if (!pt || !set) return false;
+        const up = pt.level || pt.slope;
+        // a handle of one setting takes both pairs of arrows
+        if ((dx || !up) && pt.time && (dx || dy)) { const x = get(pt.time); return stepValue(x, pt.time, dx || dy, n, timeFn(st, pt, x), set); }
+        if (up && (dy || dx)) { const x = get(up); return stepValue(x, up, dy || (pt.time ? 0 : dx), n, levelFn(st, pt, up, x), set); }
+        return false;
+      },
     });
-    root.addEventListener('pointermove', (ev) => {
+    st.root.addEventListener('pointermove', (ev) => {
       const d = st.drag;
       if (!d) return;
-      const o = st.opts;
-      const { spec, get } = o;
+      const { spec, get, set } = st.opts;
       const plotW = (d.rect.width || st.W) * (1 - (2 * PAD) / st.W);
-      const plotH = (d.rect.height || H) * (1 - (2 * PAD) / H);
-      const said = [];
+      const plotH = (d.rect.height || st.H) * (1 - (st.top + PAD) / st.H);
       if (d.pt.time && d.time != null) {
-        const x = get(d.pt.time);
-        const dt = ((ev.clientX - d.x) / (plotW || 1)) * d.total;
-        const fn = (v) => widthOf(spec, (k) => (k === d.pt.time ? { ...x, v } : get(k)), d.pt.time, d.pt.rate, d.pt.stage || {});
-        const v = nearestValue(fn, x.min, x.max, fn(d.time) + dt, x.max - x.min > 4096 ? Math.sign(fn(x.max) - fn(x.min)) || 1 : 0);
-        if (v != null && v !== x.v) o.set(d.pt.time, v);
-        said.push(`${get(d.pt.time)?.label}: ${get(d.pt.time)?.text}`);
+        const x = get(d.pt.time), dt = ((ev.clientX - d.x) / (plotW || 1)) * d.total, fn = timeFn(st, st.shape.points[d.i] ?? d.pt, x); // (the stage as it is now)
+        // (a stage that takes no time at any rate, from a level to the same level, keeps its rate)
+        const v = fn(x.max) === fn(x.min) ? null : nearestValue(fn, x.min, x.max, fn(d.time) + dt, x.max - x.min > 4096 ? Math.sign(fn(x.max) - fn(x.min)) || 1 : 0);
+        if (v != null && v !== x.v) set(d.pt.time, v);
       }
       const dl = -((ev.clientY - d.y) / (plotH || 1)) * (spec.bipolar ? 2 : 1);
       for (const [k, v0] of [[d.pt.level, d.level], [d.pt.slope, d.slope]]) {
         if (!k || v0 == null) continue;
-        const x = get(k);
-        const fn = k === d.pt.slope
-          ? (v) => (v - (x.min + x.max) / 2) / ((x.max - x.min) / 2 || 1)
-          : (v) => levelOf(spec, (kk) => (kk === k ? { ...x, v } : get(kk)), k);
+        const x = get(k), fn = levelFn(st, d.pt, k, x);
         const v = nearestValue(fn, x.min, x.max, fn(v0) + dl, x.max - x.min > 4096 ? 1 : 0);
-        if (v != null && v !== x.v) o.set(k, v);
-        said.push(`${get(k)?.label}: ${get(k)?.text}`);
+        if (v != null && v !== x.v) set(k, v);
       }
-      st.caption.textContent = said.join('  ·  ') || st.label;
-      st.caption.hidden = !st.caption.textContent;
+      st.show(d.i);
     });
-    const end = () => { if (st.drag) { st.drag = null; st.caption.textContent = st.label; st.caption.hidden = !st.label; } };
-    root.addEventListener('pointerup', end);
-    root.addEventListener('pointercancel', end);
-    sized(el, st, () => draw(st));
+    el = st.el;
+    el.envGraph = st;
   }
   const st = el.envGraph;
   st.opts = opts;
   st.label = opts.label || opts.spec.label || '';
-  if (!st.drag) { st.caption.textContent = st.label; st.caption.hidden = !st.label; }
+  captionOf(st, st.label);
   draw(st);
   return el;
 }
 
+/** The width a stage takes / the level of a setting, as a function of its stored value. */
+const timeFn = (st, pt, x) => (v) => widthOf(st.opts.spec, (k) => (k === pt.time ? { ...x, v } : st.opts.get(k)), pt.time, pt.rate, pt.stage || {});
+const levelFn = (st, pt, key, x) => (key === pt.slope
+  ? (v) => (v - (x.min + x.max) / 2) / ((x.max - x.min) / 2 || 1)
+  : (v) => levelOf(st.opts.spec, (k) => (k === key ? { ...x, v } : st.opts.get(k)), key));
+
 function draw(st) {
-  const { spec, get } = st.opts;
-  const shape = envelopeShape(spec, get);
+  const { spec, get, set } = st.opts, { back, W, H } = st;
+  const shape = envelopeShape(spec, get), pts = shape.points;
   st.shape = shape;
-  const { root } = st;
-  const W = st.W;
-  root.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  // the stages: from each point to the next; the held one is the sustain
+  const held = (p, i) => i > 0 && !p.time && shape.keyOff === p.t;
+  const sustain = spec.keys?.sustain;
+  const labels = pts.map((p, i) => (i && p.time ? get(p.time)?.label : ''));
+  const names = stageNames(labels), heldName = sustain ? stageNames([...labels, get(sustain)?.label]).pop().replace(/\s*\b(level|lvl)\b/i, '') : '';
+  const top = st.top = names.some(Boolean) ? NAMES : PAD;
   const X = (t) => PAD + (t / shape.total) * (W - 2 * PAD);
-  const Y = spec.bipolar ? (l) => H / 2 - l * (H / 2 - PAD) : (l) => H - PAD - l * (H - 2 * PAD);
-  while (root.firstChild) root.removeChild(root.firstChild);
-  const axis = (x1, y1, x2, y2, dash) => root.appendChild(svg('line', { class: 'env-axis', x1, y1, x2, y2, ...(dash ? { 'stroke-dasharray': '2 3' } : {}) }));
+  const Y = spec.bipolar ? (l) => (top + H - PAD) / 2 - l * ((H - top - PAD) / 2) : (l) => H - PAD - l * (H - top - PAD);
+  while (back.firstChild) back.removeChild(back.firstChild);
+  const axis = (x1, y1, x2, y2, dash) => back.appendChild(svg('line', { class: 'env-axis', x1, y1, x2, y2, ...(dash ? { 'stroke-dasharray': '2 3' } : {}) }));
   axis(0, Y(0), W, Y(0));
-  if (shape.keyOff != null) axis(X(shape.keyOff), 0, X(shape.keyOff), H, true);
-  const line = shape.points.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)} ${Y(p.l).toFixed(1)}`).join(' ');
-  const last = shape.points[shape.points.length - 1];
-  root.appendChild(svg('path', { class: 'env-line', d: `${line} L${X(last.t).toFixed(1)} ${Y(0).toFixed(1)} L${X(0).toFixed(1)} ${Y(0).toFixed(1)} Z` }));
-  shape.points.forEach((p, i) => {
-    if (!p.time && !p.level && !p.slope) return;
-    const pt = svg('circle', { class: 'env-pt', cx: X(p.t).toFixed(1), cy: Y(p.l).toFixed(1), r: 4.5, 'data-pt': i });
-    const parts = [p.time, p.level, p.slope].filter(Boolean).map((k) => { const x = get(k); return x ? `${x.label} ${x.text}` : ''; }).filter(Boolean);
-    const how = [p.time ? 'left / right: time' : '', p.level || p.slope ? 'up / down: level' : ''].filter(Boolean).join(', ');
-    pt.appendChild(svg('title', {}, document.createTextNode(`${parts.join(', ')}${st.opts.set ? ` (drag: ${how})` : ''}`)));
-    root.appendChild(pt);
+  pts.forEach((p, i) => {
+    if (!i) return;
+    const x0 = X(pts[i - 1].t), x1 = X(p.t);
+    if (x1 - x0 < 0.5) return;
+    if (p.time || held(p, i)) axis(x1, 0, x1, H, true);
+    const name = fit(held(p, i) ? heldName : names[i], x1 - x0);
+    if (name) back.appendChild(svg('text', { class: 'env-name', x: ((x0 + x1) / 2).toFixed(1), y: 13 }, document.createTextNode(name)));
   });
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)} ${Y(p.l).toFixed(1)}`).join(' ');
+  const last = pts[pts.length - 1];
+  back.appendChild(svg('path', { class: 'env-shape', d: `${line} L${X(last.t).toFixed(1)} ${Y(0).toFixed(1)} L${X(0).toFixed(1)} ${Y(0).toFixed(1)} Z` }));
+  back.appendChild(svg('path', { class: 'env-curve', d: line }));
+  const places = [];
+  pts.forEach((p, i) => {
+    const keys = [p.time, p.level, p.slope].filter((k) => k && get(k));
+    if (!keys.length) return;
+    const xs = keys.map(get), x = xs[0], said = xs.map((v) => `${v.label} ${v.text}`).join(' · ');
+    const readOnly = !set || xs.every((v) => v.readOnly);
+    const how = [p.time ? 'left / right: time' : '', p.level || p.slope ? 'up / down: level' : ''].filter(Boolean).join(', ');
+    places.push({
+      i, keys, x: X(p.t), y: Y(p.l), readOnly, said, off: !!(p.stage && spec.unused?.(p.stage.index)),
+      label: xs.map((v) => v.label).join(', '), text: xs.map((v) => v.text).join(', '), min: x.min, max: x.max, now: x.v,
+      title: `${xs.map((v) => `${v.label} ${v.text}`).join(', ')}${readOnly ? '' : ` (drag, or the arrow keys: ${how})`}`,
+    });
+  });
+  placeHandles(st, places);
+  st.root.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  st.root.setAttribute('aria-label', st.label ? `${st.label} envelope` : 'Envelope');
 }

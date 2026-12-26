@@ -6,6 +6,7 @@
 // It is sent from the panel only and taken only while the page BULK DUMP shows; the unit restarts with what it took.
 // No program change, no control change, no request. So everything goes as one memory: the user sends it from the panel,
 // the changes are put in, it goes back at once in the same form.
+import { icon } from '../../core/ui/icons.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { clamp, hashBytes, nearestName, tidy } from './translate-helpers.js';
@@ -133,7 +134,7 @@ const playButton = (s) => ({ data, g, prev }) => {
   const note = S.soundNotes(data)[s];
   if (prev && prev.dataset.note === String(note)) return prev;
   const b = document.createElement('button');
-  b.type = 'button'; b.className = 'btn small ghost'; b.dataset.note = String(note); b.textContent = '▶ Play';
+  b.type = 'button'; b.className = 'btn small ghost'; b.dataset.note = String(note); b.append(icon('play'), 'Play');
   b.style.marginBottom = '10px';
   b.disabled = note < 0;
   b.title = note < 0 ? 'No incoming note plays this sound: Notes in' : `Send note ${note}. The XR10 plays its own stored sound, without the changes not sent yet`;

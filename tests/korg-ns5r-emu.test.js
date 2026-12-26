@@ -3,6 +3,7 @@
 // and kit (about 8 minutes); without it a part of them, others in each run of a day.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import def from '../js/devices/defs/korg-ns5r.js';
 import * as X from '../js/devices/defs/korg-ns5r-codec.js';
@@ -62,6 +63,11 @@ describe('NS5R: the unit\'s own system', opt, () => {
     const { request } = await unit();
     const { raw } = await request([0xf0, 0x7e, 0x7f, 6, 1, 0xf7], { match: (_m, r) => r[1] === 0x7e });
     assert.equal(def.identity(raw), true); assert.deepEqual([...raw], [...def.simulate().handle([0xf0, 0x7e, 0, 6, 1, 0xf7])[0]]);
+  });
+
+  test('another maker, model or channel in the header is ignored', async () => {
+    const u = await unit(), d = Uint8Array.from(await obj('program').fetch(u.api)); d[0] = d[0] === 65 ? 66 : 65;
+    await ignoresOthers({ write: M.dump(0, FN.program, d), request: M.request(0, FN.program), send: (m) => { u.m.outs[0] = []; u.m.in[0].push(...m); while (u.m.in[0].length) u.m.ms(1); u.m.ms(600); return cut(u.m.outs[0]); } });
   });
 
   test('program: every parameter, SINGLE, DOUBLE and DRUMS', async () => {

@@ -41,6 +41,12 @@
 //   galleries: [{..., after: section}]   a gallery with `after` is a tab of this page after that
 //                                        section (views/gallery.js); the others are pages of their own
 //   params: [...]                        see core/model/memmap.js; plus send(v, ctx, data) -> message(s),
+//                                        the lowest and the highest key of a range stand in one row, as lists of
+//                                        notes (../keyranges.js), the lowest and the highest velocity as two
+//                                        typed numbers; a split point, a root key or the note of a pad has a
+//                                        button that takes a played key; keyRange: false leaves them as they are
+//                                        (zones: false on the object: no picture of the zones over a keyboard;
+//                                        zones: {low, high, vel, show, count, name, at}: the layers of a page that shows one at a time, ../keyranges.js)
 //                                        keepNext: true (this control and the next one read as one, e.g. a
 //                                        destination and its depth: they stay on one line of the card),
 //                                        lineStart: true (this control starts a line of its card: the first
@@ -247,20 +253,28 @@
 
 import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu, badge, menuButton, menuRule } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
+import { busyBlock } from '../../../core/ui/states.js';
 import { rich, plainIcons } from '../../../core/ui/inline-icons.js';
-import { knob, fader, selectField, numberField, switchField, offOnPair, cellSpan, listSpan, textWidth } from '../../../core/ui/controls.js';
+import { knob, fader, selectField, numberField, readField, switchField, offOnPair, cellSpan, listSpan, textWidth } from '../../../core/ui/controls.js';
 import { drawbar, drawbarName } from '../drawbar.js';
+import { copyPart, copiedPart, partFits, pastePart, partAsIn, partTitle, copyValue, copiedValue, valueFits } from '../partcopy.js';
 import { packCards } from '../../../core/ui/pack.js';
+import { showControl, markFound, MARK_MS } from '../../../core/ui/found.js';
 import { patternEditor } from '../../../core/ui/stepgrid.js';
 import { findStepLanes, stepModel } from '../step-lanes.js';
+import { keyRanges, readsNotes, valueForNote, valueForText, noteForValue, rangeButton, isVelocity, isOneKey, zonesOf, velocityOf, valueForVelocity, velocityForText, velocityMarks } from '../keyranges.js';
+import { zonePicture } from '../../../core/ui/zones.js';
+import { findEq } from '../eqfind.js';
+import { findKeyTable, keyTable, mergeKeyCards, splitNames, LONG } from '../keytable.js';
 import { envelopeGraph, findEnvelopes } from '../../../core/ui/envgraph.js';
 import { eqGraph } from '../../../core/ui/eqgraph.js';
-import { readParam, writeShown, paramRange, formatParam, parseParam, paramScale, controlKind, listOptions, ccOptions, shownNumber } from '../../../core/model/memmap.js';
+import { readParam, writeShown, paramRange, formatParam, parseParam, paramScale, controlKind, listOptions, ccOptions, zeroValue } from '../../../core/model/memmap.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
+import { isDamagedRoland } from '../../../core/midi/roland.js';
+import { sendStore, tellRefusedSend } from '../answers.js';
 import { sendOut, isEcho, objectApi, loadObject, canFetch, bankNames, canScan, askedRead, asList } from '../objects.js';
 import { editState, look, noteChange, noteTold, noteSent, noteLost, noteDiscard, stepBack, stepOn, isChanged, sameBytes, chip as stateChip, chipFor, waits, knowsSends } from '../edits.js';
-import { changeMessages } from '../generator.js';
-import { auditionRefusal } from '../sendto.js';
+import { teller } from '../tell.js';
 import { checkStored, notStored } from '../storecheck.js';
 import { beforeWrite } from '../beforewrite.js';
 import { startNamesJob, autoNamesOn, readThisSession } from '../namesjob.js';
@@ -310,6 +324,7 @@ export function editorView(root, g, params = {}, obj) {
   async function fetchObject() {
     if (!canFetch(obj)) return;
     panel?.settle?.();
+    const wait = busyBlock(panel ? null : body, `Reading ${obj.label}`); // (shows only when the read takes longer than 300 ms; a panel shows its own reads)
     try {
       g.setBusy(1, `Reading ${obj.label}`);
       g.loading.add(obj.key);
@@ -322,7 +337,7 @@ export function editorView(root, g, params = {}, obj) {
       const drawn = !err?.cancelled && fail({ kind: 'read', what: `Read ${obj.label}`, text: errorText(err), retry: fetchObject });
       if (!drawn) redrawHead();
       g.error(err, `Read ${obj.label}`);
-    } finally { g.loading.delete(obj.key); g.setBusy(0); }
+    } finally { wait.done(); g.loading.delete(obj.key); g.setBusy(0); }
   }
 
   // A read or send of this page that failed stays in the page head until the next good one (the corner message may
@@ -404,7 +419,7 @@ export function editorView(root, g, params = {}, obj) {
     g.on('send-ok', () => { if (st.failed?.kind === 'send') fail(null); }),
     // the reads made when the ports were selected: this page's read is among those without a reply, or it came
     g.on('standard-loaded', (failed) => {
-      if (failed?.includes(obj.label)) fail({ kind: 'read', what: `Read ${obj.label}`, text: `No reply from the ${g.entry.model}.`, retry: fetchObject });
+      if (failed?.includes(obj.label)) fail({ kind: 'read', what: `Read ${obj.label}`, text: failed.refused?.[obj.label] ? `The ${g.entry.model} refused the request: ${failed.refused[obj.label]}.` : `No reply from the ${g.entry.model}.`, retry: fetchObject });
       else if (st.failed?.kind === 'read' && loaded()) fail(null);
     }),
     // a names read in the background: its progress in the slot list; once over, the bank shown may have its turn
@@ -481,7 +496,7 @@ export function editorView(root, g, params = {}, obj) {
       const focused = !!ctl && !!at && (ctl === at || !!ctl.contains?.(at));
       render();
       if (focused) { const next = shownControls.get(p.key); (next?.matches?.('[tabindex]') ? next : next?.querySelector?.('[tabindex], select, input, button'))?.focus?.(); }
-    } else { renderHead(); for (const name of drawn.keys()) paint(name); for (const el of patterns.values()) el.refresh?.(); }
+    } else { renderHead(); for (const name of drawn.keys()) paint(name); for (const el of patterns.values()) el.refresh?.(); if (zones?.el.parentNode) zones.refresh(); }
   }
 
   // ------------------------------------------------------------ controls
@@ -528,13 +543,16 @@ export function editorView(root, g, params = {}, obj) {
         const at = typeof document !== 'undefined' ? document.activeElement : null;
         const held = !!at && (el === at || !!el.contains?.(at)); // the person types in it, or it has the focus
         const typed = held ? el.typed?.() ?? null : null;
-        const next = control(p0, was.group, was.row);
+        const next = control(p0, was.group, was.row, was.low);
+        if (was.low) next.dataset.name = el.dataset.name;
         const on = el.parentNode?.classList;
         if (!on?.contains('pgrid') && !on?.contains('pair')) next.fill?.(); // (a wrapping row: the list whole, cells())
         el.replaceWith(next);
         if (on?.contains('pair')) fitPair(next.parentNode); // (the pair is as wide as its two controls are now)
         if (typed && next.retype) next.retype(typed); else if (held) focusIn(next)?.focus?.({ preventScroll: true });
-      } else if (v !== was.v) { el.setValue?.(v); was.v = v; }
+        remark(key);
+        if (st.found?.key === key) keepFound();
+      } else if (v !== was.v) { el.setValue?.(v); was.v = v; remark(key); }
     }
     return true;
   }
@@ -546,21 +564,81 @@ export function editorView(root, g, params = {}, obj) {
     return scales.get(p0);
   };
 
-  // Right-click on a control: "Map to a MIDI input..." when a controller input is chosen (the shell's
-  // canMapControls / mapControl); otherwise the browser's own menu
-  function mappable(el, p0) {
-    el.addEventListener('contextmenu', (ev) => {
-      const shell = g.host?.shell;
-      if (typeof shell?.mapControl !== 'function' || (shell.canMapControls && !shell.canMapControls())) return;
-      ev.preventDefault();
-      contextMenu(ev, [{
-        label: 'Map to a MIDI input...',
-        title: `Move a control on your MIDI controller to change ${p0.label}`,
-        run: () => Promise.resolve(shell.mapControl(g, obj, p0)).catch((err) => g.error(err, 'Map to a MIDI input')),
-      }]);
-    });
-    return el;
+  // The menus of a control, a card and a tab (U14): right-click, the menu key or Shift+F10. One listener for the whole
+  // page: what was pressed is found from the event's target (controlOf: a control's element -> its parameter).
+  const controlOf = new WeakMap();
+  const origin = () => (E?.fromUnit ? 'read' : E?.kept ? 'kept' : 'loaded');
+  /** A new value from a menu: as if the control was turned to it. */
+  function setFromMenu(p0, v) {
+    if (typeof v !== 'number') return;
+    change(p0, v, shownControls.get(p0.key));
+    shownControls.get(p0.key)?.setValue?.(readParam(data(), view(p0)));
   }
+  const defaultOf = (p0) => { try { return readParam((initData ??= obj.init()), view(p0)); } catch { return null; } }; // (the value of "Default values")
+  function controlMenu(ev, el, p0) {
+    const p = view(p0), now = readParam(data(), p), shell = g.host?.shell, x = copiedValue();
+    const text = (v) => { try { return String(formatParam(p, v)); } catch { return String(v); } };
+    const copy = { label: 'Copy value', icon: icon('copy'), run: () => copyValue(p, now, text(now)) };
+    if (p.readOnly) return [copy];
+    const items = [], fits = valueFits(p, x), base = E && !E.compare && loaded() ? E.base : null;
+    if (el.typeValue) items.push({ label: 'Type a value', icon: icon('pen'), after: true, run: () => shownControls.get(p0.key)?.typeValue?.() });
+    let was = null;
+    try { was = base ? readParam(base, p0.dynamic ? { ...p0, ...p0.dynamic(base, g.ctx) } : p0) : null; } catch { was = null; }
+    if (typeof was === 'number') items.push({ label: `Set to the value as ${origin()}${was === now ? '' : ` (${text(was)})`}`, icon: icon('clock-rotate-left'), disabled: was === now, run: () => setFromMenu(p0, was) });
+    const first = defaultOf(p0);
+    if (typeof first === 'number') items.push({ label: `Set to the default value${first === now ? '' : ` (${text(first)})`}`, icon: icon('eraser'), disabled: first === now, run: () => setFromMenu(p0, first) });
+    items.push(null, copy, { label: fits ? `Paste value (${text(x.v)})` : 'Paste value', icon: icon('paste'), disabled: !fits, title: fits ? '' : x ? `This setting cannot have the value of ${x.title}.` : 'Copy a value first.', run: () => setFromMenu(p0, x.v) });
+    if (typeof shell?.mapControl === 'function' && (!shell.canMapControls || shell.canMapControls())) {
+      items.push(null, { label: 'Map to a MIDI input...', icon: icon('keyboard'), title: `Move a control on your MIDI controller to change ${p0.label}`,
+        run: () => Promise.resolve(shell.mapControl(g, obj, p0)).catch((err) => g.error(err, 'Map to a MIDI input')) });
+    }
+    return items;
+  }
+  /** The menu of a card ({section, group}) or of a tab ({section}): copy, paste, back to the sound as read. */
+  function partMenu(where) {
+    if (!E || E.compare || !paramsOf(where).length) return null;
+    const d = data(), device = g.entry.id ?? g.entry.model, noun = where.group === undefined ? 'tab' : 'card', x = copiedPart(), asWas = loaded() || E.kept ? `values as ${origin()}` : 'default values';
+    const fits = partFits(device, obj, where, d, g.ctx), next = fits ? pastePart(obj, where, d, g.ctx) : null, back = partAsIn(obj, where, E.base, d, g.ctx);
+    const why = !x ? `Copy a ${noun} first.` : x.kind !== noun ? `What you copied is a ${x.kind}.` : x.device !== device || x.object !== obj.key ? 'What you copied is from another device or page.' : `${x.title} has other settings.`;
+    return [
+      { label: `Copy ${noun}`, icon: icon('copy'), title: `Copy the settings of ${partTitle(obj, where)}`, run: () => { const c = copyPart(device, obj, where, data(), g.ctx); toast(`${c.title} copied. Paste it from the menu of another ${noun} with the same settings.`, 'info'); } },
+      { label: fits ? `Paste ${x.title}` : `Paste ${noun}`, icon: icon('paste'), disabled: !fits || sameBytes(next, d), title: !fits ? why : sameBytes(next, d) ? 'The settings are the same.' : '', run: () => putPart(where, next, d, `${x.title} pasted in ${partTitle(obj, where)}.`) },
+      null,
+      { label: `Set ${noun} to the ${asWas}`, icon: icon('clock-rotate-left'), disabled: sameBytes(back, d), title: sameBytes(back, d) ? 'Nothing in it was changed.' : '', run: () => putPart(where, back, d, `${partTitle(obj, where)} set to the ${asWas}.`) },
+    ];
+  }
+  const paramsOf = (where) => obj.params.filter((p) => !p.hidden && !p.readOnly && (where.group === undefined ? p.section === where.section : p.group === where.group && (p.section === undefined || p.section === where.section)));
+  /** Many settings at once, as one step of undo; the unit is told as with a step of undo (tell()). was: the data the menu was made for. */
+  function putPart(where, next, was, said) {
+    if (!alive || E.compare || !sameBytes(data(), was)) { toast('The sound changed while the menu was open. Open the menu again.', 'warn'); return; }
+    if (where.group === undefined && where.section !== st.section && sections?.some((x) => x.key === where.section)) pickSection(where.section);
+    const from = Uint8Array.from(data());
+    look(E, from);
+    g.objectData[obj.key] = Uint8Array.from(next);
+    look(E, next);
+    noteTold(E, from, next, tell(from, next));
+    arrive();
+    paintState();
+    toast(said, 'good');
+  }
+  function pageMenu(ev) {
+    if (ev.defaultPrevented) return; // (a page of the definition's own has its menu there)
+    let items = null;
+    for (let n = ev.target; n && n !== root && !items; n = n.parentNode) {
+      const p0 = controlOf.get(n);
+      if (p0) {
+        if (n !== ev.target && n.typeValue && ev.target.tagName === 'INPUT') return; // the box a value is typed in: the browser's menu, for its text
+        items = controlMenu(ev, n, p0);
+      } else if (n.getAttribute?.('data-part')) items = partMenu({ section: sections ? st.section : undefined, group: n.getAttribute('data-part') }); // (a row that stands for a card)
+      else if (n.classList?.contains('card-head')) items = partMenu({ section: sections ? st.section : undefined, group: n.parentNode.getAttribute('data-card') });
+      else if (n.tagName === 'WA-TAB' && sections) items = partMenu({ section: n.getAttribute('panel') });
+      else if (n.classList?.contains('section-bar') && sections) items = partMenu({ section: st.section });
+    }
+    if (!items) return;
+    ev.preventDefault();
+    contextMenu(ev, items);
+  }
+  for (const el of [barEl, body]) el.addEventListener('contextmenu', pageMenu);
 
   // Inside a card the card's title is not repeated: "Part 1 Receive Channel" in "Part 1" reads
   // "Receive Channel" (the tooltip keeps the full name).
@@ -586,51 +664,31 @@ export function editorView(root, g, params = {}, obj) {
     }
     return lines > 3 ? span + 1 : span;
   };
-  // What a shown value says of its side of zero: -1 ("-12", "L64"), 0 ("0", "C", "Center") or 1 ("+12", "R63")
-  const sideOf = (text) => {
-    const t = String(text ?? '').trim();
-    const s = shownNumber(t);
-    if (!s) return /^(c|ctr|center|centre|mid|middle)$/i.test(t) ? 0 : NaN;
-    if (/^(l|left)$/i.test(s.pre) || s.unit === 'l') return s.n ? -1 : 0;
-    if (/^(r|right)$/i.test(s.pre) || s.unit === 'r') return s.n ? 1 : 0;
-    return s.pre && !/^[<>(]*$/.test(s.pre) ? NaN : Math.sign(s.n);
-  };
-  // A knob's cell: wider when its values are long texts. zero: the stored value its arc starts from, where the range is
-  // stored from 0 up but reads from below zero to above it with zero near the middle ("-63" ... "+63", "L64" ... "R63"):
-  // the definition's own (center), else found from the shown texts. A level that reads "-INF" ... "+6 dB" starts at its
-  // lowest value as before.
+  // A knob's cell: wider when its values are long texts. zero: the stored value its arc starts from (core/model/memmap.js
+  // zeroValue).
   function knobCell(p, min, max, cw) {
     const fmt = (v) => { try { return String(formatParam(p, v)); } catch { return ''; } };
     const lo = fmt(min), hi = fmt(max);
     const span = Math.min(4, cellSpan(Math.max(textWidth(lo), textWidth(hi), textWidth(fmt(Math.round((min + max) / 2)))) * 0.93 + 14, cw));
-    let zero;
-    if (typeof p.center === 'number') zero = p.center;
-    else if (min >= 0 && max - min >= 2 && sideOf(lo) < 0 && sideOf(hi) > 0) {
-      let a = min, b = max; // a reads below zero, b does not
-      for (let i = 0; i < 48 && b - a > 1; i++) {
-        const m = Math.floor((a + b) / 2), s = sideOf(fmt(m));
-        if (Number.isNaN(s)) { b = -1; break; }
-        if (s < 0) a = m; else b = m;
-      }
-      const at = (b - min) / (max - min);
-      if (b >= 0 && sideOf(fmt(b)) === 0 && at >= 0.3 && at <= 0.7) zero = b;
-    }
-    return { span, zero };
+    return { span, zero: zeroValue(p, min, max, fmt) };
   }
 
   // The control a parameter gets (core/model/memmap.js controlKind): a list, a list of controller names, a
   // knob (typed values in the shown units), or a typed stored value.
   // row: the label of the layout row it is drawn in ("Knob 1": "Knob 1 Scene 1" reads "Scene 1" there)
   let initData = null; // the object's default values, made when a knob is first set back to its own
-  function control(p0, group, row) {
+  // low: in a table of rows, where a knob is a box for a number
+  function control(p0, group, row, low = false) {
     const p = view(p0);
     const value = readParam(data(), p);
     const label = shortLabel(shortLabel(p.label, group), row);
-    const listed = controlKind(p);
+    const range = rangeOf(p0);
+    const lone = !range && oneKey(p0);
+    const listed = range ? (range.kind === 'velocity' && !p.options ? 'number' : 'select') : lone ? 'select' : controlKind(p); // (the ends of a key range and one key: a list of notes)
     // a list of a true off / on pair is a lamp switch (controls.js offOnPair): the state is seen without reading, one
     // click changes it. Every other list stays a list, and so does what a definition asks for (control) or only shows.
     const pair = listed === 'select' && !p.control && !p.readOnly ? offOnPair(listOptions(p)) : null;
-    const kind = pair ? 'switch' : listed;
+    const kind = pair ? 'switch' : low && listed === 'knob' ? 'number' : listed;
     // the tooltip: what the setting does; the whole name first where the card shows a part of it or may cut it short
     const help = plainIcons(p.help);
     const whole = label !== p.label || label.length > 18;
@@ -648,15 +706,16 @@ export function editorView(root, g, params = {}, obj) {
       const list = kind === 'cc' ? ccOptions(p) : listOptions(p);
       const opts = list.map(([v, l]) => ({ value: v, label: l }));
       if (!opts.some((o) => o.value === value)) opts.push({ value, label: String(value) });
-      el = selectField({ label, value, options: opts, readOnly: p.readOnly, lazy: true, onChange: (v) => change(p0, v, el) }); // (whole outside the control grid: cells())
+      // only shown, for good (p0.readOnly; a lock that a setting puts on keeps the list): its text
+      el = p0.readOnly ? readField({ label, value, format: (v) => String(opts.find((o) => o.value === v)?.label ?? v) }) : selectField({ label, value, options: opts, readOnly: p.readOnly, lazy: true, onChange: (v) => change(p0, v, el) }); // (whole outside the control grid: cells())
       el.title = tip();
       if (!cell) keep(listSpan(list, cw));
     } else if (kind === 'number') {
       const { min, max } = paramRange(p);
       // a unit alone stands in the box ("ms"); a reading of the value (format) under it
       const unit = !p.format && typeof p.unit === 'string' ? p.unit.trim() : '';
-      const reads = p.format ? (v) => formatParam(p, v) : null;
-      el = numberField({ label, value, min, max, readOnly: p.readOnly, unit, format: reads, onChange: (v) => change(p0, v, el) });
+      const reads = p.format && !range && !(low && [min, max, value].every((v) => Number(formatParam(p, v)) === v)) ? (v) => formatParam(p, v) : null; // (a velocity: the number alone, not 001 too)
+      el = p0.readOnly ? readField({ label, value, format: (v) => (reads ? String(reads(v)) : `${v}${unit ? ` ${unit}` : ''}`) }) : numberField({ label, value, min, max, readOnly: p.readOnly, unit, format: reads, onChange: (v) => change(p0, v, el) });
       el.title = tip(`${p.label}: ${min}-${max}`);
       if (!cell) { // room for the box, and for what the value reads as under it
         let w = Math.max(String(min).length, String(max).length) * 8.6 + 34 + (unit ? textWidth(unit) + 6 : 0);
@@ -679,12 +738,15 @@ export function editorView(root, g, params = {}, obj) {
       if (moves) landing.push([p0.key, el]);
     }
     el.classList.add(`w${cell.span}`);
-    if (p0.keepNext && nextKey.get(p0.key)) el.dataset.keep = nextKey.get(p0.key); // (cells(): one cell of the grid with the control of the setting after it)
+    if (range) el.dataset.range = range.low === p0 ? 'low' : 'high'; // (paired(): one row with the other end)
+    else if (lone && !p0.keepNext && !p0.readOnly) el.dataset.range = 'one';
+    else if (p0.keepNext && nextKey.get(p0.key)) el.dataset.keep = nextKey.get(p0.key); // (cells(): one cell of the grid with the control of the setting after it)
     if (p0.lineStart) el.dataset.line = '1'; // (cells(): the line before it ends)
     if (label !== p.label) el.dataset.name = p.label; // the whole name, for the line that names the control under the pointer (core/ui/readout.js)
     shownControls.set(p0.key, el);
-    shownAs.set(p0.key, { sig: sigOf(p, value), v: value, group, row });
-    return p.readOnly ? el : mappable(el, p0);
+    shownAs.set(p0.key, { sig: sigOf(p, value), v: value, group, row, low });
+    controlOf.set(el, p0);
+    return el;
   }
 
   /** A table row per parameter: label and description, a typed value, its reading and range. */
@@ -710,10 +772,18 @@ export function editorView(root, g, params = {}, obj) {
         inp.setValue = (v) => { inp.value = v; show(v); };
         shownControls.set(p0.key, inp);
         shownAs.set(p0.key, { sig: sigOf(p, v0), v: v0, table: true });
-        if (!p.readOnly) mappable(inp, p0);
+        controlOf.set(inp, p0);
         return h('tr', h('td.mono', p.label), h('td.small', rich(p.help || '')), h('td', inp), shown, h('td.small.muted.mono', `${min}-${max}`));
       }))));
   }
+
+  /** One value for each key as a table (keytable.js). */
+  const keysTable = (model) => keyTable(model, {
+    read: (p) => readParam(data(), p), text: (p, v) => String(formatParam(p, v)), parse: (p, t) => parseParam(p, t, readParam(data(), p)),
+    change: (p, v, inp) => change(paramByKey.get(p.key), v, inp),
+    made: (p, inp, v) => { const p0 = paramByKey.get(p.key); shownControls.set(p.key, inp); shownAs.set(p.key, { sig: sigOf(p, v), v, table: true }); controlOf.set(inp, p0); },
+    hint: 'Click a value and type. Enter, Up and Down go to the next row.',
+  });
 
   // Graphics a card draws from the data (groupInfo.draw, envelope, eq), redrawn after every change.
   const drawn = new Map(); // group -> {el, draw, holder}
@@ -731,6 +801,7 @@ export function editorView(root, g, params = {}, obj) {
       },
     });
     if (el && el !== d.el) { clear(d.holder).append(el); d.el = el; }
+    el?.onLight?.(lightControls); // (a graph: its handles light their controls)
   }
 
   // A value for the graphs: {v, min, max, text, label, format, readOnly}
@@ -750,6 +821,28 @@ export function editorView(root, g, params = {}, obj) {
     return { key: p.key, label: shortLabel(p.label, group), knob: !p.readOnly && ['knob', 'fader'].includes(controlKind(p)) };
   }));
 
+  let litControls = [], litBy = null;
+  /** The controls of these settings lit (null: none): the pointer or the focus is on their handle in a graph. */
+  function lightControls(keys) {
+    for (const el of litControls) el.classList.remove('lit');
+    litControls = (keys || []).map((k) => shownControls.get(k)).filter(Boolean);
+    for (const el of litControls) el.classList.add('lit');
+  }
+  /** The pointer or the focus is on a control: the handle of a graph that sets the same setting lights. */
+  function lightHandle(target) {
+    const at = target?.closest?.('.knob, .fader, .pfield') ?? null;
+    if (at === litBy) return;
+    litBy = at;
+    const graphs = [...drawn.values()].filter((d) => d.el?.light);
+    if (!graphs.length) return;
+    let key = null;
+    if (at) for (const [k, el] of shownControls) if (el === at || el.contains?.(at)) { key = k; break; }
+    for (const d of graphs) d.el.light(key);
+  }
+  body.addEventListener?.('pointerover', (ev) => lightHandle(ev.target));
+  body.addEventListener?.('pointerleave', () => lightHandle(null));
+  body.addEventListener?.('focusin', (ev) => lightHandle(ev.target));
+
   // groupInfo.envelope / groupInfo.eq (or the envelopes found in the card): one draw function for them all
   function graphsFor(name, ps, info) {
     // groupInfo.envelope may be a function of the card's parameters: (ps, data, ctx) -> spec | [spec] | false
@@ -757,9 +850,12 @@ export function editorView(root, g, params = {}, obj) {
     let envSpec = info?.envelope;
     if (typeof envSpec === 'function') { try { envSpec = envSpec(ps, data(), g.ctx); } catch { envSpec = false; } }
     const envs = envSpec === false ? [] : envSpec ? [].concat(envSpec) : info?.pattern || info?.table ? [] : autoEnvelopes(name, ps);
-    const eqs = info?.eq ? [].concat(info.eq) : [];
-    if (!envs.length && !eqs.length) return null;
+    const eqs = info?.eq ? [].concat(typeof info.eq === 'function' ? info.eq(ps, data(), g.ctx) || [] : info.eq) : []; // (a function: one card name on several tabs)
+    const byName = () => { try { return findEq(name, ps.map(view), (k) => valueOf(k)?.v); } catch { return []; } };
+    const found = !eqs.length && info?.eq === undefined && !info?.pattern && !info?.table && g.host?.shell?.ux?.eqByName !== false && byName().length > 0;
+    if (!envs.length && !eqs.length && !found) return null;
     return ({ prev, set }) => {
+      if (found) eqs.splice(0, eqs.length, ...byName()); // (a band's type may have changed)
       const box = prev?.graphs ? prev : Object.assign(h('div.card-graphs'), { graphs: [] });
       const setOk = (key, v) => { const x = valueOf(key); if (x && !x.readOnly) set(key, v); };
       const els = [
@@ -768,6 +864,9 @@ export function editorView(root, g, params = {}, obj) {
       ];
       if (!prev?.graphs) box.append(...els);
       box.graphs = els;
+      // a handle and the controls of its settings light each other
+      box.onLight = (fn) => { for (const el of els) el.onLight(fn); };
+      box.light = (key) => { for (const el of els) el.light(key); };
       return box;
     };
   }
@@ -797,18 +896,140 @@ export function editorView(root, g, params = {}, obj) {
     pair.classList.add(`w${[...pair.childNodes].reduce((n, el) => n + spanOf(el), 0)}`);
     return pair;
   };
-  const paired = (els) => {
-    const out = [];
+  const paired = (all) => {
+    const out = [], els = withRanges(all);
     for (let i = 0; i < els.length; i++) {
       if (els[i].dataset?.line && out.length) out.push(h('div.pbreak')); // lineStart: this control starts a line
       if (els[i].dataset?.keep && els[i + 1] && shownControls.get(els[i].dataset.keep) === els[i + 1]) { out.push(fitPair(h('div.pair', els[i], els[i + 1]))); i++; } else out.push(els[i]);
     }
     return out;
   };
+  // The ends of a key range (../keyranges.js), when both are on the page now and read as notes.
+  const noteEnds = new WeakMap(); // a setting that does not change its looks -> its values read as notes
+  const isNotes = (p0) => { if (p0.dynamic) return readsNotes(asView(p0)); if (!noteEnds.has(p0)) noteEnds.set(p0, readsNotes(p0)); return noteEnds.get(p0); };
+  function rangeOf(p0) {
+    const r = keyRanges(obj.params).get(p0.key);
+    if (!r || (r.low !== p0 && r.high !== p0)) return null;
+    if (isNotes(r.low) && isNotes(r.high)) return r;
+    return isVelocity(asView(r.low), asView(r.high)) ? { ...r, kind: 'velocity' } : null;
+  }
+  const oneKey = (p0) => isOneKey(asView(p0)) && isNotes(p0);
+  const rangeButtons = new Map(); // the lowest key's setting -> its button
+  let forKey = null; // a range that waits for a key while the page is drawn again: it goes on on the new button
+  const stopRanges = () => { forKey = null; for (const [k, b] of rangeButtons) { const at = b.stop(); if (at) forKey = { key: k, ...at }; } rangeButtons.clear(); };
+  const reads = (p) => formatParam(view(p), readParam(data(), view(p)));
+  const keptButton = (key, button) => {
+    rangeButtons.set(key, button);
+    if (forKey?.key === key) { button.resume(forKey.first); forKey = null; }
+    return button;
+  };
+  function oneKeyCell(el) {
+    const p0 = controlOf.get(el), name = p0.group && !String(p0.label).startsWith(p0.group) ? `${p0.group} ${p0.label}` : p0.label;
+    const button = keptButton(p0.key, rangeButton({ g, one: true, name, fields: () => [shownControls.get(p0.key)], said: () => reads(p0), set: (_end, note) => setFromMenu(p0, valueForNote(view(p0), note)) }));
+    const cell = fitPair(h('div.pair.range', el, button));
+    if (el.dataset.line) cell.dataset.line = '1';
+    return cell;
+  }
+  /** The controls of a card with each range as one cell: the lowest key, the highest key, the button for two played keys
+   *  (velocities: the two numbers); a setting that is one key with the button for it. */
+  function withRanges(els) {
+    if (!els.some((el) => ['low', 'one'].includes(el.dataset?.range))) return els;
+    const out = [...els];
+    for (const low of els) {
+      if (low.dataset?.range === 'one') { out[out.indexOf(low)] = oneKeyCell(low); continue; }
+      if (low.dataset?.range !== 'low') continue;
+      const p0 = controlOf.get(low), { high, kind } = rangeOf(p0) || {}, other = high && shownControls.get(high.key), i = out.indexOf(low), j = out.indexOf(other);
+      if (j < 0) continue;
+      const button = kind === 'velocity' || p0.readOnly || high.readOnly ? null : keptButton(p0.key, rangeButton({
+        g, name: p0.group || obj.label, fields: () => [shownControls.get(p0.key), shownControls.get(high.key)], said: () => `${reads(p0)} to ${reads(high)}`,
+        set: (end, note) => { const p = end === 'low' ? p0 : high; setFromMenu(p, valueForNote(view(p), note)); },
+      }));
+      const cell = fitPair(h('div.pair.range', low, other, button));
+      if (low.dataset.line || other.dataset.line) cell.dataset.line = '1';
+      out[Math.min(i, j)] = cell;
+      out.splice(Math.max(i, j), 1);
+    }
+    return out;
+  }
   const cells = (els, flex = false) => {
     const grid = !flex && !els.some((el) => el.classList.contains('fader'));
     return h('div.params' + (grid ? '.pgrid' : ''), grid ? paired(els) : els.map(whole));
   };
+
+  // The zones of a combi, a setup, a performance or a multi over a keyboard (core/ui/zones.js), above the first card with
+  // the key range of a zone. More than ZONES_ALL zones: those over the whole keyboard are left out until asked for.
+  const ZONES = 'Key zones', ZONES_ALL = 8;
+  let zones = null; // the picture: the same element while the page is open, also when the page is drawn again
+  // (obj.zones.count: the layers of a page that shows one at a time; its settings are read with layer n shown)
+  const upTo64 = (list) => (list.length > 64 ? [] : list);
+  const inLayer = (z, fn) => (z.n === undefined ? fn() : obj.zones.at(z.n, fn));
+  const layerZones = () => {
+    const Z = obj.zones, [low, high] = [Z.low, Z.high].map((k) => paramByKey.get(k)), vel = Z.vel && { low: paramByKey.get(Z.vel[0]), high: paramByKey.get(Z.vel[1]) };
+    const many = Z.count(data());
+    return (Array.isArray(many) ? many : Array.from({ length: many }, (_, n) => n)).map((n) => ({ id: `${low.key}#${n}`, n, name: Z.name(n), low, high, vel, section: low.section, group: low.group }));
+  };
+  const zoneList = () => upTo64((obj.zones?.count ? layerZones() : zonesOf(obj)).filter((z) => inLayer(z, () => !asView(z.low).hidden && !asView(z.high).hidden && isNotes(z.low) && isNotes(z.high))));
+  const hasVel = (z) => !!z.vel && inLayer(z, () => { const a = asView(z.vel.low), b = asView(z.vel.high); return !a.hidden && !b.hidden && isVelocity(a, b); });
+  const byVelocity = () => st.zonesBy === 'velocity';
+  function zonesNow() {
+    const d = data(), V = byVelocity(), all = V ? zoneList().filter(hasVel) : zoneList(), place = V ? velocityOf : noteForValue;
+    const shownLayer = obj.zones?.count ? readParam(d, view(paramByKey.get(obj.zones.show))) : 0;
+    let list = all.map((z) => inLayer(z, () => {
+      const [p, q] = V ? [z.vel.low, z.vel.high] : [z.low, z.high], low = view(p), high = view(q), a = paramRange(low), b = paramRange(high), lv = readParam(d, low), hv = readParam(d, high);
+      const ends = [place(low, a.min), place(low, a.max), place(high, b.min), place(high, b.max)];
+      return {
+        id: z.id, name: z.name, low: place(low, lv), high: place(high, hv), lowText: String(formatParam(low, lv)), highText: String(formatParam(high, hv)),
+        least: Math.min(...ends), most: Math.max(...ends),
+        fixed: !!low.readOnly || !!high.readOnly, current: z.n !== undefined ? z.n === shownLayer : !!sections && z.section !== undefined && z.section === st.section, section: z.section,
+      };
+    }));
+    if (list.every((z) => z.current)) for (const z of list) z.current = false;
+    let more = 0;
+    if (list.length > ZONES_ALL && !st.zonesAll) {
+      const seen = (st.zonesSeen ??= new Set()); // (a zone that was shown stays when it is made as wide as the keyboard)
+      for (const z of list) if (z.current || z.low > z.least || z.high < z.most) seen.add(z.id);
+      const shownNow = list.filter((z) => seen.has(z.id));
+      more = list.length - shownNow.length;
+      list = shownNow;
+    }
+    if (V) return { zones: list, more, marks: all.length ? inLayer(all[0], () => velocityMarks(view(all[0].vel.low))) : [] };
+    const p = all.length ? view(all[0].low) : null;
+    return { zones: list, more, nameOf: p ? (n) => { const v = n + noteForValue(p, 0) * -1, { min, max } = paramRange(p); return v >= min && v <= max ? String(formatParam(p, v)).replace(/\s/g, '').replace(/^\d+\((.+)\)$/, '$1') : ''; } : null };
+  }
+  function zoneCard() {
+    if (!zones) {
+      // the setting of an end (a layer that is not shown is shown first: its settings are the ones that change)
+      const settingOf = (id, end) => {
+        const z = zoneList().find((x) => x.id === id);
+        if (z?.n !== undefined) { const show = paramByKey.get(obj.zones.show); if (readParam(data(), view(show)) !== z.n) setFromMenu(show, z.n); }
+        return byVelocity() ? z?.vel?.[end] : z?.[end];
+      };
+      zones = zonePicture({
+        get: zonesNow, all: () => { st.zonesAll = true; zones.refresh(); }, go: (id) => { const p0 = settingOf(id, 'low'); if (p0) focusParam(p0.key); },
+        set: (id, end, n) => { const p0 = settingOf(id, end); if (p0) setFromMenu(p0, (byVelocity() ? valueForVelocity : valueForNote)(view(p0), n)); },
+        typed: (id, end, text) => { const p0 = settingOf(id, end), v = p0 ? (byVelocity() ? velocityForText : valueForText)(view(p0), text) : null; if (v === null) return false; setFromMenu(p0, v); return true; },
+      });
+    }
+    const canVel = zoneList().filter(hasVel).length > 1;
+    if (!canVel) st.zonesBy = 'keys';
+    zones.refresh();
+    const card = foldable(h('div.card.wide.zone-card', { 'data-card': ZONES }), ZONES);
+    const hint = h('span.small.muted'), by = canVel ? [['keys', 'Keys'], ['velocity', 'Velocity']].map(([id, text]) => h('button.btn.small', { type: 'button', dataset: { by: id }, onclick: () => { st.zonesBy = id; st.zonesSeen = null; say(); zones.refresh(); } }, text)) : [];
+    const say = () => { hint.textContent = `Drag an end or the whole bar, or type a ${byVelocity() ? 'velocity' : 'key'}. A name opens its settings.`; for (const b of by) { const on = (b.dataset.by === 'velocity') === byVelocity(); b.classList.toggle('primary', on); b.setAttribute('aria-pressed', String(on)); } };
+    say();
+    card.append(h('div.zone-by', by.length ? h('div.row', { role: 'group', 'aria-label': 'Show the zones by' }, by) : null, hint), zones.el);
+    return card;
+  }
+  /** A card's head: its title and the arrow that fold it. */
+  function foldable(card, name) {
+    const title = h('h2', name), fold = h('button.fold-btn', { type: 'button' }), flip = () => setFolded(card, name, !st.folded.has(foldKey(name)), true);
+    card.prepend(h('div.card-head', title, fold));
+    foldBtns.set(card, fold);
+    fold.addEventListener('click', flip);
+    title.addEventListener('click', flip);
+    setFolded(card, name, st.folded.has(foldKey(name)), false);
+    return card;
+  }
 
   function groupCard(name, ps, rows, wide) {
     const byKey = new Map(ps.map((p) => [p.key, p]));
@@ -832,7 +1053,14 @@ export function editorView(root, g, params = {}, obj) {
       patterns.set(name, el);
       return el;
     };
+    const keyed = found || info?.table || info?.pattern || info?.keyTable === false || g.host?.shell?.ux?.keyTables === false ? null : findKeyTable(ps.map(view), rows);
     if (info?.table) content = paramTable(ps);
+    else if (keyed) {
+      if (keyed.rows.length === 1) keyed.rows[0].name = name;
+      wide = true;
+      const others = ps.filter((p) => ![...keyed.used].some((x) => x.key === p.key));
+      content = h('div.col', others.length ? cells(others.map((p) => control(p, name))) : null, keysTable(keyed));
+    }
     else if (info?.pattern) content = stepGrid(info.pattern({ data: data(), params: obj.params, ctx: g.ctx }));
     else if (found) {
       wide = true;
@@ -843,17 +1071,138 @@ export function editorView(root, g, params = {}, obj) {
         stepGrid(stepModel(ps, found, { steps: info?.steps || {}, value: (p) => readParam(data(), view(p)), view, group: name, all: obj.params, data })));
     }
     else if (rows) {
+      // a row with none of its controls shown now is left out with its label (one that appears redraws the page: hiddenSig)
+      const shownRows = rows.filter((r) => r.keys.some((k) => byKey.has(k)));
       // row labels longer than a number ("Sources", "Knob 1") get a column of their own width
-      const words = rows.some((r) => String(r.label ?? '').length > 3);
+      const words = shownRows.some((r) => String(r.label ?? '').length > 3);
       // rows of faders read as a panel: the row's name above it (the SHIFT row of a Nymphes), the faders in one line
       const faders = ps.some((p) => controlKind(view(p)) === 'fader');
-      content = h('div.col.rows' + (faders ? '.fader-rows' : words ? '.word-labels' : ''), rows.map((r) => h('div.row.param-row', h('div.row-label', r.label),
+      content = h('div.col.rows' + (faders ? '.fader-rows' : words ? '.word-labels' : ''), shownRows.map((r) => h('div.row.param-row', h('div.row-label', r.label),
         cells(r.keys.map((k) => byKey.get(k)).filter(Boolean).map((p) => control(p, name, typeof r.label === 'string' ? r.label : undefined)), faders))));
     } else content = cells(ps.map((p) => control(p, name)));
-    return h('div.card' + (wide || info?.wide ? '.wide' : ''), h('div.card-head', h('h2', name)),
+    const title = h('h2', name), fold = h('button.fold-btn', { type: 'button' });
+    const card = h('div.card' + (wide || info?.wide ? '.wide' : ''), { 'data-card': name }, h('div.card-head', title, fold),
       typeof info?.note === 'function' ? graphNote(name, info.note) : info?.note ? shortNote(info.note) : null,
       draw ? (() => { const holder = h('div.card-draw'); drawn.set(name, { el: null, draw, holder }); paint(name); return holder; })() : null,
       content);
+    const flip = () => setFolded(card, name, !st.folded.has(foldKey(name)), true);
+    foldBtns.set(card, fold);
+    fold.addEventListener('click', flip);
+    title.addEventListener('click', flip);
+    setFolded(card, name, st.folded.has(foldKey(name)), false);
+    return card;
+  }
+
+  /**
+   * Equal cards ("Row 01", "Row 02") as one card with a table: a row for each, a column for each setting.
+   * spec: the section's rows {match: RegExp of the card names, title, head, note}; list: [[card name, its settings]].
+   */
+  function rowsCard(spec, list) {
+    const cols = [...new Set(list.flatMap(([, ps]) => ps.map((p) => p.label)))], { rest } = splitNames(list.map(([name]) => name));
+    const nameOf = (name) => sectionNames(st.section).find((f) => f.card === name), named = list.some(([name]) => nameOf(name));
+    const card = foldable(h('div.card.wide', { 'data-card': spec.title }), spec.title);
+    const cell = (p, name) => {
+      if (!p) return h('td');
+      const el = whole(control(p, name, undefined, true));
+      el.dataset.name = `${name} ${p.label}`;
+      return h('td', el);
+    };
+    card.append(...[spec.note ? shortNote(spec.note) : null, h(`div.table-wrap.rows-table${list.length > LONG ? '.long' : ''}`, h('table.list',
+      h('thead', h('tr', h('th', spec.head || ''), named ? h('th', 'Name') : null, cols.map((c) => h('th', c)))),
+      h('tbody', list.map(([name, ps], i) => h('tr', h('th', { scope: 'row', 'data-part': name }, rest[i]), named ? h('td', nameOf(name) ? nameBox(nameOf(name), nfs.indexOf(nameOf(name)), { bare: true }) : null) : null, cols.map((c) => cell(ps.find((p) => p.label === c), name)))))))].filter(Boolean));
+    return card;
+  }
+
+  /** The cards of a tab that hold one value for each key as one table (keytable.js mergeKeyCards). */
+  function keysCard(m) {
+    const title = m.title ?? sections?.find((x) => x.key === st.section)?.label ?? 'Keys';
+    const card = foldable(h('div.card.wide', { 'data-card': title }), title);
+    card.append(keysTable(m));
+    return card;
+  }
+
+  // A card folds to its title: a click on the title or on the arrow in its head (css .card.folded). What is folded is
+  // kept per device and object, by tab and card name. The controls of a folded card stay built: they follow changes
+  // and come back as they are.
+  const foldKey = (name) => `${sections && name !== ZONES ? st.section : ''}\n${name}`; // (the zones are one card on many tabs)
+  const foldBtns = new WeakMap(); // card -> the arrow in its head
+  function setFolded(card, name, folded, keep) {
+    const btn = foldBtns.get(card) || null;
+    card.classList.toggle('folded', folded);
+    btn?.setAttribute('aria-expanded', String(!folded));
+    btn?.setAttribute('aria-label', `${folded ? 'Open' : 'Fold'} ${name}`);
+    btn?.setAttribute('title', folded ? 'Open this card' : 'Fold this card to its title');
+    if (!keep) return;
+    if (folded) st.folded.add(foldKey(name)); else st.folded.delete(foldKey(name));
+    keepView({ folded: [...st.folded] });
+  }
+
+  // "On this page": the cards of a long page as a row of links under the tabs. A click (or Enter) brings the card
+  // to the top, under the head, opens it when it is folded and puts the focus into it. Left and Right move along the
+  // row; the row is one Tab stop. While the page scrolls, the link of the card at the top is marked.
+  const INDEX_FROM = 6; // a page of more cards than this gets the row
+  let indexEl = null;
+  let indexLinks = []; // [card, link]
+  let indexCur = null;
+  let indexTick = 0;
+  const scrollerOf = (el) => {
+    if (typeof getComputedStyle !== 'function') return null;
+    for (let n = el?.parentNode; n && n.nodeType === 1; n = n.parentNode) if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return n;
+    return typeof document !== 'undefined' ? document.scrollingElement : null;
+  };
+  /** Where the bar's lower edge is while it sticks (the top a card is scrolled to). */
+  const underBar = (sc) => (sc?.getBoundingClientRect?.().top || 0) + (parseFloat(getComputedStyle(sc).paddingTop) || 0) + (parseFloat(getComputedStyle(barEl).top) || 0) + barEl.offsetHeight + 10; // (what sticks is held inside the padding)
+  function goCard(card) {
+    if (card.classList.contains('folded')) setFolded(card, card.getAttribute('data-card'), false, true);
+    const sc = scrollerOf(body);
+    if (sc && card.getBoundingClientRect) sc.scrollBy({ top: card.getBoundingClientRect().top - underBar(sc), behavior: 'smooth' });
+    focusIn(card.childNodes[card.childNodes.length - 1])?.focus?.({ preventScroll: true });
+  }
+  function markIndex() {
+    indexTick = 0;
+    if (!alive || !indexEl?.parentNode || !indexLinks.length || !barEl.getBoundingClientRect) return;
+    const top = barEl.getBoundingClientRect().bottom + 12;
+    const cur = (indexLinks.find(([card]) => card.getBoundingClientRect().bottom > top) || indexLinks[indexLinks.length - 1])[1];
+    if (cur === indexCur) return;
+    indexCur?.removeAttribute('aria-current');
+    cur.setAttribute('aria-current', 'true');
+    indexCur = cur;
+    const box = cur.parentNode; // (the row of links scrolls sideways by itself: keep the marked one in view)
+    if (box?.scrollTo && (cur.offsetLeft < box.scrollLeft || cur.offsetLeft + cur.offsetWidth > box.scrollLeft + box.clientWidth)) box.scrollTo({ left: cur.previousSibling?.offsetLeft || 0 }); // (with the one before it, whole)
+  }
+  const onIndexScroll = () => { if (!indexTick && indexEl?.parentNode && typeof requestAnimationFrame === 'function') indexTick = requestAnimationFrame(markIndex); };
+  let indexWatched = false;
+  function drawIndex(cards) {
+    const list = cards && cards.length > INDEX_FROM ? cards.filter((c) => c.getAttribute?.('data-card')) : [];
+    indexLinks = [];
+    indexCur = null;
+    if (list.length <= INDEX_FROM) { if (indexEl?.parentNode) indexEl.remove(); return; }
+    indexEl ??= h('nav.page-index', { 'aria-label': 'On this page' });
+    const move = (ev, i) => {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); goCard(list[i]); return; }
+      const to = ev.key === 'ArrowRight' ? i + 1 : ev.key === 'ArrowLeft' ? i - 1 : ev.key === 'Home' ? 0 : ev.key === 'End' ? list.length - 1 : -1;
+      if (to < 0 || to >= list.length || to === i) return;
+      ev.preventDefault();
+      indexLinks[i][1].setAttribute('tabindex', '-1');
+      indexLinks[to][1].setAttribute('tabindex', '0');
+      indexLinks[to][1].focus?.();
+    };
+    const links = list.map((card, i) => {
+      const a = h('a.index-link', { role: 'link', tabindex: i ? -1 : 0, onclick: () => goCard(card), onkeydown: (ev) => move(ev, i) }, card.getAttribute('data-card'));
+      indexLinks.push([card, a]);
+      return a;
+    });
+    const all = (folded) => { for (const card of list) setFolded(card, card.getAttribute('data-card'), folded, false); for (const card of list) { const k = foldKey(card.getAttribute('data-card')); if (folded) st.folded.add(k); else st.folded.delete(k); } keepView({ folded: [...st.folded] }); };
+    clear(indexEl).append(h('span.index-label', 'On this page'), h('div.index-links', links),
+      h('button.btn.small.ghost', { type: 'button', title: 'Fold every card of this page to its title', onclick: () => all(true) }, 'Fold all'),
+      h('button.btn.small.ghost', { type: 'button', title: 'Open every card of this page', onclick: () => all(false) }, 'Unfold all'));
+    if (indexEl.parentNode !== barEl) barEl.append(indexEl);
+    if (!indexWatched && typeof document !== 'undefined' && document.addEventListener) {
+      indexWatched = true;
+      document.addEventListener('scroll', onIndexScroll, { capture: true, passive: true });
+      offs.push(() => document.removeEventListener('scroll', onIndexScroll, { capture: true }));
+    }
+    onIndexScroll();
   }
 
   /** A panel's note that depends on the values (groupInfo note as a function of the data), renewed after every change. */
@@ -891,8 +1240,8 @@ export function editorView(root, g, params = {}, obj) {
   const headNames = nfs.filter((f) => f.section === undefined && !(f.part !== undefined && obj.multi?.tab));
   const sectionNames = (key) => (key === undefined ? [] : nfs.filter((f) => f.section === key));
   /** Cards of the name boxes drawn in a section: a card per `card` title, a row per name with the labels aligned. */
-  function nameCards(key) {
-    const list = sectionNames(key);
+  function nameCards(key, inTable = new Set()) {
+    const list = sectionNames(key).filter((f) => !inTable.has(f.card)); // (a name in a table of rows stands there)
     const byCard = new Map();
     for (const f of list) { const c = f.card || 'Names'; if (!byCard.has(c)) byCard.set(c, []); byCard.get(c).push(f); }
     return [...byCard].map(([title, fs]) => h('div.card.name-card', h('div.card-head', h('h2', title)),
@@ -1197,10 +1546,10 @@ export function editorView(root, g, params = {}, obj) {
   /** Another section, picked by the person (a tab, the list, Alt+Left / Alt+Right). */
   function pickSection(key) { if (key === st.section) return; st.section = key; keepView({ section: key }); st.entered = true; render(); }
   function sectionBar(list = sections) {
-    if (!sections) return null;
+    if (!sections || sections.length < 2) return null; // (one section: a lone tab says nothing)
     const pick = pickSection;
     const title = leftOutTitle(list);
-    const marked = differNow ? new Set(list.filter((x) => differsIn(differNow, x.key)).map((x) => x.key)) : null; // ("Changed only")
+    const marked = markNow?.size || differNow ? new Set(list.filter((x) => differsIn(markNow, x.key)).map((x) => x.key)) : null; // (the tabs with a setting that differs)
     const keys = `${ALT}+Left, ${ALT}+Right: the one before, the next one`;
     if (sections.length > (obj.maxTabs ?? 12)) {
       const sel = h('select', { onchange: () => pick(sel.value) }, list.map((x) => h('option', { value: x.key, selected: x.key === st.section }, marked?.has(x.key) ? `${x.label} (changed)` : x.label)));
@@ -1236,14 +1585,54 @@ export function editorView(root, g, params = {}, obj) {
   function render() {
     const put = holdTyping([stick, head, body]); // (what the person types is kept: see renderHead)
     try { drawPage(); } finally { put?.(); }
+    if (st.found) keepFound();
+  }
+
+  // The search (Ctrl+K, js/shell/search.js): go to one setting. Its tab, its card open, the control in view with the
+  // focus and a mark. A setting drawn another way (a step grid, a page of the definition's own): its card, or its tab.
+  const cardOf = (group) => [...(body.querySelectorAll?.('[data-card]') || [])].find((c) => c.getAttribute('data-card') === String(group)) || null;
+  function focusParam(key, section) {
+    const p = paramByKey.get(key);
+    if (!p) return false;
+    if (changedOnly()) toggleDiffer(); // (the setting may be one that is not shown now)
+    const to = p.section ?? section;
+    if (to !== undefined && sections?.some((x) => x.key === to)) pickSection(to);
+    st.found = { key, at: Date.now() };
+    const el = shownControls.get(key), card = el?.closest?.('[data-card]') || cardOf(p.group);
+    if (card?.classList.contains('folded')) setFolded(card, card.getAttribute('data-card'), false, true);
+    if (el) return showControl(el);
+    return card ? showControl(card.childNodes[card.childNodes.length - 1], { mark: card }) : false;
+  }
+  /** The page was drawn again just after (its first read came in): the setting asked for keeps its focus and mark. */
+  function keepFound() {
+    const { key, at } = st.found, el = shownControls.get(key), now = typeof document !== 'undefined' ? document.activeElement : null;
+    const moved = now && now !== document.body && !el?.contains?.(now); // (the person went on to something else)
+    if (!el || moved || Date.now() - at > 10000) { st.found = null; return; }
+    const left = MARK_MS - (Date.now() - at);
+    if (!el.contains?.(now)) focusIn(el)?.focus?.({ preventScroll: left <= 0 });
+    markFound(el, left);
+  }
+  /** The page's own buttons for the search: by name; one that is off now says so (off). */
+  function pageActions() {
+    if (soundActs) soundActs.sync?.();
+    return [...(stick.querySelectorAll?.('button') || [])]
+      .filter((b) => !b.hidden && !b.classList.contains('menu-btn') && !barEl.contains(b) && b.textContent.trim())
+      .map((b) => ({ label: b.textContent.trim().replace(/\s+/g, ' '), where: (b.title || '').split('\n')[0], icon: b.querySelector('wa-icon')?.getAttribute('name') || 'circle', off: b.disabled, run: () => b.click() }));
   }
   function drawPage() {
+    stopRanges();
+    // (the picture of the zones is put back as it is: an end that is held keeps the focus)
+    const inZones = typeof document !== 'undefined' && zones?.el.contains?.(document.activeElement) ? document.activeElement : null;
+    try { drawBody(); } finally { if (inZones?.isConnected && document.activeElement !== inZones) inZones.focus?.({ preventScroll: true }); }
+  }
+  function drawBody() {
     panel?.sync?.();
     packing?.disconnect();
     packing = null;
     const entered = !!st.entered; // another section was picked: its cards fade in
     st.entered = false;
     drawHead();
+    if (indexEl?.parentNode) drawIndex(null); // (a page without cards of settings has no index; the cards bring it back)
     drawn.clear();
     patterns.clear();
     gridLanes.length = 0;
@@ -1255,6 +1644,7 @@ export function editorView(root, g, params = {}, obj) {
       return;
     }
     differNow = changedOnly() ? differKeys() : null;
+    markNow = differNow || (E ? differKeys() : null); // (an unchanged sound: one compare of its bytes)
     // the sections with something to draw: the one shown moves to the nearest of them when it has nothing now
     const shownSections = sectionsShown();
     if (shownSections) settleSection(shownSections);
@@ -1274,6 +1664,7 @@ export function editorView(root, g, params = {}, obj) {
     // obj.multi.tab: the parts table (views/multi.js) is that section's tab, the page opens on it (row 78)
     if (parts && st.section === obj.multi.tab) {
       body.append(...parts.panel());
+      if (zoneList().length > 1) body.append(zoneCard());
       if (obj.slots) renderSlots();
       return;
     }
@@ -1300,9 +1691,18 @@ export function editorView(root, g, params = {}, obj) {
       for (const name of [...groups.keys()]) if (!st.differCards.groups.has(name)) groups.delete(name);
     }
     const layout = obj.layout || [...groups.keys()].map((group) => ({ group }));
-    const cards = layout.map((l) => (groups.get(l.group) ? groupCard(l.group, groups.get(l.group), l.rows, l.wide) : null)).filter(Boolean);
-    if (!differNow) cards.push(...nameCards(sections ? st.section : undefined));
-    for (const key of differNow || []) shownControls.get(key)?.classList?.add('differs');
+    const rowSpec = g.host?.shell?.ux?.rowTables === false ? null : sections?.find((x) => x.key === st.section)?.rows;
+    const inRows = rowSpec ? layout.map((l) => l.group).filter((name) => groups.get(name) && rowSpec.match.test(name)) : [];
+    const merged = g.host?.shell?.ux?.keyTables === false ? [] : mergeKeyCards(layout.filter((l) => groups.get(l.group)).map((l) => ({ name: l.group, params: groups.get(l.group).map(view), info: obj.groupInfo?.[l.group] })));
+    const mergedAt = new Map(merged.flatMap((m) => m.names.map((name, i) => [name, i ? null : m])));
+    const cards = layout.map((l) => (mergedAt.has(l.group) ? (mergedAt.get(l.group) ? keysCard(mergedAt.get(l.group)) : null) : inRows.length > 1 && inRows.includes(l.group) ? (l.group === inRows[0] ? rowsCard(rowSpec, inRows.map((name) => [name, groups.get(name)])) : null)
+      : groups.get(l.group) ? groupCard(l.group, groups.get(l.group), l.rows, l.wide) : null)).filter(Boolean);
+    if (!differNow && (obj.zones?.count || zonesOf(obj).length)) {
+      const list = zoneList(), own = new Set(list.flatMap((z) => [z.low, z.high])), at = list.length > 1 ? cards.findIndex((c) => groups.get(c.getAttribute('data-card'))?.some((p) => own.has(p))) : -1;
+      if (at >= 0) cards.splice(at, 0, zoneCard());
+    }
+    if (!differNow) cards.push(...nameCards(sections ? st.section : undefined, new Set(inRows.length > 1 ? inRows : [])));
+    for (const key of markNow || []) setMark(key, true);
     if (differNow && !cards.length) {
       const origin = E.fromUnit ? 'read' : E.kept ? 'kept' : 'loaded';
       body.append(h('div.notice.row', h('span', differNow.size && sections ? `No setting on this tab differs from the ${obj.label.toLowerCase()} as ${origin}. A dot marks the tabs with settings that differ.`
@@ -1317,6 +1717,7 @@ export function editorView(root, g, params = {}, obj) {
     const memoKey = sections ? st.section : '';
     if (!packMemo.has(memoKey)) packMemo.set(memoKey, {});
     packing = packCards(grid, packMemo.get(memoKey)); // short cards leave no empty boxes (no layout to measure: the plain grid)
+    if (cards.length > INDEX_FROM) drawIndex(cards); // (before the cards are on the page: one layout)
     body.append(grid);
     packing.pack(); // now, not at the next frame: what follows (the place the page was scrolled to) needs the heights
     if (obj.slots) renderSlots();
@@ -1328,7 +1729,9 @@ export function editorView(root, g, params = {}, obj) {
     const q = obj.sendAll.question?.(data(), g.ctx);
     if (q && !(await confirmDialog(obj.sendAll.label, q, obj.sendAll.label, true))) return;
     if (q && g.def?.beforeWrite && !(await beforeWrite(g, obj, asList(obj.sendAll.build(data(), g.ctx))))) return;
-    send(obj.sendAll.build(data(), g.ctx));
+    const whole = asList(obj.sendAll.build(data(), g.ctx)), answer = tellRefusedSend(g, whole);
+    send(whole);
+    answer.sent();
     st.wholeSent = true; // a failure of this send offers "Try again" (the same call, with its question)
     if (E) noteSent(E, data());
     panel?.sent?.();
@@ -1339,7 +1742,6 @@ export function editorView(root, g, params = {}, obj) {
   // Under the head row: what the editor holds against the unit ("As read", "Changed", "Changed, not sent" ...), Undo,
   // Redo and Compare. A step is one move of one control; a read, a slot opened with Edit, a file and a library sound
   // are steps too, so nothing is lost when one of them replaces the sound.
-  const UNDO_LIMIT = 24; // more changed settings than this go as the whole sound, where that send stores nothing
   const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '') ? 'Cmd' : 'Ctrl';
   let sendBtn = null; // the head's whole send: marked while the unit does not hold what the editor shows
   let getBtn = null; // the head's "Get from device" (the key Ctrl+G presses it)
@@ -1349,19 +1751,53 @@ export function editorView(root, g, params = {}, obj) {
   const tracked = knowsSends(obj); // false: changes wait for a send that the page does not know of
   let stateEl = null; // the parts of the state line
   let lastEdit = null; // {key, at}: the control moved last (what its change brings with it joins its step)
+  // One gesture of the pointer (an end of a zone, a dial, the point of an envelope, steps drawn in a grid) is one undo step.
+  const letGo = () => holding(false);
+  function holding(on) {
+    E?.H.hold(on);
+    if (typeof window !== 'undefined') for (const type of ['pointerup', 'pointercancel', 'blur']) window[on ? 'addEventListener' : 'removeEventListener']?.(type, letGo);
+  }
+  body.addEventListener?.('pointerdown', () => holding(true), true);
   const clockNow = () => (typeof performance !== 'undefined' ? performance.now() : 0);
   /** A change of the data made on this page: a step. sent false: the unit was not told. */
   function edited(key, sent) {
     if (!E) return;
     lastEdit = { key, at: clockNow() };
     noteChange(E, data(), key, sent, lastEdit.at);
-    if (differNow) { const p = paramByKey.get(key); if (p) shownControls.get(key)?.classList?.toggle('differs', differs(p, E.base, data())); }
+    remark(key);
     paintState();
   }
   // "Changed only" (U8 part 4): the switch of the state line. On: the page shows the cards that hold a setting which
   // differs from the sound as read (with Compare on: the edited version against it), those settings are marked, and
   // a dot marks the tabs that hold one. Kept for this session of the device, with the page's other view state.
   let differNow = null; // the keys of the settings that differ, while the switch is on and the page is drawn
+  // On every page with an edit history: the settings that differ from the sound as read carry a mark (css .differs),
+  // a dial and a fader also the value they had (setBase), and their tab a dot. With the switch on, the same set.
+  let markNow = null;
+  let unreadShown = false; // the body is drawn grey: default values of a sound that can be read (css [data-unread])
+  /** Mark the control of setting `key`, or take its mark away. */
+  function setMark(key, on) {
+    if (on) markNow.add(key); else markNow.delete(key);
+    const el = shownControls.get(key);
+    if (!el?.classList || el.classList.contains('differs') === on) return;
+    el.classList.toggle('differs', on);
+    if (!el.setBase) return;
+    let was = null;
+    if (on) { const p = paramByKey.get(key); try { was = readParam(E.base, p.dynamic ? { ...p, ...p.dynamic(E.base, g.ctx) } : p); } catch { was = null; } }
+    el.setBase(typeof was === 'number' ? was : null);
+  }
+  /** The mark of one setting again after its value changed; the dot of the tab shown follows. */
+  function remark(key) {
+    if (!markNow) return;
+    const p = paramByKey.get(key);
+    if (!p) return;
+    const had = markNow.has(key), on = differs(p, E.base, data());
+    if (on || had) setMark(key, on);
+    if (on === had || !tabs || !sections) return;
+    const dot = differsIn(markNow, st.section);
+    for (const t of tabs.childNodes || []) if (t.getAttribute?.('panel') === st.section) { if (dot) t.setAttribute('data-differs', ''); else t.removeAttribute('data-differs'); }
+    if (dot) tabsMarked = true;
+  }
   const canDiffer = !!E && !(obj.kit && !obj.kit.section);
   const changedOnly = () => canDiffer && !!st.changedOnly;
   /** True when setting p has another value in b than in a. */
@@ -1391,37 +1827,8 @@ export function editorView(root, g, params = {}, obj) {
     }
     render();
   }
-  /** True when a change goes to the unit as it is made (and so a step of undo, redo or compare does). */
-  const goes = () => !!obj.liveLink?.(g) || (!obj.notLive && !!g.connected && !(g.cannot && !g.can(obj.needs)));
-  /** May undo and compare send the whole of d? Only a sound, and only where that send stores nothing in the unit and
-   *  asks nothing (sendto.js auditionRefusal: sendAll.memory, sendAll.question, def.sendQuestion). */
-  const wholeOk = (d) => { try { return !!obj.sendAll?.build && !auditionRefusal(g, obj, d) && (!g.cannot || g.can(obj.sendAll.needs ?? obj.needs)); } catch { return false; } };
-  /**
-   * Tell the unit the change from `from` to `to` (a step of undo, redo or compare) the way a change on the page goes:
-   * each setting that differs as its own message, through the same queue and pauses (generator.js changeMessages).
-   * More than UNDO_LIMIT settings, or a change the single messages do not carry, go as the whole sound where wholeOk
-   * allows it. Nothing is sent while changes wait for a send (notLive; some definitions say it by the unit's state:
-   * live changes off) and without a connection: then the change is in the editor only. Where neither way carries
-   * the whole change, the single messages there are go, and the state line says that something was not sent.
-   * A setting that the definition holds back (its sender gives nothing: a new algorithm on a unit that stops at
-   * one) is not sent here either: no message is made up for it, the whole sound goes only by the rule above, and
-   * when it is one that changes what other settings are (relayout), the settings after it stay back with it.
-   * Each sender is called once and what it gave is sent, or the whole sound in its place: a sender may keep what it
-   * sent (changeMessages report).
-   * Returns 'params' | 'whole' | 'part' | false.
-   */
-  function tell(from, to) {
-    const link = obj.liveLink?.(g); // (a live link: single settings only, by the definition)
-    if (link) return link.step(from, to);
-    if (!goes()) return false;
-    const rep = {};
-    let list = null;
-    try { list = changeMessages(obj, from, to, g.ctx, { report: rep }); } catch { list = null; }
-    if (list && rep.complete && (list.length <= UNDO_LIMIT || !wholeOk(to))) { for (const c of list) send(c.out, `${obj.key}:${c.key}`); return 'params'; }
-    if (wholeOk(to)) { send(obj.sendAll.build(to, g.ctx)); return 'whole'; }
-    for (const c of list || []) send(c.out, `${obj.key}:${c.key}`);
-    return list?.length ? 'part' : false;
-  }
+  // the unit told of a step (tell.js): goes(), wholeOk(d), tell(from, to)
+  const { goes, tell } = teller(g, obj, (out, key) => send(out, key));
   /** Other data in the editor (a step of undo, redo or compare), and the unit told. No 'object' event: not a load. */
   function swap(next) {
     const from = Uint8Array.from(data());
@@ -1518,6 +1925,7 @@ export function editorView(root, g, params = {}, obj) {
     // sendAll.memory: the unit keeps what a setting's own message changes (no edit buffer): Compare changes its memory
     const keeps = obj.sendAll?.memory === true && goes() ? ` The ${model} stores what is shown.` : '';
     s.chip.className = `state-chip ${c.kind}${c.kind === 'kept' && c.unsent ? ' unsent' : ''}`;
+    if ((c.kind === 'default' && canFetch(obj)) !== unreadShown) { unreadShown = !unreadShown; if (unreadShown) body.setAttribute('data-unread', ''); else body.removeAttribute('data-unread'); }
     s.chip.textContent = c.text;
     s.chip.title = {
       // (the name of an object can be a plural, "Instrument settings": no "it", no verb after the name)
@@ -1541,7 +1949,7 @@ export function editorView(root, g, params = {}, obj) {
       s.differ.disabled = !on && !now.changed;
       s.differ.classList.toggle('on', on);
       s.differ.setAttribute('aria-pressed', String(on));
-      s.differ.title = on ? 'Show all settings again' : `Show only the cards with a setting that differs from the ${what} as ${origin}. Those settings get a mark.`;
+      s.differ.title = on ? 'Show all settings again' : `Show only the cards with a setting that differs from the ${what} as ${origin}.`;
     }
     // (where nothing goes to the unit, the line says that what is shown is not what is heard)
     s.note.textContent = now.comparing ? `Shown: the ${what} as ${origin}${now.heard ? '' : ', in the editor only'}. Compare again brings your version back.`
@@ -1588,6 +1996,15 @@ export function editorView(root, g, params = {}, obj) {
       if (b && !b.disabled && !b.hidden) b.click();
       return;
     }
+    // Ctrl+F: the filter of the slot list (a page without a list keeps the browser's own Find)
+    if (mod && k === 'f') {
+      const box = sl?.card?.filter;
+      if (!box || box.hidden || !box.parentNode) return;
+      ev.preventDefault?.();
+      box.focus?.();
+      box.select?.();
+      return;
+    }
     if (!alt || textBox || /^select$/i.test(t?.tagName || '')) return;
     if ((k === 'arrowleft' || k === 'arrowright') && sections && !panel) {
       const list = sectionsShown() || [];
@@ -1613,7 +2030,7 @@ export function editorView(root, g, params = {}, obj) {
   async function importSyx() {
     const files = await pickFiles('.syx,.mid', false);
     if (!files?.length) return;
-    const msgs = sysexMessages(new Uint8Array(await files[0].arrayBuffer())); // .syx or a MIDI file
+    const msgs = sysexMessages(new Uint8Array(await files[0].arrayBuffer())).filter((m) => !isDamagedRoland(m)); // .syx or a MIDI file
     const d = obj.fromSyx(msgs);
     if (!d) { toast(`No ${obj.label.toLowerCase()} found in that file.`, 'warn'); return; }
     g.setObjectData(obj.key, d, { unsent: true });
@@ -1635,11 +2052,13 @@ export function editorView(root, g, params = {}, obj) {
   const slotInEditor = () => { const f = g.slotFrom?.[obj.key]; return f && f.bank === st.bank && f.data === g.objectData[obj.key] ? f.i : null; };
   const editorIsSlot = (bank, i) => { (g.slotFrom ??= {})[obj.key] = { bank, i, data: g.objectData[obj.key] }; };
   /** What the bank shown allows: {play, edit, store}, each the button's attributes (disabled + title when the connection cannot carry it) or null. */
-  const slotActs = () => {
+  const slotActs = (i = slotSel()) => {
     const s = obj.slots;
+    // slots.cannotRead(bank, i, ctx) -> why | null (opt-in): one slot that cannot go into the editor
+    const why = i === null ? null : s.cannotRead?.(st.bank, i, g.ctx) ?? null;
     return {
       play: s.recall || s.play ? gate(s.recallNeeds, { title: 'Select this slot on the unit' }) : null,
-      edit: s.fetch && s.readable?.(st.bank, g.ctx) !== false ? gate(slotNeeds(), { title: 'Read this slot into the editor' }) : null,
+      edit: s.fetch && s.readable?.(st.bank, g.ctx) !== false ? (why ? { disabled: true, title: why } : gate(slotNeeds(), { title: s.local ? 'Put this slot into the editor and play it' : 'Read this slot into the editor' })) : null,
       store: s.store && s.writable?.(st.bank, g.ctx) !== false ? gate(s.storeNeeds ?? slotNeeds(), { title: 'Store the editor contents into this slot' }) : null,
     };
   };
@@ -1649,11 +2068,11 @@ export function editorView(root, g, params = {}, obj) {
     const c = sl.card = {};
     const act = (glyph, cls, run) => h(`button.btn.small${cls}`, { type: 'button', onclick: run }, icon(glyph), h('span'));
     c.title = h('h2');
-    c.bank = h('select', { 'aria-label': 'Bank', onchange: () => { st.bank = Number(c.bank.value); keepView({ bank: st.bank }); c.wrap.scrollTop = 0; renderSlots(); autoNames(); } });
+    c.bank = h('select', { 'aria-label': 'Bank', onchange: () => { st.bank = c.bankKeys[c.bank.selectedIndex]; keepView({ bank: st.bank }); c.wrap.scrollTop = 0; renderSlots(); autoNames(); } });
     c.note = h('div.slot-note');
     c.status = h('div.slot-status');
     c.filter = h('input.slot-filter', {
-      type: 'search', placeholder: 'Filter: number or name', 'aria-label': 'Filter the list', title: 'Show only the slots whose number or name has these words',
+      type: 'search', placeholder: 'Filter: number or name', 'aria-label': 'Filter the list', title: `Show only the slots whose number or name has these words (${MOD}+F)`,
       oninput: () => { sl.filter = c.filter.value; renderSlotRows(); },
       onkeydown: (ev) => {
         if (ev.key === 'ArrowDown' || ev.key === 'Enter') { // into the list, on the first slot shown
@@ -1690,6 +2109,7 @@ export function editorView(root, g, params = {}, obj) {
     const banks = typeof s.banks === 'function' ? s.banks(g.ctx) : s.banks;
     c.title.textContent = s.label || 'Memory';
     const sig = banks.map(([v, l]) => `${v}\t${l}`).join('\n');
+    c.bankKeys = banks.map(([v]) => v); // a bank key is a number or a text: the select has only texts
     if (c.bankSig !== sig) { c.bankSig = sig; clear(c.bank); for (const [v, l] of banks) c.bank.append(h('option', { value: v }, l)); }
     c.bank.value = String(st.bank);
     const names = bankNames(g, obj, st.bank);
@@ -1754,7 +2174,7 @@ export function editorView(root, g, params = {}, obj) {
   function slotIcons(i) {
     const r = sl.rows.get(i);
     if (!r || r.acts.firstChild) return;
-    const a = slotActs(), l = slotWord(i), n = r.name ? `${l} ${String(r.name).trim()}` : l;
+    const a = slotActs(i), l = slotWord(i), n = r.name ? `${l} ${String(r.name).trim()}` : l;
     const ic = (glyph, text, attrs, run) => (attrs ? h('button.icon-btn.small.square', {
       type: 'button', tabindex: -1, disabled: !!attrs.disabled, title: attrs.disabled ? attrs.title : text, 'aria-label': text,
       onclick: (ev) => { ev.stopPropagation(); clearTimeout(st.playTimer); selectSlot(i, { quiet: true }); sl.card.list.focus(); run(i); },
@@ -1876,15 +2296,17 @@ export function editorView(root, g, params = {}, obj) {
 
   async function loadSlot(i) {
     panel?.settle?.();
+    const what = `Reading ${obj.slots.slotLabel?.(st.bank, i) ?? i + 1}`;
+    const wait = busyBlock(panel ? null : body, what);
     try {
-      g.setBusy(1, `Reading ${obj.slots.slotLabel?.(st.bank, i) ?? i + 1}`);
+      g.setBusy(1, what);
       const bank = st.bank;
       const d = await askedRead(g, () => obj.slots.fetch(api, bank, i));
       nameSlot(i, d);
-      g.setObjectData(obj.key, d, { fromUnit: true });
+      g.setObjectData(obj.key, d, obj.slots.local ? null : { fromUnit: true }); // (slots.local: the data came from this computer)
       editorIsSlot(bank, i); // the row says so, and Store offers it
       if (alive && sl.card) { renderSlotRows(); flashSlot(i); }
-    } catch (err) { g.error(err, 'Read slot'); } finally { g.setBusy(0); }
+    } catch (err) { g.error(err, 'Read slot'); } finally { wait.done(); g.setBusy(0); }
   }
 
   // Read names: the bank in the background (generic/namesjob.js), as one dump when it has one (the quickest); the page
@@ -1904,7 +2326,10 @@ export function editorView(root, g, params = {}, obj) {
     if (!(await confirmDialog('Store', q, 'Store', true))) return;
     const bank = st.bank, sent = Uint8Array.from(data()), put = () => send(obj.slots.store(bank, i, g.ctx, sent));
     if (g.def?.beforeWrite && !(await beforeWrite(g, obj, asList(obj.slots.store(bank, i, g.ctx, sent))))) return;
-    put();
+    if (g.def?.refusal) g.setBusy(1, `Storing into ${label}`);
+    const out = asList(obj.slots.store(bank, i, g.ctx, sent)); // (built once: a build may keep state; put builds anew for a second try)
+    const taken = await sendStore(g, out, () => send(out), label).finally(() => { if (g.def?.refusal) g.setBusy(0); });
+    if (!taken) return; // the unit said no, and why: nothing is sent again
     if (obj.slots.stored) { // a unit that may lose a store: read back (storecheck.js)
       g.setBusy(1, `Checking ${label}`);
       const kept = await checkStored(g, obj, bank, i, sent, put).finally(() => g.setBusy(0));
@@ -1957,6 +2382,7 @@ export function editorView(root, g, params = {}, obj) {
   const last = keptView();
   if (sections?.some((x) => x.key === last.section)) st.section = last.section;
   st.changedOnly = !!g.viewState?.[obj.key]?.changedOnly; // ("Changed only": this session of the device)
+  st.folded = new Set(Array.isArray(last.folded) ? last.folded : []); // the cards folded to their title (kept per device and object)
   if (obj.slots && last.bank !== undefined) {
     const banks = typeof obj.slots.banks === 'function' ? obj.slots.banks(g.ctx) : obj.slots.banks;
     if (banks?.some(([v]) => v === last.bank)) st.bank = last.bank;
@@ -1993,18 +2419,20 @@ export function editorView(root, g, params = {}, obj) {
   }
   // the scroll position of this session comes back with the section it belongs to
   if (last.scroll > 0 && last.at === st.section) {
-    const put = () => { if (alive) root.scrollTop = last.scroll; };
+    const put = () => { if (alive && !st.found) root.scrollTop = last.scroll; };
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(put); else put();
   }
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('keydown', stateKey);
     offs.push(() => document.removeEventListener('keydown', stateKey));
   }
-  return { destroy() {
+  return { focusParam, actions: pageActions, destroy() {
     // Compare is left with the page: the edited version is in the editor again, and the unit is told
     if (E?.compare) { const x = E.compare.edited; E.compare = null; try { swap(x); } catch { /* the device is closing */ } }
+    stopRanges(); zones?.destroy(); holding(false);
     panel?.settle?.(); alive = false; clearTimeout(st.jobTimer); clearTimeout(st.readsTimer); clearTimeout(st.playTimer); for (const off of offs) off?.();
     keepView({ scroll: root.scrollTop || 0, at: st.section }, false);
+    g.host?.keyboard?.highlight?.(null); // (a key range a card marked on the audition keyboard)
     headWatch?.disconnect(); packing?.disconnect(); for (const k of ['--obj-head-h', '--obj-top-h', '--view-h']) root.style?.removeProperty?.(k);
   } };
 }

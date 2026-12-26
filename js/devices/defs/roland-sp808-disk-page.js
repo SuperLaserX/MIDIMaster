@@ -94,7 +94,7 @@ export function diskPage(unit, model) {
       const s = x.d.sets[x.set], some = x.d.pads(s);
       content.append(h('div', `Disk "${x.name}" at ${khz(s.rate)}: ${count(some.length, 'pad')} with sound, ${count(s.takes.size, 'take')}, space for ${count(Math.floor(x.d.space(s) / 60), 'minute')} in mono${x.d.changed && !x.own ? '. Changed: save the disk image to keep it' : ''}.`), pads(x)); if (s.data.effects) content.append(patches(x));
     }
-    root.append(h('div.card.col', h('div.card-title', h('h2', 'Zip disk')), buttons, status,
+    root.append(h('div.card.col', buttons, status,
       shortNote(`This page works with files on the computer. It sends nothing to the ${unit}. Your file stays as it is: "Save disk image" makes a new one.`),
       shortNote('Make an image of the Zip disk with a program for raw disk images, and write the new image back the same way. The unit has no messages for samples.')), content);
     draw(); if (g.demo && !now()) demoDisk().then((d) => { if (!now()) { open.set(g, { d, set: 0, bank: 0, name: 'Demo disk', own: true }); draw(); } }).catch(() => {});

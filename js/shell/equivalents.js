@@ -28,7 +28,7 @@ export function equivalentsCard(lib, { guard = (fn) => fn, onClose = null } = {}
         onClose ? h('button.btn.small', { onclick: onClose }, 'Close') : null),
       h('div.small.muted', { title: `MIDIMaster uses these names when it translates a patch for another model. The report shows them as the same feature, and they answer open choices. ${where}` },
         'Names that different models use for the same feature.'),
-      st.draft.length ? h('div.table-wrap', h('table.list.ml-equiv-table',
+      st.draft.length ? h('div.table-wrap', h('table.list.stacked.ml-equiv-table',
         h('thead', h('tr', h('th', 'Kind'), h('th', { title: 'The built-in feature these names stand for. None: the names only mean the same as each other.' }, 'Feature'), h('th', 'Names'), h('th', ''))),
         h('tbody', st.draft.map((g, i) => row(g, i))))) : h('div.empty', 'No groups yet. Click Add group, or use "Always use this" in a translation choice.'),
       builtInTable());
@@ -46,7 +46,7 @@ export function equivalentsCard(lib, { guard = (fn) => fn, onClose = null } = {}
     return h('tr',
       h('td', kindSel),
       h('td', featSel),
-      h('td.grow', names,
+      h('td.grow.line', names,
         !complete ? h('div.small.c-warn', g.id ? 'Add a name.' : 'Add two names, or select a feature.') : null,
         g.note ? h('div.small.muted', g.note) : null),
       h('td', h('button.btn.small.danger', { title: 'Remove this group', onclick: () => { st.draft.splice(i, 1); changed(); } }, 'Remove')));

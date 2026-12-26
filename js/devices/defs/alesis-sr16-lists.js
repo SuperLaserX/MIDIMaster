@@ -53,7 +53,7 @@ export function listsPage(root, g, def) {
   function render() {
     clear(top); clear(body);
     const isP = list.tab === 'patterns';
-    top.append(h('h2', 'Pattern list'),
+    top.append(h('h1', 'Pattern list'),
       h('div.tabs', [['patterns', 'Patterns'], ['songs', 'Songs']].map(([k, l]) => h(`button${k === list.tab ? '.active' : ''}`, { type: 'button', onclick: () => { list.tab = k; list.scroll = 0; render(); } }, l))),
       h('button.btn.small', { onclick: () => copyTo(list.tab), title: isP ? 'Copy a user or preset pattern into a user pattern' : 'Copy a song into another place' }, 'Copy...'),
       h('label.small', { title: 'Show the empty places too' }, h('input', { type: 'checkbox', checked: list.all, onchange: (e) => { list.all = !!e.target.checked; render(); } }), ' Show empty'),

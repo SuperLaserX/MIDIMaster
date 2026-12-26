@@ -61,7 +61,7 @@ test('patterns, mixer and looper', async () => {
   assert.deepEqual(control.sendAll.build(d).map((m) => m.slice(0, 2)), [[0xb0, 7], [0xb1, 7], [0xb2, 7], [0xb0, 8]]); // no pattern and no speed
   const got = control.receive([0xc2, 4], d); assert.equal(formatParam(C.by.get('pattern'), readParam(got, C.by.get('pattern'))), 'C5'); assert.equal(control.receive([0xca, 4], d), null);
   const out = [], api = { send: async (m) => out.push(m) }; for (const a of control.actions.filter((x) => x.sends)) assert.equal(await a.run(api), true);
-  assert.deepEqual(out, [[0xb0, 88, 127], [0xb0, 89, 127], [0xb0, 91, 127], [0xb0, 86, 127]]); // never 87, which deletes the loop, and never 85, which ends it
+  assert.deepEqual(out, [[0xb0, 88, 127], [0xb0, 89, 127], [0xb0, 91, 127], [0xb0, 86, 127], [0xb0, 85, 127]]); // never 87, which deletes the loop
 });
 
 test('messages by name and pads', () => {

@@ -1,4 +1,4 @@
-// Registrations of the VR-760 and VK-88 in the shared sound model (core/mainlib/common.js): the drawbars are nine sine partials, a part
+// Registrations of the VR-760, VK-88, VK-8 and VK-8M in the shared sound model (core/mainlib/common.js): the drawbars are nine sine partials, a part
 // that is on is a sampled tone by its name. docs/devices/roland-vr760.md
 import { COMMON_MODEL, emptyReport, unit } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
@@ -8,7 +8,7 @@ const num = Number.isFinite, SEMIS = [-12, 7, 0, 12, 19, 24, 28, 31, 36], VIB = 
 
 /**
  * where: the offsets of one unit. organ: {bars, level, fine, octave, reverb, percussion, rotary, rotaryOff (true: the byte is a bypass), speed,
- * vibrato: [switch, type], overdrive}; parts: [{on, level, octave, fine, reverb, mono, portamento: [switch, time], name(d), tones: [{v, name}],
+ * vibrato: [switch, type], overdrive}; parts (none: everything becomes drawbars): [{on, level, octave, fine, reverb, mono, portamento: [switch, time], name(d), tones: [{v, name}],
  * put(d, v), plain: {wave: tone name, '': any other}}]; bend; reverb: {type, level, names}; effect: {on, part, names, type(d), put(d, t), kinds}.
  */
 export function ckpTranslator({ family, size, init, safe, nameOf, setName, organ: O, parts: PARTS, bend, bendMax = 12, reverb: REV, effect: FX }) {
@@ -22,7 +22,7 @@ export function ckpTranslator({ family, size, init, safe, nameOf, setName, organ
     return {
       model: COMMON_MODEL, kind: 'patch', name: nameOf(d).trim() || (organ ? 'Organ' : one ? one.name(d) : 'Registration'),
       osc: [...(organ ? bars : []), ...on.map((p) => ({ on: true, wave: `rom:${p.name(d)}`, coarse: 12 * (d[p.octave] - 64), fine: p.fine ? d[p.fine] - 64 : 0, level: unit(d[p.level]) }))],
-      voice: { mode: solo?.mono ? ['mono', 'poly', 'legato'][d[voiced.mono]] : 'poly', bendUp: d[bend], bendDown: d[bend], ...(slide ? { portamento: { on: !!d[slide.portamento[0]], time: unit(d[slide.portamento[1]]) } } : {}) },
+      voice: { mode: solo?.mono ? ['mono', 'poly', 'legato'][d[voiced.mono]] : 'poly', ...(bend === undefined ? {} : { bendUp: d[bend], bendDown: d[bend] }), ...(slide ? { portamento: { on: !!d[slide.portamento[0]], time: unit(d[slide.portamento[1]]) } } : {}) },
       amp: { level: organ && O.level ? unit(d[O.level]) : 1 },
       effects: {
         ...(organ && d[O.vibrato[0]] ? { modulation: { type: vib < 3 ? 'vibrato' : 'chorus', rate: 0.5, level: (vib % 3 + 1) / 3 } } : type ? { modulation: { type: FX.names[type], level: 1 } } : {}),
@@ -45,7 +45,7 @@ export function ckpTranslator({ family, size, init, safe, nameOf, setName, organ
     const all = (c?.osc ?? []).filter((x) => x && x.on !== false && (x.level ?? 1) > 0), sampled = (x) => /^(rom|sample):/.test(x.wave ?? ''), text = (x) => String(x.wave ?? 'saw').replace(/^\w+:/, '');
     const near = (p, x) => (sampled(x) ? nearestName(text(x), p.tones.map((t) => t.name)) : -1);
     const organTone = (x) => sampled(x) && /organ|drawb|b-?3|tonewheel/i.test(x.wave) && PARTS.every((p) => near(p, x) < 0);
-    const sines = all.filter((x) => x.wave === 'sine'), isOrgan = sines.length > 1 || all.some(organTone), bars = Array(9).fill(0);
+    const sines = all.filter((x) => x.wave === 'sine'), isOrgan = !PARTS.length || sines.length > 1 || all.some(organTone), bars = Array(9).fill(0);
     if (isOrgan) {
       let far = sines.length < 2;
       for (const x of sines) {
@@ -81,8 +81,8 @@ export function ckpTranslator({ family, size, init, safe, nameOf, setName, organ
       if (p.mono && c?.voice?.mode) d[p.mono] = { mono: 0, unison: 0, legato: 2 }[c.voice.mode] ?? 1;
       if (p.portamento && c?.voice?.portamento) { d[p.portamento[0]] = c.voice.portamento.on ? 1 : 0; put(p.portamento[1], 127 * (c.voice.portamento.time ?? 0)); }
     }
-    if (num(c?.voice?.bendUp)) d[bend] = clamp(c.voice.bendUp, 1, bendMax);
-    if (lost) r.dropped.push(`${lost} oscillator(s) beyond the ${PARTS.length} parts`);
+    if (bend !== undefined && num(c?.voice?.bendUp)) d[bend] = clamp(c.voice.bendUp, 1, bendMax);
+    if (lost) r.dropped.push(`${lost} oscillator(s) beyond the ${PARTS.length ? `${PARTS.length} parts` : 'drawbars'}`);
     effects();
     if (c?.filter) r.dropped.push('Filter');
     if (c?.amp?.env && ((c.amp.env.attack ?? 0) > 0.05 || (c.amp.env.sustain ?? 1) < 0.95)) r.dropped.push('Envelopes');

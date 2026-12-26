@@ -418,11 +418,11 @@ export function renameWaveActions(into, unit) {
     return true;
   };
   return [{
-    label: 'Rename a wave',
+    label: 'Wave name',
     title: 'Gives a wave of the unit another name. This function is not in the manual',
     run: async (api) => {
       if (!into.size) { api.toast('Read the wave names first.', 'warn'); return; }
-      const r = await api.form('Rename a wave', [
+      const r = await api.form('Change a wave name', [
         { key: 'n', label: 'Wave', type: 'select', value: String([...into.keys()][0]), options: [...into].map(([n, name]) => ({ value: String(n), label: `${String(n).padStart(3, '0')} ${name}` })) },
         { key: 'name', label: 'New name', type: 'text', value: '', maxlength: 16 },
       ], 'Rename', `Up to 16 characters. The ${unit} shows the new name at once and forgets it at power off. A project saved under a new name keeps the new names of preset waves. This function is not in the manual.`);

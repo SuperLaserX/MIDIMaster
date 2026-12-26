@@ -46,7 +46,7 @@ export function sequencesPage(root, g, def, { load, loadLabel }) {
   }
   function render() {
     clear(top); clear(body);
-    top.append(h('h2', 'Sequence list'),
+    top.append(h('h1', 'Sequence list'),
       h('button.btn.small', { onclick: () => copyTo(), title: 'Copy a sequence into another place' }, 'Copy...'),
       h('button.btn.small', { onclick: () => load(objectApi(g, obj, { refresh: render })).catch((err) => g.error(err, 'Load from firmware')), title: 'Open the factory kits and sequences from the sound ROM file of Alesis. They are kept in the Branch Library and open with the device; another file replaces them' }, loadLabel()),
       shortNote('The notes are edited on the Pattern page. Nothing is written until Send.'));

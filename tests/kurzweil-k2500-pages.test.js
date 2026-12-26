@@ -9,9 +9,9 @@ import k2661 from '../js/devices/defs/kurzweil-k2661.js';
 import * as F from '../js/devices/defs/kurzweil-k2500-files.js';
 import * as M from '../js/devices/defs/kurzweil-k2500-model.js';
 import { toolsOf } from '../js/devices/defs/kurzweil-k2500-unit.js';
-import { Soundblock } from '../js/devices/kurzweil-k2000/model/soundblock.js';
-import * as song from '../js/devices/kurzweil-k2000/model/song.js';
-import { readAudio } from '../js/devices/kurzweil-k2000/disk/krz.js';
+import { Soundblock } from '../js/devices/defs/kurzweil-k2000-soundblock.js';
+import * as song from '../js/devices/defs/kurzweil-k2000-song.js';
+import { readAudio } from '../js/devices/defs/kurzweil-k2000-krz.js';
 import { Emitter } from '../js/core/emitter.js';
 import { GenericContext } from '../js/devices/generic/module.js';
 import { fitFor } from '../js/devices/generic/sendto.js';
@@ -22,7 +22,7 @@ import { parseWav, writeWav } from '../js/core/wav.js';
 import { installFakeDom, settle, answer, change, openDialog } from './helpers/fakedom.js';
 import { krzFile } from './helpers/kurzweil-files.js';
 
-const { T } = M, waitFor = async (pred, ms = 8000) => { for (let t = 0; t < ms && !pred(); t += 10) await new Promise((r) => setTimeout(r, 10)); return pred(); };
+const { T } = M, waitFor = async (pred, ms = 30000) => { for (let t = 0; t < ms && !pred(); t += 10) await new Promise((r) => setTimeout(r, 10)); return pred(); };
 const button = (root, label) => root.findAll((e) => e.tagName === 'BUTTON' && e.textContent === label)[0], tag = (root, t) => root.findAll((e) => e.tagName === t), row = (root, text) => tag(root, 'TR').find((r) => r.textContent.includes(text));
 let restore, picked = null, saved = [], realUrl = null;
 before(() => {

@@ -58,6 +58,24 @@ export function parseDt1(raw, model, alen = 4, cmds = [0x12]) {
   const ok = checksum([...addr, ...data]) === raw[raw.length - 2];
   return { dev: raw[2], addr, data, ok };
 }
+/** A DT1 with a wrong checksum. The units from the Fantom-S to the INTEGRA-7 do not look at the sum and take it (tested with their own OS): an editor must not pass one on. */
+export const isDamaged = (raw, model) => parseDt1(raw, model)?.ok === false;
+export const DAMAGED = 'a damaged message (its checksum is wrong)';
+
+/**
+ * The same for any Roland or Boss model, without knowing which: a data message (DT1 12, DAT 42) whose sum is wrong.
+ * A model ID is one byte, with a 00 before it for each extension; the address and the data are summed together, so the
+ * address length does not matter. Older formats (operation codes 30-52 in place of the device ID) have no such sum.
+ * The Branch Library sends none of these on, whatever the definition, and the file imports do not read them: many units
+ * (tested with their own OS) do not look at the sum and store what they get.
+ */
+export function isDamagedRoland(raw) {
+  if (raw[0] !== 0xf0 || raw[1] !== ROLAND || (raw[2] > 0x1f && raw[2] !== 0x7f)) return false;
+  let m = 3;
+  while (raw[m] === 0 && m < 8) m++;
+  if (raw[m + 1] !== 0x12 && raw[m + 1] !== 0x42) return false;
+  return raw[raw.length - 1] !== 0xf7 || raw.length < m + 7 || checksum(raw.slice(m + 2, -2)) !== raw[raw.length - 2];
+}
 
 /**
  * Request `size` bytes at `addr` and assemble the reply, which may arrive as several DT1
@@ -99,6 +117,7 @@ export async function readBlock(client, model, dev, addr, size, { timeout = 2500
         timeout,
       });
     } catch (err) {
+      if (err?.cancelled) throw err; // (the device was closed: no reply is missing)
       if (attempt === retries) { if (!count) throw new Error('No reply to the data request.'); break; }
     }
   }

@@ -2,7 +2,8 @@
 // every `res` ticks with repeats dropped (intdocs/GROOVEBOX_CONTROLS.md 4.11). Generic.
 //
 //   automationLanes({ controls: [{ key, label, min, max, format, perStep }], events (the part's knob events: { tick,
-//                     ctl, value }), length, res (ticks a column), zoom (px a tick), onChange(events), height, perStep })
+//                     ctl, value }), length, res (ticks a column), zoom (px a tick), onChange(events), height, perStep, width (css: the width of a
+//                     lane in place of zoom, e.g. the steps' own above it) })
 //
 // A lane shows the value in force at each column (steps between events). Drag to draw; right-click drag clears what
 // it passes over; a lane's "Ramp" / "Clear" buttons work on the whole lane. Pure helpers: laneValues, strokeEvents,
@@ -78,6 +79,8 @@ export function automationLanes(opts) {
   let events = opts.events.slice();
   const res = opts.res, cols = Math.max(1, Math.ceil(opts.length / res));
   const zoom = opts.zoom || 1;
+  const W = Math.round(cols * res * zoom);
+  const pct = (n) => `${((n / cols) * 100).toFixed(3)}%`;
   const H = opts.height || 40;
   const el = h('div.automation');
   let drag = null;
@@ -85,15 +88,15 @@ export function automationLanes(opts) {
   function lane(c) {
     const per = c.perStep ?? !!opts.perStep;
     const vals = (per ? stepValues : laneValues)(events, c.key, res, cols);
-    const box = h('div.au-lane', { style: { width: `${Math.round(cols * res * zoom)}px`, height: `${H}px` }, title: `${c.label}: drag to draw, right-drag to clear` });
+    const box = h('div.au-lane', { style: { width: opts.width ?? `${W}px`, height: `${H}px` }, title: `${c.label}: drag to draw, right-drag to clear` });
     vals.forEach((v, i) => {
       if (v == null) return;
-      box.append(h(`div.au-bar${per ? '.au-step' : ''}`, { title: per ? `${c.label}: ${c.format ? c.format(v) : v}` : null, style: { left: `${Math.round(i * res * zoom)}px`, width: `${Math.max(1, Math.round(res * zoom))}px`, height: `${Math.round(((v - c.min) / (c.max - c.min || 1)) * 100)}%` } }));
+      box.append(h(`div.au-bar${per ? '.au-step' : ''}`, { title: per ? `${c.label}: ${c.format ? c.format(v) : v}` : null, style: { left: pct(i), width: pct(1), height: `${Math.round(((v - c.min) / (c.max - c.min || 1)) * 100)}%` } }));
     });
     const at = (ev) => {
       const r = box.getBoundingClientRect?.();
       const x = r && r.width ? ev.clientX - r.left : ev.offsetX ?? 0, y = r && r.height ? ev.clientY - r.top : ev.offsetY ?? 0;
-      return { col: clamp(Math.floor(x / (res * zoom)), 0, cols - 1), value: clamp(Math.round(c.min + (1 - y / H) * (c.max - c.min)), c.min, c.max) };
+      return { col: clamp(Math.floor((x / (r?.width || W)) * cols), 0, cols - 1), value: clamp(Math.round(c.min + (1 - y / H) * (c.max - c.min)), c.min, c.max) };
     };
     box.addEventListener('mousedown', (ev) => { ev.preventDefault?.(); drag = { c, erase: ev.button === 2, points: new Map() }; paint(ev); });
     box.addEventListener('mousemove', (ev) => paint(ev));
@@ -112,7 +115,7 @@ export function automationLanes(opts) {
     }
     const v0 = vals.find((v) => v != null);
     return h('div.au-row',
-      h('div.au-label', h('span', c.label), h('span.small.muted', v0 == null ? '' : c.format ? c.format(v0) : String(v0)),
+      h('div.au-label', h('span.au-name', { title: c.label }, c.label), h('span.small.muted', v0 == null ? '' : c.format ? c.format(v0) : String(v0)),
         h('button.btn.small.ghost', { title: `A ramp from the lowest to the highest ${c.label} over the pattern`, onclick: () => {
           const n = cols;
           events = per ? setSteps(events, c.key, Array.from({ length: n }, (_, i) => [i, Math.round(c.min + ((c.max - c.min) * i) / Math.max(1, n - 1))]), res)

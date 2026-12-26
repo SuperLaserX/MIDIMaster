@@ -85,7 +85,7 @@ export function thirdWave({ model, name, parts, voices, outputs, poly, desktop }
   /** After a table or multisample was sent: how many there are now, and its name. */
   async function refresh(g, t, i, text) {
     P.known.counts = null;
-    try { await readCounts(g); } catch { /* an older OS */ }
+    try { await readCounts(g); } catch (err) { if (err?.cancelled) throw err; /* an older OS */ }
     if (text !== undefined) g.setSlotName('wave', t, i, text);
   }
   const readWaves = {
@@ -104,7 +104,7 @@ export function thirdWave({ model, name, parts, voices, outputs, poly, desktop }
   async function openProgram(api, b, n, d) {
     const { g } = api, ch = api.ctx.channel ?? 0;
     api.send([[0xb0 | ch, 32, b], [0xc0 | ch, n]]);
-    try { if (sameProgram(await readEdit(g), d)) return; } catch { /* no answer: send it */ }
+    try { if (sameProgram(await readEdit(g), d)) return; } catch (err) { if (err?.cancelled) throw err; /* no answer: send it */ }
     await sendEdit(g, d);
   }
   const editMsgs = (d) => [M.edit(d)];
@@ -131,7 +131,7 @@ export function thirdWave({ model, name, parts, voices, outputs, poly, desktop }
       recall: () => null,
       fetchName: async (api, b, i) => {
         if (api.g._noNames) return X.nameOf(await readProgram(api.g, b, i));
-        try { return (await ask(api.g, M.nameReq(b, i), (m) => m.id === C.name && m.bank === b && m.n === i, 1500)).text; } catch { const text = X.nameOf(await readProgram(api.g, b, i)); api.g._noNames = true; return text; } // before OS 2.0
+        try { return (await ask(api.g, M.nameReq(b, i), (m) => m.id === C.name && m.bank === b && m.n === i, 1500)).text; } catch (err) { if (err?.cancelled) throw err; const text = X.nameOf(await readProgram(api.g, b, i)); api.g._noNames = true; return text; } // before OS 2.0
       },
       play: async (api, b, i) => { api.setData(await program.slots.fetch(api, b, i)); },
       fetch: async (api, b, i) => { const d = await readProgram(api.g, b, i); await openProgram(api, b, i, d); return d; },

@@ -2,11 +2,14 @@
 // (kurzweil-k2500-data.js, -fx.js, -names.js); this file only says which items a page shows when, as the OS's page routines do.
 
 import { HEAD, P, S, T, KDFX_SIZE, SETUP_KDFX, spec, layerAt, layersOf, tripleAt, isKb3, zoneAt, zonesOf, lengthOf, entryAt, levelStart, levelEnd, extId, s16, put16, K } from './kurzweil-k2500-model.js';
+import { valueTools } from './kurzweil-k2-values.js';
+import { h } from '../../core/ui/dom.js';
+import { keyStrip } from '../../core/ui/keystrip.js';
 
 const range = (a, n) => Array.from({ length: n }, (_, i) => a + i);
 const KDFX_IN_PROGRAM = HEAD + P.KDFX;
-const NOTE = /^C -1$/;
 const uniq = (list) => [...new Set(list)];
+const COLORS = ['#f2b544', '#5aa7f2', '#4fc28a', '#ef5d5d', '#b48cf2', '#f08a4b', '#3fd0c9', '#e46fb4']; // of the samples in a keymap
 /** The page parts of the editor share one place to say which layer, keymap range ... they show. */
 export const view = { layer: 0, level: 0, range: 0, was: 0 };
 
@@ -17,58 +20,13 @@ export function k2500Params(D, u = {}) {
 
   // ------------------------------------------------------------------ choices
   const KEY = { [T.PROGRAM]: 'program', [T.KEYMAP]: 'keymap', [T.SETUP]: 'setup', [T.STUDIO]: 'studio', [T.PRESET]: 'preset', [T.EFFECT]: 'effect', [T.INTONATION]: 'intonation', [T.VELOCITY]: 'velocity', [T.PRESSURE]: 'pressure', [T.QA]: 'qa' };
-  const bankSlot = (id) => (id < 100 ? [0, id - 1] : [Math.floor(id / 100), id % 100]);
-  /** The name of an object: one of the unit's own memory as it was read, else the factory's. */
-  const nameFor = (type, id, ctx) => { const n = ctx?.names?.[KEY[type]]?.get?.(bankSlot(id).join(':')) ?? NAMES[type]?.[id]; return n === undefined || n === null ? null : String(n).trim(); };
-  const idText = (type, id, ctx) => { if (id === 0) return '0 None'; const n = nameFor(type, id, ctx); return n ? `${id} ${n}` : String(id); };
-  /** [[stored value, 'number name']] of the objects there are: the factory's, those read from the unit, and the one chosen. */
-  function objects(type, values, ctx, now) {
-    const read = new Set(), map = ctx?.names?.[KEY[type]];
-    if (map?.keys) for (const k of map.keys()) { const [b, i] = k.split(':').map(Number); read.add(b ? b * 100 + i : i + 1); }
-    return values.flatMap((v) => { const id = v < 0 ? v : extId(type, v); return v === now || id === 0 || NAMES[type]?.[id] !== undefined || read.has(id) ? [[v, v < 0 ? 'None' : idText(type, id, ctx)]] : []; })
-      .concat(values.includes(now) ? [] : [[now, now < 0 ? 'None' : idText(type, extId(type, now), ctx)]]);
-  }
-  const SOURCE = new Set(['OFF', 'MPress']);
-  const LONG = 40;
-  /** How a control shows a generated value: {options} for choices, {min, max, format} for amounts; get and set give and take what it shows. */
-  function shown(row) {
-    const s = spec(row, LISTS), { texts, values } = s;
-    if (s.ui) return s.ui;
-    const first = texts ? String(texts[0]).trim() : '';
-    if (texts && (texts.length <= LONG || SOURCE.has(first) || NOTE.test(first) || (first === 'Off' && texts.length === 110) || /a\+b/.test(String(texts[1])))) return (s.ui = { options: values.map((v) => [v, s.text(v)]), control: 'list' });
-    if (s.plain) return (s.ui = { min: values[0], max: values.at(-1), format: s.text });
-    return (s.ui = { min: 0, max: values.length - 1, format: (i) => s.text(values[Math.max(0, Math.min(values.length - 1, i))]), indexed: true });
-  }
-  /** What a control shows for a stored value outside the ones the unit's page takes: the unit still plays it and has a text for it. */
-  function beyond(row, ui, now) {
-    const s = spec(row, LISTS), text = (v) => String(OTHER[row[6]]?.[v] ?? s.text(v)).trim();
-    if (ui.options) return ui.options.some(([v]) => v === now) ? {} : { options: [...ui.options, [now, text(now)]] };
-    return ui.indexed || (now >= ui.min && now <= ui.max) ? {} : { min: Math.min(ui.min, now), max: Math.max(ui.max, now), format: (v) => (s.values.includes(v) ? s.text(v) : text(v)) };
-  }
-  const getAt = (row, d, a) => { const s = spec(row, LISTS), v = s.get(d, a); return shown(row).indexed ? s.index(v) : v; };
-  const setAt = (row, d, a, v) => { const s = spec(row, LISTS); s.set(d, a, shown(row).indexed ? s.values[Math.max(0, Math.min(s.values.length - 1, v))] : v); };
+  const { nameFor, idText, objects, shown, beyond, getAt, setAt, param } = valueTools({ LISTS, NAMES, OTHER, KEY, BASE }), LONG = 40;
 
   /** One item of a page. o: {key, section, group, label, base(d), hide(d), dynamic(d, ctx), after(d, v)}. */
-  /** Numbers that choose something: lists, not knobs. */
-  const NUMBERED = /(Channel|SysEx ID|SCSI ID|MIDI Program)$/;
   function item(page, n, o = {}) {
     const [g, i, label] = PAGES[page][n], row = GROUPS[g]?.[i];
     if (!row) throw new Error(`page ${page} item ${n}`);
     return param(row, { label, key: `${page}.${n}`, ...o });
-  }
-  function param(row, { key, section, group, label, base = BASE[row[0]], hide, dynamic, after, control, relayout, help, ...rest }) {
-    const s = spec(row, LISTS), off = row[1], ui = s.obj ? { control: 'list', options: objects(s.obj, s.values, null, s.values[0]) } : NUMBERED.test(label) && !s.texts ? { control: 'list', options: s.values.map((v) => [v, s.text(v)]) } : shown(row);
-    const p = {
-      key, section, group, label, offset: base === BASE.l ? undefined : base(null) + off, ...ui, ...(control ? { control } : {}), ...(relayout ? { relayout } : {}), ...(help ? { help } : {}), ...rest,
-      get: (d) => getAt(row, d, base(d) + off), set: (d, v) => { setAt(row, d, base(d) + off, v); after?.(d, v); },
-    };
-    delete p.indexed;
-    if (p.offset === undefined) delete p.offset;
-    if (hide || dynamic || s.obj || !ui.indexed) p.dynamic = (d, ctx) => {
-      if (hide?.(d)) return { hidden: true };
-      return { ...(s.obj ? {} : beyond(row, ui, s.get(d, base(d) + off))), ...(s.obj ? { options: objects(s.obj, s.values, ctx, s.get(d, base(d) + off)) } : {}), ...(dynamic?.(d, ctx) || {}) };
-    };
-    return p;
   }
   const items = (page, list, o = {}) => list.map((x) => { const [n, label, more] = Array.isArray(x) ? x : [x]; return item(page, n, { ...o, ...(label ? { label } : {}), ...more }); });
   const all = (page, o, from = 0, to = PAGES[page].length) => items(page, range(from, to - from), o);
@@ -478,8 +436,8 @@ export function k2500Params(D, u = {}) {
         dynamic: (d) => ({ options: range(0, 8).filter((l) => levelStart(d, l) === l).map((l) => [l, l === levelEnd(d, l) ? VEL[l] : `${VEL[l]} to ${VEL[levelEnd(d, l)]}`]) }) },
       { key: 'cross', ...o, group: 'Velocity', label: 'Highest velocity', control: 'list', relayout: true, options: VEL.map((t, i) => [i, t]), help: 'Lower it to split off the levels above; raise it to take levels over from the next zone.', get: (d) => levelEnd(d, view.level),
         set: (d, v) => { const a = levelStart(d, view.level), e = levelEnd(d, view.level); if (v < a) return; if (v < e) d[22] &= ~(1 << (v + 1)); else for (let l = e + 1; l <= v; l++) { d.copyWithin(entryAt(l, 0), entryAt(a, 0), entryAt(a, 0) + K.TABLE); d[22] |= 1 << l; } if (v > e && v < 7) d[22] &= ~(1 << (v + 1)); } },
-      { key: 'range', ...o, label: 'Show key range', view: true, relayout: true, control: 'list', options: [[0, '1']], get: (d) => now(d).i, set: (_d, v) => { view.range = v; }, dynamic: (d) => ({ options: now(d).list.map(([a, b], i) => [i, `${i + 1}: ${NOTE_NAMES[a]} to ${NOTE_NAMES[b]}`]) }) },
-      { key: 'lo', ...o, label: 'Lo', control: 'list', relayout: true, options: notes, moves: true, ...ends(0) }, { key: 'hi', ...o, label: 'Hi', control: 'list', relayout: true, options: notes, moves: true, ...ends(1) },
+      { key: 'range', ...o, group: 'Keys', label: 'Show key range', view: true, control: 'list', options: [[0, '1']], get: (d) => now(d).i, set: (_d, v) => { view.range = v; }, dynamic: (d) => ({ options: now(d).list.map(([a, b], i) => [i, `${i + 1}: ${NOTE_NAMES[a]} to ${NOTE_NAMES[b]}`]) }) },
+      { key: 'lo', ...o, label: 'Lo', control: 'list', keyRange: false, options: notes, moves: true, ...ends(0) }, { key: 'hi', ...o, label: 'Hi', control: 'list', keyRange: false, options: notes, moves: true, ...ends(1) },
       { key: 'sample', ...o, label: 'Sample', control: 'list', options: objects(T.SAMPLE, range(0, 1000), null, 0), get: (d) => s16(d, first(d) + 3), set: (d, v) => every(d, (a) => put16(d, a + 3, v)), dynamic: (d, ctx) => ({ options: objects(T.SAMPLE, range(0, 1000), ctx, s16(d, first(d) + 3)) }) },
       { key: 'sub', ...o, label: 'Sample root', min: 0, max: 255, input: 'number', help: 'Which of the sample\'s parts plays, from 1.', get: (d) => d[first(d) + 5], set: (d, v) => every(d, (a) => { d[a + 5] = v; }) },
       { key: 'coarse', ...o, label: 'Coarse Tune', min: -120, max: 60, format: (v) => `${v}ST`, get: (d) => coarse(tune(d)), set: (d, v) => { const t = tune(d) + (v - coarse(tune(d))) * 100; every(d, (a) => put16(d, a, t)); } },
@@ -488,5 +446,24 @@ export function k2500Params(D, u = {}) {
     ];
   }
 
-  return { programParams, setupParams, studioParams, presetParams, effectObjectParams, masterParams, keymapParams, smallParams, setAlgorithm, presetLength, learn, known, objects, nameFor, idText, layer, selector, dspTitle, fitFunctions, FORMATS, PERCENT, inputAt, busAt, busParams, studioOf, algorithmOf, rangesOf, splitRange };
+  /** The key ranges of the velocity zone shown over the keyboard, a colour for each sample; the borders of the range shown move. */
+  function keymapStrip({ data: d, ctx, set, prev }) {
+    const { list, i, level } = now(d), box = prev ?? h('div.col'), sampleAt = ([k]) => s16(d, entryAt(level, k) + 3), ids = uniq(list.map(sampleAt)), text = ([a, b]) => (a === b ? NOTE_NAMES[a] : `${NOTE_NAMES[a]} to ${NOTE_NAMES[b]}`);
+    // range n + 1 begins at a key: each of the two keeps one key, so the border comes back to where it was
+    const border = (param, n, by) => (list[n] && list[n + 1] ? {
+      at: list[n + 1][0], min: list[n][0] + 1, max: list[n + 1][1], key: (at) => at, place: (key) => Math.round(key), text: `${text(list[n])}, ${text(list[n + 1])}`, set: (at) => box.set(param, at + by),
+    } : null);
+    box.set = set;
+    box.strip = keyStrip({
+      prev: box.strip, now: i, pick: (n) => box.set('range', n), nameOf: (k) => NOTE_NAMES[k],
+      parts: list.map((x, n) => ({ lo: x[0], hi: x[1], color: COLORS[ids.indexOf(sampleAt(x)) % COLORS.length], name: `Range ${n + 1}: ${text(x)}`, title: `${text(x)}: ${idText(T.SAMPLE, sampleAt(x), ctx)}` })),
+      ends: { low: border('lo', i - 1, 0), high: border('hi', i, -1) },
+    });
+    if (!prev) box.append(box.strip, box.said = h('div.small.muted'));
+    box.said.textContent = list.length > 1 ? 'Drag an end of the range shown to move its border.' : 'One range over all keys. New range splits it.';
+    return box;
+  }
+  const keymapGroups = { Keys: { draw: keymapStrip, wide: true } };
+
+  return { keymapGroups, programParams, setupParams, studioParams, presetParams, effectObjectParams, masterParams, keymapParams, smallParams, setAlgorithm, presetLength, learn, known, objects, nameFor, idText, layer, selector, dspTitle, fitFunctions, FORMATS, PERCENT, inputAt, busAt, busParams, studioOf, algorithmOf, rangesOf, splitRange };
 }

@@ -1,12 +1,12 @@
 // The Kurzweil PC2 and PC1X: one definition for both, from what each unit's own operating system says (kurzweil-pc2-data.js,
 // written by tools/kurzweil/build_pc2.mjs). See docs/devices/kurzweil-pc2.md.
 //
-// SysEx: F0 07 <device ID> 78 <message> ... F7, the K2000's messages (devices/kurzweil-k2000/protocol.js). As on the K2500 there is no
+// SysEx: F0 07 <device ID> 78 <message> ... F7, the K2000's messages (devices/kurzweil-k2000-protocol.js). As on the K2500 there is no
 // edit buffer: what is changed here is changed in the unit's memory, by LOAD messages of the bytes that differ, or a WRITE of the whole
 // object when its size changes. An object in ROM, or a sound from a file or the library, is changed only here until it is stored.
 
 import { toast } from '../../core/ui/dom.js';
-import { build, parse, isK2, MSG } from '../kurzweil-k2000/protocol.js';
+import { build, parse, isK2, MSG } from './kurzweil-k2000-protocol.js';
 import { HEAD, T, P, S, F, PANEL, SIZE, NAME, hexBytes, nameOf, setName, idOf, label, readObject, objectForm, layersOf, layerAt, zoneAt, isKb3, put16, slotId, slotOf, number3 } from './kurzweil-pc2-model.js';
 import { pc2Params, view } from './kurzweil-pc2-params.js';
 import { pc2Translator } from './kurzweil-pc2-translate.js';
@@ -145,12 +145,12 @@ export function pc2Definition(u) {
       try {
         const r = await api.g.client.request(build.dirBank(dev(api.ctx), type, 127, true), { collect: (_m, raw) => read(raw)?.msg === MSG.INFO, match: (_m, raw) => { const m = read(raw); return m?.msg === MSG.ENDOFBANK && m.type === type; }, quiet: 1500, resolveOnQuiet: true, timeout: 2500 });
         OWN[type] = new Map((r.messages || []).map((x) => read(x.raw ?? x)).filter((m) => m.type === type && m.size).map((m) => [m.id, m.objName]));
-      } catch { /* the lists keep what they had */ }
+      } catch (err) { if (err?.cancelled) throw err; /* the lists keep what they had */ }
     }
   }
   async function readMaster(api) {
     const { d } = await readFrom(api, T.MASTER, MASTER_ID);
-    for (const no of PANEL_NOS) { try { const r = await api.g.client.request(Uint8Array.from(panelMsg(no, null, api.ctx)), { match: (_m, raw) => isPanel(raw) && raw[7] === no, timeout: 1500 }); learnPanel(d, r.raw ?? r); } catch { /* shown as not read */ } }
+    for (const no of PANEL_NOS) { try { const r = await api.g.client.request(Uint8Array.from(panelMsg(no, null, api.ctx)), { match: (_m, raw) => isPanel(raw) && raw[7] === no, timeout: 1500 }); learnPanel(d, r.raw ?? r); } catch (err) { if (err?.cancelled) throw err; /* shown as not read */ } }
     return d;
   }
   async function fetchId(api, key, id) {
@@ -159,7 +159,7 @@ export function pc2Definition(u) {
     setLive(key, id, d, ram);
     if (key === 'program') {
       await learnNames(api, [T.KEYMAP, T.PANTABLE, T.EXCLUSIVE]);
-      if (!u.pc1x && isKb3(d) && kb3Channel === null) { try { learn('master', (await readFrom(api, T.MASTER, MASTER_ID)).d); } catch { /* chosen on the channel set here */ } }
+      if (!u.pc1x && isKb3(d) && kb3Channel === null) { try { learn('master', (await readFrom(api, T.MASTER, MASTER_ID)).d); } catch (err) { if (err?.cancelled) throw err; /* chosen on the channel set here */ } }
       api.send(chooseProgram(id, api.ctx));
     }
     api.g.emit?.('badge', key);
@@ -238,6 +238,11 @@ export function pc2Definition(u) {
 
   // ------------------------------------------------------------------ programs: layers. Setups: choosing one
   const shownLayer = (d) => Math.min(view.layer, layersOf(d) - 1);
+  /** The layers over the keyboard (../generic/keyranges.js): one layer is shown at a time. */
+  const layerZones = {
+    low: '82.0', high: '82.1', vel: ['82.2', '82.3'], show: 'layer@layer', count: (d) => (isKb3(d) ? 0 : layersOf(d)), name: (n) => `Layer ${n + 1}`,
+    at: (n, fn) => { const was = view.layer; view.layer = n; try { return fn(); } finally { view.layer = was; } },
+  };
   const layerActions = [
     { label: 'Add layer', title: 'A copy of the layer shown, at the end', run: async (api) => {
       const d = Uint8Array.from(api.data), n = layersOf(d), l = shownLayer(d);
@@ -369,7 +374,7 @@ export function pc2Definition(u) {
         ...common('program'), page: 'Program', icon: '◆', params: PAR.programParams().filter((p) => !(u.pc1x && p.section === 'kb3')), namesFrom: ['program'],
         sections: [...(u.pc1x ? [] : [{ key: 'kb3', label: 'KB3' }]), { key: 'common', label: 'Common' }, { key: 'layer', label: 'Layer' }, { key: 'keymap', label: 'Keymap' }, { key: 'dsp', label: 'Algorithm' }, { key: 'pitch', label: 'Pitch' }, { key: 'output', label: 'Output' }, { key: 'env', label: 'Envelopes' }, { key: 'mod', label: 'LFO, ASR, FUN' }, { key: 'fx', label: 'Effects' }, { key: 'fxmod', label: 'FX mods' }],
         groupInfo: { AMPENV: { envelope: envelope('AMPENV') }, ENV2: { envelope: envelope('ENV2', true) }, ENV3: { envelope: envelope('ENV3', true) }, ...Object.fromEntries(NO_CURVE.map((g) => [g, { envelope: false }])) },
-        actions: [...layerActions, initAction('program')],
+        zones: layerZones, actions: [...layerActions, initAction('program')],
         note: 'Edit a program below, or store what is here: from then on the unit plays every change.',
         toCommon: TR.toCommon, fromCommon: TR.fromCommon,
       },

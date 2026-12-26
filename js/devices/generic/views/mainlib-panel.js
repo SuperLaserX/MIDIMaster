@@ -13,8 +13,10 @@ import { translationView, filterRows, filterBar, chooseSub, folderStatus, kindLa
 import { deviceRef, newSubName } from '../../../core/mainlib/format.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
 import { fitFor, sendToDevice, fileActions, runFileAction, sendKeeps, sendAsks } from '../sendto.js';
+import { auditionSwitch, patchRows } from '../audition.js';
 import { choicesForm, settleChoices, rememberOpen, openBadge } from './choices.js';
 import { fullDumpSteps } from '../fulldump.js';
+import { icon } from '../../../core/ui/icons.js';
 import { entryName } from '../dumpjob.js';
 
 /**
@@ -94,7 +96,7 @@ const PERFORMANCE_KINDS = ['performance', 'combination', 'multi'];
  */
 export function mainLibraryPanel(g, { sendMessages }) {
   const el = h('div.card.col.ml-panel');
-  const st = { lib: null, rows: [], f: { q: '', sub: '', device: '', type: '', category: '', kind: '' }, onlyLoadable: true, limit: PAGE, open: null, destroyed: false, checked: new Set(),
+  const st = { lib: null, rows: [], f: { q: '', sub: '', device: '', type: '', category: '', kind: '' }, onlyLoadable: true, limit: PAGE, open: null, cur: null, openTimer: null, destroyed: false, checked: new Set(),
     subTicked: new Set(), subQ: '', subMine: null }; // the sub-library list: ticked ids, name filter, this device's only
 
   // ------------------------------------------------------------ the sub-libraries, to unregister in bulk
@@ -156,6 +158,11 @@ export function mainLibraryPanel(g, { sendMessages }) {
   let off = null;
   const guard = (fn, context) => async (...a) => { try { await fn(...a); } catch (err) { g.error(err, context); } };
 
+  // Audition, the same switch as on the Head Library page: a selected sound goes to the edit buffer at once
+  const au = auditionSwitch({ device: () => g, lib: () => st.lib, redraw: render, gone: () => st.destroyed, error: (err, context) => g.error(err, context) });
+  const detailBox = h('div');
+  const offPorts = g.transport?.on?.('connection', () => { if (st.lib && !st.destroyed) render(); }); // the switch follows the MIDI output
+
   const shell = g.host.shell;
   shell.mainLibrary().then((lib) => {
     if (st.destroyed) return;
@@ -193,8 +200,19 @@ export function mainLibraryPanel(g, { sendMessages }) {
       h('b', `${checkedShown.length} selected`),
       h('button.btn.small.primary', { disabled: !checkedShown.length, title: checkedShown.length === 1 ? `Send it to the ${g.entry.model}'s edit buffer, or store it` : `Store them into ${g.entry.model} memory slots one after another`, onclick: guard(() => sendToDevice(g, lib, checkedShown), 'Send') }, `Send to the ${g.entry.model}...`),
       h('button.btn.small', { disabled: !checkedShown.length, onclick: () => { st.checked.clear(); render(); } }, 'Clear selection')) : null;
+    const hadFocus = typeof document !== 'undefined' && !!document.activeElement?.classList?.contains('ml-rows');
+    const list = page.length ? patchRows({
+      rows: page, keyOf, id: 'ml-panel-row', cur: () => st.cur, setCur: (k) => { st.cur = k; },
+      head: [h('th', all), h('th', 'Name'), h('th.roomy', 'Category'), h('th.roomy', 'From'), h('th.roomy', 'Kind'), h('th', 'Loads as'), h('th', '')],
+      cells: (r) => cells(r, subName),
+      moved: (r) => { if (au.on) au.want(r); clearTimeout(st.openTimer); if (st.open) st.openTimer = setTimeout(() => (st.destroyed ? null : openRow(r)), 250); }, // open details follow the keys
+      click: (r) => { list.mark(r); if (au.on) au.want(r); openRow(r); },
+      open: openRow, once: (r) => { if (g.connected) au.want(r, 0); },
+    }) : null;
+    au.show();
     clear(el).append(
       h('div.card-head.row', h('h2.grow', 'Head Library'),
+        subs.length ? au.button() : null,
         h('button.btn.small', { title: `Save what the editor pages hold (read from the ${g.entry.model} or loaded) as Head Library patches`, onclick: guard(addEditorData, 'Add to Head Library') }, 'Add editor data...'),
         h('a.btn.small', { href: '#/library', title: 'Import files, manage sub-libraries and the library folder' }, 'Open Head Library')),
       folderStatus(lib, 0),
@@ -204,16 +222,22 @@ export function mainLibraryPanel(g, { sendMessages }) {
       subs.length ? filterBar(base, st.f, () => { st.limit = PAGE; render(); }, { subs }) : null,
       subs.length ? h('div.small.muted', `Tick patches (or all shown: a sub-library or search results), then click Send to store them on the ${g.entry.model}. Patches of other models are translated.`) : null,
       bulk,
-      subs.length ? (page.length ? h('div.table-wrap.ml-table', h('table.list',
-        h('thead', h('tr', h('th', all), h('th', 'Name'), h('th', 'Category'), h('th', 'From'), h('th', 'Kind'), h('th', 'Loads as'), h('th', ''))),
-        h('tbody', page.map((r) => row(r, subName))))) : h('div.empty', st.rows.length ? 'Nothing matches.' : 'The Head Library is empty.')) : null,
+      au.line,
+      au.kept,
+      subs.length ? (list ? h('div.table-wrap.ml-table', list.el) : h('div.empty', st.rows.length ? 'Nothing matches.' : 'The Head Library is empty.')) : null,
+      list ? h('div.small.muted.key-hints',
+        h('span', h('kbd', icon('arrow-up', { label: 'Up' })), h('kbd', icon('arrow-down', { label: 'Down' })), ' Move'),
+        h('span', h('kbd', 'Enter'), ' Open'),
+        g.connected ? h('span', h('kbd', 'Space'), ` Send to the ${g.entry.model}`) : null) : null,
       shown.length > page.length ? h('button.btn.small', { onclick: () => { st.limit += PAGE * 3; render(); } }, `Show more (${shown.length - page.length} not shown)`) : null,
-      st.open ? detail() : null);
+      detailBox);
+    showDetail();
+    if (hadFocus) list?.focus();
     const t = el.querySelector?.('.ml-table');
     if (t && top) t.scrollTop = top;
   }
 
-  function row(r, subName) {
+  function cells(r, subName) {
     const m = fit(r);
     const badge = !m ? h('span.badge', 'no translator')
       : m.mode === 'native' ? h('span.badge.live', `${m.obj.label}`)
@@ -222,35 +246,38 @@ export function mainLibraryPanel(g, { sendMessages }) {
             : h('span.badge', 'SysEx');
     const canStore = m?.obj?.slots?.store;
     const box = h('input', { type: 'checkbox', checked: st.checked.has(keyOf(r)), disabled: !m?.obj, onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); render(); } });
-    return h('tr' + (st.open?.row.id === r.id && st.open?.row.sub === r.sub ? '.sel' : ''), { onclick: guard(() => openRow(r), 'Open') },
+    return [
       h('td', box),
-      h('td', r.name, h('div.small.muted', subName.get(r.sub) || '')),
-      h('td.small', CATEGORY_LABEL[r.category] || r.category),
-      h('td.small', r.model),
-      h('td.small', kindLabel(r.kind)),
+      h('td', r.name, h('div.small.muted', subName.get(r.sub) || ''), h('div.brief.small.muted', [CATEGORY_LABEL[r.category] || r.category, r.model, kindLabel(r.kind)].filter(Boolean).join(', '))),
+      h('td.small.roomy', CATEGORY_LABEL[r.category] || r.category),
+      h('td.small.roomy', r.model),
+      h('td.small.roomy', kindLabel(r.kind)),
       h('td', badge, openBadge(r.open?.[g.entry.id] || 0, `Translation choices for the ${g.entry.model} left for later: Load it to set them`)),
       h('td.row', { onclick: (ev) => ev.stopPropagation() },
         m?.obj ? h('button.btn.small.primary', { title: 'Put it in the editor (nothing is sent)', onclick: guard(() => load(r), 'Load') }, 'Load') : null,
         ...fileActions(m).map((a) => h('button.btn.small.primary', { title: a.title, onclick: guard(() => runFileAction(g, st.lib, r, a), a.label) }, a.label)),
         m?.obj?.sendAll ? h('button.btn.small', { title: sendKeeps(m.obj) ? `Load it and send it to the ${g.entry.model}. This replaces data in its memory: it asks first.` : `Load it and send it to the ${g.entry.model}'s edit buffer (heard at once; no memory slot changes)`, onclick: guard(() => sendToBuffer(r), 'Send to device') }, 'Send to device') : null,
         canStore ? h('button.btn.small', { title: `Write it into a ${g.entry.model} memory slot`, onclick: guard(() => storeTo(r), 'Store') }, 'Store to...') : null,
-        m?.mode === 'data' ? h('button.btn.small', { title: `Send the stored SysEx to the ${g.entry.model}`, onclick: guard(() => sendData(r), 'Send') }, 'Send') : null));
+        m?.mode === 'data' ? h('button.btn.small', { title: `Send the stored SysEx to the ${g.entry.model}`, onclick: guard(() => sendData(r), 'Send') }, 'Send') : null)];
   }
+
+  function showDetail() { clear(detailBox); if (st.open) detailBox.append(detail()); }
 
   function detail() {
     const { row: r, patch } = st.open;
     return h('div.card.col',
-      h('div.card-head.row', h('h2.grow', patch.name, h('span.small.muted', `  ${patch.device.model}, ${kindLabel(patch.kind)}`)), h('button.btn.small', { onclick: () => { st.open = null; render(); } }, 'Close')),
+      h('div.card-head.row', h('h2.grow', patch.name, h('span.small.muted', `  ${patch.device.model}, ${kindLabel(patch.kind)}`)), h('button.btn.small', { onclick: () => { clearTimeout(st.openTimer); st.open = null; showDetail(); } }, 'Close')),
       settingsView(patch, { open: 2 }),
       r.samples ? h('div.small.muted', `${r.samples} sample(s): play them on the Head Library page.`) : null);
   }
 
-  async function openRow(r) {
+  const openRow = guard(async (r) => {
+    clearTimeout(st.openTimer);
     const patch = await st.lib.getPatch(r.sub, r.id);
     if (!patch) { toast('That patch file is not reachable. Reconnect the library folder.', 'warn'); return; }
     st.open = { row: r, patch };
-    render();
-  }
+    showDetail();
+  }, 'Open');
 
   /** The patch converted for this device: {patch, obj, data, mode, report} or null. */
   async function convert(r) {
@@ -318,9 +345,10 @@ export function mainLibraryPanel(g, { sendMessages }) {
     const banks = (typeof s.banks === 'function' ? s.banks(g.ctx) : s.banks).filter(([b]) => s.writable?.(b, g.ctx) !== false);
     if (!banks.length) { toast(`The ${g.entry.model} has no writable ${s.label || c.obj.label} bank.`, 'warn'); return; }
     const bankSel = h('select', banks.map(([v, l]) => h('option', { value: v }, l)));
+    const bankKey = () => banks[bankSel.selectedIndex][0]; // a number or a text
     const slotSel = h('select');
     const fillSlots = () => {
-      const b = Number(bankSel.value);
+      const b = bankKey();
       const count = typeof s.count === 'function' ? s.count(b, g.ctx) : s.count;
       const names = g.slotNames?.[c.obj.key];
       clear(slotSel).append(...Array.from({ length: count }, (_, i) => {
@@ -339,7 +367,7 @@ export function mainLibraryPanel(g, { sendMessages }) {
     if (!ok) return;
     if (!g.connected) { toast('First select the MIDI output on the Connect page.', 'warn'); return; }
     if (c.choices.length) await answer(c, form.read());
-    const bank = Number(bankSel.value);
+    const bank = bankKey();
     const i = Number(slotSel.value);
     const label = s.slotLabel ? s.slotLabel(bank, i) : String(i + 1);
     await sendMessages(`"${c.patch.name}" to ${label}`, asList(s.store(bank, i, g.ctx, c.data)).map((m) => Uint8Array.from(m)));
@@ -446,5 +474,5 @@ export function mainLibraryPanel(g, { sendMessages }) {
     toast(`Added ${what} to "${st.lib.subs().find((s) => s.id === sub)?.name}".`, 'good');
   }
 
-  return { el, addMessages: guard(addMessages, 'Add to Head Library'), addEntries: guard(addEntries, 'Add to Head Library'), destroy() { st.destroyed = true; off?.(); } };
+  return { el, addMessages: guard(addMessages, 'Add to Head Library'), addEntries: guard(addEntries, 'Add to Head Library'), destroy() { st.destroyed = true; au.stop(); clearTimeout(st.openTimer); offPorts?.(); off?.(); } };
 }

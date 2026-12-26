@@ -31,7 +31,7 @@ const SECTIONS = {
       try { await g.client.send(X.sectionMessage(n)); g.rm1xSection = n; draw(); } catch (err) { g.error(err, 'Changing the section'); }
     };
     const box = h('div');
-    const draw = () => box.replaceChildren(h('div.obj-top', h('h2', 'Sections'), shortNote('In pattern mode the RM1x goes to the section you click, at its own next change point (Utility, Pattern Quantize). Start and stop it on the unit: with MIDI Sync at INTR it takes no start message.')),
+    const draw = () => box.replaceChildren(h('div.obj-top', h('h1', 'Sections'), shortNote('In pattern mode the RM1x goes to the section you click, at its own next change point (Utility, Pattern Quantize). Start and stop it on the unit: with MIDI Sync at INTR it takes no start message.')),
       h('div.card.fw-card', h('div.row', LETTERS.map((l, n) => h(`button.btn${g.rm1xSection === n ? '.primary' : ''}`, { 'aria-label': `Section ${l}`, disabled: !g.connected, onclick: () => send(n) }, l)))));
     draw(); root.append(box);
     return { destroy() { box.remove(); } };

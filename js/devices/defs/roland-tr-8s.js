@@ -976,7 +976,7 @@ const def = {
   groove,
   get fullDump() { return fullDumpSteps(); },
   fullDumpPace, afterFullDump, rewriteOnSend, awaitOnSend,
-  completeDump, completeDumpTitle: `Read everything into the Branch Library: system, kits, patterns and the user samples (their own entry: a ZIP of WAVs and settings). Needs ${N} CTRL`,
+  beforeMissing: async () => { stopPatternRead(); await ptnRead.finished?.catch?.(() => null); }, completeDump, completeDumpTitle: `Read everything into the Branch Library: system, kits, patterns and the user samples (their own entry: a ZIP of WAVs and settings). Needs ${N} CTRL`,
   files,
   libraryItems,
   pages: [{

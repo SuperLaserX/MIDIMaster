@@ -3,11 +3,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { testByDefs } from './helpers/bydefs.js';
 import { installFakeDom } from './helpers/fakedom.js';
 
 // Editors that need nothing set on the unit (or whose settings the editor makes itself over MIDI). A new editor either
 // has a def.unitSetup or is added here after checking its device notes and firmware menus.
 const NONE = new Set([
+  'roland-ex50', // takes every channel after power-on, seen in its OS; nothing to set on the unit
+  'roland-rd700nx', 'roland-rd300nx', // device ID always 17, everything else goes over MIDI
+  'roland-rd800', 'roland-rd2000', // the same
   'oberheim-matrix1000', 'roland-mt32', 'roland-cm32l', 'roland-cm32p', 'roland-tr-8s', 'roland-tr-6s', 'roland-srv2000', 'roland-mv1',
   'novation-supernova2', 'novation-nova', 'novation-nova2', // Memory protect: a button on the Global page
   'yamaha-tx7', 'yamaha-dx7s', 'yamaha-tx816',
@@ -16,6 +20,7 @@ const NONE = new Set([
   'alesis-d4', 'alesis-dm5', 'alesis-dmpro', 'alesis-wedge', 'alesis-midiverb4', 'alesis-microverb4', 'alesis-midiverb3',
   'art-multiverb-alpha2', 'art-multiverb-alpha2-se', 'art-multiverb-alpha-se',
   'arturia-microfreak', // its settings that matter (channels, Knob Send CCs) travel over MIDI
+  'boss-es8', // answers every device ID (7F), with every Link and Thru setting
   'waldorf-microq', 'waldorf-q', 'waldorf-qplus', // takes changes whatever its Ctl. receive says; every setting is on the Global page
   'waldorf-m', // takes every message as it comes; its own controllers are on when it leaves the factory
   'waldorf-pulse', 'waldorf-pulse-plus', 'waldorf-streichfett', // answer to every device ID (7F), nothing to switch on
@@ -32,6 +37,7 @@ const NONE = new Set([
   'akai-z4', // answers as it comes; every setting is on the Setup page
   'akai-s5000', // answers as it comes, whatever its device ID
   'elektron-machinedrum', // answers every SysEx as it comes; controllers, clock and channels are on the Global page
+  'roland-ae10', // answers as it comes: a fixed device ID, and no switch for SysEx in its OS
   'lexicon-lxp15', 'lexicon-lxp1', 'lexicon-lxp5', 'digitech-dsp128plus',
 ]);
 // Known to need an entry, not written yet: take it off when its def.unitSetup exists.
@@ -39,19 +45,19 @@ const BACKLOG = new Set([]);
 
 const FIELDS = { name: 50, value: 45, where: 90, need: 80, when: 30, more: 170 };
 
-test('every editor lists what must be set on the unit, or is known to need nothing', async () => {
-  const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
+testByDefs(import.meta.url, 'every editor lists what must be set on the unit, or is known to need nothing', async (t, DEF_IDS) => {
+  const { loadDef } = await import('../js/devices/registry.js');
   for (const id of DEF_IDS) {
     const { unitSetup: list } = await loadDef(id);
     const listed = NONE.has(id) || BACKLOG.has(id);
     assert.ok(list || listed, `${id}: give it a def.unitSetup (js/devices/generic/unit-setup.js), or add it to NONE when it needs nothing`);
     assert.ok(!(list && listed), `${id} has a def.unitSetup now: take it off the list in this test`);
   }
-  for (const id of [...NONE, ...BACKLOG]) assert.ok(DEF_IDS.includes(id), `${id}: no such editor`);
-});
+  return { ids: [...DEF_IDS] };
+}, { total: ({ ids }) => { for (const id of [...NONE, ...BACKLOG]) assert.ok(ids.includes(id), `${id}: no such editor`); } });
 
-test('the entries: known fields, short texts, no setting twice', async () => {
-  const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
+testByDefs(import.meta.url, 'the entries: known fields, short texts, no setting twice', async (t, DEF_IDS) => {
+  const { loadDef } = await import('../js/devices/registry.js');
   for (const id of DEF_IDS) {
     const { unitSetup: list } = await loadDef(id);
     if (!list) continue;

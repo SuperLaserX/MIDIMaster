@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { writeParam } from '../js/core/model/memmap.js';
 import { intToAddr } from '../js/core/midi/roland.js';
 import def from '../js/devices/defs/roland-vk88.js';
+import { headerCheck } from './helpers/roland-header-check.js';
 
 const tool = await import('../tools/roland/ckp/panel.mjs').catch(() => null), board = await import('../tools/roland/ckp/board.mjs').catch(() => null);
 const opts = { skip: tool && board?.haveImage('VK-88') ? false : 'needs the OS image under re/roland/pianos/img' };
@@ -66,3 +67,5 @@ test('a note uses the wave of the tone: 195 waves; the effects of a tone do not 
   const seen = new Set([1, 60, 139, 195].map(at)); assert.equal(seen.size, 4); assert.ok(!seen.has(0)); assert.equal(at(196), 0);
   for (const o of [0x100, 0x200, 0x300]) { u.b.restore(s); u.b.midiPort.out.length = 0; assert.equal(chip(u, () => u.set(intToAddr(X.places.patch[0].at + o), [2], 6e6)).length, 0); }
 });
+
+test('a whole message with a wrong header or sum changes nothing and gets no answer', opts, async () => { const { u } = boot(); await headerCheck({ model: T.MODEL, obj: R, ctx, send: (m) => u.send(Array.from(m), 2e6) }); });

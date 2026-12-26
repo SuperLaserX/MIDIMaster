@@ -20,7 +20,7 @@ export function convertPattern(F, T, d, base) {
     const at = F.isSample(u16(d, o)) ? -1 : list.findIndex((x) => x.toUpperCase().replace(/^AUDIO IN.*/, 'AUDIO IN') === name);
     if (at >= 0) { put16(out, o, at); kept++; } else { put16(out, o, u16(own, o)); out[o + 3] = own[o + 3]; lost++; } // (Osc Edit belongs to the oscillator)
   }
-  return { data: out, kept, lost };
+  return { data: T.taken(out), kept, lost };
 }
 
 export function translator(D) {

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { testByDefs } from './helpers/bydefs.js';
 import fs from 'node:fs';
 
 import { categorize, categoryFromName, CATEGORIES } from '../js/core/mainlib/categories.js';
@@ -150,7 +151,7 @@ test('Head Library import: real collections (skipped when absent)', { skip: !has
     assert.equal(k.patches[0].samples.length, k.samples.length);
     assert.ok(k.samples.length > 0 && k.samples.every((s) => String.fromCharCode(...s.bytes.subarray(0, 4)) === 'RIFF'));
     const { parseWav } = await import('../js/core/wav.js');
-    const { readKrz, readAudio } = await import('../js/devices/kurzweil-k2000/disk/krz.js');
+    const { readKrz, readAudio } = await import('../js/devices/defs/kurzweil-k2000-krz.js');
     const { BlobSource } = await import('../js/core/disk/source.js');
     const krz = await readKrz(new BlobSource(await fs.openAsBlob('D:/midi/K2000/New/TR909-0.KRZ'), 'TR909-0.KRZ'));
     const s0 = k.samples[0];
@@ -331,8 +332,8 @@ test('Head Library duplicates: by name, by settings, across models, and performa
   assert.equal(await lib.getPatch(s2, aRenamed.id), null);
 });
 
-test('Every device definition translates its sounds (the backlog shrinks, never grows)', async () => {
-  const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
+testByDefs(import.meta.url, 'Every device definition translates its sounds (the backlog shrinks, never grows)', async (t, DEF_IDS) => {
+  const { loadDef } = await import('../js/devices/registry.js');
   // Definitions from before translators were required; remove an entry once its translator exists.
   const BACKLOG = {};
   const SETTINGS = /^(system|global|master|setup|utility)$/; // device settings, not sounds
@@ -346,4 +347,15 @@ test('Every device definition translates its sounds (the backlog shrinks, never 
       assert.ok(!(done && listed), `${id} ${obj.key} has a translator now: take it off the backlog`);
     }
   }
+});
+
+test('a USB memory file of the GAIA SH-01 comes in as its 64 patches, and an .svd of another make says so', async () => {
+  const [F, { default: gaia }] = await Promise.all([import('../js/devices/defs/roland-gaia-file.js'), import('../js/devices/defs/roland-gaia.js')]);
+  const o = gaia.objects[0], list = Array.from({ length: 64 }, (_, i) => { const d = o.init(); o.setName(d, `Lead ${i + 1}`); return d; });
+  const { patches, report } = await importFiles([{ name: 'SH01_PAT.SVD', bytes: F.makeFile(list) }]);
+  assert.equal(patches.length, 64, JSON.stringify(report)); assert.equal(report[0].device, 'GAIA SH-01');
+  assert.deepEqual([0, 7, 8, 63].map((i) => [patches[i].name.trim(), patches[i].source?.slot]), [['Lead 1', 'A-1'], ['Lead 8', 'A-8'], ['Lead 9', 'B-1'], ['Lead 64', 'H-8']]);
+  assert.deepEqual(Array.from(objectFromPatch(getDevice('roland-gaia-sh01'), gaia, o, patches[7]).data), Array.from(list[7]), 'and goes back bit for bit');
+  const other = await importFiles([{ name: 'other.svd', bytes: new Uint8Array(400).fill(1) }]);
+  assert.equal(other.patches.length, 0); assert.match(other.report[0].error, /not a file layout/);
 });

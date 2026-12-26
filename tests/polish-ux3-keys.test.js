@@ -125,8 +125,8 @@ test('changed only: the switch shows the cards with a setting that differs, and 
   assert.deepEqual(p.cards(), ['Filter', 'Amp', 'Mod']);
   press(p, 'Cutoff', 'End');
   assert.equal(sw().disabled, false);
-  assert.match(sw().title, /^Show only the cards with a setting that differs from the patch as read\. Those settings get a mark\.$/);
-  assert.deepEqual(p.marked(), [], 'no marks while the switch is off');
+  assert.match(sw().title, /^Show only the cards with a setting that differs from the patch as read\.$/);
+  assert.deepEqual(p.marked(), ['Cutoff'], 'the mark does not need the switch');
   sw().click();
   await settle(2);
   assert.equal(sw().getAttribute('aria-pressed'), 'true');
@@ -138,11 +138,11 @@ test('changed only: the switch shows the cards with a setting that differs, and 
   // a second setting of the card: marked as it is moved
   press(p, 'Resonance', 'End');
   assert.deepEqual(p.marked(), ['Cutoff', 'Resonance']);
-  // off again: every card, no marks
+  // off again: every card, and the marks stay
   sw().click();
   await settle(2);
   assert.deepEqual(p.cards(), ['Filter', 'Amp', 'Mod']);
-  assert.deepEqual(p.marked(), []);
+  assert.deepEqual(p.marked(), ['Cutoff', 'Resonance']);
   p.view.destroy();
 });
 
@@ -194,10 +194,10 @@ test('changed only: with tabs, the switch opens the first tab with a setting tha
   await settle(2);
   assert.deepEqual(p.cards(), []);
   assert.match(p.notice(), /No setting on this tab differs from the patch as read\. A dot marks the tabs with settings that differ\./);
-  // off: the marks go
+  // off: every card again; the dot of the tab with the change stays (the marks do not need the switch)
   p.button('Changed only').click();
   await settle(2);
-  assert.ok(p.tabs().every((t) => t.getAttribute('data-differs') === null));
+  assert.deepEqual(p.tabs().map((t) => [t.getAttribute('panel'), t.getAttribute('data-differs') !== null]), [['f', false], ['a', false], ['m', true]]);
   assert.deepEqual(p.cards(), ['Amp']);
   p.view.destroy();
 });
@@ -397,12 +397,12 @@ test('settings: the keys are in one list, and the kept sounds can be removed the
   const { keptCount, clearKept, keepEdits } = await import('../js/devices/generic/kept.js');
   const { editState, noteChange } = await import('../js/devices/generic/edits.js');
   const src = (await import('node:fs')).readFileSync(new URL('../js/shell/settings-view.js', import.meta.url), 'utf8');
-  for (const k of ['+Z`', '+Y`', '+Shift+Z`', '+Enter`', '+G`', '+S`', '+Left`', '+Right`', '+Up`', '+Down`', "'F6'"]) assert.ok(src.includes(k), `the list names ${k}`);
+  for (const k of ['+Z`', '+Y`', '+Shift+Z`', '+Enter`', '+G`', '+S`', '+Left`', '+Right`', '+Up`', '+Down`', '+F`', "'F6'"]) assert.ok(src.includes(k), `the list names ${k}`);
   assert.match(src, /cardTitle\('list-ul', 'Keys'\)/);
   // every key of the page's handler is in the list, and no other
   const ed = (await import('node:fs')).readFileSync(new URL('../js/devices/generic/views/editor.js', import.meta.url), 'utf8');
   const handler = ed.slice(ed.indexOf('function stateKey(ev)'), ed.indexOf('// ------------------------------------------------------------ files'));
-  for (const k of ["'z'", "'y'", "'enter'", "'s'", "'g'", "'arrowleft'", "'arrowright'", "'arrowup'", "'arrowdown'"]) assert.ok(handler.includes(k), `the handler takes ${k}`);
+  for (const k of ["'z'", "'y'", "'enter'", "'s'", "'g'", "'arrowleft'", "'arrowright'", "'arrowup'", "'arrowdown'", "'f'"]) assert.ok(handler.includes(k), `the handler takes ${k}`);
   assert.ok(!/'k'/.test(handler), 'Ctrl+K waits for the search (U7)');
   // the count and the removal
   kept.clear();

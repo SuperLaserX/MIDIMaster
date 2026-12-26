@@ -2,6 +2,7 @@
 // Skips without the image (it stays on this computer).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import def from '../js/devices/defs/korg-dw6000.js';
 import { PARAMS, M, BY_KEY, initProgram, tidy, isDump, soundOf, fnOf } from '../js/devices/defs/korg-dw6000-params.js';
@@ -63,4 +64,8 @@ test('the complete dump sent back at the editor\'s pace, with notes held', opt, 
   assert.equal(all.filter((d, i) => Buffer.from(d).equals(Buffer.from(u.ram(0x2000 + 26 * i, 26)))).length, 64);
   // fast edits: one packed byte after another, without a pause
   const d = initProgram(); for (let v = 0; v < 64; v++) { writeParam(d, BY_KEY.get('cutoff'), v); u.wire(sendParam(BY_KEY.get('cutoff'), v, d, c)); } u.run(20); assert.equal(u.ram(0x2685)[0], 63);
+});
+
+test('another maker, model or channel in the header is ignored', opt, async () => {
+  const u = start(), d = any(); await ignoresOthers({ write: M.dump(c, d), request: M.request(c), send: (m) => u.midi(Uint8Array.from(m)) });
 });

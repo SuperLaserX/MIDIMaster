@@ -15,7 +15,7 @@ const apiOf = (unit, log = []) => ({ ctx, log, toast: (t, kind) => log.push(`${k
 const action = (list, label) => list.find((a) => a.label === label);
 
 test('rename, read back, put back', async () => {
-  const sim = def.simulate(), api = apiOf((b) => sim.handle(b)), list = def.objects.find((o) => o.actions?.some((a) => a.label === 'Rename a wave')).actions, rename = action(list, 'Rename a wave'), back = action(list, 'Put wave names back');
+  const sim = def.simulate(), api = apiOf((b) => sim.handle(b)), list = def.objects.find((o) => o.actions?.some((a) => a.label === 'Wave name')).actions, rename = action(list, 'Wave name'), back = action(list, 'Put wave names back');
   WAVE_NAMES.clear();
   await rename.run({ ...api, form: async () => assert.fail('nothing to choose from') });
   await back.run(api);

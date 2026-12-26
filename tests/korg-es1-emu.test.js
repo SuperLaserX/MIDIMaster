@@ -2,6 +2,7 @@
 // on this computer).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import { bench, scene, realUnit, wildPattern, split } from './helpers/korg-es1-bench.js';
 import def from '../js/devices/defs/korg-es1.js';
 import * as D from '../js/devices/defs/korg-es1-data.js';
@@ -14,6 +15,10 @@ for (const model of ['mk1', 'mk2']) {
   const boot = () => { if (!m) { m = new E.Es1Machine(model); m.boot(); ch = new Link(m).ch; start = m.snapshot(); } else m.restore(start); return bench(realUnit(m), { channel: ch }); };
 
   test(`${model}: read, edit, write, store`, opt, () => scene(boot()));
+
+  test(`${model}: another maker, model or channel in the header is ignored`, opt, async () => {
+    const x = boot(), ctx = x.g.ctx; await ignoresOthers({ write: M.pattern(ctx, wildPattern(5)), request: M.askPattern(ctx), send: (b) => x.g.unit.handle(b) });
+  });
 
   test(`${model}: every setting alone arrives as the editor holds it`, opt, () => {
     const x = boot(), ctx = x.g.ctx, get = () => D.dump(x.g.unit.handle(M.askPattern(ctx)).find(D.is(0x40))), d = get(); let n = 0;

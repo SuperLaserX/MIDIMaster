@@ -15,8 +15,9 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
-import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest, named } from './dsi-common.js';
+import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest, named, pitchOf } from './dsi-common.js';
 import { programList } from '../generic/program-list.js';
+import { dsiLayers } from './dsi-layers.js';
 import { LISTS, PROGRAM, NAME_DEFAULT, DESCRIPTOR, LIMITS, LAYER_LOAD_NRPNS } from './dsi-prophet12-data.js';
 import { dsiSysex, dsiCable, dsiParam, dsiControl } from './unit-setup-common.js';
 import { dsiTunings } from './dsi-mts-tuning.js';
@@ -280,7 +281,7 @@ function toCommon(d) {
   const v = (label, group) => BY(label, group)?.get(d) ?? 0;
   const osc = [1, 2, 3, 4].map((n) => ({ n, shape: v('Shape', `Oscillator ${n}`), level: v('Level', `Oscillator ${n}`) })).filter((o) => o.shape && o.level)
     .map((o) => ({ wave: [null, 'saw', 'pulse', 'triangle', 'sine'][o.shape] || (o.shape >= 17 ? 'noise' : 'wavetable'), level: u(o.level, 127),
-      semitone: v('Pitch', `Oscillator ${o.n}`) - 24, cents: v('Fine Tune', `Oscillator ${o.n}`) - 50 }));
+      coarse: v('Pitch', `Oscillator ${o.n}`) - 24, fine: v('Fine Tune', `Oscillator ${o.n}`) - 50 }));
   const env = (g) => ({ attack: u(v('Attack', g), 127), decay: u(v('Decay', g), 127), sustain: u(v('Sustain', g), 127), release: u(v('Release', g), 127) });
   return {
     model: COMMON_MODEL, kind: 'patch', name: nameOf(d), voice: { mode: v('Unison', 'Unison') ? 'mono' : 'poly' }, osc,
@@ -302,8 +303,9 @@ function fromCommon(c, base) {
     if (!o) { set('Level', `Oscillator ${n}`, 0); return; }
     set('Shape', `Oscillator ${n}`, { saw: 1, pulse: 2, square: 2, triangle: 3, sine: 4 }[o.wave] ?? 1, `oscillator ${n}`);
     set('Level', `Oscillator ${n}`, (o.level ?? 1) * 127);
-    if (o.semitone != null) set('Pitch', `Oscillator ${n}`, 24 + o.semitone);
-    if (o.cents != null) set('Fine Tune', `Oscillator ${n}`, 50 + o.cents);
+    const p = pitchOf(o);
+    if (p.coarse != null) set('Pitch', `Oscillator ${n}`, 24 + p.coarse);
+    if (p.fine != null) set('Fine Tune', `Oscillator ${n}`, 50 + p.fine);
   });
   const f = c.filter || {};
   set('Frequency', 'Lowpass Filter', (f.cutoff ?? 1) * 164, 'cutoff'); set('Resonance', 'Lowpass Filter', (f.resonance ?? 0) * 127, 'resonance');
@@ -372,6 +374,9 @@ const nameBox = (label, layer) => ({
 const TUNINGS = dsiTunings({ unit: 'Prophet 12', family: 'dsi-prophet12-tuning',
   select: 'To play in equal temperament again, set Alt. Tuning Scale to 1 on the Global page.' });
 
+/** The layers' words 0-421, as the OS copies (0x9D006220), swaps (0x9D006264) and loads them (0x9D0034D4). */
+export const LAYERS = dsiLayers({ size: 512, keep: (w) => w >= 422, unit: 'Prophet 12', banks: BANKS, count: 99, place: progLabel });
+
 export default {
   simulate,
   unitSetup: [dsiSysex('GLOBAL, item 8', 'MIDI SysEx Enable'), dsiCable('MIDI SysEx Cable', 'MIDI Port or USB, the port in use', 'GLOBAL, item 9'),
@@ -408,6 +413,7 @@ export default {
       request: () => requestEdit(), match: isEdit, decode: (raw) => decodeProgram(raw).data,
       sendParam: (p, v, data, ctx) => (p.nrpn == null || p.readOnly ? null : nrpn(ch(ctx), p.nrpn, p.bitByte != null ? data[p.bitByte] : v)),
       sendAll: { label: 'Send to the edit buffer', build: (data) => editFrame(data) },
+      actions: LAYERS.actions,
       toSyx: (data) => editFrame(data),
       fromSyx: (msgs) => { for (const m of msgs) if (isProgram(m) || isEdit(m)) return decodeProgram(m).data; return null; },
       groupInfo: {

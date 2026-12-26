@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { _test, demoFiles } from '../js/devices/defs/roland-spdsx.js';
+import def, { _test, demoFiles } from '../js/devices/defs/roland-spdsx.js';
 import * as F from '../js/devices/defs/roland-spdsx-files.js';
 import * as D from '../js/devices/defs/roland-spdsx-data.js';
 
@@ -49,4 +49,10 @@ test('waves: its files and the order of its list', { skip }, () => {
   for (const n of waves.keys()) list = F.addToList(list, n, (x) => waves.get(x).name);
   const got = unit(files, [...run, ['savelist', 0], ...[0, 99, 105].map((n) => ['wave', n])]);
   assert.equal(got[F.LIST_FILE], F.writeList(list)); for (const [p, t] of Object.entries(files)) assert.equal(got[p], t, p);
+});
+
+test('its own receiver answers a whole identity request as the editor expects, and no other SysEx', { skip }, () => {
+  const rq = (model) => [0xf0, 0x41, 0x10, ...model, 0x11, 0, 0, 0, 0, 0, 0, 0, 16, 0x70, 0xf7], id = (dev, ...rest) => [0xf0, 0x7e, dev, ...rest, 0xf7];
+  const r = spawnSync('python', [TOOL, 'sysex'], { input: JSON.stringify([id(0x7f, 6, 1), id(0x10, 6, 1), id(0x11, 6, 1), id(0x7f, 6, 2), rq([0, 0, 0x5b]), rq([0, 0x5b]), id(0x7f, 6, 1)]), encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr.slice(-500));
+  const got = JSON.parse(r.stdout); assert.deepEqual(got.map((x) => x.length), [1, 1, 0, 0, 0, 0, 1]); assert.deepEqual(got[0][0].slice(0, 8), [0xf0, 0x7e, 0x10, 6, 2, 0x41, ...def.identity.family]); assert.equal(got[0][0].at(-1), 0xf7);
 });

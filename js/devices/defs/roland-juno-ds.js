@@ -24,12 +24,12 @@ function banks(fixed, user, S, gm, gmKits) {
 
 const { def, _test } = fantom({
   id: 'roland-juno-ds', name: 'JUNO-DS', sysex: [0x00, 0x00, 0x3a], fw,
-  identity: [0x3a, 0x02, 0x02, 0x00, 0x00, 0x03, 0x00, 0x00], answers: (b) => b[0] === 0x3a && b[1] === 2,
+  identity: [0x3a, 0x02, 0x02, 0x00, 0x00, 0x03, 0x00, 0x00], answers: (b) => b[0] === 0x3a && b[1] === 2 && b[2] === 2, // the Juno-Di has 0 there and the same model ID
   second: { of: 'the rhythm part', where: 'rhythm part', bank: 'Rhythm part bank', sound: 'Rhythm part sound' },
-  kit: 'Drum kit', oneStyle: true, noChord: true, autoSave: 'alone', banks,
+  kit: 'Drum kit', oneStyle: true, groupPatterns: 8, groupKit: true, noChord: true, autoSave: 'alone', banks,
   user: { patch: [A('30 00 00 00'), A('00 01 00 00'), 256], performance: [A('20 00 00 00'), A('00 01 00 00'), 256], rhythm: [A('40 00 00 00'), A('00 10 00 00'), 8], arp: null, chord: null, group: null, pattern: null },
   presets: { arp: 128, chord: 17, group: 30, pattern: 256 },
-  waveBanks: ['INTA', 'INTB'], waveIds: { srx: 99 }, // the ID of an expansion comes from the expansion: a number
+  waveBanks: ['INTA', 'INTB'], waveIds: { srx: 99 }, sampleIds: [[1, 'USER']], // the ID of an expansion comes from the expansion: a number
   extra: [{
     kind: 'vocal', fw: 'vocal', at: A('1E 15 00 00'), user: [A('60 00 00 00'), A('00 00 02 00'), 20], label: 'Vocal effect', plural: 'User vocal effects', icon: '◍',
     rename: (l) => l.replace(/^(Auto Pitch|Vocoder) /, ''),
@@ -37,13 +37,18 @@ const { def, _test } = fantom({
     pick: [14, ['patch'], ['Recommended patch bank', 'Recommended patch']],
     note: 'The vocoder or auto pitch of the microphone. Its settings count while the VOCODER/AUTO PITCH button is lit.',
   }],
+  multisamples: {
+    user: [A('61 00 00 00'), A('00 02 00 00'), 256], most: 256, samples: 256,
+    note: 'Not in the manual. A tone plays a multisample with the wave type MSAM.',
+    keep: 'The JUNO-DS loses its multisamples at power off. Keep a file, or make a USB backup on the unit.',
+  },
   groupNote: 'The rhythm pattern each pad plays. The unit has pads 1 to 8.',
   refused: 'Check the connection and the device ID. Then store again.',
   unitSetup: [
     { name: 'Transmit Edit Data', value: 'ON', where: 'MENU button: SYSTEM, MIDI tab', need: 'following what you change on the unit.', more: 'Press WRITE on that screen to keep it.' },
     { name: 'USB Driver', value: 'GENERIC', where: 'MENU button: SYSTEM, MIDI tab', need: 'MIDI over the USB cable without a driver from Roland.', when: 'over USB', more: 'It counts after you switch the unit off and on. With VENDOR, install Roland\'s driver first.' },
   ],
-  coverage: 'Edits patches, performances, drum kits, vocal effects, arpeggios, rhythm patterns, rhythm groups and the system settings. The pattern sequencer and the samples cannot be reached over MIDI. Checked with its own OS in an emulator, not on hardware.',
+  coverage: 'Edits patches, performances, drum kits, vocal effects, multisamples, arpeggios, rhythm patterns, rhythm groups and the system settings. The pattern sequencer and the audio of samples cannot be reached over MIDI. Checked with its own OS in an emulator, not on hardware.',
 });
 
 export default def;

@@ -4,6 +4,7 @@
 // asked; nothing goes to the unit before that.
 import { h, toast, confirmDialog } from '../../core/ui/dom.js';
 import { sendOut, loadObject, objectApi } from '../generic/objects.js';
+import { bankUndo } from './seq-memory-undo.js';
 import * as D from './seq-tom-data.js';
 import { sendProblem, ramOf, mixOf, initMix } from './seq-tom.js';
 
@@ -11,6 +12,8 @@ export const memObject = (g) => g.def.objects.find((o) => o.key === 'memory');
 export const memoryOf = (g) => g.objectData.memory || (g.objectData.memory = D.emptyMemory());
 /** Store a changed memory (the 'object' event redraws the pages). */
 export const setMemory = (g, mem) => g.setObjectData('memory', mem);
+/** Undo and Redo of a page (kind: 'patterns' or 'songs'; st.n: the one shown). */
+export const memoryUndo = (g, kind, st) => bankUndo(g, kind, st, { get: () => memoryOf(g), set: (m) => setMemory(g, m), parse: D.parseMemory });
 export const pp2 = D.pp2;
 export const ramKB = (g) => ramOf(g.ctx ?? { settings: g.host?.device?.value });
 /** The settings a new note takes: the sound's instrument settings as the Instruments page holds them (a TOM records

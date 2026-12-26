@@ -79,17 +79,16 @@ test('INTEGRA-7: a selection loads the sound it names, and a sound goes to a par
   T.reset();
 });
 
-test('INTEGRA-7: what the messages do that the editor never sends', { skip }, async () => {
+test('INTEGRA-7: a stored sound written alone changes the OS\'s copy only; the save command writes the flash', { skip }, async () => {
   const { flash, ask, raw, u } = power(); // a unit of its own
   // a stored tone: the OS's copy changes, no flash write follows
   const a = T.userAt('synth', 200), name = ask(a, 12, 6e6)[0][1], write = dt1(MODEL, 0x10, intToAddr(a), [90, 90]);
-  assert.match(def.skipOnSend(write), /stored/);
   raw(write, 6e7); u.b.run(2000 * MS);
   assert.deepEqual(ask(a, 12, 6e6)[0][1], [90, 90, ...name.slice(2)]);
   assert.equal(flash(), 0);
   // 0F 00 10 10 = 1 writes the user memory to the flash
   const save = dt1(MODEL, 0x10, [0x0f, 0, 0x10, 0x10], [1]);
-  assert.match(def.skipOnSend(save), /does not write/);
+  assert.match(def.skipOnSend(save), /user memory/);
   raw(save, 6e7); u.b.run(500 * MS);
   assert.ok(flash() > 1000, `${flash()} flash writes`);
 });

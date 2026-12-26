@@ -9,13 +9,13 @@ export const M = existsSync(at) ? await import(at) : null;
 export const list = (m) => (typeof m[0] === 'number' ? [m] : m);
 export const hex = (a) => intToAddr(a).map((x) => x.toString(16).padStart(2, '0')).join(' ');
 
-/** id: its image; msCycles: instructions of the emulated CPU in a millisecond of the editor's pauses. */
-export function snEmu({ id, def, MODEL, msCycles = 200000 }) {
+/** id: its image; msCycles: instructions of the emulated CPU in a millisecond of the editor's pauses; start: how it is switched on (unit.mjs boot); boot(id, start): another way to switch it on. */
+export function snEmu({ id, def, MODEL, msCycles = 200000, start = {}, boot = M?.boot }) {
   const obj = (k) => def.objects.find((o) => o.key === k);
   let unit = null, seed = 29;
   const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
   function power(flash) {
-    const u = M.boot(id, flash ? { flash } : {});
+    const u = boot(id, { ...start, ...(flash ? { flash } : {}) });
     const ctx = { deviceId: 0x10, channel: 0, data: {}, loaded: new Set(), names: {}, settings: {} };
     const raw = (m, quiet = 3e6) => u.send(Array.from(m), quiet);
     const send = (msgs) => { for (const m of list(msgs)) { if (def.skipOnSend) assert.ok(!def.skipOnSend(Uint8Array.from(m)), 'a message the editor would hold back'); raw(m, 1e6); const gap = def.gapAfter?.(Uint8Array.from(m), ctx); if (gap) u.b.run(Math.min(gap, 200) * msCycles); } };
@@ -25,7 +25,7 @@ export function snEmu({ id, def, MODEL, msCycles = 200000 }) {
         const got = []; let n = 0;
         for (let more = raw(bytes, 5e6), k = 0; ; more = raw([], 5e6), k++) {
           for (const m of more) { if (collect({ raw: Uint8Array.from(m) })) got.push(m); n++; }
-          if (!complete || complete(got) || k > 20) break;
+          if ((n && !complete) || complete?.(got) || k > 20) break; // no answer yet: the unit may be writing its flash
         }
         if (!n) throw new Error('no answer');
       },

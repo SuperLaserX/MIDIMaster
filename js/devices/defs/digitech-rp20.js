@@ -2,11 +2,12 @@
 // docs/devices/digitech-rp20.md. Messages and the unit's state: digitech-rp20-common.js.
 import * as P from './digitech-rp20-program.js';
 import * as X from './digitech-rp20-common.js';
+import { onlyOwn } from './digitech-foreign.js';
 import { blockChain } from './fx-blocks.js';
 import { fxGenerator } from './fx-generator.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
-import { startTransfer } from '../generic/dumpjob.js';
+import { partsDump } from '../generic/partsdump.js';
 
 const { AT, START, OUT, TONE, EFFECT, LINKS, SLOTS, OWN, FREE, SIZE, listOf, maxOf, minOf } = P, { unit, UNIT, N, S, chOf, parse } = X;
 const ON = [[0, 'Off'], [1, 'On']];
@@ -176,20 +177,17 @@ export function skipOnSend(raw) {
   if (p === 'store') return m.n < N ? null : 'a store command with a wrong number';
   return `message(s) that are no program, preset or settings: they could restart or clear the ${UNIT}`;
 }
-async function completeDump(g) {
-  return startTransfer(g, {
-    title: 'Complete dump', text: 'The stored user programs, the user presets and the settings.', direction: 'read', exclusive: false, hold: false,
-    run: async (io) => {
-      const api = { g, ctx: g.ctx }, ch = chOf(g.ctx), out = [...X.settingsMessage(await X.readSettings(api), ch)], places = await X.storedPlaces(api), wanted = [...PRESET_SIZE].filter(([id]) => id !== 0xff).flatMap(([id, [n]]) => Array.from({ length: n }, (_, i) => [id, i])).concat(Array.from({ length: 5 }, (_, i) => [0xff, i]));
-      const total = places.length + wanted.length; let n = 0, presets = 0; const step = (t) => { if (io.signal.aborted) throw new Error('Stopped.'); io.progress(n++, total, t); };
-      for (const [id, i] of wanted) { step('User presets'); const m = await X.ask(api, X.askPreset(id, i, ch), (x) => x.kind === 'preset' && x.id === id && x.n === i); if (m.data.length && m.data[0]) { const b = X.msg(ch, 0x14, X.pairs([id, i, 1, m.data.length, ...m.data])); out.push(...b); io.tally(b.length); presets++; } }
-      for (const i of places) { step(`Program ${i + 1}`); const raw = await X.request(api, X.msg(ch, 0x01, X.pairs([i, 0])), (m) => m.kind === 'program' && m.n === i, 8000); out.push(...raw); io.tally(raw.length); g.setSlotName?.('program', 0, i, P.nameOf(parse(raw).data)); }
-      await g.host.library.put({ device: g.entry.id, name: `User programs, presets and settings ${new Date().toLocaleString()}`, bytes: Uint8Array.from(out), kind: 'sysex', notes: `${places.length} user programs, ${presets} user presets and the settings. Places that play their factory program are left out.` });
-      g.emit?.('library'); return out.length;
-    },
-    done: (t) => `${UNIT} read (${t}): the user programs, the user presets and the settings are in the Branch Library.`,
-  });
-}
+const dumpSpec = (g) => ({
+  text: 'The stored user programs, the user presets and the settings.', name: 'User programs, presets and settings', what: 'the user programs, the user presets and the settings',
+  notes: 'The user programs, the user presets and the settings. Places that play their factory program are left out.',
+  plan: async () => {
+    const api = { g, ctx: g.ctx }, ch = chOf(g.ctx), places = await X.storedPlaces(api), wanted = [...PRESET_SIZE].filter(([id]) => id !== 0xff).flatMap(([id, [n]]) => Array.from({ length: n }, (_, i) => [id, i])).concat(Array.from({ length: 5 }, (_, i) => [0xff, i]));
+    return [{ label: 'Settings', read: async () => X.settingsMessage(await X.readSettings(api), ch) },
+      ...wanted.map(([id, i], k) => ({ label: `User preset ${k + 1}`, read: async () => { const m = await X.ask(api, X.askPreset(id, i, ch), (x) => x.kind === 'preset' && x.id === id && x.n === i); return m.data.length && m.data[0] ? X.msg(ch, 0x14, X.pairs([id, i, 1, m.data.length, ...m.data])) : null; } })),
+      ...places.map((i) => ({ label: `Program ${i + 1}`, read: async () => { const raw = await X.request(api, X.msg(ch, 0x01, X.pairs([i, 0])), (m) => m.kind === 'program' && m.n === i, 8000); g.setSlotName?.('program', 0, i, P.nameOf(parse(raw).data)); return raw; } }))];
+  },
+});
+const completeDump = (g) => partsDump(g, dumpSpec(g)), missingParts = (g, entry) => partsDump(g, dumpSpec(g), entry);
 
 // ------------------------------------------------------------------ Head Library translator
 // The effects become effects.reverb / delay / chorus / modulation / eq, the path that is on effects.distortion: values as
@@ -251,7 +249,7 @@ export const def = {
   coverage: `Edits the ${UNIT}'s programs (15 configurations, every effect with its values and presets, both distortion paths, equalizers, compressor, gate, wah, 16 links, LFOs), the settings, footswitch banks and program maps. Reads the user and factory programs and stores user programs. OS 1.50. Checked with the unit's own OS in an emulator, not on hardware.`,
   sysex: { manufacturer: [0x00, 0x00, 0x10], model: X.PRODUCT }, deviceId: false, identity: false, keyboard: false, minGap: 20, gapAfter: X.gapAfter, describe, recognise: X.isRP20, isOwn: X.isRP20, isRequest: X.isRequest,
   requests: [{ label: 'OS and the program that plays', bytes: (ctx) => X.msg(chOf(ctx), 0x28), timeout: 3000 }],
-  completeDump, completeDumpTitle: 'Read the user programs, the user presets and the settings and save them in the Branch Library',
+  missingParts, completeDump, completeDumpTitle: 'Read the user programs, the user presets and the settings and save them in the Branch Library',
   skipOnSend, simulate: X.simulate, libraryItems, sendQuestion: X.sendQuestion,
   rewriteOnSend: (raw, ctx) => { const m = parse(raw); return m?.kind === 'links' && X.sendQuestion([raw], ctx) ? [X.msg(chOf(ctx), 0x11), raw] : null; }, // the settings before a link to a footswitch changes them
   objects: [
@@ -303,4 +301,5 @@ export const def = {
   ],
 };
 export const M = { def, P, X, unit, N, programParams, settingsParams, drawConfig, init, toCommon, fromCommon, fromMessages, skipOnSend, runSources };
+Object.assign(def, onlyOwn(def, X.isRP20, X.UNIT));
 export default def;

@@ -16,6 +16,8 @@ import { programList } from '../generic/program-list.js';
 import { fxGenerator } from './fx-generator.js';
 import { LISTS, ALGORITHMS, PRESET_NAMES, PRESET_NAMES_H3500, PRESETS_OF, START_H3500 } from './eventide-h3000-data.js';
 import * as F from './eventide-h3000-format.js';
+import { firmwarePresets, withFirmware } from './firmware-presets.js';
+import { presetsIn, split } from './eventide-h3000-firmware.js';
 
 export const SIZE = 352; // the longest program has 343 bytes; its real length is in the program
 export const AREA = F.PRESETS_END - F.PRESETS_AT;
@@ -33,9 +35,9 @@ const w16 = (d, o) => (d[o] << 8) | d[o + 1], s16 = (d, o) => (w16(d, o) << 16) 
 const put16 = (d, o, v) => { d[o] = (v >> 8) & 255; d[o + 1] = v & 255; };
 
 export const MODELS = {
-  h3000: { key: 'h3000', model: 'H3000', name: 'H3000 with OS 2.17', algs: Object.keys(ALGORITHMS).map(Number).filter((a) => a !== 113), spans: PRESETS_OF.h3000 },
-  se: { key: 'se', model: 'H3000SE', name: 'H3000SE with OS 2.16', algs: range(100, 119), spans: PRESETS_OF.se },
-  h3500: { key: 'h3500', model: 'H3500', name: 'H3500', algs: Object.keys(ALGORITHMS).map(Number).filter((a) => a !== 113), spans: PRESETS_OF.h3500, names: PRESET_NAMES_H3500, start: START_H3500 },
+  h3000: { key: 'h3000', model: 'H3000', name: 'H3000 with OS 2.17', algs: Object.keys(ALGORITHMS).map(Number).filter((a) => a !== 113), spans: PRESETS_OF.h3000, roms: 'ROM 2 to ROM 5' },
+  se: { key: 'se', model: 'H3000SE', name: 'H3000SE with OS 2.16', algs: range(100, 119), spans: PRESETS_OF.se, roms: 'ROM 2 to ROM 5' },
+  h3500: { key: 'h3500', model: 'H3500', name: 'H3500', algs: Object.keys(ALGORITHMS).map(Number).filter((a) => a !== 113), spans: PRESETS_OF.h3500, names: PRESET_NAMES_H3500, start: START_H3500, roms: 'ROM 2 to ROM 4' },
 };
 /** The program algorithm `a` starts with (the unit's programs 100-123). */
 function startOf(M, a) {
@@ -170,6 +172,23 @@ function programParams(M) {
   ];
 }
 
+/** Takes the factory presets of the user's firmware into use (null: none). Some hold values the dial does not reach: `beyond` lets those pass. */
+function useFactory(M, list) {
+  M.factory = list; M.beyond = new Set();
+  for (const d of list?.values() ?? []) {
+    const a = kindOf(d);
+    for (const [, , o, size, min, max] of ALGORITHMS[a].params) { const v = readAt(d, o, size, min); if (v < min || v > max) M.beyond.add(`${a}:${o}:${v}`); }
+  }
+}
+const readAt = (x, o, size, min) => (size === 2 ? (min < 0 ? s16(x, o) : w16(x, o)) : min < 0 ? (x[o] << 24) >> 24 : x[o]);
+/** Factory preset n as the unit holds it once it is loaded, or null: not known without the user's firmware. */
+function factoryOf(M, n) {
+  const r = M.factory?.get(n), whole = r && startOf(M, kindOf(r)); whole?.set(r.subarray(0, whole.length)); // some records end a few bytes early: the unit keeps what was there before
+  const d = whole ? fit(M, whole) : null;
+  if (d) put16(d, 0x1d, F.idOf(n)); // the unit notes the number it was loaded from
+  return d ?? (M.algs.includes(n) ? wide(startOf(M, n)) : null);
+}
+
 /** A program with every value inside its range, the header and the bytes no page shows as they are; null when it is no program of this model. */
 export function fit(M, d) {
   const a = d && kindOf(d); if (!M.algs.includes(a)) return null;
@@ -177,8 +196,8 @@ export function fit(M, d) {
   put16(x, 2, len); x.fill(0, len); x[4] = 0;
   for (const [, , o, size, min, max] of A.params) {
     if (x[o] === start[o] && (size === 1 || x[o + 1] === start[o + 1])) continue; // some start programs hold a value the dial does not reach
-    const v = size === 2 ? (min < 0 ? s16(x, o) : w16(x, o)) : min < 0 ? (x[o] << 24) >> 24 : x[o], y = clamp(v, min, max);
-    if (y !== v) { if (size === 2) put16(x, o, y); else x[o] = y & 255; }
+    const v = readAt(x, o, size, min), y = clamp(v, min, max);
+    if (y !== v && !M.beyond?.has(`${a}:${o}:${v}`)) { if (size === 2) put16(x, o, y); else x[o] = y & 255; }
   }
   return x;
 }
@@ -335,8 +354,8 @@ export function simulate(M) {
   const demo = [[107, 'LONG HALL'], [109, 'SLOW ECHO'], [101, 'WIDE VOICE']].map(([a, t], i) => F.pack(putText(startOf(M, a), NAME_AT, NAME, t), F.idOf(i), baseOf(M)));
   st.area = areaOf(chainOf(demo));
   const load = (n) => {
-    const own = recordsOf(st.area)?.find((r) => numberOf(r) === n), rom = M.algs.includes(n) ? startOf(M, n) : null;
-    if (rom) st.current = rom; else if (own) st.current = F.unpack(own, baseOf(M));
+    const own = recordsOf(st.area)?.find((r) => numberOf(r) === n), rom = factoryOf(M, n);
+    if (rom) st.current = bodyOf(rom); else if (own) st.current = F.unpack(own, baseOf(M));
   };
   const cc = {};
   return {
@@ -381,6 +400,16 @@ export function buildDef(key) {
   const placeOf = (n) => (rom.has(n) ? [Math.floor(n / 100), inBank(Math.floor(n / 100)).indexOf(n)] : [0, own.indexOf(n)]);
   const recall = (n, ctx) => (n >= 100 && n < 128 ? [[0xc0 | chan(ctx), n]] : [...F.nrpn(chan(ctx), F.FUNCTIONS + F.FN.bank, Math.floor(n / 100)), [0xc0 | chan(ctx), n % 100]]);
   const checked = (raw) => { const x = F.parse(Array.from(raw)); return x && (x.kind !== 'current' || M.algs.includes(x.data[8])) ? x : null; };
+  const romNames = new Map([...rom].map((n) => [n, romName(n)]));
+  const firmware = firmwarePresets({
+    id: `eventide-${key === 'se' ? 'h3000se' : key}`, unit: M.model, what: 'factory presets',
+    why: `The ${M.model} sends a factory preset only when you start a dump on the unit, one preset at a time.`,
+    file: `all program ROMs of the ${M.name} (${M.roms}) together`,
+    join: (files) => presetsIn(files, { names: romNames, algs: M.algs }),
+    find: (t) => (split(t) ? t : null),
+    complete: (t) => split(t)?.size === rom.size,
+    changed: (t) => useFactory(M, t && split(t)),
+  });
   const params = programParams(M), algNames = M.algs.map((a) => ALGORITHMS[a].name);
 
   const readProgram = async (api) => { const x = await listen(api, ['current'], 'DumpEdit'), d = fit(M, x.data); if (!d) throw new Error(`The ${M.model} editor does not know algorithm ${x.data[8]}.`); return d; };
@@ -415,7 +444,7 @@ export function buildDef(key) {
       names: (bank) => (bank ? inBank(bank).map(romName) : null),
       name: nameOf,
       writable: (bank, ctx) => bank === 0 && !!readArea(ctx),
-      note: (bank, ctx) => (bank ? 'Play loads a preset. Edit loads it and waits for DumpEdit from the unit.'
+      note: (bank, ctx) => (bank ? (firmware.own ? 'Play and Edit load a preset. Edit takes its data from your firmware.' : 'Play loads a preset. Edit loads it and waits for DumpEdit from the unit. Load from firmware makes this wait unnecessary.')
         : readArea(ctx) ? 'Store sends all user presets to the unit again, with this one. The unit takes them only together.' : 'To store here, read the user presets first: click Read names. You can also store on the unit: press PROGRAM twice, then Save.'),
       scanNote: () => `Click Read names. Then on the unit, ${DUMPS}, then Dump Pre. The names stay empty for numbers without a preset.`,
       scanBank: async (api, _bank, onName) => {
@@ -428,7 +457,7 @@ export function buildDef(key) {
         if (!bank && !area) throw new Error('Read the user presets first: click Read names.');
         const r = area && recordsOf(area)?.find((x) => numberOf(x) === n); if (!bank && !r) throw new Error(`Preset ${n} is empty.`);
         api.send(recall(n, api.ctx));
-        if (!r) return M.algs.includes(n) ? wide(startOf(M, n)) : readProgram(api);
+        if (!r) return factoryOf(M, n) ?? readProgram(api);
         const d = programOf(M, r); if (!d) throw new Error(`Preset ${n} uses an algorithm this editor does not know.`);
         return d;
       },
@@ -559,6 +588,6 @@ export function buildDef(key) {
       'SysEx F0 1C 60 writes any memory address of the unit without a check. This editor sends only the three dumps the unit sends itself. Do not send other SysEx of this kind.',
     ],
   };
-  Object.defineProperty(def, '_test', { value: { M, key, program, presets, map, levels, params, algNames, simulate: () => simulate(M), own, rom, at, recall, checked, fit: (d) => fit(M, d), startOf: (a) => startOf(M, a), toCommon: (d) => toCommon(M, d), fromCommon: (c, b) => fromCommon(M, c, b), libraryItems, describe, listen, wide, nrpnIn } });
-  return def;
+  Object.defineProperty(def, '_test', { value: { M, key, program, presets, map, levels, params, algNames, simulate: () => simulate(M), own, rom, at, recall, checked, fit: (d) => fit(M, d), startOf: (a) => startOf(M, a), toCommon: (d) => toCommon(M, d), fromCommon: (c, b) => fromCommon(M, c, b), libraryItems, describe, listen, wide, nrpnIn, firmware, romNames, factoryOf: (n) => factoryOf(M, n) } });
+  return withFirmware(def, firmware, ['program']);
 }

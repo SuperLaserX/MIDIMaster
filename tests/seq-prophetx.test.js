@@ -365,6 +365,26 @@ test('Prophet X: the instrument checks with a library, and the 69 reply', () => 
   assert.equal(X.decodeNames(reply).get('0:1')[0][0], FACTORY[1][0][0]);
 });
 
+test('Prophet X panel controls: edit layer, play, stop and transpose the poly sequence', async () => {
+  const nrpns = (m) => { const f = m.flat(Infinity); return Array.from({ length: f.length / 12 }, (_, i) => f.slice(12 * i, 12 * i + 12)).map((x) => [(x[2] << 7) | x[5], (x[8] << 7) | x[11]]); };
+  const page = (data, answers) => { const log = { sent: [], data: null }; return { log, data, ctx: { channel: 0 }, form: async () => answers, send: (m) => log.sent.push(m), setData: (d) => { log.data = d; } }; };
+  const act = (label) => prog.actions.find((a) => a.label === label);
+  assert.deepEqual(nrpns(k('a374').send(2, { channel: 0 })), [[4190, 2]]);
+  assert.deepEqual(k('a407').options.map((o) => o[1]), ['Off', 'Split', 'Stack']);
+  for (const [mode, left] of [[0, [0, 1]], [1, [0, 1]], [2, [0, 0]]]) { // the arpeggiator goes off in each layer that plays
+    const d = X.initProgram(); d[388] = 1; d[X.LAYER + 388] = 1; d[407] = mode;
+    const api = page(d);
+    await act('Play sequence').run(api);
+    assert.deepEqual(nrpns(api.log.sent), [[4188, 1]]);
+    assert.deepEqual([api.log.data[388], api.log.data[X.LAYER + 388]], left);
+  }
+  const off = page(X.initProgram());
+  await act('Play sequence').run(off); await act('Stop sequence').run(off);
+  assert.deepEqual([nrpns(off.log.sent), off.log.data], [[[4188, 1], [4188, 0]], null]);
+  for (const [by, value] of [['-24', 36], ['0', 60], ['24', 84]]) { const api = page(X.initProgram(), { by }); await act('Transpose sequence').run(api); assert.deepEqual(nrpns(api.log.sent), [[4189, value]]); }
+  const no = page(X.initProgram(), null); await act('Transpose sequence').run(no); assert.deepEqual(no.log.sent, []);
+});
+
 test('Prophet X: the bytes named from the code', () => {
   assert.equal(k('a60').label, 'Delay');
   assert.equal(k('a130').format(60), '-4');

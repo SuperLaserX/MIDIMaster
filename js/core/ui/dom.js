@@ -87,19 +87,32 @@ export function badge(text, kind = '', props = {}) {
 
 // ------------------------------------------------------------ context menu
 /**
- * A menu at the pointer (Web Awesome's wa-dropdown), for a contextmenu event: items [{label, run(), title?}].
- * The page's own handler calls ev.preventDefault() first. Closed by a choice, Escape or a click elsewhere.
+ * A menu at the pointer (Web Awesome's wa-dropdown), for a contextmenu event: items [{label, run(), title?, icon? (an
+ * element), disabled?, after? (true: run once the menu has closed and the focus is back)}]; null: a rule between groups.
+ * The page's own handler calls ev.preventDefault() first. Closed by a choice, Escape or a click elsewhere; the element
+ * that had the focus has it again. Opened by keyboard (no place in the event) it stands under ev.target.
  */
 export function contextMenu(ev, items) {
   if (typeof document === 'undefined' || !items.length) return null;
   document.querySelectorAll?.('wa-dropdown.ctx-menu').forEach((x) => x.remove());
-  const anchor = h('span.ctx-anchor', { slot: 'trigger', style: { position: 'fixed', left: `${ev.clientX ?? 0}px`, top: `${ev.clientY ?? 0}px`, width: '1px', height: '1px' } });
+  let x = ev.clientX ?? 0, y = ev.clientY ?? 0;
+  if (!x && !y) { const r = ev.target?.getBoundingClientRect?.(); if (r) { x = r.left + Math.min(24, r.width / 2); y = r.bottom; } }
+  const from = document.activeElement;
+  const anchor = h('span.ctx-anchor', { slot: 'trigger', style: { position: 'fixed', left: `${x}px`, top: `${y}px`, width: '1px', height: '1px' } });
   const upgraded = !!globalThis.customElements?.get('wa-dropdown');
-  const choose = (i) => { Promise.resolve().then(() => items[i]?.run?.()); };
+  let later = null;
+  const choose = (i) => { const it = items[i]; if (!it || it.disabled) return; if (it.after && upgraded) later = it; else Promise.resolve().then(() => it.run?.()); };
   const dd = h('wa-dropdown.ctx-menu', { placement: 'bottom-start', distance: '2' }, anchor,
-    items.map((it, i) => h('wa-dropdown-item', { value: String(i), title: it.title || null, onclick: upgraded ? null : () => { choose(i); dd.remove(); } }, it.label)));
+    items.map((it, i) => (it ? h('wa-dropdown-item', { value: String(i), title: it.title || null, disabled: !!it.disabled, onclick: upgraded ? null : () => { choose(i); dd.remove(); } },
+      it.icon ? (it.icon.setAttribute('slot', 'icon'), it.icon) : null, it.label) : h('wa-divider'))));
   dd.addEventListener('wa-select', (e) => choose(Number(e.detail?.item?.value)));
-  dd.addEventListener('wa-after-hide', () => dd.remove());
+  dd.addEventListener('wa-after-hide', (e) => {
+    if (e.target !== dd) return;
+    const now = document.activeElement;
+    if (from?.isConnected && from !== document.body && (!now || now === document.body || dd.contains(now))) from.focus?.({ preventScroll: true });
+    dd.remove();
+    later?.run?.();
+  });
   document.body.append(dd);
   if (upgraded) requestAnimationFrame(() => { dd.open = true; });
   return dd;
@@ -352,10 +365,12 @@ export function downloadBlob(data, filename, type = 'application/octet-stream') 
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+/** The files the person chooses; closed without a choice: an empty list, so a caller does nothing and says nothing. */
 export function pickFiles(accept = '', multiple = false) {
   return new Promise((resolve) => {
     const inp = h('input', { type: 'file', accept, multiple });
     inp.addEventListener('change', () => resolve([...inp.files]));
+    inp.addEventListener('cancel', () => resolve([]));
     inp.click();
   });
 }

@@ -11,6 +11,7 @@ import * as MF from './yamaha-qy700-smf.js';
 import { emptySongSetup, emptyStyleSetup, deliveredSettings } from './yamaha-qy700-empty.js';
 import { phraseInfo } from './yamaha-qy700-phrases.js';
 import { sortEvents } from '../generic/groove/model.js';
+import * as U from './yamaha-item-undo.js';
 
 const { SONG_FIELDS: SF, STYLE_FIELDS: YF, getField: get, setField: set } = S;
 const n2 = (v) => String(v).padStart(2, '0'), n3 = (v) => String(v).padStart(3, '0');
@@ -123,6 +124,9 @@ const sig = (meter) => { const m = F.meterOf(meter); return [m.num, m.den]; };
 
 const songCache = new WeakMap(); // song -> its pattern as the editors last had it
 export const forget = (x) => { songCache.delete(x); };
+/** What the pages change of a song, a style or the settings, for their undo (yamaha-item-undo.js); notes: the note editors' pattern too. */
+export const snapshot = (x, notes = false) => U.snapshot(x, notes ? songCache.get(x) ?? null : null);
+export function putBack(x, s) { U.putBack(x, s); if (s.notes) songCache.set(x, s.notes); else songCache.delete(x); }
 
 export const readMeterTrack = (song) => F.readMeters(song.tracks[F.METER_TRACK]);
 export const readPatternTrack = (song) => F.readPatterns(song.tracks[F.PATTERN_TRACK]);

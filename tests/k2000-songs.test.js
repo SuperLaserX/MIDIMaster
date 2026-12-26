@@ -8,14 +8,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
-import * as song from '../js/devices/kurzweil-k2000/model/song.js';
-import { MASTER_DEFAULT } from '../js/devices/kurzweil-k2000/model/fwparams.js';
-import { T } from '../js/devices/kurzweil-k2000/model/types.js';
-import { MockK2000 } from '../js/devices/kurzweil-k2000/mock.js';
-import { seedDemo } from '../js/devices/kurzweil-k2000/demo.js';
-import { K2Client } from '../js/devices/kurzweil-k2000/client.js';
-import { k2000Patch, objectKind } from '../js/devices/kurzweil-k2000/disk/mainlib.js';
+import * as song from '../js/devices/defs/kurzweil-k2000-song.js';
+import { MASTER_DEFAULT } from '../js/devices/defs/kurzweil-k2000-fwparams.js';
+import { T } from '../js/devices/defs/kurzweil-k2000-types.js';
+import { MockK2000 } from '../js/devices/defs/kurzweil-k2000-mock.js';
+import { seedDemo } from '../js/devices/defs/kurzweil-k2000-demo.js';
+import { K2Client } from '../js/devices/defs/kurzweil-k2000-client.js';
+import { k2000Patch, objectKind } from '../js/devices/defs/kurzweil-k2000-mainlib.js';
 import { kindLabel } from '../js/core/ui/mainlib.js';
+import def from '../js/devices/defs/kurzweil-k2000.js';
+import { k2Unit, waitFor } from './helpers/k2000-unit.js';
 import { installFakeDom, settle, answer, change, openDialog } from './helpers/fakedom.js';
 
 const V = JSON.parse(fs.readFileSync(new URL('./k2000-songs.vectors.json', import.meta.url), 'utf8'));
@@ -380,27 +382,11 @@ let restoreDom;
 before(() => { restoreDom = installFakeDom(); });
 after(() => restoreDom());
 
-function fakeApp(k2) {
-  const client = new K2Client(k2, { deviceId: 0, minGap: 0, timeout: 1500 });
-  const errors = [];
-  return {
-    client, connected: true, online: true, errors, names: new Map(), memory: { programFreeK: 700, sampleFreeK: 0 },
-    rememberInfo() {}, refreshMemory() {}, nav() {},
-    error: (e) => errors.push(e),
-    on: () => () => {},
-    host: { entry: { id: 'kurzweil-k2000', maker: 'Kurzweil', model: 'K2000' }, shell: {} },
-  };
-}
-const waitFor = async (pred, ms = 4000) => { for (let t = 0; t < ms && !pred(); t += 20) await new Promise((r) => setTimeout(r, 20)); return pred(); };
 const button = (root, label) => root.findAll((e) => e.tagName === 'BUTTON' && e.textContent === label)[0];
 
 test('K2000 songs page: the list, the settings edited live, a step added and written, the tracks', async () => {
-  const { songsView } = await import('../js/devices/kurzweil-k2000/views/songs.js');
-  const k2 = new MockK2000();
-  seedDemo(k2);
-  const app = fakeApp(k2);
-  const root = document.createElement('div');
-  songsView(root, app, { id: 200 });
+  const app = await k2Unit(), k2 = app.mem, root = document.createElement('div');
+  def.pages.find((p) => p.key === 'songs').view(root, app.g, { id: 200 });
   assert.ok(await waitFor(() => root.textContent.includes('Arrangement')), 'the song open');
   const picker = root.findAll((e) => e.tagName === 'SELECT')[0];
   const groups = picker.findAll((e) => e.tagName === 'OPTGROUP').map((g) => [g.attributes.label, g.findAll((e) => e.tagName === 'OPTION').map((o) => o.textContent)]);
@@ -426,7 +412,7 @@ test('K2000 songs page: the list, the settings edited live, a step added and wri
   await answer('Write');
   assert.ok(await waitFor(() => song.decodeSong(k2.get(T.SONG, 200).data).steps.length === 2), 'two steps on the K2000');
   assert.equal(app.errors.length, 0, app.errors.map((e) => e.message).join());
-  await waitFor(() => !app.client.pending);
+  await waitFor(() => !app.g.client.pending);
   await settle(10);
-  app.client.dispose();
+  app.g.destroy();
 });

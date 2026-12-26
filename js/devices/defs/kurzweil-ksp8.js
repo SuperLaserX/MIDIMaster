@@ -314,7 +314,7 @@ export default {
   describeIdentity: (raw) => (raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && raw[5] === 7 && raw[6] === 0x32 ? `KSP8 (OS ${raw[12]}.${raw[13]}${raw[14]})` : null),
   keyboard: false,
   unitSetup: [
-    { name: 'SysEx ID', value: 'the device ID set here', where: 'STUDIO button, MASTER soft key', need: 'everything this editor reads and sends.', required: true, more: 'It is 0 on a new unit. Device ID 127 reaches a KSP8 with any SysEx ID.' },
+    { name: 'SysEx ID', value: 'the device ID set here', where: 'STUDIO button, MASTER soft key', need: 'everything this editor reads and sends.', required: true, more: 'It is 0 on a new unit. Device ID 127 reaches a KSP8 with any SysEx ID. A KSP8 also takes messages meant for a K2000: on one MIDI line, give them different IDs.' },
     { name: 'StudioChanl', value: '1 to 16, not None', where: 'STUDIO button, MASTER soft key', need: 'playing a studio from here, and storing one.', more: 'It is 9 on a new unit. The editor reads which it is.' },
     { name: 'Edit pages', value: 'saved or left', when: 'while editing here', need: 'selecting and storing studios: the unit waits while it asks whether to save.' },
   ],

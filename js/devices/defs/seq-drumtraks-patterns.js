@@ -8,7 +8,7 @@ import { writeSmf, smfNotes, smfTempo, isSmf } from '../../core/midi/smf.js';
 import { padLabelEl } from './drum-pads.js';
 import * as D from './seq-drumtraks-data.js';
 import { drumLabel, patternSummary } from './seq-drumtraks.js';
-import { memoryOf, setMemory, memoryButtons, pp2 } from './seq-drumtraks-ui.js';
+import { memoryOf, setMemory, memoryButtons, memoryUndo, pp2 } from './seq-drumtraks-ui.js';
 
 const CW = 16, RH = 20, LABEL_W = 130;
 const st = { n: 0, res: null, sel: null };
@@ -18,6 +18,7 @@ const velocityOf = (e) => Math.max(1, Math.min(127, (e.volume ?? 12) * 8 + (e.ac
 const ACCENT_VELOCITY = 112;
 
 export function patternsPage(root, g) {
+  const U = memoryUndo(g, 'patterns', st);
   const pattern = () => D.parseMemory(memoryOf(g)).patterns[st.n];
   /** The pattern as an editable model: its settings, its notes, its loop length (the END's tick). */
   const model = (p = pattern()) => ({ beats: p.beats, beatNote: p.beatNote, errorCorrect: p.errorCorrect, swing: p.swing, measures: p.measures, events: p.events.map((e) => ({ ...e })), length: p.length });
@@ -237,7 +238,7 @@ export function patternsPage(root, g) {
         h('label.row', h('span.muted', 'Pattern'), sel(st.n, Array.from({ length: D.USER }, (_, k) => [k, `${pp2(k)} (${patternSummary(parsed.patterns[k])})`]), (v) => { st.n = Number(v); st.sel = null; render(); })),
         h('label.row', { title: 'The grid\'s step (the pattern\'s own ERROR CORRECT value until another is selected)' }, h('span.muted', 'Grid'),
           sel(resIndex, D.ERROR_CORRECT.map((t, i) => [i, t]), (v) => { st.res = Number(v); render(); })),
-        ...memoryButtons(g)),
+        U.el, ...memoryButtons(g)),
       shortNote(`Pattern ${pp2(st.n)} of the Drumtraks's memory: ${patternSummary(p)}. Changes stay here until you send (the Drumtraks takes all patterns and songs at once). MIDI files: 24 ticks a quarter note, channel 10, the drums on the keys the Drumtraks sends (36 Bass, 40 Snare ...).`),
       settings(m),
       grid(m),
@@ -251,9 +252,9 @@ export function patternsPage(root, g) {
         h('button.btn', { onclick: importMidi, title: `Notes on the Drumtraks's keys (35-58) replace this pattern's notes; velocities of ${ACCENT_VELOCITY} or more come in accented` }, 'Import MIDI file')));
   }
 
-  const off = g.on?.('object', (key) => { if (key === 'memory') render(); });
+  const off = g.on?.('object', (key) => { if (key === 'memory') U.changed(); if (key === 'memory') render(); });
   render();
-  return { destroy() { off?.(); } };
+  return { destroy() { off?.(); U.destroy(); } };
 }
 
 export const _test = { velocityOf, ACCENT_VELOCITY };

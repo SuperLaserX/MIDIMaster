@@ -8,9 +8,9 @@ import { BlobSource } from '../../core/disk/source.js';
 import { openImage, IMAGE_FILE, CUE_FILE } from '../../core/disk/image.js';
 import { parseCue, firstDataTrack } from '../../core/disk/cue.js';
 import { writeWav } from '../../core/wav.js';
-import { readKrz, readAudio, findKurzweilFiles, KURZWEIL_FILE } from '../kurzweil-k2000/disk/krz.js';
-import { closure } from '../kurzweil-k2000/disk/importer.js';
-import { Soundblock } from '../kurzweil-k2000/model/soundblock.js';
+import { readKrz, readAudio, findKurzweilFiles, KURZWEIL_FILE } from './kurzweil-k2000-krz.js';
+import { closure } from './kurzweil-k2000-importer.js';
+import { Soundblock } from './kurzweil-k2000-soundblock.js';
 import { fileObjects, describe, plan, sendPlan, fileFromPatches, hasAudio, typeText } from './kurzweil-k2500-files.js';
 import { T } from './kurzweil-k2500-model.js';
 

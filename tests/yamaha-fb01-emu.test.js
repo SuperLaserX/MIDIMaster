@@ -10,5 +10,5 @@ const CHECK = new URL('../tools/yamaha/check_fb01.mjs', import.meta.url);
 test('FB-01: every parameter, the display texts, stores and the complete dump, run by its own OS', { skip: !(existsSync(ROM) && existsSync(CHECK)) && 'no FB-01 ROM in re/yamaha/fb01' }, async () => {
   const { check } = await import(CHECK);
   const n = check();
-  assert.ok(n.params > 300 && n.values > 3000 && n.registers > 70 && n.texts > 350 && n.stores === 6 && n.dumps === 12, JSON.stringify(n));
+  assert.ok(n.params > 300 && n.values > 3000 && n.registers > 70 && n.texts > 350 && n.stores === 6 && n.dumps === 12 && n.micro === 6, JSON.stringify(n));
 });

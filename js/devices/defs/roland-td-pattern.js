@@ -9,15 +9,17 @@
 // An event: [ticks to the next event, note, part, velocity, gate high, gate low]; 192 ticks a quarter note; the sum of all ticks is the pattern's length.
 // Instead of the note: 80h a rest, E6h a control change [.., 0, number, value], EBh pitch bend [.., FFh, low, high], others the unit's own.
 // Notes of the part DRUM are the sounds of the kit (TD-20: 0-34, TD-12: 0-28). The model has the note numbers the unit gives them by default, so MIDI files fit.
+// The TD-30 has the same library with more blocks and with its numbers the other way round (big-endian): `memory` says so (roland-td30-files.js).
 // Proven with the units' own OS and the same sequence library in the TD-8 (tests/roland-td20-emu.test.js); docs/devices/roland-td20.md.
 
-export function tdPattern({ put16, u16, PARTS, HEADER_SIZE, SOUNDS, NOTES, nameOf, upTo }) {
-  const PPQ = 192, SIZE = 0x22d68, BASE = 0x650000, BLOCKS = 512, PER_BLOCK = 42, EVENT = 6;
-  const LINKS = 0x20000, FILES = 0x21800, OPEN = 0x22200;
+/** The memory of the TD-20 and TD-12. */
+const TD20 = { SIZE: 0x22d68, BASE: 0x650000, BLOCKS: 512, LINKS: 0x20000, FILES: 0x21800, OPEN: 0x22200, OPENS: 170, big: false };
+export function tdPattern({ put16, u16, PARTS, HEADER_SIZE, SOUNDS, NOTES, nameOf, upTo }, memory = TD20) {
+  const { SIZE, BASE, BLOCKS, LINKS, FILES, OPEN, OPENS, big } = memory, PPQ = 192, PER_BLOCK = 42, EVENT = 6;
   /** Blocks the unit keeps for its own recording. */
   const SPARE = 6;
-  const u32 = (d, o) => (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0;
-  const put32 = (d, o, v) => { d[o] = v & 255; d[o + 1] = (v >>> 8) & 255; d[o + 2] = (v >>> 16) & 255; d[o + 3] = v >>> 24; };
+  const u32 = big ? (d, o) => ((d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3]) >>> 0 : (d, o) => (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0;
+  const put32 = big ? (d, o, v) => { d[o] = v >>> 24; d[o + 1] = (v >>> 16) & 255; d[o + 2] = (v >>> 8) & 255; d[o + 3] = v & 255; } : (d, o, v) => { d[o] = v & 255; d[o + 1] = (v >>> 8) & 255; d[o + 2] = (v >>> 16) & 255; d[o + 3] = v >>> 24; };
   const linkAt = (k) => LINKS + 12 * k, fileAt = (f) => FILES + 16 * f, pointer = (k) => (k < 0 ? 0 : BASE + linkAt(k));
   /** Number of the block a pointer names, -1 for none. */
   function blockOf(p) {
@@ -74,7 +76,7 @@ export function tdPattern({ put16, u16, PARTS, HEADER_SIZE, SOUNDS, NOTES, nameO
     for (let k = 0; k < BLOCKS; k++) { put32(d, linkAt(k), pointer(k === BLOCKS - 1 ? -1 : k + 1)); put32(d, linkAt(k) + 4, pointer(k - 1)); }
     put32(d, fileAt(0) + 4, pointer(BLOCKS - 1));
     for (let f = 1; f <= 107; f++) { put16(d, fileAt(f), f > 102 ? 4 : EVENT); d[fileAt(f) + 12] = 2; }
-    for (let i = 0; i < 170; i++) { const at = OPEN + 16 * i; put32(d, at + 8, i ? BASE + at - 16 : 0); put32(d, at + 12, i < 169 ? BASE + at + 16 : 0); }
+    for (let i = 0; i < OPENS; i++) { const at = OPEN + 16 * i; put32(d, at + 8, i ? BASE + at - 16 : 0); put32(d, at + 12, i < OPENS - 1 ? BASE + at + 16 : 0); }
     return d;
   }
 

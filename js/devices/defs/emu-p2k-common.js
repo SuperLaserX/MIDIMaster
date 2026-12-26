@@ -243,12 +243,12 @@ export function p2kDevice(M) {
     const g = api.g, conf = readConfig(await ask(api, message(dev(api.ctx), CMD.askConfig), (raw) => isP2k(raw, CMD.config))), old = lay(api.ctx);
     const kept = (r) => (old.demo ? null : old.roms.find((x) => x.id === r.id && x.presets === r.presets && x.instruments.length === r.instruments));
     let l = { romArps: true, user: conf.user, arp: old.demo ? undefined : old.arp, delay: BASIC_DELAY, roms: [] }; const fresh = []; // (romArps: kept lists without it have the user patterns' names in the ROMs' place)
-    try { l.delay = await get(api, 405) || 0; } catch { /* its usual pause */ }
+    try { l.delay = await get(api, 405) || 0; } catch (err) { if (err?.cancelled) throw err; /* its usual pause */ }
     if (!M.cs) try {
       const text = lcdText(await ask(api, message(dev(api.ctx), CMD.askLcd, 1), (raw) => isP2k(raw, CMD.lcd), 1500)), s = readScreen(text);
       if (s) { l.arp = s.arp; if (s.rom && !/^(User|\?+)$/.test(s.rom)) { // (????: a ROM the unit has not)
           if (M.a2k) l.screenRom = await romShown(api, s, text); else { await g.client.send(setMessage(dev(api.ctx), [[129, s.channel]])); l.screenRom = [await get(api, 138), s.rom]; } } }
-    } catch { /* another page is shown, or nothing came */ }
+    } catch (err) { if (err?.cancelled) throw err; /* another page is shown, or nothing came */ }
     for (const r of conf.roms) {
       const was = kept(r), named = l.screenRom?.[0] === r.id ? l.screenRom[1] : was?.name ?? old.roms.find((x) => x.id === r.id)?.name;
       if (!was) fresh.push(r.id);

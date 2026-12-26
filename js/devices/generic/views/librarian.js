@@ -10,11 +10,15 @@
 
 import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, badge, keepScroll } from '../../../core/ui/dom.js';
 import { niceName } from '../../../core/mainlib/format.js';
+import { emptyState } from '../../../core/ui/states.js';
 import { splitSysex, manufacturerName, manufacturerId, describeMessage } from '../../../core/midi/describe.js';
 import { hex } from '../../../core/bits.js';
+import { isDamagedRoland, DAMAGED } from '../../../core/midi/roland.js';
 import { waitUntil } from '../../../core/midi/schedule.js';
 import { fullDumpSteps, optionalGroups, estimateSeconds, durationText } from '../fulldump.js';
-import { startCapture, startCompleteDump, joinMsgs } from '../dumpjob.js';
+import { startCapture, startCompleteDump, startMissingParts, forgetMissing, missingText, joinMsgs } from '../dumpjob.js';
+import { dumpFamily, missingOf } from '../dumpparts.js';
+import { watchAnswer } from '../answers.js';
 import { sysexMessages, isSmf } from '../../../core/midi/smf.js';
 import { mainLibraryPanel } from './mainlib-panel.js';
 import { importFromMainLibrary } from './mainlib-pick.js';
@@ -30,15 +34,18 @@ export function librarianView(root, g, params = {}) {
   const st = { items: [], sending: false, asking: false, open: null, checked: new Set() }; // checked: entry ids (bulk Add to Head Library); asking: def.sendQuestion open
   let dumpBtn = null;
   let reqBtn = null;
-  const list = h('div');
-  const captureBox = h('div');
-  const openBox = h('div');
+  const list = h('div.lib-part');
+  const captureBox = h('div.lib-part');
+  const openBox = h('div.lib-part');
   const ml = mainLibraryPanel(g, { sendMessages });
 
   async function refresh() {
     // newest first; the entries of one dump (one created time) in the order they were saved
     st.items = (await lib.list(device)).sort((a, b) => b.created - a.created || a.id - b.id);
     for (const id of st.checked) if (!st.items.some((e) => e.id === id)) st.checked.delete(id);
+    // the open entry got its missing parts: shown as it is now
+    const was = st.open?.entry, now = was?.dump && st.items.find((e) => e.id === was.id);
+    if (now && JSON.stringify(now.dump) !== JSON.stringify(was.dump)) { const items = itemsOf(now.bytes); st.open = { entry: now, items, selected: new Set(items.map((_, i) => i)) }; keepScroll(openBox, renderOpen); }
     renderList();
   }
 
@@ -155,7 +162,7 @@ export function librarianView(root, g, params = {}) {
 
   // ------------------------------------------------------------ requests
   const reqSel = h('select');
-  const reqHex = h('input', { type: 'text', class: 'mono', placeholder: 'F0 ... F7 (dump request, use the device ID and channel the unit expects)', style: { minWidth: '360px' } });
+  const reqHex = h('input', { type: 'text', class: 'mono', placeholder: 'F0 ... F7 (dump request, use the device ID and channel the unit expects)', style: { minWidth: 'min(360px, 100%)' } });
   const requests = g.def?.requests || [];
   clear(reqSel).append(h('option', { value: '' }, requests.length ? 'Select a dump request...' : 'Custom request (type it)'),
     ...requests.map((r, i) => h('option', { value: String(i) }, r.label)));
@@ -170,6 +177,7 @@ export function librarianView(root, g, params = {}) {
   }
 
   // ------------------------------------------------------------ send / files
+  // A Roland or Boss message with a wrong checksum is never sent (isDamagedRoland), whatever the definition.
   // Before sending a dump back, a definition may change its messages:
   //   def.rewriteOnSend(bytes, ctx) -> [msgs] | null   messages sent instead of this one (an EX5 voice bulk into
   //                                                    a memory slot becomes its panel STORE sequence: a bulk store
@@ -196,13 +204,14 @@ export function librarianView(root, g, params = {}) {
     if (st.sending || st.asking) return;
     if (!g.connected) { toast('First select the MIDI output on the Connect page.', 'warn'); return; }
     const all = [];
+    const skipped = new Map(); // reason -> count
     for (const m of given) {
+      if (isDamagedRoland(m)) { skipped.set(DAMAGED, (skipped.get(DAMAGED) || 0) + 1); continue; }
       let instead = null;
       try { instead = g.def?.rewriteOnSend?.(m, g.ctx) || null; } catch { instead = null; }
       if (instead?.length) all.push(...instead.map((x) => Uint8Array.from(x)));
       else all.push(m);
     }
-    const skipped = new Map(); // reason -> count
     let msgs = all.filter((m) => {
       let why = null;
       try { why = g.def?.skipOnSend?.(m, g.ctx) || null; } catch { why = null; }
@@ -212,7 +221,7 @@ export function librarianView(root, g, params = {}) {
     if (skipped.size) toast(`Left out: ${[...skipped].map(([why, n]) => `${n} ${why}`).join('; ')}.`, 'info', 6000);
     // def.tidySend(messages, ctx): the whole list once more before it goes (one store after many writes, not one each)
     if (msgs.length && g.def?.tidySend) msgs = g.def.tidySend(msgs, g.ctx);
-    if (!msgs.length) { toast(all.length ? 'Nothing left to send.' : 'Nothing is selected.', 'warn'); return; }
+    if (!msgs.length) { toast(given.length ? 'Nothing left to send.' : 'Nothing is selected.', 'warn'); return; }
     if (msgs.some((m) => m[0] === 0xf0) && g.cannot?.('sysex')) { toast(g.cannot('sysex'), 'warn', 6000); return; }
     let dumpAsked = false;
     if (!asked && g.def?.sendQuestion) {
@@ -237,6 +246,9 @@ export function librarianView(root, g, params = {}) {
     try {
       let last = null;
       let refused = 0;
+      let reason = ''; // the unit's own word for the first refusal (def.refusal)
+      // a unit whose answers are not waited for (no def.awaitOnSend): its refusals are heard all the same
+      const heard = g.def?.awaitOnSend ? null : watchAnswer(g, [], { ms: 1000 });
       let unanswered = 0;
       const pace = sendPaceBps(g);
       for (let i = 0; i < msgs.length; i++) {
@@ -255,8 +267,8 @@ export function librarianView(root, g, params = {}) {
               timeout: wait.timeout ?? 5000,
               match: (_m, raw) => { if (raw && wait.answer(raw)) { answer = raw; return true; } return false; },
             });
-            if (wait.ok && !wait.ok(answer)) refused++;
-          } catch { unanswered++; }
+            if (wait.ok && !wait.ok(answer)) { refused++; try { reason ||= g.def.refusal?.(answer, g.ctx) || ''; } catch { /* no reason */ } }
+          } catch (err) { if (err?.cancelled) throw err; unanswered++; }
           last = null;
         } else {
           const r = await g.client.send(msgs[i], { gapAfter });
@@ -265,9 +277,10 @@ export function librarianView(root, g, params = {}) {
         bar.style.width = `${Math.round(((i + 1) / msgs.length) * 100)}%`;
       }
       if (last) await waitUntil(last);
+      if (heard && g.def?.refusal) { heard.sent(); reason = (await heard.done) || ''; }
       // def.afterSend(api, messages) -> {lost, unread} (labels): a unit that can lose what it is sent has it read back
       const back = g.def?.afterSend ? await g.def.afterSend(objectApi(g, g.def.objects[0]), msgs) : null;
-      const faults = [refused ? `${refused} refused by the ${g.entry.model}` : '', unanswered ? `${unanswered} not answered` : '',
+      const faults = [refused || reason ? `${refused ? `${refused} ` : ''}refused by the ${g.entry.model}${reason ? ` (${reason})` : ''}` : '', unanswered ? `${unanswered} not answered` : '',
         back?.lost?.length ? `not kept: ${back.lost.join(', ')}` : '', back?.unread?.length ? `could not be read back: ${back.unread.join(', ')}` : ''].filter(Boolean);
       if (faults.length) toast(`Sent ${title}, but ${faults.join('; ')}.`, 'warn', 10000);
       else toast(`Sent ${title}`, 'good');
@@ -294,8 +307,9 @@ export function librarianView(root, g, params = {}) {
   const decode = () => g.def?.describe || g.host.shell?.device?.instance?.decode;
   function itemsOf(bytes) {
     const msgs = sysexMessages(bytes); // older entries may hold a whole MIDI file
-    const grouped = g.def?.libraryItems?.(msgs, g.ctx);
-    if (grouped?.length) return grouped;
+    const bad = msgs.filter(isDamagedRoland); // shown and kept, never read or sent
+    const grouped = g.def?.libraryItems?.(bad.length ? msgs.filter((m) => !bad.includes(m)) : msgs, g.ctx);
+    if (grouped?.length) return [...grouped, ...bad.map((m, i) => ({ key: `damaged:${i}`, label: 'Damaged message (wrong checksum)', name: '', msgs: [m] }))];
     return msgs.map((m, i) => ({ key: String(i), label: describeMessage(m, decode()), name: '', msgs: [m] }));
   }
 
@@ -306,6 +320,17 @@ export function librarianView(root, g, params = {}) {
     renderOpen();
     renderList();
     openBox.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  /** What the complete dump of this entry did not bring, with the way to read it (dumpparts.js). */
+  function missingLine(entry) {
+    const gaps = missingOf(dumpFamily(st.items, entry));
+    if (!entry.id || !gaps.length) return null;
+    const no = gaps.find((x) => x.why);
+    return h('div.row.lib-missing',
+      h('span.small', { title: missingText(gaps) }, `${gaps.length} part${gaps.length === 1 ? '' : 's'} of this complete dump ${gaps.length === 1 ? 'is' : 'are'} missing: ${gaps.slice(0, 2).map((x) => x.label).join(', ')}${gaps.length > 2 ? '...' : ''}${no ? ` (${no.why})` : ''}`),
+      h('button.btn.small', { disabled: !!g.job || !!blocked(), title: blocked() || `Ask the ${g.entry.model} for these parts only and add them to the entries of this dump. They come as the unit holds them now.`, onclick: () => startMissingParts(g, entry).catch((err) => g.error(err, 'Read the missing parts')) }, 'Read the missing parts'),
+      h('button.btn.small', { title: `Do not show this again for this dump. Memories that are empty on the ${g.entry.model} give no answer.`, onclick: () => forgetMissing(g, entry).then(refresh).catch((err) => g.error(err, 'Dismiss')) }, 'Dismiss'));
   }
 
   function renderOpen() {
@@ -336,13 +361,14 @@ export function librarianView(root, g, params = {}) {
         h('td.mono.muted', String(i + 1)),
         h('td', it.label),
         h('td', it.name || ''),
-        h('td.mono', String(it.msgs.length)),
-        h('td.mono', String(it.msgs.reduce((a, m) => a + m.length, 0))),
-        h('td', obj && (obj.fromSyx || heldOnly(it)) ? h('button.btn.small', { title: `Load into the ${obj.page || obj.label} page (nothing is sent)`, onclick: (ev) => { ev.stopPropagation(); openInEditor(obj, it); } }, 'Open in editor') : null));
+        h('td.mono.roomy', String(it.msgs.length)),
+        h('td.mono.roomy', String(it.msgs.reduce((a, m) => a + m.length, 0))),
+        h('td.row', obj && (obj.fromSyx || heldOnly(it)) ? h('button.btn.small', { title: `Load into the ${obj.page || obj.label} page (nothing is sent)`, onclick: (ev) => { ev.stopPropagation(); openInEditor(obj, it); } }, 'Open in editor') : null));
     });
     clear(openBox).append(h('div.card.col.lib-open',
       h('div.card-head', h('h2.grow', entry.name, entry.id ? null : h('span.small.muted', '  (file, not in the library)')),
         h('button.btn.small', { onclick: () => { st.open = null; renderOpen(); renderList(); } }, 'Close')),
+      missingLine(entry),
       h('div.row',
         h('button.btn.small', { onclick: () => { if (all) selected.clear(); else items.forEach((_, i) => selected.add(i)); keepScroll(openBox, renderOpen); } }, all ? 'Select none' : 'Select all'),
         count,
@@ -358,7 +384,7 @@ export function librarianView(root, g, params = {}) {
         h('button.btn', { disabled: !selected.size, title: 'Turn the selected items into Head Library patches (readable JSON with every setting)', onclick: () => ml.addMessages(all ? entry.name : `${entry.name} (${selected.size} items)`, chosenMsgs()) }, 'Add to Head Library')),
       h('div.small.muted', 'Click rows to select what to send.'),
       h('div.table-wrap.lib-items', h('table.list',
-        h('thead', h('tr', h('th', ''), h('th', '#'), h('th', 'Item'), h('th', 'Name'), h('th', 'Messages'), h('th', 'Bytes'), h('th', ''))),
+        h('thead', h('tr', h('th', ''), h('th', '#'), h('th', 'Item'), h('th', 'Name'), h('th.roomy', 'Messages'), h('th.roomy', 'Bytes'), h('th', ''))),
         h('tbody', rows)))));
 
     async function saveSelection() {
@@ -447,7 +473,7 @@ export function librarianView(root, g, params = {}) {
   }
 
   function renderList() {
-    if (!st.items.length) { clear(list).append(h('div.empty', 'The library is empty. Record a dump from the unit or import .syx files.')); return; }
+    if (!st.items.length) { clear(list).append(emptyState({ icon: 'book', title: 'The library is empty', text: g.def?.sendOnly ? 'Import .syx files.' : 'Record a dump from the unit or import .syx files.' })); return; }
     // SysEx dumps, and entries of a file kind whose def.files entry gives Head Library patches (patches(bytes))
     const sysexItems = st.items.filter((e) => !fileKind(e) || fileKind(e).patches);
     const checked = sysexItems.filter((e) => st.checked.has(e.id));
@@ -494,15 +520,15 @@ export function librarianView(root, g, params = {}) {
     };
     const renameBtn = (e) => h('button.btn.small', { title: 'Change the name here (F2)', dataset: { rename: String(e.id) }, onclick: () => startRename(e) }, 'Rename');
     clear(list).append(bulk, h('div.table-wrap', h('table.list',
-      h('thead', h('tr', h('th', sysexItems.length ? all : ''), h('th', 'Name'), h('th', 'Items'), h('th', 'Messages'), h('th', 'Size'), h('th', 'From'), h('th', 'Saved'), h('th', ''))),
+      h('thead', h('tr', h('th', sysexItems.length ? all : ''), h('th', 'Name'), h('th.roomy', 'Items'), h('th.roomy', 'Messages'), h('th.roomy', 'Size'), h('th.roomy', 'From'), h('th.roomy', 'Saved'), h('th', ''))),
       h('tbody', st.items.map((e) => {
         const fk = fileKind(e);
         if (fk) {
           return h('tr', { onkeydown: f2(e) },
             fk.patches ? pick(e) : h('td', ''),
-            h('td', st.renaming === e.id ? nameBox(e) : h('span.rename-target', { title: 'Rename (F2)', onclick: () => startRename(e) }, e.name), e.notes ? h('div.small.muted', e.notes) : null),
-            h('td', fk.label), h('td.mono', '-'), h('td.mono', `${e.bytes.length}`), h('td.small', `${fk.label} file`),
-            h('td.small', new Date(e.created).toLocaleString()),
+            h('td', st.renaming === e.id ? nameBox(e) : h('span.rename-target', { title: 'Rename (F2)', onclick: () => startRename(e) }, e.name), e.notes ? h('div.small.muted', e.notes) : null, h('div.brief.small.muted', `${fk.label} file, ${e.bytes.length} bytes, ${new Date(e.created).toLocaleString()}`)),
+            h('td.roomy', fk.label), h('td.mono.roomy', '-'), h('td.mono.roomy', `${e.bytes.length}`), h('td.small.roomy', `${fk.label} file`),
+            h('td.small.roomy', new Date(e.created).toLocaleString()),
             h('td.row',
               ...(fk.actions || []).filter((a) => !a.available || a.available(g)).map((a) => h('button.btn.small.primary', { title: a.needs && g.cannot?.(a.needs) ? g.cannot(a.needs) : a.title || '', disabled: !!(a.needs && g.cannot?.(a.needs)), onclick: () => runFileAction(a, e) }, a.label)),
               h('button.btn.small', { onclick: () => downloadBlob(e.bytes, `${safeFileName(e.name)}${fk.ext || ''}`, 'application/octet-stream') }, 'Export'),
@@ -511,17 +537,18 @@ export function librarianView(root, g, params = {}) {
         }
         const msgs = sysexMessages(e.bytes);
         const maker = msgs.length ? manufacturerName(manufacturerId(msgs[0])) : '';
-        const isOpen = st.open?.entry.id === e.id;
+        const isOpen = st.open?.entry.id === e.id, itemCount = itemsOf(e.bytes).length;
         return h('tr' + (isOpen ? '.sel' : ''), { onkeydown: f2(e) },
           pick(e),
           h('td', st.renaming === e.id ? nameBox(e)
             : h('a.link', { href: '#', title: isOpen ? 'Rename (F2)' : 'Show what this dump holds', dataset: { name: String(e.id) }, onclick: (ev) => { ev.preventDefault(); if (isOpen) startRename(e); else openEntry(e); } }, e.name),
-          ' ', tag(), e.notes ? h('div.small.muted', e.notes) : null),
-          h('td.mono', String(itemsOf(e.bytes).length)),
-          h('td.mono', String(msgs.length)),
-          h('td.mono', `${e.bytes.length}`),
-          h('td.small', maker, msgs.length ? h('div.small.mono.muted', { title: hex(msgs[0].slice(0, 32)) }, hex(msgs[0].slice(0, 8))) : null),
-          h('td.small', new Date(e.created).toLocaleString()),
+          ' ', tag(), e.dump?.gaps?.length ? [' ', badge(`${e.dump.gaps.length} missing`, 'warn', { title: missingText(e.dump.gaps) })] : null, e.notes ? h('div.small.muted', e.notes) : null,
+            h('div.brief.small.muted', [maker, `${itemCount} item${itemCount === 1 ? '' : 's'}`, `${e.bytes.length} bytes`, new Date(e.created).toLocaleString()].filter(Boolean).join(', '))),
+          h('td.mono.roomy', String(itemCount)),
+          h('td.mono.roomy', String(msgs.length)),
+          h('td.mono.roomy', `${e.bytes.length}`),
+          h('td.small.roomy', maker, msgs.length ? h('div.small.mono.muted', { title: hex(msgs[0].slice(0, 32)) }, hex(msgs[0].slice(0, 8))) : null),
+          h('td.small.roomy', new Date(e.created).toLocaleString()),
           h('td.row',
             h('button.btn.small.primary', { title: 'Show the contents and select what to send', onclick: () => openEntry(e) }, 'Open'),
             h('button.btn.small', { onclick: () => downloadBlob(joinMsgs(sysexMessages(e.bytes)), `${safeFileName(e.name)}.syx`, 'application/octet-stream') }, 'Export'),
@@ -549,8 +576,8 @@ export function librarianView(root, g, params = {}) {
     h('div.sub', `${g.entry.model} dumps, kept exactly as received. Open one to see what it holds and send all or part of it back.`),
     h('div.card.col',
       h('div.row',
-        dumpBtn = h('button.btn.primary', { onclick: completeDump, title: g.def?.completeDumpTitle ? g.def.completeDumpTitle : fullSteps() ? `Request every kind of ${g.entry.model} data in turn and save it in the Branch Library (each bank of sounds as an entry)` : `Record a complete dump started on the ${g.entry.model}` }, 'Complete dump'),
-        h('button.btn', { onclick: () => record() }, 'Record a dump'),
+        dumpBtn = g.def?.sendOnly ? null : h('button.btn.primary', { onclick: completeDump, title: g.def?.completeDumpTitle ? g.def.completeDumpTitle : fullSteps() ? `Request every kind of ${g.entry.model} data in turn and save it in the Branch Library (each bank of sounds as an entry)` : `Record a complete dump started on the ${g.entry.model}` }, 'Complete dump'),
+        g.def?.sendOnly ? null : h('button.btn', { onclick: () => record() }, 'Record a dump'),
         h('button.btn', {
           onclick: async () => {
             const files = await pickFiles('.syx,.mid,.midi,.bin', true);
@@ -566,12 +593,12 @@ export function librarianView(root, g, params = {}) {
             downloadBlob(joinMsgs(st.items.filter((e) => !fileKind(e)).flatMap((e) => sysexMessages(e.bytes))), `${safeFileName(g.entry.model)}-library.syx`, 'application/octet-stream');
           },
         }, 'Export all')),
-      h('div.row',
+      g.def?.sendOnly ? null : h('div.row',
         reqSel, reqHex,
         reqBtn = h('button.btn', {
           onclick: () => { if (blocked()) { toast(blocked(), 'warn', 6000); return; } try { record(requestBytes()); } catch (err) { g.error(err, 'Request'); } },
         }, 'Send request and record')),
-      requests.length || g.def?.completeDump ? null : h('div.small.muted', 'No dump requests are mapped for this device. Start the dump on the panel of the unit, then click Record a dump.')),
+      requests.length || g.def?.completeDump || g.def?.sendOnly ? null : h('div.small.muted', 'No dump requests are mapped for this device. Start the dump on the panel of the unit, then click Record a dump.')),
     captureBox,
     openBox,
     list,

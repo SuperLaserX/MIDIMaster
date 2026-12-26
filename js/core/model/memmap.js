@@ -13,7 +13,7 @@
 //   min, max                    allowed values
 //   options: [[value, label]]   named values
 //   format(v) / unit            display text
-//   parse(text) -> value        typed text to the stored value (when the shown text is not enough: parseShown)
+//   parse(text, now) -> value   typed text to the stored value (when the shown text is not enough: parseShown)
 //   get(data) / set(data, v)    custom access for anything else
 //   control: 'list' | 'knob' | 'fader' | 'switch' | 'number' | 'cc'   the control the editor shows (default: controlKind
 //                                                          below; 'switch': a lit button for two options)
@@ -186,6 +186,36 @@ export function shownNumber(text) {
   return { n, unit, pre, lead: !/[a-z]/i.test(pre) };
 }
 
+/** What a shown value says of its side of zero: -1 ("-12", "L64"), 0 ("0", "C", "Center") or 1 ("+12", "R63"), else NaN. */
+export function sideOfZero(text) {
+  const t = String(text ?? '').trim();
+  const s = shownNumber(t);
+  if (!s) return /^(c|ctr|center|centre|mid|middle)$/i.test(t) ? 0 : NaN;
+  if (/^(l|left)$/i.test(s.pre) || s.unit === 'l') return s.n ? -1 : 0;
+  if (/^(r|right)$/i.test(s.pre) || s.unit === 'r') return s.n ? 1 : 0;
+  return s.pre && !/^[<>(]*$/.test(s.pre) ? NaN : Math.sign(s.n);
+}
+
+/**
+ * The stored value the arc of a dial starts from, where the range is stored from 0 up but reads from below zero to above
+ * it with zero near the middle ("-63" ... "+63", "L64" ... "R63"): the definition's own (p.center), else found from the
+ * shown texts (fmt(v)). undefined: the lowest value, as for a level that reads "-INF" ... "+6 dB".
+ */
+export function zeroValue(p, min, max, fmt) {
+  if (typeof p?.center === 'number') return p.center;
+  if (!(min >= 0 && max - min >= 4)) return undefined;
+  let a = Number.isNaN(sideOfZero(fmt(min))) ? min + 1 : min, b = max; // (the lowest may be a word: a pan's "RND")
+  if (!(sideOfZero(fmt(a)) < 0 && sideOfZero(fmt(b)) > 0)) return undefined;
+  // a reads below zero, b does not
+  for (let i = 0; i < 48 && b - a > 1; i++) {
+    const m = Math.floor((a + b) / 2), s = sideOfZero(fmt(m));
+    if (Number.isNaN(s)) return undefined;
+    if (s < 0) a = m; else b = m;
+  }
+  const at = (b - min) / (max - min);
+  return sideOfZero(fmt(b)) === 0 && at >= 0.3 && at <= 0.7 ? b : undefined;
+}
+
 const close = (a, b) => a === b || (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)));
 
 /**
@@ -264,7 +294,7 @@ export function nearestValue(fn, min, max, target, dir = 0) {
 
 /**
  * Read a typed value in the units the parameter shows. opts: {min, max, format(v) -> text, current, parse}.
- * In order: parse(text) when the definition has one; the value showing exactly that text; the value showing
+ * In order: parse(text, current) when the definition has one; the value showing exactly that text; the value showing
  * that number ("90" -> "+90", "0.5" -> "0.50000", "8k" -> "8.0 kHz"); the nearest shown amount; a plain whole
  * number as the stored value when the shown texts hold no amounts (names, notes). When several stored values
  * show the same text, the current one is kept, else the middle one. Returns the stored value or null.
@@ -273,7 +303,7 @@ export function parseShown(text, { min, max, format = String, current = null, pa
   const raw = String(text ?? '').trim();
   if (!raw) return null;
   const fit = (v) => Math.max(min, Math.min(max, Math.round(v)));
-  if (parse) { const v = parse(raw); return v == null || Number.isNaN(Number(v)) ? null : fit(Number(v)); }
+  if (parse) { const v = parse(raw, current); return v == null || Number.isNaN(Number(v)) ? null : fit(Number(v)); }
   const norm = (s) => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
   const tight = (s) => norm(s).replace(/\s+/g, '').replace(/^\+(?=\d)/, '');
   if (current != null && tight(format(current)) === tight(raw)) return current;

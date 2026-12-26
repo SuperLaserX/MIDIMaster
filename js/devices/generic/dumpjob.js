@@ -17,7 +17,8 @@
 
 import { toast } from '../../core/ui/dom.js';
 import { describeMessage } from '../../core/midi/describe.js';
-import { runFullDump, estimateSeconds, durationText, dumpEntries } from './fulldump.js';
+import { runFullDump, fullDumpSteps, estimateSeconds, durationText, dumpEntries } from './fulldump.js';
+import { stepKeys, gapsOf, dumpMeta, dumpFamily, missingOf, missingSteps, addMissing } from './dumpparts.js';
 
 export const joinMsgs = (msgs) => {
   const out = new Uint8Array(msgs.reduce((a, m) => a + m.length, 0));
@@ -36,7 +37,7 @@ export function soundTester(g) {
 }
 
 const isHandshake = (d) => d[1] === 0x7e && (d[3] === 0x06 || d[3] >= 0x7c); // identity and ACK/NAK/WAIT
-const elapsedText = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60 ? `${s % 60} s` : ''}`.trim(); };
+export const elapsedText = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60 ? `${s % 60} s` : ''}`.trim(); };
 
 function begin(g, job) {
   if (g.job) throw new Error(`A ${g.job.title.toLowerCase()} is still running.`);
@@ -73,22 +74,27 @@ export function entryName(label) {
 }
 
 /** Save a finished dump in the Branch Library: each bank of sounds as an entry of its own, named after the
- *  bank ("ROM M"), the rest together ("Settings and other data"; dumpEntries); returns the saved entries. */
-async function saveDump(g, results, { base, notes, when }) {
+ *  bank ("ROM M"), the rest together ("Settings and other data"; dumpEntries); returns the saved entries.
+ *  steps, gaps: what was asked for and what did not come (dumpparts.js): each entry keeps its parts and its gaps. */
+async function saveDump(g, results, { base, notes, when, steps, gaps }) {
   const lib = g.host.library;
   const device = g.entry.id;
   const entries = dumpEntries(results, soundTester(g));
   const put = async (e) => ({ ...e, id: await lib.put(e) });
-  if (entries.length < 2) {
+  const one = entries.length < 2;
+  // (def.completeDump: its requests hold for one dump only, unless def.beforeMissing(g) makes them again)
+  const metas = typeof g.def?.completeDump === 'function' && !g.def.beforeMissing ? [] : dumpMeta(one ? [{ bank: null, results }] : entries, gaps, stepKeys(steps), `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+  const dump = (i) => (metas[i] ? { dump: metas[i] } : {});
+  if (one) {
     const msgs = results.flatMap((r) => r.messages);
-    return [await put({ device, name: base, bytes: joinMsgs(msgs), kind: 'sysex', notes })];
+    return [await put({ device, name: base, bytes: joinMsgs(msgs), kind: 'sysex', notes, ...dump(0) })];
   }
   const created = Date.now(); // one time for the whole dump: the Branch Library lists its entries together, in order
   const saved = [];
-  for (const e of entries) {
+  for (const [i, e] of entries.entries()) {
     // a bank fetched one sound per request (step.entry) lists its first and last request, not all 128
     const what = e.merged.length > 3 ? `${e.merged[0]} to ${e.merged[e.merged.length - 1]} (${e.merged.length} requests)` : e.merged.join('; ');
-    saved.push(await put({ device, created, name: e.label ? entryName(e.label) : base, bytes: joinMsgs(e.messages), kind: 'sysex', notes: `${g.entry.model} ${base.toLowerCase()}, ${when}: ${what}` }));
+    saved.push(await put({ device, created, name: e.label ? entryName(e.label) : base, bytes: joinMsgs(e.messages), kind: 'sysex', notes: `${g.entry.model} ${base.toLowerCase()}, ${when}: ${what}`, ...dump(i) }));
   }
   return saved;
 }
@@ -114,39 +120,37 @@ export async function addToHeadLibrary(g, saved) {
 }
 
 /** The buttons of a saved dump's message. added: the Head Library has it already. */
-function savedActions(g, saved, added = false) {
+export function savedActions(g, saved, added = false) {
   if (!saved.length || !stillOpen(g)) return [];
+  const gaps = missingOf(saved);
+  const read = gaps.length ? [{ label: 'Read the missing parts', title: missingText(gaps), run: () => { if (stillOpen(g)) startMissingParts(g, saved[0]).catch((err) => g.error(err, 'Read the missing parts')); } }] : [];
   const open = { label: 'Open', title: 'Show it on the Branch Library page', run: () => { if (stillOpen(g)) g.nav('librarian', { open: saved[0].id }); } };
-  if (added || !g.host.shell?.mainLibrary) return [open];
-  return [open, {
+  if (added || !g.host.shell?.mainLibrary) return [...read, open];
+  return [...read, open, {
     label: 'Add to Head Library', title: `Each bank becomes its own sub-library, named after the ${g.entry.model}`,
     run: () => addToHeadLibrary(g, saved).then((said) => toast(said, 'good', 8000), (err) => g.error(err, 'Add to Head Library')),
   }];
 }
 
-/**
- * Start a complete dump of `steps` (fullDumpSteps, the ones the user chose) in the background.
- * Resolves when it is over (saved, cancelled or nothing received). opts.headLibrary: also add what was saved to
- * the Head Library (the tick in the Complete dump dialog); else the message offers it as a button.
- */
-export function startCompleteDump(g, steps, { headLibrary = false } = {}) {
-  const model = g.entry.model;
+/** The requests `steps` in turn, as the device's job (g.job). Returns {job, over: a Promise of {run, gaps, cancel, keep, took}}. */
+function dumpJob(g, steps, title) {
   const timed = steps.some((s) => s.seconds);
   const total = estimateSeconds(steps);
   let cancel = false;
   let keep = false;
   const abort = new AbortController();
   const job = begin(g, {
-    kind: 'dump', title: 'Complete dump', started: Date.now(), count: 0, bytes: 0, last: '',
+    kind: 'dump', title, started: Date.now(), count: 0, bytes: 0, last: '',
     step: { i: 0, n: steps.length, label: steps[0]?.label || '' }, percent: 0, left: timed ? total : null,
     text: '',
-    busy: () => `Complete dump ${job.step.i + 1}/${job.step.n}${job.left != null ? `, ${durationText(job.left)} left` : ''}`,
+    busy: () => `${title} ${job.step.i + 1}/${job.step.n}${job.left != null ? `, ${durationText(job.left)} left` : ''}`,
     stop: (save = false) => { keep = save; cancel = true; abort.abort(); },
   });
   const t0 = performance.now();
   const offClose = g.on('destroyed', () => abort.abort()); // leaving the device ends it at once
-  return (job.finished = (async () => {
+  const over = (async () => {
     let run = { messages: [], results: [] };
+    let gaps = [];
     try {
       // a read still in progress (the names read at connect: the TG33's 64 voices take 15 s) would take the
       // device's attention: its requests would be dropped while it sends; new reads wait (client.hold)
@@ -166,6 +170,7 @@ export function startCompleteDump(g, steps, { headLibrary = false } = {}) {
         },
         onProgress: (n, bytes) => update(g, job, { count: n, bytes }),
       });
+      gaps = gapsOf(steps, run.results); // (before the definition works on the results)
       // def.afterFullDump (opt-in): the device's own clean-up once the dump is over (see fulldump.js)
       if (g.def?.afterFullDump && !g.destroyed && run.results.some((r) => r.count)) {
         update(g, job, { last: 'Putting the unit settings back' });
@@ -175,6 +180,21 @@ export function startCompleteDump(g, steps, { headLibrary = false } = {}) {
     const took = elapsedText(performance.now() - t0);
     // leaving the device stops the dump; what arrived is kept (the shell asked first)
     if (g.destroyed) { cancel = true; keep = true; }
+    return { run, gaps, cancel, keep, took };
+  })();
+  return { job, over };
+}
+
+/**
+ * Start a complete dump of `steps` (fullDumpSteps, the ones the user chose) in the background.
+ * Resolves when it is over (saved, cancelled or nothing received). opts.headLibrary: also add what was saved to
+ * the Head Library (the tick in the Complete dump dialog); else the message offers it as a button.
+ */
+export function startCompleteDump(g, steps, { headLibrary = false } = {}) {
+  const model = g.entry.model;
+  const { job, over } = dumpJob(g, steps, 'Complete dump');
+  return (job.finished = (async () => {
+    const { run, gaps, cancel, keep, took } = await over;
     if (cancel && !keep) { toast(`${model}: complete dump cancelled.`, 'warn'); return; }
     const results = run.results.filter((r) => r.count);
     // requests that the unit answered with a refusal (def.refusal): not saved, and named as that
@@ -190,7 +210,7 @@ export function startCompleteDump(g, steps, { headLibrary = false } = {}) {
     const when = new Date().toLocaleString();
     const base = cancel ? 'Partial dump' : 'Complete dump';
     try {
-      const saved = await saveDump(g, run.results, { base, when, notes: `${model} ${base.toLowerCase()}, ${when}${cancel ? ' (stopped early)' : ''}: ${run.results.map((r) => `${r.label} ${r.count ? `${r.count} msg` : r.refused ? `refused (${r.refused})` : 'no reply'}`).join('; ')}` });
+      const saved = await saveDump(g, run.results, { base, when, steps, gaps, notes: `${model} ${base.toLowerCase()}, ${when}${cancel ? ' (stopped early)' : ''}: ${run.results.map((r) => `${r.label} ${r.count ? `${r.count} msg` : r.refused ? `refused (${r.refused})` : 'no reply'}`).join('; ')}` });
       const n = saved.length;
       const said = `${model} ${cancel ? 'dump stopped' : 'complete dump finished'} (${took}): saved in the Branch Library as ${n === 1 ? 'one entry' : `${n} entries`}${empty.length ? `; no reply for ${empty.length} request${empty.length === 1 ? '' : 's'}` : ''}${refusedText ? `; ${refusedText}` : ''}.`;
       g.emit('library');
@@ -202,6 +222,74 @@ export function startCompleteDump(g, steps, { headLibrary = false } = {}) {
       toast(added ? `${said} ${added}` : said, 'good', 12000, { actions: savedActions(g, saved, !!added) });
     } catch (err) { g.error(err, 'Saving the complete dump'); }
   })());
+}
+
+/** The names of missing parts, for a tooltip: the first ones, with the unit's reason. */
+export const missingText = (gaps) => `${gaps.slice(0, 12).map((x) => `${x.label}${x.why ? ` (${x.why})` : ''}`).join('; ')}${gaps.length > 12 ? `; and ${gaps.length - 12} more` : ''}`;
+const partsText = (n) => `${n} part${n === 1 ? '' : 's'}`;
+
+/**
+ * Read what is missing of the complete dump that `entry` is from, and add it to the same entries (dumpparts.js). In the
+ * background, like the dump. Resolves when it is over. Nothing already saved is lost: a part that does not come stays missing.
+ */
+export async function startMissingParts(g, entry) {
+  const lib = g.host.library, model = g.entry.model;
+  if (g.job) { toast(`A ${g.job.title.toLowerCase()} is running. Wait for it, or stop it first.`, 'warn'); return; }
+  if (!g.connected) { toast('First select the MIDI ports on the Connect page.', 'warn'); return; }
+  const why = g.cannot?.(g.def?.requestNeeds ?? 'sysex');
+  if (why) { toast(why, 'warn', 6000); return; }
+  if (g.def?.missingParts) { await g.def.missingParts(g, entry); return; } // (partsdump.js)
+  // def.beforeMissing(g) (opt-in, with a completeDump of its own): makes its requests again (the names of the unit first);
+  // each result then stands for itself in its afterFullDump, nothing else is read along
+  try { await g.def?.beforeMissing?.(g); } catch (err) { g.error(err, 'Read the missing parts'); return; }
+  const all = fullDumpSteps(g.def) || [];
+  const family = async () => dumpFamily(await lib.list(g.entry.id), entry);
+  const before = await family();
+  const steps = missingSteps(all, before, !!g.def?.afterFullDump && !g.def.beforeMissing);
+  const want = new Set(missingOf(before).map((x) => x.key));
+  const keys = stepKeys(all);
+  if (!steps.some((s) => want.has(keys.get(s)))) { toast(want.size ? 'These parts cannot be read one by one any more. Make a new complete dump.' : 'Nothing is missing.', 'info', 6000); return; }
+  const { job, over } = dumpJob(g, steps, 'Read of the missing parts');
+  await (job.finished = (async () => {
+    const { run, gaps, cancel, keep, took } = await over;
+    if (cancel && !keep) { toast(`${model}: read of the missing parts cancelled.`, 'warn'); return; }
+    try {
+      const still = gapsOf(steps, run.results, keys);
+      for (const x of still) x.why = gaps.find((y) => y.label === x.label)?.why || x.why;
+      await keepMissing(g, { family, steps: all, results: run.results, still: still.filter((x) => want.has(x.key)), took });
+    } catch (err) { g.error(err, 'Saving the missing parts'); }
+  })());
+}
+
+/** The parts that came, into their entries, with the message about it. family(): the entries of the dump as they are now (one
+ *  may have been renamed or deleted meanwhile); still: what did not come this time (gapsOf). */
+export async function keepMissing(g, { family, steps, results, still, took }) {
+  const lib = g.host.library, model = g.entry.model, now = await family();
+  if (!now.length) { toast('The entries of this dump are no longer in the Branch Library.', 'warn'); return; }
+  const { entries, added } = addMissing(now, steps, results, still, soundTester(g));
+  const when = new Date().toLocaleString();
+  const saved = [];
+  for (const e of entries) {
+    const old = now.find((x) => x.id === e.id);
+    if (old && old.bytes.length === e.bytes.length && JSON.stringify(old.dump) === JSON.stringify(e.dump)) { saved.push(e); continue; }
+    if (e.id === undefined) { // a bank that had nothing yet
+      e.name = e.dump.entry ? entryName(e.dump.entry) : 'Settings and other data';
+      e.notes = `${model} complete dump, missing parts read ${when}`;
+      e.id = await lib.put(e);
+    } else await lib.update(e.id, { bytes: e.bytes, dump: e.dump, ...(old.bytes.length !== e.bytes.length ? { notes: `${old.notes || ''}${/missing parts read/.test(old.notes || '') ? '' : `; missing parts read ${when}`}` } : {}) });
+    saved.push(e);
+  }
+  g.emit('library');
+  const left = missingOf(saved), no = left.find((x) => x.why);
+  const rest = left.length ? ` ${partsText(left.length)} still missing${no ? `: the ${model} refused "${no.label}" (${no.why})` : ''}.` : '';
+  if (added.length) toast(`${model}: ${partsText(added.length)} read and added to the dump (${took}).${rest}`, left.length ? 'warn' : 'good', 12000, { actions: savedActions(g, saved, true) });
+  else toast(`${model}: nothing was added.${rest}`, 'warn', 8000);
+}
+
+/** The parts are not wanted (memories that are empty on the unit): the entries of the dump no longer name them. */
+export async function forgetMissing(g, entry) {
+  const lib = g.host.library;
+  for (const e of dumpFamily(await lib.list(g.entry.id), entry)) if (e.dump.gaps?.length) await lib.update(e.id, { dump: { ...e.dump, gaps: [] } });
 }
 
 /** Short messages a recording keeps for def.rebuildDump (the newest; a TherapSID dump that lost its F0 is 4096). */

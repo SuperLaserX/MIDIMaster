@@ -2,6 +2,7 @@
 // names), its MIDI mode by controller (125 / 127 / 126: Mode 1 / 3 / 4), its four MIDI receive options on (F0 01 7E),
 // all notes off (CC 123) and its release switch (CC 64). Everything goes on the MIDI channel chosen on the Connect page.
 import { h } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { PRESETS, presetLabel, MODES, modeMessage, ALL_NOTES_OFF, releaseSwitch, OPTIONS_ON } from './seq-prophet3000.js';
 
 export function presetsPage(root, g) {
@@ -19,8 +20,8 @@ export function presetsPage(root, g) {
     h('div.card.col',
       h('div.row',
         h('label.field', 'Preset', sel),
-        h('button.btn', { onclick: () => step(-1), title: 'The preset before' }, '◀'),
-        h('button.btn', { onclick: () => step(1), title: 'The next preset' }, '▶'),
+        h('button.btn', { onclick: () => step(-1), title: 'The preset before', 'aria-label': 'The preset before' }, icon('chevron-left')),
+        h('button.btn', { onclick: () => step(1), title: 'The next preset', 'aria-label': 'The next preset' }, icon('chevron-right')),
         h('button.btn', { onclick: () => send(OPTIONS_ON), title: 'F0 01 7E: the unit enables Preset Select, Pitch Wheel, Pressure and Midi Cntrlrs on its MIDI MESSAGE ENABLE/DISABLE page' }, 'Turn MIDI messages on')),
       h('div.small.muted', 'If presets do not change, press "Turn MIDI messages on" and show the main page on the unit.')),
     h('div.card.col',

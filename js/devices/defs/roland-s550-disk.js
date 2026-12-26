@@ -68,9 +68,9 @@ export const hfeOf = (b) => toHfe(b, LAYOUT);
 
 // ------------------------------------------------------------------ WAV files
 /** The WAV files and disk.json: [{ name, bytes }]. Together they are the disk. */
-export async function toFiles(d, name = 'Disk') {
+export async function toFiles(d, name = 'Disk', numberOf = D.numberOf) {
   const files = [], sounds = [], rest = d.image.slice(), was = d.was?.slice() ?? null;
-  for (const { i, d: t } of samplesOf(d.image)) { const v = trimmed(valuesOf(d.image, t), t), l = D.loopOf(t), file = `${D.numberOf('tone', i)} ${plain(D.nameOf('tone', t))}.wav`; files.push({ name: file, bytes: wavOf(v, D.rateOf(t), l && l.end < v.length ? l : null, 12) }); sounds.push({ file, tone: i, words: v.length, check: checkOf(v) }); store(rest, t, new Uint16Array()); }
+  for (const { i, d: t } of samplesOf(d.image)) { const v = trimmed(valuesOf(d.image, t), t), l = D.loopOf(t), file = `${numberOf('tone', i)} ${plain(D.nameOf('tone', t))}.wav`; files.push({ name: file, bytes: wavOf(v, D.rateOf(t), l && l.end < v.length ? l : null, 12) }); sounds.push({ file, tone: i, words: v.length, check: checkOf(v) }); store(rest, t, new Uint16Array()); }
   if (was) was.fill(0, AT.sound); // (the sound is the same as in the other)
   const pack = async (b) => toB64(await pipe(b, new CompressionStream('gzip')));
   files.push({ name: SIDECAR, bytes: new TextEncoder().encode(JSON.stringify({ format: FORMAT, version: 1, about: 'A disk of a Roland S-550 or S-50. Keep this file with the WAV files: together they make the same disk again.', name, kind: d.kind, sounds, rest: await pack(rest), ...(was ? { was: await pack(was) } : {}) })) }); return files;

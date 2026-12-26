@@ -27,7 +27,7 @@ export function scenes(g, item, redraw) {
     if (!b) return [`Scene ${i + 1}`, 'Empty', '', h('td.row.slot-btns', button('Store', () => store(i), { title: `Keep the ${word} as it is now as this scene` }))];
     return [`Scene ${i + 1}`, number(S.getField(b, S.SCENE.tempo) / 10, 25, 300, (v) => put(S.SCENE.tempo, Math.round(v * 10)), { step: 0.1, 'aria-label': `Scene ${i + 1} tempo` }),
       select(S.TRANSPOSE, S.getField(b, S.SCENE.transpose), (v) => put(S.SCENE.transpose, v), { 'aria-label': `Scene ${i + 1} transpose` }),
-      h('td.row.slot-btns', button('Store', () => store(i), { title: `Replace it with the ${word} as it is now` }), button('Use', () => use(i), { title: `Put it into this ${word}` }), button('✕', () => { item.scenes[i] = null; done(); }, { title: 'Clear this scene', 'aria-label': `Clear scene ${i + 1}` }))];
+      h('td.row.slot-btns', button('Store', () => store(i), { title: `Replace it with the ${word} as it is now` }), button('Use', () => use(i), { title: `Put it into this ${word}` }), button(['xmark'], () => { item.scenes[i] = null; done(); }, { title: 'Clear this scene', 'aria-label': `Clear scene ${i + 1}` }))];
   });
   const muted = [...FIVE.map((i) => [`Mute ${i + 1}`, S.getField(item.setup, D.mutes, i), (v) => { S.setField(item.setup, D.mutes, i, v); done(); }]),
     ...FIVE.filter((i) => item.scenes[i]).map((i) => [`Scene ${i + 1}`, S.getField(item.scenes[i], S.SCENE.mutes), (v) => { S.setField(item.scenes[i], S.SCENE.mutes, 0, v); done(); }])];

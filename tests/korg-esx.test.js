@@ -89,7 +89,7 @@ for (const which of ['esx1', 'emx1']) {
     const x = bench(def), root = document.createElement('div'), v = Pages.eventsPage(root, x.g, def); assert.match(root.textContent, /not read yet/);
     await T.readAll(x.api); x.g.emit('groove-batch', { reload: true }); assert.match(root.textContent, /0 here, 3 in the song/);
     x.g.grooveState.esxEvents.step = 1; x.g.emit('groove-batch', { reload: true }); assert.match(root.textContent, /3 here/); assert.ok(!/undefined|NaN/.test(root.textContent));
-    byText(root, 'button', '＋ Add event').click(); assert.equal(D.eventsOf(def.esx.songAt(x.st, 0)), 4); assert.match(root.textContent, /1 change not sent/); byText(root, 'button', 'Clear song').click(); assert.equal(D.eventsOf(def.esx.songAt(x.st, 0)), 0); v.destroy();
+    byText(root, 'button', 'Add event').click(); assert.equal(D.eventsOf(def.esx.songAt(x.st, 0)), 4); assert.match(root.textContent, /1 change not sent/); byText(root, 'button', 'Clear song').click(); assert.equal(D.eventsOf(def.esx.songAt(x.st, 0)), 0); v.destroy();
   });
 }
 

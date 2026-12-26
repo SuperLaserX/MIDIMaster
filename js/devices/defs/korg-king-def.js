@@ -6,6 +6,8 @@
 //   a store writes the place itself (4C); it and the global settings (51) need Memory Protect off;
 //   programs count from 1 in a program change, and it is only followed after a bank was chosen.
 
+import { korgRefusal } from './korg-refusal.js';
+import { storeWatched } from '../generic/answers.js';
 import { formatParam } from '../../core/model/memmap.js';
 import { toast } from '../../core/ui/dom.js';
 import { changedAt } from '../generic/namefield.js';
@@ -49,7 +51,7 @@ export function kingDevice(T) {
     }
     return null;
   };
-  const refused = (m) => { if (m?.fn === FN.error) toast(`The ${T.name} did not take it. Is Memory Protect off (GLOBAL, page ${T.protectPage})?`, 'warn', 6000); };
+  const refused = (m) => { if (m?.fn === FN.error && !storeWatched()) toast(`The ${T.name} did not take it. Is Memory Protect off (GLOBAL, page ${T.protectPage})?`, 'warn', 6000); };
 
   // ---------------------------------------------------------------- program
   const select = (n, ctx) => [[0xb0 | ch(ctx), 0, 0], [0xb0 | ch(ctx), 32, Math.floor(n / 100)], [0xc0 | ch(ctx), (n % 100) + 1]].map((x) => Uint8Array.from(x));
@@ -147,7 +149,7 @@ export function kingDevice(T) {
     gapAfter: (b) => { const fn = parse(b)?.fn; return DUMPS.has(fn) ? 400 : fn === FN.change ? 5 : 0; },
     simulate: () => kingSim(T, P),
     sysex: { manufacturer: [0x42], model: PRODUCT, deviceIdDefault: 0 },
-    describe: (raw) => { const m = parse(raw); return m ? `${T.name} ${describeOf(m)}` : null; }, recognise: isMsg, isOwn: isMsg,
+    describe: (raw) => { const m = parse(raw); return m ? `${T.name} ${describeOf(m)}` : null; }, recognise: isMsg, isOwn: isMsg, refusal: korgRefusal((raw) => parse(raw)?.fn, { [FN.error]: `data load error; look at Memory Protect (GLOBAL, page ${T.protectPage})` }),
     // a program does not say which of the two units it is from; only waves the shorter list has not decide (a tie: the first of them, or the device the user names)
     prefer: (msgs) => (msgs.some((r) => foreign(parse(r))) ? 0 : 1), ...(T.ports ? { ports: T.ports } : {}), isRequest: (raw) => REQUESTS.has(parse(raw)?.fn),
     identity, describeIdentity: (raw) => (identity(raw) ? `Korg ${T.name} (OS ${raw[10]}.${String(raw[11]).padStart(2, '0')})` : null), libraryItems,

@@ -8,7 +8,7 @@ export function filesOf(root) {
   const folder = async (parts, create) => { let d = root; for (const n of parts) { const x = await entry(d, n, 'directory'); if (!x && !create) return null; d = x ?? await d.getDirectoryHandle(n, { create: true }); } return d; };
   const cut = (path) => { const p = path.split('/'); return [p.slice(0, -1), p.at(-1)]; };
   return {
-    async list(path) { const d = await folder(path.split('/'), false), out = []; if (d) for await (const [n, x] of d.entries()) if (!n.startsWith('.') && x.kind === 'file') out.push(n); return out; },
+    async list(path) { const d = await folder(path ? path.split('/') : [], false), out = []; if (d) for await (const [n, x] of d.entries()) if (!n.startsWith('.') && x.kind === 'file') out.push(n); return out; },
     async read(path) { const [dir, n] = cut(path), d = await folder(dir, false), f = d && await entry(d, n, 'file'); return f ? new Uint8Array(await (await f.getFile()).arrayBuffer()) : null; },
     async write(path, bytes) {
       const [dir, n] = cut(path), d = await folder(dir, true), f = await entry(d, n, 'file') ?? await d.getFileHandle(n, { create: true }), w = await f.createWritable();

@@ -1,14 +1,14 @@
 // The three K2000 faults: sample numbers of dump requests, a file's 8-bit IDs, patches of different files joined.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readKrz, readAudio, shownIds } from '../js/devices/kurzweil-k2000/disk/krz.js';
-import { describeObjects, soundblockRanges, keymapSamples, programKeymaps } from '../js/devices/kurzweil-k2000/disk/importer.js';
-import { krzFromPatches, k2000Patch, k2000Sample } from '../js/devices/kurzweil-k2000/disk/mainlib.js';
-import { Soundblock } from '../js/devices/kurzweil-k2000/model/soundblock.js';
-import { sdsRequestNumber, sdsRequested } from '../js/devices/kurzweil-k2000/sds-ids.js';
+import { readKrz, readAudio, shownIds } from '../js/devices/defs/kurzweil-k2000-krz.js';
+import { describeObjects, soundblockRanges, keymapSamples, programKeymaps } from '../js/devices/defs/kurzweil-k2000-importer.js';
+import { krzFromPatches, k2000Patch, k2000Sample } from '../js/devices/defs/kurzweil-k2000-mainlib.js';
+import { Soundblock } from '../js/devices/defs/kurzweil-k2000-soundblock.js';
+import { sdsRequestNumber, sdsRequested } from '../js/devices/defs/kurzweil-k2000-sds-ids.js';
 import { getDevice } from '../js/devices/registry.js';
 import { BlobSource } from '../js/core/disk/source.js';
-import { buildDemoKrz } from '../js/devices/kurzweil-k2000/demo.js';
+import { buildDemoKrz } from '../js/devices/defs/kurzweil-k2000-demo.js';
 
 const entry = getDevice('kurzweil-k2000');
 const demo = await readKrz(new BlobSource(buildDemoKrz(), 'DEMO.KRZ'));

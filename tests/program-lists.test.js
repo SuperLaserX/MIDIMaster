@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { testByDefs } from './helpers/bydefs.js';
 import { programChoices, programList } from '../js/devices/generic/program-list.js';
 
 // labels of parameters that choose a program / patch / voice / performance... (not levels, modes or channels of one)
@@ -19,8 +20,8 @@ test('program lists: numbers, then the names read for the slots', () => {
   assert.deepEqual(byBank.dynamic(Uint8Array.of(0), { names: { single: new Map([['1:0', 'Init']]) } }).options[0], [0, '001 Init']);
 });
 
-test('every parameter that picks a stored sound is a list (options), in every device definition', async () => {
-  const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
+testByDefs(import.meta.url, 'every parameter that picks a stored sound is a list (options), in every device definition', async (t, DEF_IDS) => {
+  const { loadDef } = await import('../js/devices/registry.js');
   const knobs = [];
   for (const id of DEF_IDS) {
     const def = await loadDef(id);

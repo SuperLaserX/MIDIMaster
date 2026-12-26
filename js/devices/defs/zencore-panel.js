@@ -8,6 +8,7 @@
 //     store      { bank, label, read(api, bank, i) }: the slot list's bank that Store writes, and how to read it back
 
 import { h, clear, toast, dialog, contextMenu, keepScroll } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { readParam, writeParam, formatParam } from '../../core/model/memmap.js';
 import { noteName } from '../../core/music.js';
 import { history } from '../generic/history.js';
@@ -188,7 +189,7 @@ function tonePanel(e, { Z, base, audition, store }, s) {
     const a = listen();
     if (!a) return null;
     const note = h('select', { title: 'The note that is played', 'aria-label': 'Note', onchange: () => { s.wave.note = Number(note.value); } }, range(2, 7).map((x) => h('option', { value: x * 12, selected: x * 12 === s.wave.note }, noteName(x * 12))));
-    return h('span.row', h('button.btn.small', { disabled: !!a.why || !g.connected, title: a.why || a.title || 'Plays a short note', onclick: () => play(true) }, '▶ Play'), note);
+    return h('span.row', h('button.btn.small', { disabled: !!a.why || !g.connected, title: a.why || a.title || 'Plays a short note', onclick: () => play(true) }, icon('play'), 'Play'), note);
   }
 
   // ------------------------------------------------------------ toolbar

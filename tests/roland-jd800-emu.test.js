@@ -250,3 +250,17 @@ test('factory sounds translate: exactly for a JD-800, playable through the share
     assert.deepEqual(c2.osc.map((o) => [o.wave, o.coarse, o.fine]), c.osc.map((o) => [o.wave, o.coarse, o.fine]));
   }
 });
+
+test('Show a text: the display takes 44 characters at most, sound and memory stay, a program change clears it', emu, async () => {
+  for (const multi of [false, true]) {
+    const m = unit({ multi }), nv = Uint8Array.from(m.nv), { api } = connect(m), before = multi ? null : read(m, 0, 0x180);
+    const run = (a, b) => obj('system').actions.find((x) => x.label === 'Show a text').run({ ...api, form: async () => ({ a, b }) });
+    await run('Line one', 'And the second line ..');
+    assert.deepEqual(m.lcd().slice(0, 2), ['Line one'.padEnd(22), 'And the second line ..']);
+    const low = m.lcd().slice(2); m.midi(dt1(7 << 14, Array(200).fill(65)), 50);
+    assert.deepEqual(m.lcd(), ['A'.repeat(22), 'A'.repeat(22), ...low], 'too long a text is cut');
+    if (before) same(read(m, 0, 0x180), before);
+    same(m.nv, nv, 'memory');
+    if (!multi) { m.midi([0xc0, 5], 50); assert.match(m.lcd()[0], /^SINGLE +006/); }
+  }
+});

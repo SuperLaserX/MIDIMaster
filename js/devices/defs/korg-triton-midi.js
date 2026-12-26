@@ -35,7 +35,7 @@ export { pack, unpack };
 
 /** The messages, the unit's state and the connection of a model. */
 export const midiFor = perModel((MODEL) => {
-  const { bankSelect, combiBankSelect } = banksFor(MODEL);
+  const { bankSelect, combiBankSelect, ALL_BANKS, COMBI_BANKS } = banksFor(MODEL);
   const W = MODEL.words;
   const FAMILY = MODEL.family;
   /** The KARMA's own numbers and records; a TRITON's as they are. */
@@ -145,6 +145,16 @@ export const midiFor = perModel((MODEL) => {
     if (K && f === K.FN.geDump) return raw[5] > 1 ? null : { object: 'userge', bank: raw[6], n: raw[5] ? raw[7] : 0, all: raw[5] ? 0 : 1 };
     if (f === 0x69 && MODEL.arpUsers) { const one = raw[5] === 0x40; return { object: 'arppattern', bank: 0, n: one ? ((raw[6] & 3) << 7) | raw[7] : 0, all: one ? 0 : 2 }; }
     return null;
+  }
+
+  const PLACES = { drumkit: MODEL.kits, arppattern: MODEL.arpUsers };
+  /** Why a dump must never go to the unit, or null: it names a bank or number the model does not have. The OS puts it at that place all the
+   *  same, over other data (KARMA 0x0C1A4D6C, 0x0C19CDE4; TRITON 0x00598238). */
+  function never(raw) {
+    const w = isDump(raw) ? dumpWhere(raw) : null;
+    if (!w || w.object === 'userge') return null; // (the KARMA's OS checks a GE's)
+    const banks = { program: ALL_BANKS, mossprogram: ALL_BANKS, combination: COMBI_BANKS }[w.object];
+    return (banks ? w.all < 2 && !banks.includes(w.bank) : w.n >= PLACES[w.object]) ? `a dump for a memory the ${MODEL.name} does not have: it overwrites other data` : null;
   }
 
   // ------------------------------------------------------------------ texts
@@ -274,7 +284,7 @@ export const midiFor = perModel((MODEL) => {
   /** Over MIDI the next message waits for this one's time on the wire. */
   const gapAfter = (bytes, ctx) => (ctx?.link?.key === 'din' && bytes?.length && bytes[0] === 0xf0 ? Math.ceil((bytes.length * 10 * 1000) / 31250) + 20 : 0);
   return {
-    MODES, GLOBAL_MODE, KIND, s14, msg, isMsg, fn, isDump, isSongMark, isValveMark, marked, dumpData, seqSizeOf, dumpWhere, NAMES, refusalText, describeFor,
+    MODES, GLOBAL_MODE, KIND, s14, msg, isMsg, fn, isDump, isSongMark, isValveMark, marked, dumpData, seqSizeOf, dumpWhere, never, NAMES, refusalText, describeFor,
     unit, noteModeData, noteUnit, enterMode, selectMessages, wireOf, replyTimeout, ask, askSeq, seqComplete, serial, modeNow, readMode,
     parseIdentity, identityFor, describeIdentityFor, isRequest, isOwnFor, link, LINK_NEEDS, gapAfter, geNamesOf, REQUESTS,
   };

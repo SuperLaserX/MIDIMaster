@@ -10,6 +10,7 @@
 // plays (row class "now").
 
 import { h, clear } from './dom.js';
+import { icon } from './icons.js';
 
 export function songList(opts) {
   let steps = opts.steps.map((s) => ({ ...s }));
@@ -42,18 +43,18 @@ export function songList(opts) {
       opts.repeats ? h('td', num(s.repeats ?? 1, opts.repeats[0], opts.repeats[1], (v) => set(i, { repeats: v }))) : null,
       ...(opts.columns || []).map((c) => h('td', c.options ? sel(c.options, s[c.key], (v) => set(i, { [c.key]: v })) : num(s[c.key] ?? c.min, c.min, c.max, (v) => set(i, { [c.key]: v })))),
       h('td.row',
-        opts.onPlay ? h('button.btn.small.ghost', { title: 'Play from this step', onclick: () => opts.onPlay(i) }, '▶') : null,
-        h('button.btn.small.ghost', { title: 'Insert a step before this one', disabled: full(), onclick: () => { steps.splice(i, 0, { ...s }); emit(); render(); } }, '＋'),
-        h('button.btn.small.ghost', { title: 'Remove this step', onclick: () => { steps.splice(i, 1); emit(); render(); } }, '✕'),
-        h('button.btn.small.ghost', { title: 'Move up', disabled: i === 0, onclick: () => { [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; emit(); render(); } }, '↑'),
-        h('button.btn.small.ghost', { title: 'Move down', disabled: i === steps.length - 1, onclick: () => { [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; emit(); render(); } }, '↓'))));
+        opts.onPlay ? h('button.btn.small.ghost', { title: 'Play from this step', 'aria-label': 'Play from this step', onclick: () => opts.onPlay(i) }, icon('play')) : null,
+        h('button.btn.small.ghost', { title: 'Insert a step before this one', 'aria-label': 'Insert a step before this one', disabled: full(), onclick: () => { steps.splice(i, 0, { ...s }); emit(); render(); } }, icon('plus')),
+        h('button.btn.small.ghost', { title: 'Remove this step', 'aria-label': 'Remove this step', onclick: () => { steps.splice(i, 1); emit(); render(); } }, icon('xmark')),
+        h('button.btn.small.ghost', { title: 'Move up', 'aria-label': 'Move up', disabled: i === 0, onclick: () => { [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; emit(); render(); } }, icon('arrow-up')),
+        h('button.btn.small.ghost', { title: 'Move down', 'aria-label': 'Move down', disabled: i === steps.length - 1, onclick: () => { [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; emit(); render(); } }, icon('arrow-down')))));
     el.append(h('table.songtable',
       h('thead', h('tr', h('th', '#'), h('th', 'Pattern'), opts.repeats ? h('th', 'Repeats') : null, ...(opts.columns || []).map((c) => h('th', c.label)), h('th', ''))),
       h('tbody', rows)),
     h('button.btn.small', {
       disabled: full(), title: full() ? `The song holds at most ${opts.maxSteps} steps` : 'Add a step at the end',
       onclick: () => { steps.push({ ...(steps.at(-1) || firstStep()) }); emit(); render(); },
-    }, '＋ Add step'));
+    }, icon('plus'), 'Add step'));
   }
   el.setSteps = (list) => { steps = list.map((s) => ({ ...s })); render(); };
   el.steps = () => steps;

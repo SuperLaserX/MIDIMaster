@@ -12,6 +12,7 @@
 // at 38, timbre 2 at 146 (Layer), or the vocoder at 38-179 (Vocoder mode: 8 bands kept as 16 channel pairs,
 // the E.F. hold levels at 116-179). Voice Mode 0 Single, 2 Layer, 3 Vocoder (no Split).
 
+import { korgRefusal } from './korg-refusal.js';
 import { named, readText, readParam, writeParam } from '../../core/model/memmap.js';
 import { pack, unpack, msg, LISTS as MS, osc1Control, osc1Dwgs } from './korg-ms2000.js';
 import { ms2000Translator, setMs2000Name } from './korg-ms2000-translate.js';
@@ -710,6 +711,7 @@ export default {
   // Measure speed (generic/speedtest.js): every change is the whole program sent to its edit buffer
   speedTest: { target: { object: 'program', label: 'Program edit buffer', whole: true } },
   describe,
+  refusal: korgRefusal(fn),
   // identity reply: family 58 00 (the MS2000 series), member 11h micro KORG
   identity: (raw) => raw?.[1] === 0x7e && raw[5] === 0x42 && raw[6] === 0x58 && raw[7] === 0x00 && raw[8] === 0x11,
   describeIdentity: (raw) => (raw?.[1] === 0x7e && raw[5] === 0x42 && raw[6] === 0x58 && raw[7] === 0x00 && raw[8] === 0x11 ? `Korg microKorg (OS ${raw[12]}.${String(raw[10]).padStart(2, '0')})` : null),

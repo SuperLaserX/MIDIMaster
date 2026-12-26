@@ -153,7 +153,7 @@ test('GliGli translator: exact within the family; original Prophet-600 programs 
   const x = obj.fromCommon({ model: 1, kind: 'patch', osc: [{ wave: 'square', pulseWidth: 0.25, level: 1, coarse: 12 }, { wave: 'saw', level: 0.5 }, { wave: 'noise' }],
     filter: { cutoff: 0.5, keyTrack: 1, envDepth: -0.5, env: { attack: 1 } }, voice: { mode: 'unison' }, lfo: [{ wave: 'sine', rate: 0.5, targets: { pitch: true } }] }, initPreset());
   const g = (k) => readParam(x.data, P(k));
-  assert.deepEqual([g('aSqr'), g('aSaw'), g('bSaw'), g('freqA') >> 10, g('volA'), g('volB')], [1, 0, 1, 12, 0x8000, 0x4000]);
+  assert.deepEqual([g('aSqr'), g('aSaw'), g('bSaw'), g('freqA') >> 10, g('volA'), g('volB')], [1, 0, 1, 24, 0x8000, 0x4000]);
   assert.deepEqual([g('trackFull'), g('trackHalf'), g('unison'), g('lfoShape'), g('lfoToFreq')], [1, 0, 1, 3, 1]);
   assert.ok(g('filEnvAmt') < 0x8000, 'a negative envelope amount below the centre');
   assert.ok(x.report.dropped.some((t) => /noise/.test(t)));

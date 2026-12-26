@@ -4,7 +4,7 @@
 //   7C wait, 7D cancel, 7E NAK, 7F ACK.
 // It only answers its own SysEx device ID. ROM samples cannot be dumped.
 // SDS multi-byte fields are 7-bit, LEAST significant byte first.
-// The sample numbers the K2000 uses: js/devices/kurzweil-k2000/sds-ids.js.
+// The sample numbers the K2000 uses: js/devices/defs/kurzweil-k2000-sds-ids.js.
 
 import { waitForSlot, waitUntil } from './schedule.js';
 

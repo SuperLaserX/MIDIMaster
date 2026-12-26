@@ -2,14 +2,37 @@
 // Skips without the system file, the emulator or its Python module (all stay on this computer).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
+import { crc32 } from 'node:zlib';
+import { pack } from '../js/devices/defs/korg-ms2000.js';
 import def from '../js/devices/defs/korg-prologue.js';
+import { demoUnit } from '../js/devices/defs/korg-logue-units.js';
 import { readParam, writeParam, writeShown, formatParam, paramRange } from '../js/core/model/memmap.js';
 
 const TOOL = '../tools/korg/logue/check.mjs', K = fs.existsSync(new URL(TOOL, import.meta.url)) ? await import(TOOL) : null;
 const opt = { skip: !K?.have('prologue') }, { P, M, parse } = def._logue, [program, liveset, global, scale, octave] = def.objects;
 let u; before(async () => { if (!opt.skip) u = await K.unit('prologue', def); }); after(() => u?.close());
 const whole = (d) => u.send(program.sendAll.build(d, u.ctx)), rest = (ms) => u.op({ op: 'run', ms });
+
+/** A user unit made here: its code does nothing. */
+function userUnit(module, name, params = []) {
+  const b = Buffer.alloc(0x440), h = Buffer.alloc(8); b.set([module, 1, 0, 1, 1, 0]); b.set([3, 2, 1, 0], 14); b.write(name, 18, 'latin1'); b.writeUInt32LE(params.length, 32); params.forEach(([l, min, max, kind], i) => { b.writeInt8(min, 36 + 16 * i); b.writeInt8(max, 37 + 16 * i); b[38 + 16 * i] = kind; b.write(l, 39 + 16 * i, 'latin1'); });
+  b.writeUInt32LE(64, 0x3fc); for (let i = 0x400; i < 0x440; i += 2) b.writeUInt16LE(0x4770, i); h.writeUInt32LE(b.length, 0); h.writeUInt32LE(crc32(b), 4); return pack(Buffer.concat([h, b]));
+}
+
+test('user oscillators and effects: the names, parameters and texts of the unit; reading disturbs nothing', opt, async () => {
+  const u = await K.unit('prologue', def); // one of its own: the units loaded here have no working code
+  const load = (module, slot, ...x) => u.tx([0xf0, 0x42, 0x30, 0, 1, 0x4b, 0x4a, module, slot, ...userUnit(module, ...x), 0xf7], 200, true);
+  await load(4, 2, 'Test Osc', [['Shape one', 0, 100, 0], ['Second', -50, 50, 1], ['Third', 0, 9, 2]]); await load(1, 15, 'Mod Test'); await load(2, 7, 'Echo'); await load(3, 0, 'Hall');
+  const device = { value: {}, update(v) { Object.assign(this.value, v); } }, before = await u.edit(), ctx = { ...u.ctx, get settings() { return device.value; } };
+  assert.equal(await def._logue.userUnits({ ...u.api, ctx, g: { ...u.api.g, host: { device }, error: (e) => { throw e; } }, toast() {} }), true); assert.deepEqual(K.differ(await u.edit(), before), []);
+  const got = device.value.logueUnits; assert.deepEqual([got.osc[2].name, got.osc[2].version, got.mod[15].name, got.delay[7].name, got.reverb[0].name], ['Test Osc', '1.2-3', 'Mod Test', 'Echo', 'Hall']);
+  assert.deepEqual(Object.values(got).map((k) => Object.keys(k).length), [1, 1, 1, 1]);
+  const d = P.initProgram(); P.put(d, 'subon', 0); P.put(d, 'm_engine', 2); P.put(d, 'm_user', 2); await u.send(program.sendAll.build(d, u.ctx));
+  for (const i of [0, 1, 2]) { const p = P.BY_KEY.get(`m_up${i}`), v = { ...p, ...p.dynamic(d, ctx) }; for (const x of [v.min, v.min + 1, v.max]) { const [t] = (await u.text([['menu', 0, 6, i, x]]))[0]; assert.equal(v.format(x), t.join(''), `${v.label} ${x}`); } }
+  u.close();
+});
 
 test('identity, version, and the unit\'s own data within what the pages offer', opt, async () => {
   const [id] = await u.tx([0xf0, 0x7e, 0x7f, 6, 1, 0xf7]); assert.equal(def.describeIdentity(id), 'Korg prologue (OS 2.10)');
@@ -95,4 +118,23 @@ test('live sets, global settings and tunings come back as sent', opt, async () =
 
 test('MIDI IN: requests are answered at MIDI OUT', opt, async () => {
   const a = await u.op({ op: 'din', data: K.hex(M.editReq(0)), quiet: 40 }), m = parse(K.un(a.din)); assert.ok(m?.good && m.kind === 'program'); assert.equal(a.usb, ''); assert.deepEqual(K.differ(m.data, await u.edit()), []);
+});
+
+test('another maker, model or channel in the header is ignored', opt, async () => {
+  const d = Uint8Array.from(await program.fetch(u.api)), at = 4; d[at] = d[at] === 65 ? 66 : 65; // the name, after "PROG"
+  await ignoresOthers({ write: M.edit(u.ctx, d), request: M.editReq(u.ctx), send: (m) => u.tx(m) });
+});
+
+test('user units: loaded, read back, put back; the unit refuses what the editor refuses; another header is ignored', opt, async () => {
+  const u = await K.unit('prologue', def); try {
+  const U = def._logue.UNITS, kept = [], o = { ask: () => true, keep: (x) => kept.push(x) }, g = { ...u.api.g, setBusy() {} };
+  const raw = async (m, s, x) => (await u.tx(U.loadMessage(0, m, s, x), 200, true))[0]?.[6];
+  const a = demoUnit(4, 'First', [['One', -100, 100, 1]], 700, 1), b = demoUnit(4, 'Second', [], 0x3000, 1), was = await u.edit();
+  assert.deepEqual(await U.loadUnit(g, 0, 4, 3, a, o), { loaded: true, old: null }); assert.deepEqual(await U.loadUnit(g, 0, 4, 3, b, o), { loaded: true, old: a }); assert.deepEqual(kept, [a]); assert.deepEqual(await U.readUnit(g, 0, 4, 3), b);
+  for (const [m, size] of [[1, 0x1800], [2, 0x3000], [3, 0x3000], [4, 0x8000]]) { const x = demoUnit(m, 'Full', [], size, 1); assert.equal(U.refused(x, m), null); assert.ok((await U.loadUnit(g, 0, m, 7, x, o)).loaded, `${m}`); }
+  const edit = (e) => Object.assign(Uint8Array.from(a), e);
+  for (const [m, x] of [[1, a], [4, edit({ 1: 4 })], [4, edit({ 1: 0 })], [4, edit({ 3: 2 })], [4, edit({ 4: 2 })], [4, edit({ 32: 7 })], [4, edit({ 0x3fd: 0x90 })], [1, demoUnit(1, 'M', [], 0x1801, 1)], [2, demoUnit(2, 'D', [], 0x3001, 1)], [4, edit({ 36: 100, 37: 0 })], [4, edit({ 36: 101 })], [4, edit({ 38: 3 })]]) { const got = await raw(m, 6, x); assert.ok(got > 0x24 && got <= 0x2f, `${m} ${got?.toString(16)}`); assert.equal(typeof U.refused(x, m), 'string'); if (got !== 0x2e) assert.equal(await U.readUnit(g, 0, 4, 6), null); }
+  assert.ok(await U.readUnit(g, 0, 4, 6), 'a setting without a range is answered as an error, and stored all the same'); assert.deepEqual(K.differ(await u.edit(), was), [], 'the program is as it was');
+  await ignoresOthers({ write: U.loadMessage(0, 4, 9, a), request: U.message(0, 0x19, 4, 9), send: (m) => u.tx(m, 200, m[1] === 0x42 && m[5] === 0x4b && m[4] === 1 && m[3] === 0 && m[2] === 0x30) });
+  } finally { u.close(); }
 });

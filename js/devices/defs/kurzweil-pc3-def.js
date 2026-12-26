@@ -1,31 +1,39 @@
-// The Kurzweil PC3's definition: what is its own beside kurzweil-vast-def.js. Everything here was read from
+// The Kurzweil PC3's definition, the PC361's, which runs the same OS file, and the base of the SP4's (kurzweil-sp4-def.js): what is
+// their own beside kurzweil-vast-def.js. Everything here was read from
 // OS 2.21 and checked against it in an emulator (docs/devices/kurzweil-pc3.md).
 //
 // Unlike the K2000 to PC2, the PC3 has an edit buffer. Programs and setups are written into it part by part (commands 2 and 11), single
 // values by their own numbers (control changes 110-119), and nothing is kept until it is stored: NEW, LOAD, SAVE.
 
 import * as D from './kurzweil-pc3-data.js';
-import * as M from './kurzweil-pc3-model.js';
-import * as X from './kurzweil-pc3-params.js';
-import { pc3Translator } from './kurzweil-pc3-translate.js';
-import { pc3FxTranslator } from './kurzweil-pc3-fxtranslate.js';
+import * as PC3_MODEL from './kurzweil-pc3-model.js';
+import { pc3Params } from './kurzweil-pc3-params.js';
+import { FX, FX_TEXTS } from './kurzweil-pc3-fx.js';
+import { vastTranslators } from './kurzweil-vast-translate.js';
+import { vastFxTranslators } from './kurzweil-vast-fxtranslate.js';
 import { vastDef } from './kurzweil-vast-def.js';
 
-const { HEAD, T, P, S, C, G, REST, LIVE, SIZE, label, put16, u16, hexBytes, layersOf, layerAt, isKb3, zonesOf, zoneAt, boxAt, infoBytes, setInfo, slotId, build, parameter } = M;
-const { view, FACTORY, startEffect, putFunction, channelAt, } = X;
+const { T } = PC3_MODEL;
 const USER = 8;
 const range = (a, n) => Array.from({ length: n }, (_, i) => a + i);
 
-const KINDS = {
+export const KINDS = {
   program: { type: T.PROGRAM, label: 'Program', many: 'Programs' }, setup: { type: T.SETUP, label: 'Setup', many: 'Setups' }, chain: { type: T.CHAIN, label: 'Effects Chain', many: 'Effects Chains' }, preset: { type: T.PRESET, label: 'Effect', many: 'Effects' },
   qa: { type: T.QA, label: 'Quick Access Bank', many: 'Quick Access Banks' }, shift: { type: T.SHIFT, label: 'Shift Pattern', many: 'Shift Patterns' }, velpattern: { type: T.VELPATTERN, label: 'Velocity Pattern', many: 'Velocity Patterns' },
   velocity: { type: T.VELOCITY, label: 'Velocity Map', many: 'Velocity Maps' }, pressure: { type: T.PRESSURE, label: 'Pressure Map', many: 'Pressure Maps' }, intonation: { type: T.INTONATION, label: 'Intonation Map', many: 'Intonation Maps' },
   master: { type: T.MASTER, label: 'Global and MIDI', many: 'Global and MIDI' },
 };
 /** Read, kept and sent back, with no page. */
-const RAW = { [T.SONG]: ['Song', 'Songs'], [T.KEYMAP]: ['Keymap', 'Keymaps'], [T.KEYACTION]: ['Key Action', 'Key Actions'], [T.KEYACTION2]: ['Key Action Map', 'Key Action Maps'], [T.PANTABLE]: ['Pan Table', 'Pan Tables'], [T.EXCLUSIVE]: ['Exclusive Zone Map', 'Exclusive Zone Maps'], [T.REMAP]: ['Drum Remap', 'Drum Remaps'] };
+export const RAW = { [T.SONG]: ['Song', 'Songs'], [T.KEYMAP]: ['Keymap', 'Keymaps'], [T.KEYACTION]: ['Key Action', 'Key Actions'], [T.KEYACTION2]: ['Key Action Map', 'Key Action Maps'], [T.PANTABLE]: ['Pan Table', 'Pan Tables'], [T.EXCLUSIVE]: ['Exclusive Zone Map', 'Exclusive Zone Maps'], [T.REMAP]: ['Drum Remap', 'Drum Remaps'] };
+
+/** One of them. unitId: its ID here; UNIT: its name; X: its parameters. The rest is where an SP4 differs: M: its model; MODEL_ID; kinds, raw:
+ *  its objects; DATA: its algorithms and functions; banks(type, the PC3's); FULL: what a complete dump reads (kurzweil-vast-def.js); setupFamily: whose setups it takes whole; byName: with the zones' programs by their names; SETUP: what it calls a setup; movedBy: another table than MOVED_BY;
+ *  without: {setup: pages it does not have}, titles: other names of pages; start(d): its own global settings into new ones; coverage, unitSetup, extra; more(tools): more actions. */
+export function pc3Def({ UNIT, unitId, X = pc3Params(), M = PC3_MODEL, DATA = D, kinds = KINDS, raw = RAW, setupFamily, byName, SETUP, movedBy = null, without = {}, titles = {}, start = (d) => d, more = () => [], ...o }) {
+const { HEAD, P, S, C, G, REST, LIVE, SIZE, label, put16, u16, hexBytes, layersOf, layerAt, isKb3, zonesOf, zoneAt, boxAt, infoBytes, infoOf, setInfo, vpsOf, takeZone, FIRST = 0, slotId, slotOf, build, parameter } = M;
+const { view, FACTORY, startEffect, putFunction, channelAt } = X;
 /** The banks of 128: the unit's own ones from 1025 first. */
-const banks = (type) => { const used = new Set([...(FACTORY[type]?.keys() ?? [])].map((id) => id >> 7)); return [...range(0, 33).filter((b) => (b < USER && used.has(b)) || b === USER || ((type === T.PROGRAM || type === T.SETUP) && b > USER && b < 16) || (used.has(b) && b >= 16))].sort((a, b) => (a >= USER && a < 16 ? a - 100 : a) - (b >= USER && b < 16 ? b - 100 : b)); };
+const pc3Banks = (type) => { const used = new Set([...(FACTORY[type]?.keys() ?? [])].map((id) => slotOf(id)[0])); return [...range(0, 33).filter((b) => (b < USER && used.has(b)) || b === USER || ((type === T.PROGRAM || type === T.SETUP) && b > USER && b < 16) || (used.has(b) && b >= 16))].sort((a, b) => (a >= USER && a < 16 ? a - 100 : a) - (b >= USER && b < 16 ? b - 100 : b)); }, banks = (type) => o.banks?.(type) ?? pc3Banks(type);
 
 // ------------------------------------------------------------------ what a new one starts as: the unit's structure, our own values
 const keymapNamed = (re) => [...FACTORY[T.KEYMAP]].find(([, n]) => re.test(n))?.[0] ?? 1;
@@ -59,17 +67,24 @@ function newKb3() {
   put16(d, layerAt(0) + 0x8e, WHEELS);
   return label(d, 'New Organ');
 }
-const newZone = (d, z) => { const a = zoneAt(z); hexInto(d, a, D.START.zone); d[a + 2] = 2; d[a + 3] = z + 1; put16(d, a + 0x0b, 0); d[a + 0x0d] = 1; put16(d, a + 0x4b8, 1); d[a + S.ZONE - 1] = 0; return d; };
-function newSetup() { const d = new Uint8Array(SIZE[T.SETUP]); hexInto(d, HEAD, D.START.setup); d[HEAD + S.COUNT] = 1; return label(newZone(d, 0), 'New Setup'); }
+const newZone = (d, z) => { const a = zoneAt(z); hexInto(d, a, D.START.zone); d[a + 2] = 2; d[a + 3] = z + 1; put16(d, a + 0x0b, 0); d[a + 0x0d] = 1 - FIRST; put16(d, a + 0x4b8, 1); d[a + S.ZONE - 1] = 0; return d; };
+function newSetup() { const d = new Uint8Array(SIZE[T.SETUP]); hexInto(d, HEAD, D.START.setup); d[HEAD + S.COUNT] = 1; return label(newZone(d, 0), SETUP === 'multi' ? 'New Multi' : 'New Setup'); }
 function newMaster() {
   const d = new Uint8Array(SIZE[T.MASTER]), a = HEAD;
   for (const [o, v] of [[2, 0], [8, 1], [10, 1], [12, 1], [14, 1], [0x12, 1], [0x17, 0x2e], [0x18, 0xe0], [0x20, 1], [0x2d, 7], [0x2c, 1], [0x2f, 1], [0x31, 1], [0x32, 1], [0x33, 1], [0x35, 3], [0x39, 1], [0x3b, 1], [0x3d, 3]]) d[a + o] = v;
   d.set(hexBytes(D.START.setup).subarray(S.SEG1), a + G.AT[1]);
   for (const c of range(0, 16)) d.set([0, 1, 0, 64, 127, 0, 0, 0], channelAt(c));
-  return label(d, 'Global and MIDI');
+  return label(start(d), 'Global and MIDI');
 }
 
-const own = ({ dev, chan, small, NEW, newChain, padName, askSegment, setLive, readFrom, plainPart, masterSegment }) => {
+/** The entry values an SP4 gives to a program that has none, when it is selected: one for each control the program names, moved by the MIDI
+ *  controller that its own sliders and buttons send for it. */
+const MOVED_BY = { 6: 14, 13: 15, 14: 16, 15: 24, 16: 25, 17: 26, 18: 27, 19: 28, 22: 19, 23: 20, 24: 21, 25: 23, 26: 17, 27: 22, 28: 18, 29: 80, 70: 88, 71: 87, 72: 89, 73: 86, 88: 90, 92: 81, 93: 83, 94: 85, 95: 82 };
+const standardEntries = (d) => infoOf(d).filter((x) => x.cc < 128).slice(0, 32).flatMap(({ cc, start }) => [1, cc, P.STARTS[cc] && d[HEAD + P.STARTS[cc]] !== 255 ? d[HEAD + P.STARTS[cc]] : start ?? 255, (movedBy ?? MOVED_BY)[cc] ?? cc]);
+function setEntries(d, list) { d.fill(0, HEAD + P.VPS); put16(d, HEAD + P.VPS, list.length >> 2); d.set(list, HEAD + P.VPS + 2); return d; }
+
+const own = (tools) => {
+const { firstOf, dev, chan, small, NEW, newChain, padName, askSegment, setLive, readFrom, plainPart, masterSegment } = tools;
 // ------------------------------------------------------------------ live: what the unit's edit buffers hold, as far as this editor put or read it
 const values = (rows) => { const out = new Map(); for (const [off, bytes, st, inst, no, lo, hi] of rows) for (let i = 0; i < bytes; i++) out.set(off + i, { off, bytes, st, inst, no, lo, hi }); return out; };
 const V = { common: values(D.K_COMMON), layer: values(D.K_LAYER), arp: values([...D.K_ARP, [0x24, 2, 7, 0, 0, -1, 4223]]), zone: values(D.K_ZONE) }, ARP_AT = P.ARP + 6;
@@ -80,7 +95,7 @@ function placeOf(key, i) {
   if (i < P.KB3) return ['common', 0, i];
   if (i < P.COMMON) return ['kb3', 0, i - P.KB3];
   if (i < P.ARP) return ['layer', Math.floor((i - P.COMMON) / P.LAYER), (i - P.COMMON) % P.LAYER];
-  return i < P.INFO ? ['arp', 0, i - ARP_AT] : ['info', 0, 0];
+  return i < P.INFO ? ['arp', 0, i - ARP_AT] : [P.VPS && i >= P.VPS ? 'vps' : 'info', 0, 0];
 }
 const DOMAIN = { common: 1, layer: 2, arp: 1, zone: 5 };
 /** The control changes that set one of the unit's numbered values to what d holds, or null when its range does not take it. */
@@ -97,29 +112,38 @@ function partMsg(part, n, d, ctx) {
     case 'layer': return seg(LIVE.PROGRAM, c, 1, n, cut(layerAt(n), P.LAYER));
     case 'kb3': return seg(LIVE.PROGRAM, c, 2, 0, cut(HEAD + P.KB3, P.KB3_SIZE));
     case 'info': { const b = infoBytes(d); return seg(LIVE.PROGRAM, c, 4, 0, [0, 0, b.length >> 8, b.length & 255, ...b]); }
+    case 'vps': return seg(LIVE.PROGRAM, c, 5, 0, entriesForm(d));
     case 'setup': return n ? seg(LIVE.SETUP, 0, 1, 0, cut(HEAD + S.SEG1, S.COMMON - S.SEG1)) : seg(LIVE.SETUP, 0, 0, 0, cut(HEAD + S.SEG0, S.SEG1 - S.SEG0), padName(d));
     case 'zone': return seg(LIVE.SETUP, 0, 2, n, cut(zoneAt(n), S.ZONE));
     default: return masterSegment(d, n, ctx);
   }
 }
+/** The entry values as the edit buffer has them. */
+function entriesForm(d) { const own = vpsOf(d), b = own.length ? own : standardEntries(d), len = b.length + 4; return [0, 0, len >> 8, len & 255, 0, 3, 0, b.length >> 2, ...b]; }
 /** The whole of a program or setup into the edit buffer. */
 function whole(key, d, ctx) {
   if (key === 'setup') return [partMsg('setup', 0, d, ctx), partMsg('setup', 1, d, ctx), ...range(0, zonesOf(d)).map((z) => partMsg('zone', z, d, ctx))];
   const arp = [...new Set(V.arp.values())].flatMap((v) => numbered('arp', 0, v, d, ctx) ?? []);
-  return [partMsg('common', 0, d, ctx), ...range(0, layersOf(d)).map((n) => partMsg('layer', n, d, ctx)), ...(isKb3(d) ? [partMsg('kb3', 0, d, ctx)] : []), partMsg('info', 0, d, ctx), ...arp];
+  return [partMsg('common', 0, d, ctx), ...range(0, layersOf(d)).map((n) => partMsg('layer', n, d, ctx)), ...(isKb3(d) ? [partMsg('kb3', 0, d, ctx)] : []), partMsg('info', 0, d, ctx), ...(P.VPS ? [partMsg('vps', 0, d, ctx)] : []), ...arp];
 }
 
+const INFO_END = HEAD + P.INFO + 2 + P.INFO_MAX;
 /** The program that plays on the channel set here, edited or not. */
 async function readPlaying(api) {
-  const c = chan(api.ctx), m = await askSegment(api, LIVE.MASTER, 0, 3), id = u16(m.data, 2 + 8 * c);
-  let d; try { d = await readFrom(api, T.PROGRAM, id); } catch { d = newProgram(); }
-  const s0 = await askSegment(api, LIVE.PROGRAM, c, 0);
+  const c = chan(api.ctx), m = await askSegment(api, LIVE.MASTER, 0, 3);
+  let id = u16(m.data, 2 + 8 * c);
+  const s0 = await askSegment(api, LIVE.PROGRAM, c, 0), read = async (n) => { try { return await readFrom(api, T.PROGRAM, n); } catch { return newProgram(); } };
+  let d = await read(id);
+  // while a setup plays, the channel's number need not be the program's: then the name tells
+  const now = s0.name.trim(), is = (n) => String(n).trim().slice(0, 16).trim() === now;
+  if (now && !is(M.nameOf(d))) { const hit = [...(X.OWN[T.PROGRAM] ?? []), ...FACTORY[T.PROGRAM]].find(([, n]) => is(n)); if (hit) { id = hit[0]; d = await read(id); } }
   if (s0.data.length < 132) throw new Error('What plays is not laid out as this editor knows it.');
   d.set(s0.data.subarray(0, P.KB3 - 5), HEAD + 5); label(d, s0.name, id);
   for (const n of range(0, layersOf(d))) d.set((await askSegment(api, LIVE.PROGRAM, c, 1, n)).data.subarray(0, P.LAYER), layerAt(n));
   if (isKb3(d)) d.set((await askSegment(api, LIVE.PROGRAM, c, 2)).data.subarray(0, P.KB3_SIZE), HEAD + P.KB3);
   const info = (await askSegment(api, LIVE.PROGRAM, c, 4)).data, len = u16(info, 2);
-  if (len <= P.INFO_MAX && info.length >= 4 + len && info[4] === 1) { d.fill(0, HEAD + P.INFO, d.length); put16(d, HEAD + P.INFO, len); d.set(info.subarray(4, 4 + len), HEAD + P.INFO + 2); }
+  if (len <= P.INFO_MAX && info.length >= 4 + len && info[4] === 1) { d.fill(0, HEAD + P.INFO, INFO_END); put16(d, HEAD + P.INFO, len); d.set(info.subarray(4, 4 + len), HEAD + P.INFO + 2); }
+  if (P.VPS) { const e = (await askSegment(api, LIVE.PROGRAM, c, 5)).data, many = u16(e, 6); if (e.length >= 8 + 4 * many && many <= P.VPS_MAX) setEntries(d, e.slice(8, 8 + 4 * many)); }
   view.layer = 0; setLive('program', id, d);
   return d;
 }
@@ -127,7 +151,7 @@ async function readSetupPlaying(api) {
   const d = newSetup(), s0 = await askSegment(api, LIVE.SETUP, 0, 0);
   d.set(s0.data.subarray(0, S.SEG1 - S.SEG0), HEAD + S.SEG0); label(d, s0.name, 0);
   d.set((await askSegment(api, LIVE.SETUP, 0, 1)).data.subarray(0, S.COMMON - S.SEG1), HEAD + S.SEG1);
-  for (const z of range(0, zonesOf(d))) { d.set((await askSegment(api, LIVE.SETUP, 0, 2, z)).data.subarray(0, S.ZONE), zoneAt(z)); d[zoneAt(z) + S.ZONE - 1] = 0; }
+  for (const z of range(0, zonesOf(d))) if (takeZone((await askSegment(api, LIVE.SETUP, 0, 2, z)).data, 0, d, z) < 0) throw new Error('What plays is not laid out as this editor knows it.');
   view.zone = 0; setLive('setup', 0, d);
   return d;
 }
@@ -137,7 +161,7 @@ function demos() {
   const soft = newProgram(), l0 = layerAt(0); // a slow pad of two layers, one a little sharp
   soft.set([100, 60, 0, 0, 0, 0, 80, 40, 0, 90, 0, 0, 0, 0], l0 + 0x54); put16(soft, l0 + 0x8e, PLAIN);
   soft.copyWithin(layerAt(1), l0, l0 + P.LAYER); soft[HEAD + P.COUNT] = 2; soft[layerAt(1) + 0x95] = 7; soft[HEAD + 0x0a] = 6;
-  const s = newZone(newZone(newSetup(), 0), 1); s[HEAD + S.COUNT] = 2; put16(s, zoneAt(0) + 0x4b8, slotId(USER, 1)); put16(s, zoneAt(1) + 0x4b8, slotId(USER, 2)); s[zoneAt(0) + 0x13] = 59; s[zoneAt(1) + 0x12] = 60;
+  const s = newZone(newZone(newSetup(), 0), 1); s[HEAD + S.COUNT] = 2; put16(s, zoneAt(0) + 0x4b8, firstOf(T.PROGRAM)); put16(s, zoneAt(1) + 0x4b8, firstOf(T.PROGRAM) + 1); s[zoneAt(0) + 0x13] = 59; s[zoneAt(1) + 0x12] = 60;
   const x = newChain(); startEffect(x, boxAt(1), 2); put16(x, HEAD + C.COUNT, 2);
   const shift = NEW.shift(); shift.set([0, 0, 12, 7, 12, 0, 7, 12].map((v) => v & 255), HEAD + 4); shift[HEAD + 6] = REST & 255;
   const vel = NEW.velpattern(); vel.set([20, 0, 0, 0, 10, 0, 0, 0], HEAD + 4);
@@ -158,22 +182,24 @@ function part(st, m) {
   const d = m.cmd === LIVE.SETUP ? st.setup : st.program.d;
   if (m.cmd === LIVE.SETUP) return plainPart(d, ...([[HEAD + S.SEG0, S.SEG1 - S.SEG0], [HEAD + S.SEG1, S.COMMON - S.SEG1], [zoneAt(m.inst), S.ZONE]][m.seg] ?? [0, 0]), m.seg === 0);
   if (m.cmd !== LIVE.PROGRAM) return null;
-  if (m.seg === 4) return { read: () => { const b = infoBytes(d); return [[0, 0, b.length >> 8, b.length & 255, ...b], null]; }, write: ({ data }) => { const len = u16(data, 2); d.fill(0, HEAD + P.INFO, d.length); put16(d, HEAD + P.INFO, len); d.set(data.subarray(4, 4 + len), HEAD + P.INFO + 2); } };
+  if (m.seg === 5 && P.VPS) return { read: () => [entriesForm(d), null], write: ({ data }) => setEntries(d, data.slice(8, 8 + 4 * u16(data, 6))) };
+  if (m.seg === 4) return { read: () => { const b = infoBytes(d); return [[0, 0, b.length >> 8, b.length & 255, ...b], null]; }, write: ({ data }) => { const len = u16(data, 2); d.fill(0, HEAD + P.INFO, INFO_END); put16(d, HEAD + P.INFO, len); d.set(data.subarray(4, 4 + len), HEAD + P.INFO + 2); } };
   return plainPart(d, ...([[HEAD + 5, 133], [layerAt(m.inst), P.LAYER], [HEAD + P.KB3, P.KB3_SIZE]][m.seg] ?? [0, 0]), m.seg === 0);
 }
-const TR = pc3Translator({ init: newProgram, initSetup: newSetup, newLayer, newZone }), FXT = pc3FxTranslator({ newChain, newPreset: NEW.preset });
+const page = (key, list) => list.filter((s) => !without[key]?.includes(s.key)).map((s) => (titles[s.key] ? { ...s, label: titles[s.key] } : s)); // (the pages it has)
+const TR = vastTranslators({ D: DATA, M, X, setupFamily, byName, setupWord: SETUP })({ init: newProgram, initSetup: newSetup, newLayer, newZone }), FXT = vastFxTranslators({ FX, FX_TEXTS, M, X })({ newChain, newPreset: NEW.preset });
 return {
   inits: { program: newProgram, setup: newSetup, master: newMaster, intonation: () => small(T.INTONATION, 'New Intonation', []) },
   live: { placeOf, V, numbered, partMsg, whole, byNumber: ['arp'] },
   newKb3, readPlaying, readSetupPlaying, demos, controller, part, MIDI_MODE: 0x35, fx: FXT,
   programPage: {
-    namesFrom: ['program', 'chain', 'shift', 'velpattern'], maxTabs: 16,
-    sections: [{ key: 'kb3', label: 'KB3' }, { key: 'common', label: 'Common' }, { key: 'layer', label: 'Layer' }, { key: 'keymap', label: 'Keymap' }, { key: 'dsp', label: 'Algorithm' }, { key: 'pitch', label: 'Pitch' }, { key: 'output', label: 'Output' }, { key: 'env', label: 'Envelopes' }, { key: 'mod', label: 'LFO, ASR, FUN' }, { key: 'fx', label: 'Effects' }, { key: 'lfx', label: 'Layer effects' }, { key: 'ctl', label: 'Controllers' }, { key: 'arp', label: 'Arpeggiator' }],
-    toCommon: TR.toCommon, fromCommon: TR.fromCommon,
+    namesFrom: ['program', 'chain', 'shift', 'velpattern'], maxTabs: 16, more: more(tools),
+    sections: page('program', [{ key: 'kb3', label: 'KB3' }, { key: 'common', label: 'Common' }, { key: 'layer', label: 'Layer' }, { key: 'keymap', label: 'Keymap' }, { key: 'dsp', label: 'Algorithm' }, { key: 'pitch', label: 'Pitch' }, { key: 'output', label: 'Output' }, { key: 'env', label: 'Envelopes' }, { key: 'mod', label: 'LFO, ASR, FUN' }, { key: 'fx', label: 'Effects' }, { key: 'lfx', label: 'Layer effects' }, { key: 'ctl', label: 'Controllers' }, { key: 'arp', label: 'Arpeggiator' }]),
+    toCommon: TR.toCommon, fromCommon: P.VPS ? (...x) => { const r = TR.fromCommon(...x); if (!vpsOf(r.data).length) setEntries(r.data, standardEntries(r.data)); return r; } : TR.fromCommon,
   },
   setupPage: {
     namesFrom: ['program', 'setup', 'chain', 'shift', 'velpattern'], maxTabs: 26,
-    sections: [{ key: 'common', label: 'Common' }, ...range(1, S.ZONES).map((n) => ({ key: `z${n}`, label: `Zone ${n}` })), { key: 'ctl', label: 'Wheels, pressure' }, { key: 'sliders', label: 'Sliders' }, { key: 'pedals', label: 'Pedals, ribbon' }, { key: 'switches', label: 'Switches' }, { key: 'arp', label: 'Arpeggiators' }, { key: 'riff', label: 'Riffs' }, { key: 'fx', label: 'Effects' }, { key: 'masterfx', label: 'Master effects' }],
+    sections: page('setup', [{ key: 'common', label: 'Common' }, ...range(1, S.ZONES).map((n) => ({ key: `z${n}`, label: `Zone ${n}` })), { key: 'ctl', label: 'Wheels, pressure' }, { key: 'sliders', label: 'Sliders' }, { key: 'pedals', label: 'Pedals, ribbon' }, { key: 'switches', label: 'Switches' }, { key: 'arp', label: 'Arpeggiators' }, { key: 'riff', label: 'Riffs' }, { key: 'fx', label: 'Effects' }, { key: 'masterfx', label: 'Master effects' }]),
     toCommon: TR.setupToCommon, fromCommon: TR.setupFromCommon,
   },
   masterPage: {
@@ -183,15 +209,14 @@ return {
 };
 };
 
-const { def, decode, objectMsgs, storeMsgs, wholeMsgs, changes, setLive, live } = vastDef({
-  UNIT: 'PC3', MODEL_ID: 0x40, unitId: 'kurzweil-pc3', M, X, KINDS, RAW, USER, own, FULL: { banks, own: [USER, 8], more: [16, 16], changed: USER },
-  coverage: 'Edits the PC3\'s programs (every layer, function, the KB3 organ), setups with their 16 zones, effects chains, arpeggiator patterns, Quick Access banks, maps, and the global, MIDI and channel settings (OS 2.21). Checked with its own OS in an emulator, not on hardware.',
-  unitSetup: [
+return { ...vastDef({
+  UNIT, SETUP, MODEL_ID: 0x40, unitId, M, X, KINDS: kinds, RAW: raw, USER, own, FULL: { banks, own: [USER, 8], more: [16, 16], changed: USER, ...o.FULL }, extra: o.extra,
+  coverage: o.coverage ?? `Edits the ${UNIT}'s programs (every layer, function, the KB3 organ), setups with their 16 zones, effects chains, arpeggiator patterns, Quick Access banks, maps, and the global, MIDI and channel settings (OS 2.21). Checked with its own OS in an emulator, not on hardware.`,
+  unitSetup: o.unitSetup ?? [
     { name: 'BankSelect', value: 'Ctl 0/32 or Ctl 32', where: 'MIDI button, RECEIVE', need: 'selecting programs above 127 from here.', required: true },
     { name: 'MIDI channel', value: 'the channel set here', where: 'the channel whose program you play', need: 'hearing edits at once.', required: true },
     { name: 'SysExId', value: 'the device ID set here', where: 'MIDI button, RECEIVE', need: 'everything this editor reads and sends.', more: 'Device ID 127 reaches the unit whatever its own is.' },
     { name: 'Setup mode', value: 'on', where: 'Setup button', when: 'while you edit setups', need: 'hearing the setup edited here.' },
   ],
-});
-export default def;
-export { newProgram, newKb3, newSetup, decode, objectMsgs, storeMsgs, wholeMsgs, changes, setLive, live };
+}), X, newProgram, newKb3, newSetup };
+}

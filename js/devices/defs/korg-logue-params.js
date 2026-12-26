@@ -59,12 +59,15 @@ export const gateText = (v) => (v >= TIE ? 'TIE' : `${Math.trunc((v * 100) / 72)
 /**
  * T.seq: { at, voices, steps, size, motion } where the sequence starts, how many notes a step holds, its first step, their size,
  * where the motion starts in one. The rest defaults to the minilogue: length, resolution, on, has (steps with notes; without it
- * the velocity tells), active, moves (steps with motion), slide, slots, bits (offsets), room (places for the notes of a step), points (values of a lane in a step).
+ * the velocity tells), active, moves (steps with motion), slide, slots, bits (offsets), room (places for the notes of a step), points (values of a lane in a step),
+ * fine (values of 1024: the high bytes of the points, then their two low bits), lane (bytes of a lane in a step), swing (what is added to the stored swing).
  */
 export function sequencer(T, byId) {
-  const Q = { length: 7, resolution: 10, on: 12, slots: 16, bits: 24, room: T.seq.voices, points: 2, ...T.seq }, at = Q.at, V = Q.voices, ON = at + Q.on, SLOT = at + Q.slots, BITS = at + Q.bits, N = Q.points, step = (s) => at + Q.steps + Q.size * s;
+  const Q = { length: 7, resolution: 10, on: 12, slots: 16, bits: 24, room: T.seq.voices, points: 2, lane: T.seq.points ?? 2, ...T.seq }, at = Q.at, V = Q.voices, ON = at + Q.on, SLOT = at + Q.slots, BITS = at + Q.bits, N = Q.points, step = (s) => at + Q.steps + Q.size * s;
   const HAS = Q.has && at + Q.has, ACTIVE = Q.active && at + Q.active, MOVES = Q.moves && at + Q.moves, SLIDE = Q.slide && at + Q.slide;
-  const note = (s, v) => step(s) + v, vel = (s, v) => step(s) + Q.room + v, gate = (s, v) => step(s) + 2 * Q.room + v, first = (s, k) => step(s) + Q.motion + N * k;
+  const note = (s, v) => step(s) + v, vel = (s, v) => step(s) + Q.room + v, gate = (s, v) => step(s) + 2 * Q.room + v, first = (s, k) => step(s) + Q.motion + Q.lane * k, TOP = Q.fine ? 1023 : 255;
+  const value = (d, f, o) => (Q.fine ? (d[f + o] << 2) | ((d[f + N + (o >> 2)] >> (2 * (o & 3))) & 3) : d[f + o]);
+  const setValue = (d, f, o, v) => { if (!Q.fine) { d[f + o] = v; return; } const low = f + N + (o >> 2), s = 2 * (o & 3); d[f + o] = v >> 2; d[low] = (d[low] & ~(3 << s)) | ((v & 3) << s); };
   const holds = (d, s) => range(V).some((v) => d[vel(s, v)]), firstActive = (d) => { const n = ACTIVE ? range(STEPS).findIndex((s) => bit(d, ACTIVE, s)) : 0; return n < 0 ? 0 : n; };
   /** A step is on when it gets its first note, and off when it loses its last: as the unit records and clears it. */
   const settle = (d, s, had) => { const has = holds(d, s); if (HAS) setBit(d, HAS, s, has); if (has !== had) setBit(d, ON, s, has); };
@@ -74,7 +77,7 @@ export function sequencer(T, byId) {
     { key: 'bpm', label: 'BPM', group: G, offset: at + 4, size: 2, littleEndian: true, min: 100, max: 3000, control: 'knob', format: (v) => (v / 10).toFixed(1), parse: cut((v) => Math.round(v * 10)) },
     { key: 'length', label: 'Step Length', group: G, offset: at + Q.length, min: 1, max: 16, relayout: true, help: `The steps that play, 1 to 16.${ACTIVE ? ' Not below the first active step.' : ''}`, ...(ACTIVE ? { get: (d) => d[at + Q.length], set: (d, v) => { d[at + Q.length] = Math.max(v, firstActive(d) + 1); } } : {}) },
     { key: 'resolution', label: 'Step Resolution', group: G, offset: at + Q.resolution, options: RESOLUTION },
-    { key: 'swing', label: 'Swing', group: G, offset: at + 8, signed: true, min: -75, max: 75, unit: '%' },
+    { key: 'swing', label: 'Swing', group: G, offset: at + 8, ...(Q.swing ? { bias: Q.swing } : { signed: true }), min: -75, max: 75, unit: '%' },
     { key: 'gate', label: 'Default Gate Time', group: G, offset: at + 9, min: 0, max: 72, format: gateText, parse: cut((v) => Math.ceil((v * 72) / 100)), help: 'The gate time new notes get.' },
   ].map((p) => ({ ...p, ...big }));
   const steps = range(STEPS).flatMap((s) => [
@@ -94,26 +97,26 @@ export function sequencer(T, byId) {
   ]).map((p) => ({ ...big, generator: false, ...p }));
 
   // ---- motion: four lanes, each of one control
-  const POINTS = N > 2 ? [['s', 'Start'], ['b', 'Point 2'], ['c', 'Point 3'], ['e', 'End']] : [['s', 'Start'], ['e', 'End']];
+  const POINTS = [['s', 'Start'], ...[['b', 'Point 2'], ['c', 'Point 3'], ['x', 'Point 4']].slice(0, N - 2), ['e', 'End']];
   const targets = T.motion, info = (id) => { // what a lane's values are of: highest value, its text
     const p = byId.get(id);
-    if (!p) return { max: 255, text: (v) => (T.motionText?.[id] ? T.motionText[id](v) : String(v)) };
+    if (!p) return { max: TOP, text: (v) => (T.motionText?.[id] ? T.motionText[id](v) : String(v)) };
     if (p.whole) return { max: p.max, text: (v) => p.format(v), whole: true };
     if (p.options) return { max: p.options.length - 1, text: (v) => p.options[v]?.[1] ?? String(v), names: p.options.map(([, l]) => l) };
-    return { max: 255, text: (v) => (p.motionText ?? p.format ?? String)(v << 2) };
+    return { max: TOP, text: (v) => (p.motionText ?? p.format ?? String)(Q.fine ? v : v << 2) };
   };
   const lane = (k) => (d) => info(d[SLOT + 2 * k + 1]);
   const motion = range(4).flatMap((k) => {
     const flags = SLOT + 2 * k, id = flags + 1, bits = BITS + 2 * k, none = (d) => !d[id], L = `Lane ${k + 1}`, M = { group: X, section: 'motion', generator: false };
     const val = (key, label, s, o) => ({
-      key, label, offset: first(s, k) + o, min: NONE, max: 255, get: (d) => (d[id] && bit(d, bits, s) ? d[first(s, k) + o] : NONE),
-      set: (d, v) => { if (!d[id]) return; if (v < 0) { setBit(d, bits, s, 0); return; } if (!bit(d, bits, s)) d.fill(clamp(v, 0, lane(k)(d).max), first(s, k), first(s, k) + N); d[first(s, k) + o] = clamp(v, 0, lane(k)(d).max); setBit(d, bits, s, 1); if (MOVES) setBit(d, MOVES, s, 1); },
+      key, label, offset: first(s, k) + o, min: NONE, max: TOP, get: (d) => (d[id] && bit(d, bits, s) ? value(d, first(s, k), o) : NONE),
+      set: (d, v) => { if (!d[id]) return; if (v < 0) { setBit(d, bits, s, 0); return; } const x = clamp(v, 0, lane(k)(d).max); for (const i of bit(d, bits, s) ? [o] : range(N)) setValue(d, first(s, k), i, x); setBit(d, bits, s, 1); if (MOVES) setBit(d, MOVES, s, 1); },
       format: (v) => (v < 0 ? '-' : String(v)), dynamic: (d) => { const i = lane(k)(d); return { hidden: none(d), format: (v) => (v < 0 ? '-' : i.text(v)) }; },
     });
     return [
       { key: `m${k}id`, label: `${L} Control`, offset: id, options: [[0, 'None'], ...targets], relayout: true, get: (d) => d[id], set: (d, v) => {
         d[id] = v; d[flags] = v ? d[flags] | 3 : 0; const { max } = info(v); // as a recording starts one
-        if (!v) put16(d, bits, 0); else for (let s = 0; s < STEPS; s++) for (const o of range(N)) d[first(s, k) + o] = Math.min(max, d[first(s, k) + o]);
+        if (!v) put16(d, bits, 0); else for (let s = 0; s < STEPS; s++) for (const o of range(N)) setValue(d, first(s, k), o, Math.min(max, value(d, first(s, k), o)));
       } },
       { key: `m${k}on`, label: `${L} Motion`, offset: flags, shift: 0, bits: 1, options: OFF_ON, dynamic: (d) => ({ hidden: none(d) }) },
       { key: `m${k}smooth`, label: `${L} Smooth`, offset: flags, shift: 1, bits: 1, options: OFF_ON, relayout: true, dynamic: (d) => ({ hidden: none(d) || !!lane(k)(d).names || !!lane(k)(d).whole }) },
@@ -185,7 +188,7 @@ export function tuning(octave) {
   function grid({ params: ps }) {
     const by = new Map(ps.map((p) => [p.key, p])), octaves = Math.ceil(keys / 12), row = (o, f, x) => ({ kind: 'bar', group: `o${o}`, steps: range(12, (i) => by.get(`k${12 * o + i}${f}`) ?? none), blank: (i) => 12 * o + i >= keys, ...x });
     return {
-      length: 12, stepLabel: (i) => NOTES[i], groups: range(octaves, (o) => ({ key: `o${o}`, label: octave ? 'Every octave' : `Octave ${o - 1}`, folded: octaves > 1 && (o < 3 || o > 7) })),
+      length: 12, column: 'key', stepLabel: (i) => NOTES[i], groups: range(octaves, (o) => ({ key: `o${o}`, label: octave ? 'Every octave' : `Octave ${o - 1}`, folded: octaves > 1 && (o < 3 || o > 7) })),
       lanes: range(octaves).flatMap((o) => [
         row(o, 'n', { label: 'Note', min: lo, max: hi, zero: lo, names, height: 40, ...(octave ? {} : { input: 'note' }), hint: 'The note the key is nearest to.' }),
         row(o, 'c', { label: 'Cents', min: -HALF, max: HALF - 1, zero: 0, show: (v) => centText(v).replace(' Ct', ''), parse: cut((c) => clamp(Math.round(c * 163.84), -HALF, HALF - 1)), hint: 'How far the key is from that note, in cents.' }),

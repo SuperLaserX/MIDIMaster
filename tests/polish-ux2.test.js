@@ -612,7 +612,7 @@ test('complete dump: with the tick the sounds are in the Head Library when the m
   assert.match(lastToast().textContent, /^Test dump stopped/);
   assert.equal(d2.lib.subs().length, 0);
   assert.equal(d2.g.host.device.value.backupOffer, undefined);
-  assert.deepEqual(buttons(lastToast()), ['Open', 'Add to Head Library']);
+  assert.deepEqual(buttons(lastToast()), ['Read the missing parts', 'Open', 'Add to Head Library']);
   clearToasts();
 });
 

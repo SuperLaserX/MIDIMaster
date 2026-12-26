@@ -3,8 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readParam } from '../../js/core/model/memmap.js';
-import { parseDt1, intToAddr, addrToInt } from '../../js/core/midi/roland.js';
+import { parseDt1, intToAddr, addrToInt, rq1, dt1 } from '../../js/core/midi/roland.js';
+import { headerCheck, NO_SUM } from './roland-header-check.js';
 import { fxTypes } from '../../js/devices/defs/roland-xv-map.js';
+import { rangesAsOnUnit } from './range-emu.js';
 
 let Unit = null, haveImage = () => false;
 try { ({ Unit, haveImage } = await import('../../tools/roland/fantom/unit.mjs')); } catch { /* the emulator is not in this copy */ }
@@ -59,6 +61,20 @@ export function fantomEmu({ id, def, T, at }) {
     const u = new Unit(id);
     u.kind(2);
     assert.ok(ends(u, 'rhythm', (p) => !/^k\d/.test(p.section) || p.section === 'k21' || p.section === 'k108') > 500);
+  });
+
+  test('whole messages in the OS\'s own receiver: a wrong header is ignored; it does not look at the checksum, so the editor holds damaged messages back', opts, async () => {
+    const u = new Unit(id), m = dt1(T.MODEL, 0x10, [0x01, 0, 0, 0], [1]);
+    await headerCheck({ model: T.MODEL, obj: obj('patch'), send: (b) => u.receive(b), lax: NO_SUM, ctx });
+    m[m.length - 2] ^= 1; assert.match(def.skipOnSend(m), /damaged/); assert.deepEqual(def.tidySend([m], ctx), []);
+  });
+
+  test('the ends of a range moved past each other: the unit holds what the editor shows', opts, () => {
+    const u = new Unit(id);
+    assert.equal(rangesAsOnUnit(u, T, T.BUILT.patch, ctx), 8);
+    assert.ok(rangesAsOnUnit(u, T, T.BUILT.performance, ctx) > 0);
+    u.kind(2);
+    assert.equal(rangesAsOnUnit(u, T, T.BUILT.rhythm, ctx), 353);
   });
 
   test('every effect type goes in with its first values and lowest and highest parameters', opts, () => {
@@ -138,6 +154,61 @@ export function fantomEmu({ id, def, T, at }) {
     }
     assert.equal(page(pcCloses), 1);
     if (librarianOpens) assert.equal(page(librarianOpens), 0);
+  });
+
+  test('what a zone sends to MIDI OUT has the texts of the unit\'s page: programs 1 to 128, OFF after them', at.zonePage ? opts : { skip: 'no zones, or its page is not found' }, () => {
+    const { m } = new Unit(id), [page, text, first] = at.zonePage, o = 0x8fd50000, s = 0x8fd40000; // the page's class, where its text routine stands in it, its first item
+    for (let i = 0; i < 64; i++) m.w32(o + 4 * i, i ? 0 : page);
+    for (const [k, label] of ['bank select msb', 'bank select lsb', 'program number', 'level', 'pan'].entries()) {
+      const p = T.BUILT.performance.params.find((x) => x.section === 'z0' && new RegExp(`^(external )?${label}$`, 'i').test(x.label)) ?? T.BUILT.performance.params.find((x) => x.block === 'zone' && new RegExp(`external ${label}|^${label}$`, 'i').test(x.label));
+      assert.ok(p, label);
+      for (let v = p.min; v <= p.max; v++) {
+        m.w8(s, 0); m.call(m.r32(page + 8 * text + 4) >>> 0, [o, s, first + k, v], 5e6);
+        const shown = String.fromCharCode(...m.bytes(s, 16)).split('\0')[0].replace(/ /g, '').replace(/^0(?=\dR)|(?<=^L)0/, ''), mine = p.options ? p.options.find(([x]) => x === v)[1] : p.format ? p.format(v) : String(v);
+        assert.equal(mine === 'NO-SEND' ? 'OFF' : mine, shown, `${label} ${v}`);
+      }
+    }
+  });
+
+  test('a request that follows the save is answered only when every byte of the file is written and the file is closed', at.receive ? opts : { skip: 'saves by itself' }, () => {
+    const u = new Unit(id), { m } = u, seen = [];
+    let size = 0;
+    const file = { [at.seek]: () => 0, [at.fileWrite]: (_m, _fd, _from, n) => { size += n; return n; }, [at.fileOpen]: () => 1, [at.fileClose]: () => { seen.push(`closed after ${size}`); return 1; } };
+    for (const [a, f] of Object.entries(file)) m.stub(Number(a), 0, f);
+    m.stub(u.at.send, 0, () => { seen.push('answer'); });
+    m.w32(at.fileReady, 1); m.w8(u.at.deviceId, 0x10);
+    const whole = (msg) => { const p = 0x8fd10000; m.w32(p, msg.length); m.put(p + 4, Uint8Array.from(msg)); m.call(at.receive, [u.at.sysex, p], 2e8); }; // one message as the MIDI input hands it over
+    whole(SAVE_MSG); whole(rq1(T.MODEL, 0x10, [2, 0, 0, 0], 4));
+    assert.deepEqual(seen, [`closed after ${at.fileSize}`, 'answer']);
+  });
+
+  test(at.groupKit ? 'a rhythm group chooses its rhythm set (in a performance for the part of the Pad Transmit Channel), not a pattern; the editor sends its own again' : 'a rhythm group chooses no rhythm set and no pattern', at.publish ? opts : { skip: 'not known here' }, () => {
+    const u = new Unit(id), { m } = u, events = [], place = 0x8fd70000;
+    m.hooks.set(at.publish, () => { events.push([m.r32(m.cpu.r[5]), m.r32(m.cpu.r[6])]); }); // what the receiver says has changed
+    const settle = () => { for (let n = 0; events.length && n < 200; n++) { const [type, what] = events.shift(); if (type >>> 24 === 0x40) { m.w32(place, what); m.call(at.changedJob, [place], 3e7); } } }; // the task that works on it
+    const send = (msgs) => { for (const x of list(msgs)) { give(u, [x]); settle(); } };
+    const PERF = 0x10 * 0x200000, part = (n) => PERF + 0x20 * 128 + n * 128 + 4, own = [86, 64, 9];
+    for (const [key, kitAt, title] of [['system', () => 1 * 0x200000 + 7, 'patch mode'], ['performance', () => part(4), 'performance']]) {
+      const { params } = T.BUILT[key], p = (re) => params.find((x) => !x.hidden && re.test(x.label)), group = p(/^Rhythm pattern group number$/i), bank = p(/^Rhythm pattern group bank$/i);
+      const d = T.defaults(T.BUILT[key]), kit = params.find((x) => x.address === kitAt());
+      d.set(own, kit.offset);
+      if (key === 'performance') { const pad = params.find((x) => x.address === PERF + 0x60 * 128 + 0x23); d[pad.offset] = 4; u.write(intToAddr(pad.address), [4]); }
+      else { u.write([1, 0, 0, 0x22], [1]); u.write([1, 0, 0, 0x23], [12, 9]); }
+      u.write(intToAddr(kitAt()), own); settle();
+      const now = () => ask(u, kitAt(), 3), others = () => [0, 9, 15].map((n) => ask(u, part(n), 3).join()).join(' '), pattern = () => ask(u, 1 * 0x200000 + 0x22, 3).join(), before = [others(), pattern()];
+      for (const [q, v] of [[bank, 1], [group, 1], [group, 31], [group, 7]]) {
+        put(d, q, v);
+        const msgs = list(q.send(v, ctx, d));
+        assert.equal(msgs.length, at.groupKit ? 2 : 1);
+        send(msgs.slice(0, 1));
+        if (at.groupKit) assert.notDeepEqual(now(), own, `${title}: ${q.label} ${v}`); else assert.deepEqual(now(), own);
+        if (at.groupKit) send(msgs.slice(1));
+        assert.deepEqual(now(), own, `${title}: the editor's own set`);
+        assert.deepEqual([others(), pattern()], before, 'nothing else');
+      }
+      put(d, group, 3); send(writes(obj(key).sendAll.build(d, ctx)));
+      assert.deepEqual(now(), own, `${title}: after a whole send`);
+    }
   });
 
   test('whole objects go into every kind of user memory and come back; the save writes them all to the file of user memories', opts, () => {

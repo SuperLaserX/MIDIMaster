@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import def, { simulate, effectParam, changes, sampleNo } from '../js/devices/defs/roland-varios-base.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { rq1, dt1 } from '../js/core/midi/roland.js';
+import { headerCheck } from './helpers/roland-header-check.js';
 
 const TOOL = new URL('../tools/roland/varios/base.mjs', import.meta.url), VOID = new URL('../tools/roland/varios/unit.mjs', import.meta.url);
 const tool = fs.existsSync(TOOL) ? await import(TOOL.href) : null, skip = tool?.haveImage ? false : 'no image of the OS';
@@ -124,3 +125,6 @@ test('the VariOS-8 and the VariOS 303 do not take this program\'s messages, and 
     assert.ok(ram().equals(was), `VariOS program ${kind}: memory changed`);
   }
 });
+
+// the OS does not look at the sum
+test('a whole message with a wrong header changes nothing and gets no answer', { skip }, async () => { const u = unitOf(); await headerCheck({ model: M, obj: perfO, ctx, lax: ['a request with a wrong checksum', 'a write with a wrong checksum'], send: (m) => u.send(m) }); });

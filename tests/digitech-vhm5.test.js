@@ -17,7 +17,7 @@ function open() {
 
 test('the frame and the text', () => {
   const m = X.programMessage(3, 5, P.initProgram('Ab-9 z')); assert.equal(m.length, 401); assert.deepEqual(Array.from(m.slice(0, 8)), [0xf0, 0, 0, 0x10, 3, 0x20, 0x41, 5]); assert.deepEqual(Array.from(m.slice(8, 14)), [12, 39, 1, 11, 0, 63]);
-  assert.equal(X.nameOf(X.parse(m).data), 'Ab-9 z'); assert.equal(X.CHARS.length, 64); assert.equal(X.settingsMessage(0, X.initSettings()).length, 291); assert.equal(X.allMessage(0, { settings: X.initSettings(), programs: range(128).map(() => P.initProgram()) }).length, 50467);
+  assert.equal(X.nameOf(X.parse(m).data), 'Ab-9 z'); assert.ok(range(4).every((v) => { const t = P.initProgram()[partAt(v) + V.transpose]; return t > 60 && t < 69; }), 'a new program has a transpose value that the unit keeps'); assert.equal(X.CHARS.length, 64); assert.equal(X.settingsMessage(0, X.initSettings()).length, 291); assert.equal(X.allMessage(0, { settings: X.initSettings(), programs: range(128).map(() => P.initProgram()) }).length, 50467);
   assert.ok(def.recognise(m)); assert.equal(def.recognise(m.slice(0, -1)), false); assert.equal(def.rewriteOnSend(m, { channel: 0 })[0][4], 0); assert.equal(def.rewriteOnSend(m, { channel: 3 }), null); assert.equal(def.rewriteOnSend(X.settingsMessage(0, X.initSettings()), { channel: 0 })[1][6], 1);
 });
 
@@ -58,9 +58,10 @@ test('settings go alone; the controllers and the key then work on the Live page'
   await M.sendSettings(u.api); assert.equal(u.sent.filter((m) => m[0] === 0xf0).at(-2).length, 291); assert.deepEqual(u.sim.state.settings, u.api.data); assert.equal(u.entries.length, 1); assert.equal(X.changeFor(200), 9); assert.equal(X.changeFor(9), null); assert.equal(live.warning(u.ctx), null);
   const l = await live.fetch(u.api); assert.equal(u.sim.state.variation, 0); const go = (k, v) => { const p = par(live, k); writeParam(l, p, v); live.sendParam(p, v, l, u.ctx).forEach(u.send); };
   go('variation', 2); assert.equal(u.sim.state.variation, 2); go('c0', 77); go('c4', 9); go('c9', 13); go('c12', 2); assert.deepEqual([V.detune, V.delay, V.volume, V.portamento].map((i) => u.sim.state.edit[i]), [77, 9, 13, 2]); assert.deepEqual(live.sendParam(par(live, 'c1'), 70, l, u.ctx), []);
-  u.api.data = l; u.api.g.objectData.program = P.initProgram(); await live.actions[0].run(u.api); assert.deepEqual([V.detune, V.delay].map((i) => u.api.g.objectData.program[partAt(2) + i]), [79, 9]);
+  u.api.data = l; u.api.g.objectData.program = P.initProgram(); await live.actions[1].run(u.api); assert.deepEqual([V.detune, V.delay].map((i) => u.api.g.objectData.program[partAt(2) + i]), [79, 9]);
   const s = unit.settings; s[X.SET.flags] = 0x7c; assert.deepEqual(X.keyMessages(0, 1, 2).map((m) => Array.from(m)), [[0x93, 50, 100], [0x83, 50, 0]]); s[X.SET.split + 1] = 40; assert.deepEqual(X.keyMessages(0, 1, 2), []); s[X.SET.flags] = 0x7e; assert.equal(X.keyWay(0), null); s[X.SET.flags] = 0x78; s[X.SET.keych] = 0; assert.equal(X.keyWay(0), null);
   await M.putBack.run(u.api); assert.deepEqual(u.sim.state.settings, d);
+  await live.actions[0].run(u.api); assert.deepEqual(Array.from(u.sim.state.settings.slice(X.SET.cc)), [...range(12).map((i) => 20 + i), 102, 103, 104, 105]); assert.equal(live.actions[0].available(), false);
 });
 
 test('files: a memory dump gives its programs; broken and unknown messages stay out', () => {

@@ -117,7 +117,11 @@ export function unitData(which) {
   let made = null, madeOf = 0;
   const oscList = () => { if (!S) return OSC; if (madeOf !== names.list) { madeOf = names.list; made = upTo(SAMPLES - 1).map((v) => [v, sampleText(v)]); } return made; };
   const OSC = S ? null : N.OSC_SYNTH.map((x, i) => [i, `${three(i + 1)} ${x}`]), oscText = (v) => (S ? sampleText(v) : N.OSC_SYNTH[v] ?? String(v)), isSample = (v) => S && v >= FIRST_SAMPLE, soundOf = (d, n) => oscText(u16(d, partAt(n) + 8));
-  const settings = { ...PART_SETTINGS, ...(S ? { spare2: ['Value 26h', 'Part', 0x26, 0x1e] } : {}) };
+  // the sampler has one filter of each kind: it turns the others into these when it takes a pattern
+  const settings = { ...PART_SETTINGS, ...(S ? { filter: [...PART_SETTINGS.filter.slice(0, 4), N.FILTERS.map((x, i) => [i, x]).filter(([i]) => [0, 1, 7, 12].includes(i))], spare2: ['Value 26h', 'Part', 0x26, 0x1e] } : {}) };
+
+  /** A pattern as the unit has it once it is the one being edited: MFX On starts as MFX Hold. In a memory it stays as sent. */
+  const taken = (d) => { const e = Uint8Array.from(d); e[0x3c] = e[0x41]; if (S) for (const n of upTo(PARTS)) { const o = partAt(n) + 0x0c, v = e[o]; e[o] = v > 16 ? v : v > 11 ? 12 : v > 6 ? 7 : v ? 1 : 0; } return e; };
 
   // ---------------------------------------------------------------- one setting as messages
   const valueAt = (d, n, key) => { const [, , at, , what] = settings[key], v = d[partAt(n) + at]; return key === 'osc' ? u16(d, partAt(n) + 8) : what?.signed ? s8(v) : v; };
@@ -125,14 +129,17 @@ export function unitData(which) {
     if (settings[key][3] === null) return null;
     return [key, ...(FOLLOW[key] ?? [])].map((k) => M.set(ctx, 0x10 | n, 0, settings[k][3], valueAt(d, n, k)));
   }
+  /** A motion value alone: the program of both units puts it into sequence 3 (steps 64-127: sequence 4) whatever the message
+   *  says (c0042700 hands its table number on as the sequence). The others need the whole pattern. */
+  const motionMessage = (ctx, d, k) => (k >= 128 && k < 256 ? [M.set(ctx, 0, 2, k - 128, d[SLOT_VALUES + k])] : null);
   /** live of a parameter -> messages, or null: the whole pattern has to go. */
-  const liveOf = (ctx, d, [n, key]) => (n === 'p' ? [M.set(ctx, 0, 0, key[0], key[1](d))] : n === 'm' ? [M.set(ctx, key[0], 2, key[1], d[SLOT_VALUES + 64 * key[0] + key[1]])] : partMessages(ctx, d, n, key));
+  const liveOf = (ctx, d, [n, key]) => (n === 'p' ? [M.set(ctx, 0, 0, key[0], key[1](d))] : n === 'm' ? motionMessage(ctx, d, 64 * key[0] + key[1]) : partMessages(ctx, d, n, key));
   /** Part n's setting as its control change, or null. v: as the pattern keeps it. */
   const ccOf = (n, key, v) => (CC[key] === undefined ? null : Uint8Array.of(0xb0 | n, CC[key], settings[key][4]?.signed ? Math.max(1, v + 64) : settings[key][4] === 1 ? (v ? 127 : 0) : v & 127));
   /** A control change heard: into d. -> true when it was a setting. */
   function takeCC(d, ch, cc, v) {
     const key = BY_CC.get(cc); if (!key) return false;
-    const [, , at, , what] = settings[key]; d[partAt(ch) + at] = what?.signed ? Math.max(-63, v - 64) & 255 : what === 1 ? (v > 63 ? 1 : 0) : v; return true;
+    const [, , at, , what] = settings[key]; d[partAt(ch) + at] = what?.signed ? Math.max(-63, v - 64) & 255 : what === 1 ? (v ? 1 : 0) : v; return true;
   }
 
   // ---------------------------------------------------------------- motion sequences
@@ -161,8 +168,8 @@ export function unitData(which) {
     P('repeat', 'Chain Repeat', 'Chain', C, { offset: REPEAT, size: 1, min: 1, max: 64, get: (d) => Math.max(1, d[REPEAT]), set: (d, v) => { d[REPEAT] = v; }, help: 'How many times this pattern plays before that.' });
     P('mfx', 'Type', 'Master FX', C, { offset: 0x3d, size: 1, options: words(N.MFX), control: 'list', live: one(0x24, at(0x3d)) });
     P('mfxx', 'X', 'Master FX', C, { offset: 0x3e, ...BYTE, live: one(0x25, at(0x3e)) }); P('mfxy', 'Y', 'Master FX', C, { offset: 0x3f, ...BYTE, live: one(0x26, at(0x3f)) });
-    P('mfxon', 'On', 'Master FX', C, { offset: 0x3c, size: 1, options: ONOFF, control: 'switch', live: one(0x23, at(0x3c)), help: 'As a finger on the touch pad.' });
-    P('mfxhold', 'MFX Hold', 'Master FX', C, { offset: 0x41, size: 1, options: ONOFF, control: 'switch', live: one(0x28, at(0x41)) });
+    P('mfxon', 'On', 'Master FX', C, { offset: 0x3c, size: 1, options: ONOFF, control: 'switch', live: one(0x23, at(0x3c)), help: 'As a finger on the touch pad. When a pattern is sent or selected, this starts as MFX Hold.' });
+    P('mfxhold', 'MFX Hold', 'Master FX', C, { offset: 0x41, size: 1, options: ONOFF, control: 'switch', relayout: true, set: (d, v) => { d[0x41] = v; if (v) d[0x3c] = 1; }, live: one(0x28, at(0x41)) });
     for (const n of upTo(PARTS)) {
       const S1 = `p${n}`, o = partAt(n);
       for (const [key, [label, group, at1, cc, what]] of Object.entries(settings)) {
@@ -170,7 +177,7 @@ export function unitData(which) {
         if (what === 'osc') P(S1 + key, S ? 'Sample / Osc' : label, G, S1, { ...base, size: 2, options: S ? upTo(SAMPLES - 1).map((v) => [v, sampleText(v)]) : OSC, control: 'list', relayout: S, get: (d) => u16(d, o + at1), set: (d, v) => put16(d, o + at1, v), ...(S ? { dynamic: () => ({ options: oscList() }), help: '019-500: factory samples. 501-999: your own (page Samples).' } : {}) });
         else if (what === 'last') P(S1 + key, label, G, S1, { ...base, size: 1, options: [...upTo(15).map((i) => [i + 1, String(i + 1)]), [0, '16']], help: 'The part starts again after this step of each bar.' });
         else if (what === 1) P(S1 + key, label, G, S1, { ...base, size: 1, options: ONOFF, control: 'switch', ...(key === 'spare' ? { help: 'The unit keeps it and shows it nowhere.' } : key === 'scale' ? { help: 'The keys play notes of the scale.' } : {}) });
-        else if (Array.isArray(what)) P(S1 + key, label, G, S1, { ...base, size: 1, options: words(what), ...(what.length > 6 ? { control: 'list' } : {}), ...(key === 'motion' ? { help: 'Smooth: values glide. Trigger Hold: a note takes the value of its step.' } : {}) });
+        else if (Array.isArray(what)) P(S1 + key, label, G, S1, { ...base, size: 1, options: Array.isArray(what[0]) ? what : words(what), ...(what.length > 6 ? { control: 'list' } : {}), ...(key === 'motion' ? { help: 'Smooth: values glide. Trigger Hold: a note takes the value of its step.' } : {}) });
         else P(S1 + key, label, G, S1, { ...base, ...BYTE, ...(what ?? {}), ...(key === 'edit' && S ? { dynamic: (d) => (isSample(u16(d, o + 8)) ? { label: 'Start Point', format: sampleStart } : {}) } : key === 'decay' && S ? { dynamic: (d) => (isSample(u16(d, o + 8)) ? { label: 'Gate Time' } : {}) } : key === 'spare2' ? { help: 'The unit keeps it and shows it nowhere.' } : {}) });
       }
       for (const s of upTo(STEPS)) {
@@ -250,7 +257,7 @@ export function unitData(which) {
   /** a -> b as single settings, when they can carry every difference (at most `most`); else null. */
   function changesOf(ctx, a, b, most = 24) {
     const out = []; let rest = 0;
-    for (let i = 0; i < PATTERN; i++) if (a[i] !== b[i]) { if (i >= SLOT_VALUES && i < SLOT_VALUES + 64 * MOTIONS) { const k = i - SLOT_VALUES; out.push(M.set(ctx, k >> 6, 2, k & 63, b[i])); } else if (i === 0x22 || i === 0x23) rest = 1; else return null; if (out.length > most) return null; }
+    for (let i = 0; i < PATTERN; i++) if (a[i] !== b[i]) { if (i >= SLOT_VALUES && i < SLOT_VALUES + 64 * MOTIONS) { const m = motionMessage(ctx, b, i - SLOT_VALUES); if (!m) return null; out.push(...m); } else if (i === 0x22 || i === 0x23) rest = 1; else return null; if (out.length > most) return null; }
     if (rest) out.push(M.set(ctx, 0, 0, 0x11, u16(b, 0x22)));
     return out;
   }
@@ -265,7 +272,7 @@ export function unitData(which) {
     G1('polarity', 'Sync Polarity', 'MIDI and sync', 0x11, ['Hi', 'Lo']), G1('syncunit', 'Sync Unit', 'MIDI and sync', 0x12, ['1 Step', '2 Steps']),
     G1('metronome', 'Metronome', 'Playing', 0x10, ['Off', 'Rec 0', 'Rec 1', 'Rec 2', 'On']), G1('ptnlock', 'Pattern Change Lock', 'Playing', 0x13, OO), G1('tempolock', 'Tempo Lock', 'Playing', 0x24, OO), G1('chainmode', 'Chain Mode', 'Playing', 0x1f, OO),
     G1('velocity', 'Velocity Curve', 'Playing', 0x1b, ['Heavy', 'Normal', 'Light', 'Const96']), G1('knob', 'Knob Mode', 'Playing', 0x1c, ['Jump', 'Catch', 'Value Scale']), G1('trigger', 'Trigger Mode', 'Playing', 0x1d, ['Normal', 'Seq 1st', 'Seq Play']), G1('touch', 'Touch Scale Range', 'Playing', 0x26, { options: upTo(4).map((i) => [i, `${i + 1} Oct`]) }),
-    G1('thru', 'Audio In Thru', 'Unit', 0x14, OO), G1('contrast', 'LCD Contrast', 'Unit', 0x1e, { min: 18, max: 32, format: (v) => String(v - 17) }), G1('battery', 'Battery Type', 'Unit', 0x20, ['Ni-MH', 'Alkaline']), G1('off', 'Auto Power Off', 'Unit', 0x21, ['Disable', '4 Hours']), G1('save', 'Power Save', 'Unit', 0x25, ['Disable', 'Auto', 'Enable']),
+    G1('thru', 'Audio In Thru', 'Unit', 0x14, OO), G1('contrast', 'LCD Contrast', 'Unit', 0x1e, { min: 18, max: 32, format: (v) => String(v - 17), readOnly: true, help: 'Set it on the unit: it keeps its own.' }), G1('battery', 'Battery Type', 'Unit', 0x20, ['Ni-MH', 'Alkaline']), G1('off', 'Auto Power Off', 'Unit', 0x21, ['Disable', '4 Hours']), G1('save', 'Power Save', 'Unit', 0x25, ['Disable', 'Auto', 'Enable']),
     ...upTo(64).map((i) => ({ key: `set${i}`, label: `Pad ${i % 16 + 1}`, group: `Pattern Set ${(i >> 4) + 1}`, section: 'sets', offset: 0x78 + i, size: 1, options: upTo(PATTERNS).map((n) => [n, patternLabel(n)]), control: 'list' })),
   ];
   function initGlobal() { const d = new Uint8Array(GLOBAL); d.set(ascii('GLST')); d[5] = 1; d.set(ascii('GLED'), 0xfc); d[0x1b] = 1; d[0x1e] = 25; d[0x21] = 1; d[0x25] = 1; for (const i of upTo(64)) d[0x78 + i] = i; return d; }
@@ -287,7 +294,7 @@ export function unitData(which) {
     buildAll: (patterns, global) => { const out = new Uint8Array(FIRST + PATTERNS * PATTERN).fill(255); out.set(head()); out.set(global, HEAD); patterns.forEach((d, i) => out.set(d, FIRST + i * PATTERN)); return out; },
   };
   return {
-    which, S, id, name, full: `Korg ${name}`, ...msg, settings, PATTERN_PARAMS: patternParams(), GLOBAL_PARAMS, KEPT: [0x29], initGlobal, liveOf, ccOf, takeCC, changesOf, soundOf, oscText, isSample, names, valueAt,
+    which, S, id, name, full: `Korg ${name}`, ...msg, settings, PATTERN_PARAMS: patternParams(), GLOBAL_PARAMS, KEPT: [0x1e, 0x29], initGlobal, liveOf, ccOf, takeCC, changesOf, soundOf, oscText, isSample, names, valueAt, taken,
     slotPart, destAt, motionAt, motionName, motionText, destLabel, modelParts, toModel, fromModel, controls, half, file,
   };
 }

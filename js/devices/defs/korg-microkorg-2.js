@@ -28,6 +28,7 @@
 // (global); 40 / 4C / 51 load (answers 23, 24, 26); 11 pp PP writes the edit buffer (21 / 22). Identity family 71 01,
 // member 01 00, version as three bytes. No parameter change message: every edit sends the whole program (40).
 
+import { korgRefusal } from './korg-refusal.js';
 import { named, readParam, writeParam } from '../../core/model/memmap.js';
 import { pack, unpack } from './korg-ms2000.js';
 import { COMMON_MODEL, emptyReport, unit, fromUnit, bipolar } from '../../core/mainlib/common.js';
@@ -734,6 +735,7 @@ export default {
   speedTest: { target: { object: 'program', label: 'Program edit buffer', whole: true } },
   // a program dump is 1622 / 1624 bytes (0.5 s at MIDI speed); the time the unit takes for it is not known
   gapAfter: (bytes) => ({ 0x40: 60, 0x4c: 300, 0x51: 300, 0x11: 300 }[fn(bytes)] ?? 0),
+  refusal: korgRefusal(fn),
   describe: (raw) => {
     if (!isOwn(raw)) return null;
     const n = NAMES[raw[6]];

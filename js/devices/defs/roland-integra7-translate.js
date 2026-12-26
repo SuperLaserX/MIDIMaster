@@ -6,40 +6,56 @@
 import { COMMON_MODEL, unit, fromUnit, bipolar, fromBipolar, emptyReport } from '../../core/mainlib/common.js';
 import { clamp, tidy, nearestName, ownFeature, romSynthWave, ownSynthWaves, placeFeatureReported } from './translate-helpers.js';
 import { text, io, exact, extra as extraOf, setVoice, snSynthTranslator } from './roland-sn-translate.js';
-import { WAVES, DRUMS, INSTRUMENTS } from './roland-integra7-fw.js';
+import { WAVES, DRUMS, INSTRUMENTS as OWN } from './roland-integra7-fw.js';
 import { SRX_WAVES } from './roland-srx-waves.js';
 
 const DEV = 'roland-integra7', JV = 'roland-jv2080'; // the internal PCM waves keep the JV's names: the alias table lists those
 const FILTERS = ['off', 'lpf', 'bpf', 'hpf', 'peak', 'lpf', 'lpf']; // OFF LPF BPF HPF PKG LPF2 LPF3
 const LFO_ID = { SIN: 'sine', TRI: 'triangle', 'SAW-UP': 'saw', 'SAW-DW': 'saw-down', SQR: 'square', RND: 'random', TRP: 'trapezoid', 'S&H': 'sample-hold', CHS: 'chaos' };
+const isKit = (bank) => [86, 88, 92, 96, 120].includes(bank >> 7);
 const s63 = (v) => bipolar(v, 0, 63);
 
-export function integraTranslator(BUILT, { PART, INST_AT, INST, modifyFirst, KEYS, SN_KEYS }) {
-  const extra = (kind, d) => extraOf(`${DEV}-${kind}`, 'INTEGRA-7', d);
-  const same = (c, kind, base, what) => exact(c, `${DEV}-${kind}`, base, what);
+/**
+ * The rest of the settings are for a unit of the same family (the Aerophone AE-10) that has other waves, fewer parts or not every kind of
+ * tone (a kind that BUILT lacks has no translator): dev, model: its ID and name; waves, instruments: its lists; expansions: {number: wave
+ * names}; toneOf(g, d): {program, rhythm} of a part; setKit(g, d): gives a part a drum kit and tells which;
+ * own: the wave group picker's value of the unit's own waves; synthWaves: [[number, label, shared wave]] where the waves have no names of their own; inExpansion:
+ * what to report for a wave of an expansion, null: nothing.
+ */
+export function integraTranslator(BUILT, {
+  PART, INST_AT, INST, modifyFirst, KEYS, SN_KEYS, dev = DEV, model = 'INTEGRA-7', waves = WAVES.pcm, instruments: INSTRUMENTS = OWN, expansions = SRX_WAVES,
+  toneOf = (g, d) => { const bank = g.get(d, 'Tone Bank Select MSB'); return { program: { bank, number: g.get(d, 'Tone Program Number') }, rhythm: isKit(bank) }; },
+  setKit = (g, d) => { g.set(d, 'Tone Bank Select MSB', 88 * 128 + 64); g.set(d, 'Tone Program Number', 0); return 'the first preset SN drum kit'; },
+  own = 1, synthWaves = null, inExpansion = (rom, id) => `Wave ${rom} is in the SRX${String(id).padStart(2, '0')} expansion (it must be loaded)`,
+}) {
+  const extra = (kind, d) => extraOf(`${dev}-${kind}`, model, d);
+  const same = (c, kind, base, what) => exact(c, `${dev}-${kind}`, base, what);
 
   // ---------------------------------------------------------------- SuperNATURAL synth tone
-  const SN = snSynthTranslator(BUILT.synth, { dev: DEV, model: 'INTEGRA-7', families: [`${DEV}-synth`, 'roland-jdxa-digital'], what: 'SuperNATURAL synth tone', tag: 'integra7', waves: WAVES.synth });
+  const SN = BUILT.synth && snSynthTranslator(BUILT.synth, { dev: DEV, model: 'INTEGRA-7', families: [`${DEV}-synth`, 'roland-jdxa-digital'], what: 'SuperNATURAL synth tone', tag: 'integra7', waves: WAVES.synth });
 
   // ---------------------------------------------------------------- PCM waves
   /** The shared name of a wave: a synth wave's own, else rom:<name>. pre: '' or 'WMTn '. */
   function waveOf(g, d, pre) {
     const group = g.get(d, `${pre}Wave Group Type`), n = g.get(d, `${pre}Wave Number L (Mono)`);
-    const name = group === 1 ? WAVES.pcm[n - 1] : SRX_WAVES[group - 16384]?.[n - 1];
-    return name ? (group === 1 && ownFeature('osc-wave', name, JV)) || `rom:${name}` : null;
+    const plain = group === own && synthWaves?.find((x) => x[0] === n)?.[2];
+    if (plain) return plain;
+    const name = group === own ? waves[n - 1] : expansions[group - 16384]?.[n - 1];
+    return name ? (group === own && ownFeature('osc-wave', name, JV)) || `rom:${name}` : null;
   }
   function setWave(g, d, pre, wave, r, choices, what) {
     const w = String(wave ?? 'saw'), rom = /^rom:(.*)$/.exec(w)?.[1];
-    let group = 1, n = 0;
+    let group = own, n = 0;
     if (rom) {
-      n = WAVES.pcm.indexOf(rom) + 1;
-      if (!n) for (const [id, names] of Object.entries(SRX_WAVES)) { const i = names.indexOf(rom); if (i >= 0) { group = 16384 + Number(id); n = i + 1; r.approximated.push(`Wave ${rom} is in the SRX${String(id).padStart(2, '0')} expansion (it must be loaded)`); break; } }
-      if (!n) { const i = nearestName(rom, WAVES.pcm); if (i >= 0) { n = i + 1; r.approximated.push(`Wave ${rom} → ${WAVES.pcm[i]}`); } }
+      n = waves.indexOf(rom) + 1;
+      if (!n) for (const [id, names] of Object.entries(expansions)) { const i = names.indexOf(rom); if (i >= 0) { group = 16384 + Number(id); n = i + 1; const note = inExpansion(rom, id); if (note) r.approximated.push(note); break; } }
+      if (!n) { const i = nearestName(rom, waves); if (i >= 0) { n = i + 1; r.approximated.push(`Wave ${rom} → ${waves[i]}`); } }
     }
+    if (!n && synthWaves) n = placeFeatureReported(r, choices, what, 'osc-wave', w, synthWaves.map(([value, label, id]) => ({ value, label, id })), 'saw', { param: g.p(`${pre}Wave Number L (Mono)`).key });
     if (!n) {
-      const x = romSynthWave(w, JV, WAVES.pcm, 'JP-8 Saw A');
+      const x = romSynthWave(w, JV, waves, 'JP-8 Saw A');
       n = x.index + 1;
-      if (!x.exact) placeFeatureReported(r, choices, what, 'osc-wave', w, ownSynthWaves(JV, WAVES.pcm).map(([i, label, id]) => ({ value: i + 1, label, id })), 'saw', { param: g.p(`${pre}Wave Number L (Mono)`).key });
+      if (!x.exact) placeFeatureReported(r, choices, what, 'osc-wave', w, ownSynthWaves(JV, waves).map(([i, label, id]) => ({ value: i + 1, label, id })), 'saw', { param: g.p(`${pre}Wave Number L (Mono)`).key });
     }
     g.set(d, `${pre}Wave Group Type`, group); g.set(d, `${pre}Wave Number L (Mono)`, n); g.set(d, `${pre}Wave Number R`, 0);
   }
@@ -147,7 +163,7 @@ export function integraTranslator(BUILT, { PART, INST_AT, INST, modifyFirst, KEY
   }
 
   // ---------------------------------------------------------------- SuperNATURAL drum kit
-  const SD = Object.fromEntries(SN_KEYS.map((k) => [k, io({ params: BUILT.drums.params.filter((p) => p.key.startsWith(`n${k}_`)) }, 'notes')]));
+  const SD = Object.fromEntries((BUILT.drums ? SN_KEYS : []).map((k) => [k, io({ params: BUILT.drums.params.filter((p) => p.key.startsWith(`n${k}_`)) }, 'notes')]));
   function drumsToCommon(d) {
     const out = SN_KEYS.filter((k) => SD[k].get(d, 'Inst Number')).map((k) => ({
       note: k, wave: `rom:${DRUMS[SD[k].get(d, 'Inst Number') - 1] ?? ''}`, level: unit(SD[k].get(d, 'Level')), pan: bipolar(SD[k].get(d, 'Pan'), 64, 63),
@@ -204,12 +220,11 @@ export function integraTranslator(BUILT, { PART, INST_AT, INST, modifyFirst, KEY
     return { data: d, report: tidy(r), ...(choices.length ? { choices } : {}) };
   }
 
-  // ---------------------------------------------------------------- studio set: 16 parts
+  // ---------------------------------------------------------------- studio set
   const SP = PART.map((_p, n) => io(BUILT.studio, `p${n}`)), SC = io(BUILT.studio, 'common');
-  const isKit = (bank) => [86, 88, 92, 96, 120].includes(bank >> 7);
   function studioToCommon(d) {
     const part = (g) => ({
-      on: !!g.get(d, 'Part Switch') && !g.get(d, 'Mute Switch'), channel: g.get(d, 'Receive Channel'), program: { bank: g.get(d, 'Tone Bank Select MSB'), number: g.get(d, 'Tone Program Number') }, rhythm: isKit(g.get(d, 'Tone Bank Select MSB')),
+      on: !!g.get(d, 'Part Switch') && !g.get(d, 'Mute Switch'), channel: g.get(d, 'Receive Channel'), ...toneOf(g, d),
       level: unit(g.get(d, 'Part Level')), pan: bipolar(g.get(d, 'Part Pan'), 64, 63), transpose: g.get(d, 'Part Coarse Tune') + 12 * g.get(d, 'Part Octave Shift'), fine: g.get(d, 'Part Fine Tune'),
       low: g.get(d, 'Keyboard Range Lower'), high: g.get(d, 'Keyboard Range Upper'), velLow: g.get(d, 'Velocity Range Lower'), velHigh: g.get(d, 'Velocity Range Upper'),
     });
@@ -227,15 +242,15 @@ export function integraTranslator(BUILT, { PART, INST_AT, INST, modifyFirst, KEY
       if (p.on !== undefined) g.set(d, 'Part Switch', p.on ? 1 : 0);
       put('channel', 'Receive Channel', (x) => x & 15); put('level', 'Part Level', fromUnit); put('pan', 'Part Pan', (x) => fromBipolar(x, 64, 63)); put('transpose', 'Part Coarse Tune'); put('fine', 'Part Fine Tune');
       put('low', 'Keyboard Range Lower'); put('high', 'Keyboard Range Upper'); put('velLow', 'Velocity Range Lower', (x) => Math.max(1, x)); put('velHigh', 'Velocity Range Upper');
-      if (p.rhythm && !isKit(g.get(d, 'Tone Bank Select MSB'))) { g.set(d, 'Tone Bank Select MSB', 88 * 128 + 64); g.set(d, 'Tone Program Number', 0); r.approximated.push(`part ${n + 1} plays the first preset SN drum kit`); }
+      if (p.rhythm && !toneOf(g, d).rhythm) r.approximated.push(`part ${n + 1} plays ${setKit(g, d)}`);
       r.mapped.push(`part ${n + 1}`);
     });
     if (parts.length) r.approximated.push('the sounds of the parts are left to choose (another instrument\'s program numbers do not apply)');
-    if (parts.length > 16) r.dropped.push(`${parts.length - 16} parts beyond the 16`);
+    if (parts.length > SP.length) r.dropped.push(`${parts.length - SP.length} parts beyond the ${SP.length}`);
     return { data: d, report: tidy(r) };
   }
 
   return {
-    synthToCommon: SN.toCommon, synthFromCommon: SN.fromCommon, pcmToCommon, pcmFromCommon, acousticToCommon, acousticFromCommon, drumsToCommon, drumsFromCommon, pcmkitToCommon, pcmkitFromCommon, studioToCommon, studioFromCommon,
+    synthToCommon: SN?.toCommon, synthFromCommon: SN?.fromCommon, pcmToCommon, pcmFromCommon, acousticToCommon, acousticFromCommon, drumsToCommon, drumsFromCommon, pcmkitToCommon, pcmkitFromCommon, studioToCommon, studioFromCommon,
   };
 }

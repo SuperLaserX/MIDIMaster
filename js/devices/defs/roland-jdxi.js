@@ -5,17 +5,18 @@
 // What the OS showed and this file relies on:
 //   - a DT1 into the temporary areas (18, 19), the setup (01) and the system (02) changes RAM only;
 //   - a DT1 into the user memories (30 programs, 50 drum kits, 60 digital tones, 70 analog tones) makes the OS erase and rewrite its whole
-//     user area in flash (34 sectors of 128 KB), once for every message: this editor never sends one and leaves them out of files it sends;
+//     user area in flash (34 sectors of 128 KB): only roland-jdxi-store.js sends them, after a question about the risk;
 //   - a request (RQ1) that crosses 19 70 04 00 - 19 70 0F 7F with a size beyond one block overruns the OS's reply buffer and stops the
 //     unit until it is switched off and on: every request here asks for whole blocks by their own addresses;
 //   - the three bytes bank MSB, bank LSB, program of a part (and of the setup block for the program) load the sound when they arrive.
 
 import { readText, writeParam } from '../../core/model/memmap.js';
-import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1 } from '../../core/midi/roland.js';
+import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1, isDamaged, DAMAGED } from '../../core/midi/roland.js';
 import { byteName, charRange, paramChanges } from '../generic/namefield.js';
 import { snBlocks, withNow, NAME_HELP } from './roland-sn-blocks.js';
 import * as FW from './roland-jdxi-fw.js';
 import { jdxiTranslator } from './roland-jdxi-translate.js';
+import { jdxiStore } from './roland-jdxi-store.js';
 
 const N = 'JD-Xi';
 export const MODEL = [0x00, 0x00, 0x00, 0x0e];
@@ -229,7 +230,7 @@ const env4 = (prefix, levels, extra) => (ps) => {
 };
 const adsrOf = (pre) => (ps) => {
   const k = ['Attack Time', 'Decay Time', 'Sustain Level', 'Release Time'].map((l) => ps.find((p) => p.label === `${pre}${l}`)?.key);
-  return k.some((x) => !x) ? false : { attack: k[0], decay: k[1], sustain: k[2], release: k[3] };
+  return k.some((x) => !x) ? false : { keys: { attack: k[0], decay: k[1], sustain: k[2], release: k[3] } };
 };
 const SYNTH_ENV = { Filter: { envelope: adsrOf('Env ') }, Amplifier: { envelope: adsrOf('Env ') } };
 const DRUM_ENV = { 'Pitch envelope': { envelope: env4('', [0, 1, 2, 3, 4], { bipolar: true }) }, Filter: { envelope: env4('Env ', [0, 1, 2, 3, 4]) }, Amplifier: { envelope: env4('Env ', [1, 2, 3]) } };
@@ -277,8 +278,9 @@ const fromSyx = (built, kind) => (msgs) => {
 function skipOnSend(m) {
   const raw = Uint8Array.from(m);
   if (raw[0] !== 0xf0 || raw[1] !== 0x41) return null;
+  if (isDamaged(raw, MODEL)) return DAMAGED;
   const a = addrToInt(Array.from(raw.slice(8, 12)));
-  if (raw[7] === 0x12 && isUserAddress(a)) return `user memory: the ${N} rewrites its whole flash user area for each such message. Load it into the editor, send it and press WRITE on the unit`;
+  if (raw[7] === 0x12 && isUserAddress(a) && !STORE.fits(a, parseDt1(raw, MODEL)?.data.length ?? 0)) return 'a user memory address this editor does not know';
   if (raw[7] === 0x12 && !place(a)) return `an address this editor does not know`;
   if (raw[7] === 0x11 && spansHole(a, addrToInt(Array.from(raw.slice(12, 16))))) return `a request that stops the ${N}`;
   return null;
@@ -326,7 +328,29 @@ async function selectSound(api, kind, b, i) {
     if (api.g?.demo || Date.now() - t0 > 3000) { if (n) return n; throw new Error(`The ${N} did not load ${b.label} ${b.num(i)}.`); }
   }
 }
-const KEEP = `To keep it, press WRITE on the ${N}: the editor writes to what plays now, never into the unit's memory.`;
+const KEEP = `To keep it, press WRITE on the ${N}.`;
+/** What the program holds of its own counts when a whole set of sounds is stored together. */
+const ownSounds = (d) => { PART.forEach((p, n) => d.set([MSB[PARTS[n].kind], OWN, 0], p.offset + 6)); return d; };
+const userSlot = (kind, i) => { const at = BANKS[kind].findIndex((b) => !b.known && i >= b.user && i < b.user + b.count); return [at, i - BANKS[kind][at].user]; };
+/** The places in a block where a value starts, so where a message may be cut. The effect block of a tone has no page: 17 bytes, then four for each value. */
+function startsIn(kind, part) {
+  const inside = new Set(BUILT[kind].params.flatMap((x) => range((x.nibbles || 1) - 1, (i) => x.offset + 1 + i - part.offset)));
+  return new Set(range(part.size, (i) => i).filter((i) => !inside.has(i) && (part.fw !== 'efx' || i <= 17 || (i - 17) % 4 === 0)));
+}
+const blocksOf = Object.fromEntries(['program', 'digital', 'analog', 'kit'].map((kind) => [kind, BUILT[kind].parts.map((p) => ({
+  at: p.address - BUILT[kind].parts[0].address, size: p.size, from: p.offset, starts: startsIn(kind, p),
+}))]));
+// storing into the user memories: the module's head says what the OS does with it
+const STORE = jdxiStore({
+  N, MODEL, isUser: isUserAddress, place, blocks: (kind) => blocksOf[kind], nameLength, nameOf: (kind, d) => nameOf(kind)(d),
+  programs: (ctx) => range(USER.program.count, (i) => { const [b, k] = userSlot('program', i); return `${progLabel('EFGH')(i)} ${ctx?.names?.program?.get?.(`${b}:${k}`) ?? ''}`.trim(); }),
+  now: async (api, i) => [
+    { w: place(userAt('program', i)), d: ownSounds(await fetchParts(api, programBuilt)) },
+    { w: place(userAt('digital', 2 * i)), d: await fetchParts(api, digitalBuilt, tempAt(0)) }, { w: place(userAt('digital', 2 * i + 1)), d: await fetchParts(api, digitalBuilt, tempAt(1)) },
+    { w: place(userAt('analog', i)), d: await fetchParts(api, analogBuilt) }, { w: place(userAt('kit', i)), d: await fetchParts(api, kitBuilt) },
+  ],
+  stored: (api, i, d) => { const [b, k] = userSlot('program', i); api.g.setSlotName?.('program', b, k, nameOf('program')(d)); },
+});
 const slotsOf = (kind, label, built) => ({
   label,
   banks: () => BANKS[kind].map((b, i) => [i, b.label]),
@@ -338,14 +362,16 @@ const slotsOf = (kind, label, built) => ({
   play: async (api, bank, i) => { try { await selectSound(api, kind, BANKS[kind][bank], i); } catch (e) { api.toast(e.message, 'warn'); } },
   fetch: async (api, bank, i) => { await selectSound(api, kind, BANKS[kind][bank], i); return fetchParts(api, built); },
   fetchName: async (api, bank, i) => (BANKS[kind][bank].known ? BANKS[kind][bank].known[i] : readName(api, kind, userAt(kind, BANKS[kind][bank].user + i))),
-  writable: () => false,
+  writable: (bank) => !BANKS[kind][bank].known,
+  store: (bank, i, ctx, d) => STORE.slotMsgs(writeParts(built, d, ctx.deviceId, userAt(kind, BANKS[kind][bank].user + i))),
+  storeQuestion: (bank, i) => `Store ${kind === 'program' ? 'the program' : 'the sound'} into ${BANKS[kind][bank].num(i)}? The next question tells the risk.${kind === 'program' ? ' The tones and the drum kit are not stored with it: use "Store all that plays now" for that.' : ''}`,
   autoNames: BANKS[kind].map((b, i) => (b.known ? -1 : i)).filter((i) => i >= 0),
-  note: () => `Play selects it${kind === 'program' ? '' : ` on ${kind === 'digital' ? PARTS[target.digital].label : kind === 'analog' ? 'the Analog Synth part' : 'the Drums part'}`}; Edit also reads it. ${KEEP}`,
+  note: () => `Play selects it${kind === 'program' ? '' : ` on ${kind === 'digital' ? PARTS[target.digital].label : kind === 'analog' ? 'the Analog Synth part' : 'the Drums part'}`}; Edit also reads it. ${KEEP} Store writes the user memory from here: it asks first and tells the risk.`,
 });
 
 // ------------------------------------------------------------------ simulator (demo mode, tests)
 function simulate() {
-  let rewrites = 0, stopped = false;
+  let rewrites = 0, lastWrite = -Infinity, stopped = false;
   const put = (built, to, d, name, length = 12) => {
     for (const p of built.parts) for (let i = 0; i < p.size; i++) mem.set(to + p.address - built.parts[0].address + i, d[p.offset + i]);
     if (name !== undefined) for (let i = 0; i < length; i++) mem.set(to + i, name.charCodeAt(i) || 32);
@@ -397,7 +423,7 @@ function simulate() {
         const a = addrToInt(p.addr), n = p.data.length;
         let hit = false;
         p.data.forEach((b, i) => { if (mem.has(a + i)) { mem.set(a + i, b); hit = true; } });
-        if (hit && isUserAddress(a)) rewrites++; // the OS rewrites its flash user area
+        if (hit && isUserAddress(a)) { const t = performance.now(); if (t - lastWrite > 98) rewrites++; lastWrite = t; } // the OS rewrites its flash user area, once for messages that follow each other
         if (touches(a, n, programPick.address, 3)) loadProgram();
         PART.forEach((_q, i) => { if (touches(a, n, partPick[i].address, 3)) loadTone(i); });
         return [];
@@ -436,7 +462,7 @@ function libraryItems(msgs) {
 }
 
 const TR = jdxiTranslator(BUILT, { PART, partPick, MSB, OWN });
-// OS proof (docs/devices/roland-jdxi.md, "Memory"): a DT1 to 01, 02, 18 or 19 writes no flash; the editor sends nothing else
+// OS proof (docs/devices/roland-jdxi.md): a DT1 to 01, 02, 18 or 19 writes no flash; a whole send goes nowhere else
 const syx = (built, kind) => ({
   init: () => defaults(built), params: built.params, size: built.size,
   receive: (raw, data) => { const d = Uint8Array.from(data); return lay(built, d, raw) ? d : null; },
@@ -479,7 +505,7 @@ const loadVocal = {
 };
 
 const def = {
-  coverage: `Edits what the ${N} plays now: the program with its four parts, effects, vocal effect and arpeggio, the digital synth tones, the analog synth tone, the drum kit and the system settings. Reads the user programs for a backup; keeping a sound is the WRITE button of the unit. Not covered: patterns and the sequencer. Checked with its own OS 1.52 in an emulator, not on hardware.`,
+  coverage: `Edits what the ${N} plays now: the program with its four parts, effects, vocal effect and arpeggio, the digital synth tones, the analog synth tone, the drum kit and the system settings. Reads the user programs for a backup. The WRITE button of the unit keeps a sound; the editor can also store into the user memory, with a question about the risk (not in the manual). Not covered: patterns and the sequencer. Checked with its own OS 1.52 in an emulator, not on hardware.`,
   unitSetup: [
     // Roland's Owner's Manual p. 14 gives these steps; the OS has the menu "System", the item "USB Drv" and the values VENDOR and GENERIC
     { name: 'USB Drv (USB Driver)', value: 'GENERIC', where: '[Menu/Write], SYSTEM, [Enter], USB Drv; [Exit] to the top screen, then power off and on', need: 'the USB port without Roland\'s driver.', more: 'VENDOR works with Roland\'s driver only. Disconnect the USB cable before you change it. The MIDI sockets need no setting.' },
@@ -496,7 +522,7 @@ const def = {
     return partPick.some((q) => a < q.address + 3 && a + p.data.length > q.address) || (a <= VOCAL_NUMBER.address && a + p.data.length > VOCAL_NUMBER.address) ? 100 : 0;
   },
   speedTest: { target: { object: 'program', label: 'Program' } },
-  describe, simulate, libraryItems, skipOnSend,
+  describe, simulate, libraryItems, skipOnSend, beforeWrite: STORE.beforeWrite, afterSend: STORE.afterSend,
   tidySend: (msgs) => msgs.filter((m) => !skipOnSend(m)).flatMap(withoutSelects),
   identity: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x41 && raw[6] === 0x0e && raw[7] === 0x03,
   recognise: (raw) => !!parseDt1(raw, MODEL)?.ok,
@@ -520,7 +546,7 @@ const def = {
         note: `The ${N} plays its four parts at once: two digital synths, the analog synth and the drums. ${KEEP}`,
       },
       note: `The program that plays now: its parts, effects, vocal effect and arpeggio. The tones of the parts have their own pages. ${KEEP}`,
-      slots: slotsOf('program', 'Programs', programBuilt), actions: [loadVocal],
+      slots: slotsOf('program', 'Programs', programBuilt), actions: [loadVocal, STORE.storeNow, STORE.putBack],
     },
     {
       key: 'digital', page: 'Digital synth', icon: '◆', label: 'Digital synth tone', autoLoad: true, ...syx(digitalBuilt, 'digital'),
@@ -563,4 +589,4 @@ const def = {
 TR.attach(def);
 
 export default def;
-export const _test = { BUILT, BANKS, PART, PARTS, USER, KEYS, MSB, OWN, defaults, place, target, tempAt, userAt, selectMsgs, writeParts, skipOnSend, spansHole, isUserAddress, programPick, partPick, KIT_HOLE, withoutSelects, kitBase, SETUP, SYSTEM, PROGRAM, scaleNotes, HELD, VOCAL_NUMBER };
+export const _test = { BUILT, BANKS, PART, PARTS, USER, KEYS, MSB, OWN, defaults, place, target, tempAt, userAt, selectMsgs, writeParts, skipOnSend, spansHole, isUserAddress, programPick, partPick, KIT_HOLE, withoutSelects, kitBase, SETUP, SYSTEM, PROGRAM, scaleNotes, HELD, VOCAL_NUMBER, STORE, blocksOf };

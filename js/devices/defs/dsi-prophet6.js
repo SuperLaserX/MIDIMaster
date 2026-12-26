@@ -22,7 +22,7 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
-import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js';
+import { DSI, packMS, unpackMS, nrpn, isIdentityRequest, pitchOf } from './dsi-common.js';
 import { LISTS, PROGRAM, KEPT, NAME_DEFAULT, LFO_SYNC, SEQ_DEFAULTS, GLOBALS as GLOBAL_ROWS } from './dsi-prophet6-data.js';
 import { DSI_SIX_SETUP } from './unit-setup-common.js';
 
@@ -316,7 +316,7 @@ const u = (n, max) => Math.round((n / max) * 1000) / 1000;
 const SHAPE_WAVE = (v) => (v < 64 ? 'triangle' : v < 191 ? 'saw' : 'pulse'); // the shape knob sweeps triangle -> sawtooth -> pulse
 function toCommon(d) {
   const env = (a, dc, s, r) => ({ attack: u(d[a], 127), decay: u(d[dc], 127), sustain: u(d[s], 127), release: u(d[r], 127) });
-  const osc = [[0, 3, 7], [1, 4, 8]].filter(([, , lv]) => d[lv]).map(([f, sh, lv], i) => ({ wave: SHAPE_WAVE(d[sh]), level: u(d[lv], 127), semitone: d[f] - 24, cents: i ? Math.round(((d[2] - 127) / 127) * 50) : 0 }));
+  const osc = [[0, 3, 7], [1, 4, 8]].filter(([, , lv]) => d[lv]).map(([f, sh, lv], i) => ({ wave: SHAPE_WAVE(d[sh]), level: u(d[lv], 127), coarse: d[f] - 24, fine: i ? Math.round(((d[2] - 127) / 127) * 50) : 0 }));
   return {
     model: COMMON_MODEL, kind: 'patch', name: nameOf(d),
     voice: { mode: d[84] ? 'mono' : 'poly', glide: d[16] ? u(d[14], 127) : 0 }, osc,
@@ -339,8 +339,9 @@ function fromCommon(c, base) {
     set(sh, { triangle: 0, sine: 0, saw: 127, pulse: 254, square: 254 }[o.wave] ?? 127, `oscillator ${i + 1}`);
     if (o.wave === 'square') set(5 + i, 127);
     set(lv, (o.level ?? 1) * 127);
-    if (o.semitone != null) set(f, 24 + o.semitone);
-    if (i && o.cents != null) set(2, 127 + (o.cents / 50) * 127);
+    const p = pitchOf(o);
+    if (p.coarse != null) set(f, 24 + p.coarse);
+    if (i && p.fine != null) set(2, 127 + (p.fine / 50) * 127);
     if (o.wave === 'sine') r.approximated.push(`oscillator ${i + 1}: sine -> triangle`);
   });
   if ((c.osc || []).some((o) => o?.wave === 'noise')) set(10, 64, 'noise');

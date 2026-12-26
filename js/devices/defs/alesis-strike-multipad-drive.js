@@ -78,11 +78,11 @@ export function drivePage(root, g, def) {
   const choose = (k) => () => objectApi(g, obj).send([[0xc0 | g.channel, k]]);
   function render() {
     const dr = driveOf(g); clear(top); clear(body);
-    top.append(h('h2', 'Drive'),
+    top.append(h('h1', 'Drive'),
       h('button.btn.small.primary', { title: 'The MultiPad\'s USB drive, or a copy of it on this computer', onclick: guard('Open the drive', async () => { if (await chooseDrive(g)) render(); }) }, dr ? 'Open another drive...' : 'Open the drive...'),
       h('button.btn.small', { disabled: !dr?.before, title: 'The kit file the last Save to drive replaced', onclick: guard('Put back', async () => { const k = await putBack(g); if (k != null) toast(`${F.kitNumber(k)} is as it was before.`, 'good', 3000); render(); }) }, 'Put back'),
       h('label.row', { title: 'CC 7 on its channel (Control Change Switch on). Not stored in the kit' }, 'Level', h('input', { type: 'range', min: 0, max: 127, value: view.level, disabled: !g.connected, oninput: (e) => { view.level = Number(e.target.value); objectApi(g, obj).send([[0xb0 | g.channel, 7, view.level]]); } })),
-      shortNote('The MultiPad reads its kits when it is switched on: after saving, eject the drive and switch the MultiPad off and on.', 'Save your kits on the MultiPad first, then set its USB Mode to Mass Storage and open the drive that appears. It writes kits it still holds changed over the files when it is switched off.'));
+      shortNote('The MultiPad reads its kits when it is switched on: after saving, eject the drive and switch the MultiPad off and on. Save your kits on the MultiPad first, then set its USB Mode to Mass Storage and open the drive that appears. It writes kits it still holds changed over the files when it is switched off.'));
     const list = dr ? dr.kits : Array.from({ length: F.KITS }, (_, k) => ({ k, name: '' }));
     const wrap = h('div.table-wrap.kit-wrap', { onscroll: () => { view.scroll = wrap.scrollTop; } }, h('table.list', h('thead', h('tr', h('th', ''), h('th', 'Kit'), h('th', { title: 'A program change over MIDI' }, 'On the MultiPad'))),
       h('tbody', list.map((x) => h('tr', h('td', { style: 'width: 8em' }, dr ? h('button.btn.small', { disabled: x.name == null, onclick: open(x) }, x.k === dr.open ? 'Open again' : 'Open') : ''), h('td', x.name || !dr ? label(x) : `${F.kitNumber(x.k)} ${x.name == null ? '(damaged)' : ''}`),

@@ -12,13 +12,14 @@
 //   11 / 13                          the unit answers 12 (settings) / 14 (input levels); both also set them
 // and program changes. Never sent: 21 (restart), 22 (factory reset), 40 and 47 (sound processor), 48 (all memory: a wrong one
 // clears it), 55 (key presses).
+import { onlyOwn } from './digitech-foreign.js';
 import { makeProgram, AT, SIZE, LINKS, NAME, CUSTOM, NO_LINK, MOD, ONLY, SOURCE, listOf } from './digitech-studio-program.js';
 import { PRESET_AT } from './digitech-studio-fw.js';
 import { blockChain } from './fx-blocks.js';
 import { fxGenerator } from './fx-generator.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
-import { startTransfer } from '../generic/dumpjob.js';
+import { partsDump } from '../generic/partsdump.js';
 
 const HDR = [0xf0, 0x00, 0x00, 0x10];
 const LOGICAL = 0x74000;            // where the OS's own (16-bit) RAM addresses stand in the memory SysEx addresses
@@ -435,24 +436,15 @@ export function makeStudio(opt) {
     if (m?.kind === 'settings' || (m?.kind === 'program' && m.bank === 0) || (m?.kind === 'levels' && m.data.every((v) => v >= 30 && v <= 100))) return null;
     return m?.kind === 'program' ? 'factory program(s): the unit does not store them' : `message(s) that are no program or settings: they could restart or clear the ${UNIT}`;
   }
-  async function completeDump(g) {
-    return startTransfer(g, {
-      title: 'Complete dump', text: 'The stored user programs and the settings.', direction: 'read', exclusive: false, hold: false,
-      run: async (io) => {
-        const api = { g, ctx: g.ctx }, I = await info(api), u = await table(api, I.userAt), out = [], ch = chOf(g.ctx);
-        for (const m of settingsMessages(await readSettings(api), ch)) out.push(...m);
-        let n = 0;
-        for (let i = 0; i < N; i++) {
-          if (io.signal.aborted) throw new Error('Stopped.');
-          io.progress(i, N, `Program ${i + 1}`); if (u(i) === -1) continue;
-          const d = await readProgram(api, 0, i, false), m = programMessage(i, d, ch); out.push(...m); io.tally(m.length); n++; g.setSlotName?.('program', 0, i, P.nameOf(d));
-        }
-        await g.host.library.put({ device: g.entry.id, name: `User programs and settings ${new Date().toLocaleString()}`, bytes: Uint8Array.from(out), kind: 'sysex', notes: `${n} user programs and the settings. Places that play their factory program are left out.` });
-        g.emit?.('library'); return out.length;
-      },
-      done: (t) => `${UNIT} read (${t}): the user programs and the settings are in the Branch Library.`,
-    });
-  }
+  const dumpSpec = (g) => ({
+    text: 'The stored user programs and the settings.', name: 'User programs and settings', what: 'the user programs and the settings', notes: 'The user programs and the settings. Places that play their factory program are left out.',
+    plan: async () => {
+      const api = { g, ctx: g.ctx }, I = await info(api), u = await table(api, I.userAt), ch = chOf(g.ctx);
+      return [{ label: 'Settings', read: async () => settingsMessages(await readSettings(api), ch).flatMap((m) => [...m]) },
+        ...Array.from({ length: N }, (_, i) => i).filter((i) => u(i) !== -1).map((i) => ({ label: `Program ${i + 1}`, read: async () => { const d = await readProgram(api, 0, i, false); g.setSlotName?.('program', 0, i, P.nameOf(d)); return programMessage(i, d, ch); } }))];
+    },
+  });
+  const completeDump = (g) => partsDump(g, dumpSpec(g)), missingParts = (g, entry) => partsDump(g, dumpSpec(g), entry);
 
   // ------------------------------------------------------------------ Head Library translator
   // The effects become effects.reverb / delay / chorus / modulation / eq: each value as a fraction of its range, from the first
@@ -545,7 +537,7 @@ export function makeStudio(opt) {
     minGap: 20, gapAfter, describe, recognise: isStudio, isOwn: isStudio,
     isRequest: (raw) => ['ask', 'read', 'askProgram', 'askSettings', 'askLevels'].includes(parse(raw)?.kind),
     requests: [{ label: 'Memory header address (which OS)', bytes: (ctx) => msg(chOf(ctx), 0x00), timeout: 3000 }],
-    completeDump, completeDumpTitle: 'Read the user programs and the settings and save them in the Branch Library',
+    missingParts, completeDump, completeDumpTitle: 'Read the user programs and the settings and save them in the Branch Library',
     skipOnSend, sendQuestion, simulate, libraryItems,
     objects: [
       {
@@ -601,5 +593,6 @@ export function makeStudio(opt) {
       'A program change loads a program through the program map. Controllers and channel pressure move the values linked to them. Notes do nothing.',
     ],
   };
+  Object.assign(def, onlyOwn(def, isStudio, UNIT));
   return { def, P, unit, S, N, parse, msg, pairs, programMessage, programChange, readMessage, valueMessage, moduleMessage, readProgram, readSettings, sendSettings, askAndSend, busyPage, PAGE_AT, sendQuestion, readNames, readMap, play, write, changeFor, isLive, sendParam, receive, waiting, presetAt, fillPreset, initSettings, settingsMessages, info, programParams, settingsParams, toCommon, fromCommon, simulate, drawStructure, init };
 }

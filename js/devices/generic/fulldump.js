@@ -23,8 +23,10 @@
 //            refusal(raw, ctx) (this step's own test for a reply that refuses the request; default: def.refusal)
 // def.refusal(raw, ctx) -> text | null (opt-in): a reply in which the unit says no to a request (wrong mode, memory
 // protected, a request it does not know), named in the unit's words ("message format error"). Such a reply is not
-// data: a dump does not record it. A step that got nothing else ends at once and is listed as refused, with the
-// text (result.refused), not as "no reply". The Head Library import leaves such messages out as well.
+// data: a dump does not record it. A step that got nothing else ends at once (one with `retry` first asks again, as
+// after no reply: the unit may only be busy) and is listed as refused, with the text (result.refused), not as "no
+// reply". A single read that such a reply answers says the text as well, not "No reply" (device-client.js). The Head
+// Library import leaves such messages out.
 // def.afterFullDump({ g, ctx, client, results, messages, send }) (opt-in): called by dumpjob.js once a complete dump
 // is over (not when nothing came back), before it is saved: for a device whose dump requests change its current
 // state (the MC-303 loads each pattern's part settings while it sends its sequencer data: it sends its sound module
@@ -112,7 +114,7 @@ export function requestAndRecord({ transport, client, ctx, refusal = null }, ste
       // the unit says no: not data. With nothing else in, the step ends at once (as it did when the refusal was
       // taken for the reply)
       const no = refused(d);
-      if (no) { got.refused = String(no); if (!replies) done(); return; }
+      if (no) { got.refused = String(no); if (!replies && retries >= (step.retry || 0)) done(); return; }
       if (step.accept && !step.accept(d)) {
         // an earlier step's reply, late: kept with it; the device was busy sending it, so this step's request
         // may have been dropped: sent again (twice at most) 100 ms on at least (the moment a dump ends is too
@@ -147,22 +149,23 @@ export function requestAndRecord({ transport, client, ctx, refusal = null }, ste
 /**
  * How a complete dump is kept in the Branch Library: each step that brought sounds (patches,
  * performances, banks of them) is an entry of its own, named after the step, or after its step.entry
- * (the bank) when the steps of a bank each fetch one sound; the rest (settings, templates, system data)
+ * (the bank) when the steps of a bank each fetch one sound (bank: that name; results: what went in); the rest (settings, templates, system data)
  * goes into one entry together. step.separate: true / false overrides.
- * isSound(messages) -> bool. Returns [{label, messages, merged: [labels]}].
+ * isSound(messages) -> bool. Returns [{label, bank, messages, merged: [labels], results}].
  */
 export function dumpEntries(results, isSound) {
   const own = [];
-  const rest = { label: null, messages: [], merged: [] };
+  const rest = { label: null, messages: [], merged: [], results: [] };
   for (const r of results) {
     if (!r.count) continue;
     const separate = r.step?.separate ?? isSound(r.messages);
     const bank = r.step?.entry;
     const same = bank ? own.find((e) => e.label === bank) : null;
-    if (separate && same) { same.messages.push(...r.messages); same.merged.push(r.label); }
-    else if (separate) own.push({ label: bank || r.label, messages: [...r.messages], merged: [r.label] });
+    if (separate && same) { same.messages.push(...r.messages); same.merged.push(r.label); same.results.push(r); }
+    else if (separate) own.push({ label: bank || r.label, bank: bank || r.step?.label || r.label, messages: [...r.messages], merged: [r.label], results: [r] });
     else {
       rest.messages.push(...r.messages);
+      rest.results.push(r);
       const name = r.step?.group || r.label;
       if (!rest.merged.includes(name)) rest.merged.push(name);
     }

@@ -8,6 +8,7 @@ import def, { _test } from '../js/devices/defs/roland-td8.js';
 import * as M from '../js/devices/defs/roland-td8-model.js';
 import * as S from '../js/devices/defs/roland-td8-seq.js';
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
+import { wrongHeaders } from './helpers/roland-header.js';
 
 const tool = new URL('../tools/roland/td/td8.mjs', import.meta.url);
 const T = existsSync(fileURLToPath(tool)) ? await import(tool) : null, skip = !T?.haveTd8() ? 'no TD-8 firmware here' : false;
@@ -22,6 +23,13 @@ test('who it is, and its answers to every request of the editor', { skip }, () =
   const u = one(), id = u.midi(Uint8Array.from([0xf0, 0x7e, 0x7f, 6, 1, 0xf7])); assert.equal(id.length, 1);
   assert.deepEqual([...id[0].subarray(5, 8)], [0x41, ...def.identity.family]);
   for (const r of def.requests.filter((q) => !/pattern|song/i.test(q.label))) { const got = u.midi(r.bytes({ deviceId: ID })).map((m) => Uint8Array.from(m)); assert.ok(got.length && got.every(r.accept), r.label); assert.ok(typeof r.expect === 'function' ? r.expect(got) : got.length === r.expect, `${r.label} ${got.length}`); }
+});
+
+test('whole messages with a wrong header: no answer, nothing stored', { skip }, () => {
+  const u = unit(), model = def.sysex.model, was = ask(u, 'kit', 3), d = M.putName(Uint8Array.from(was), 'Header'), msgs = M.messages('kit', 3, d, ID);
+  for (const r of [M.request(ID, 'kit', 3)].flat()) for (const [what, m] of wrongHeaders(r, model)) assert.equal(u.midi(m).length, 0, `a request with ${what}`);
+  for (const m of msgs) for (const [what, bad] of wrongHeaders(m, model)) { assert.equal(u.midi(bad).length, 0, what); assert.deepEqual(ask(u, 'kit', 3), was, `a write with ${what}`); }
+  tell(u, msgs); assert.deepEqual(ask(u, 'kit', 3), d);
 });
 
 test('its factory memory: every value is one the editor can show', { skip }, () => {

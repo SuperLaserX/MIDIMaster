@@ -14,7 +14,7 @@ const here = fs.existsSync(tool) && fs.existsSync(image) && spawnSync('python', 
 const page = (s) => { const m = /^(.*?)\[(.*)\]$/.exec(s); return !m ? s : /^(FLAT|OFF)$/.test(m[1]) ? m[1] : `${m[1]} ${{ Years: 'years', Bar: 'bar', msec: 'ms' }[m[2]] ?? m[2]}`; };
 
 test('effects, knobs, first values and every text', { skip: here ? false : 'the operating system or the emulator is not here' }, () => {
-  const r = spawnSync('python', [tool, image], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 120000 }); assert.equal(r.status, 0, r.stderr?.slice(-400)); const { lists, effects } = JSON.parse(r.stdout); let n = 0;
+  const r = spawnSync('python', [tool, image], { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 120000 }); assert.equal(r.status, 0, r.stderr?.slice(-400)); const { lists, effects, looper } = JSON.parse(r.stdout); let n = 0;
   assert.deepEqual(SELECT.bus12.slice(6), lists.bus.slice(5)); assert.deepEqual(SELECT.bus34, lists.bus34); assert.deepEqual(SELECT.input, lists.input); assert.deepEqual(SELECT.bus12.slice(0, 6), [0, null, null, null, null, null]);
   for (const id of new Set(Object.values(SELECT).flat().filter(Boolean))) for (let k = 0; k < 6; k++) {
     const ours = EFFECTS[id][k + 1], x = effects[id][k]; assert.equal(!!ours, !!x, `${EFFECTS[id][0]} ${k + 1}`); if (!x) continue;
@@ -22,4 +22,6 @@ test('effects, knobs, first values and every text', { skip: here ? false : 'the 
     for (let v = 0; v < 128; v++) { assert.equal(textOf(ours[2], v), page(x.text[v]), `${EFFECTS[id][0]} ${x.name} ${v}`); n++; if (x.on) { assert.equal(textOf(ours[3], v), page(x.on[v])); n++; } }
   }
   assert.equal(n, 31232);
+  // controller 85 does what [EXIT] pressed four times does (the same five calls), only on channel 1 with 127 while the looper is open; nothing of the delete
+  assert.deepEqual(looper, { open: [0, 1, 2, 3, 4], closed: [], 'channel 2': [], 'value 0': [], 'value 126': [] });
 });

@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { installFakeDom, change } from './helpers/fakedom.js';
-import { homeView, groupDevices, SORTS } from '../js/shell/home.js';
+import { homeView, groupDevices, loadPlanned, SORTS } from '../js/shell/home.js';
 import { FAMILIES } from '../js/devices/families.js';
 import { DEVICES } from '../js/devices/registry.js';
 
@@ -34,7 +34,8 @@ test('groupDevices: type is the default, then manufacturer and name', () => {
   for (const [k] of SORTS) assert.equal(groupDevices(all, k).reduce((n, g) => n + g.devices.length, 0), all.length, `${k}: every device once`);
 });
 
-test('front page: the sort dropdown reorders the devices and is remembered', () => {
+test('front page: the sort dropdown reorders the devices and is remembered', async () => {
+  await loadPlanned();
   const shell = { on: () => () => {}, go() {} };
   const open = () => { const root = document.createElement('div'); const v = homeView(root, shell); return { root, v }; };
   const heads = (root) => root.findAll((e) => e.classList.contains('dev-family-head')).map((e) => e.textContent.replace(/\d+$/, ''));

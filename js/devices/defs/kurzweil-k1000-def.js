@@ -225,11 +225,16 @@ export function k1000Definition(u) {
   const small = (type, page, icon, params, sections, more = {}) => ({ ...common(type), page, icon, params, sections, mainlib: false, actions: [initAction(type), deleteAction(type)], ...more });
   const main = (type) => [{ key: 'main', label: typeText(type) }], ofFour = (n, per, text) => range(0, n).map((i) => ({ key: `s${i}`, label: text(i * per) }));
   const channelColumns = [...(OLD ? [] : [{ label: 'On', params: ['Channel'], role: 'on' }]), { label: 'Program', params: ['Program'], role: 'patch' }, { label: 'Volume', params: ['Volume'] }, { label: 'Volume control', params: ['Volume Ctl'] }, { label: 'Pan', params: ['Pan Override', 'Pn'] }, { label: 'Keys', params: ['MIDI Range', 'Low Note', 'High Note'] }, { label: 'Poly limit', params: ['Poly Limit'] }];
+  /** The layers over the keyboard (../generic/keyranges.js): one layer is shown at a time. */
+  const layerZones = {
+    low: '1003', high: '1004', show: 'layer@layer', count: layerIds, name: (n) => `Layer ${n}`,
+    at: (n, fn) => { const was = view.layer; view.layer = n; try { return fn(); } finally { view.layer = was; } },
+  };
   const PAGES = {
     [T.PROGRAM]: () => ({
       ...common(T.PROGRAM), page: 'Program', icon: '◆', params: PAR.programParams(), namesFrom: ['program'],
       sections: [{ key: 'common', label: 'Common' }, { key: 'layer', label: 'Layer' }, { key: 'fx', label: 'Effect' }, { key: 'env', label: 'Envelopes' }, { key: 'mod', label: 'Modules' }, { key: 'global', label: 'Global modules' }],
-      groupInfo: PAR.envelopes, actions: [...layerActions, initAction(T.PROGRAM), deleteAction(T.PROGRAM)],
+      groupInfo: PAR.envelopes, zones: layerZones, actions: [...layerActions, initAction(T.PROGRAM), deleteAction(T.PROGRAM)],
       note: 'Up to four layers; an effect may take some of them. Its own parts show on the Modules page only when FX is Modular.',
       toCommon: TR.toCommon, fromCommon: TR.fromCommon,
     }),

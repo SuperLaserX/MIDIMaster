@@ -134,7 +134,7 @@ function patternsView(root, g) {
   } });
   function head() {
     const d = image(); clear(top);
-    top.append(h('h2', 'Patterns'), h('select', { 'aria-label': 'Pattern', onchange: (e) => { st.seq = Number(e.target.value); render(); } }, ...Array.from({ length: F.PATTERNS }, (_, i) => { const n = F.events(d, i).filter((e) => !e.raw).length; return h('option', { value: String(i), selected: i === st.seq }, `S${i + 1}${n ? ` (${n} notes)` : ''}`); })),
+    top.append(h('h1', 'Patterns'), h('select', { 'aria-label': 'Pattern', onchange: (e) => { st.seq = Number(e.target.value); render(); } }, ...Array.from({ length: F.PATTERNS }, (_, i) => { const n = F.events(d, i).filter((e) => !e.raw).length; return h('option', { value: String(i), selected: i === st.seq }, `S${i + 1}${n ? ` (${n} notes)` : ''}`); })),
       shortNote('Patterns are part of the preset: Save to card on the Preset page writes them. Step length, MIDI out and AUTO of a pattern are on its Pattern setup tab.'));
   }
   function render() {

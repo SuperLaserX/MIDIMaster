@@ -10,6 +10,7 @@
 // The table stays on the device context (g.wavetable) while the pages change.
 
 import { h, clear, toast, dialog, confirmDialog, downloadBlob, pickFiles, shortNote, safeFileName } from '../../../core/ui/dom.js';
+import { icon } from '../../../core/ui/icons.js';
 import { cloneTable, withFrames, createTable, resizeFrames, resizeLength, FRAME_LENGTHS, MAX_FRAMES, peakOf } from '../../../core/wavetable/table.js';
 import * as D from '../../../core/wavetable/dsp.js';
 import { GENERATORS, generate, defaults, FORMULA_EXAMPLES, shape } from '../../../core/wavetable/generate.js';
@@ -522,12 +523,12 @@ export function wavetablePage(root, g, params, def) {
     const slotSel = ss.length ? h('select', { title: 'The slot on the unit', onchange: (e) => { const s = ss[e.target.selectedIndex]; S.slot = s.id; } },
       ss.map((s) => h('option', { selected: s.id === S.slot }, `${s.label}${s.name ? ` ${s.name}` : ''}${s.readOnly ? ' (read only)' : ''}`))) : null;
     const can = (x) => (x?.needs ? g.can?.(x.needs) !== false : true);
-    return h('div.row.obj-head.wrap', h('h1.grow', hook.page),
-      slotSel,
-      hook.read ? h('button.btn', { onclick: readSlot, disabled: !can(hook), title: 'Read the wavetable of the slot from the unit' }, 'Get from device') : null,
-      hook.send ? h('button.btn.primary', { onclick: sendSlot, disabled: !can(hook), title: 'Send this table to the slot (fitted to the unit)' }, 'Send to device') : null,
-      h('button.btn', { onclick: openFile, title: `WAV, AIFF or raw sound${devExts().length ? `, or ${devExts().join(' / ')}` : ''}` }, 'Open...'),
-      h('button.btn', { onclick: saveFile }, 'Save...'));
+    return h('div.row.obj-head', h('h1', hook.page), h('div.obj-actions',
+      slotSel ? h('label.row.target', h('span.muted', 'Slot'), slotSel) : null,
+      hook.read ? h('button.btn', { onclick: readSlot, disabled: !can(hook), title: 'Read the wavetable of the slot from the unit' }, icon('download'), 'Get from device') : null,
+      hook.send ? h('button.btn.primary', { onclick: sendSlot, disabled: !can(hook), title: 'Send this table to the slot (fitted to the unit)' }, icon('paper-plane'), 'Send to device') : null,
+      h('button.btn', { onclick: openFile, title: `WAV, AIFF or raw sound${devExts().length ? `, or ${devExts().join(' / ')}` : ''}` }, icon('folder-open'), 'Open...'),
+      h('button.btn', { onclick: saveFile, title: 'Save this table as a file' }, icon('floppy-disk'), 'Save...')));
   }
   function tableBar() {
     const t = T();

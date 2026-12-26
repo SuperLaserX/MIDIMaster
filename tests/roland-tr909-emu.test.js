@@ -51,6 +51,15 @@ for (const version of ['v4', 'v1']) {
     settled(b); assert.deepEqual(memoryOf(b).tracks, [...other, ...full.tracks.slice(0, 4)]);
   });
 
+  test(`${name}: whole messages with a wrong header are not taken`, opt, () => {
+    const b = settled(unit(someMemory())), p = boardPort(b), was = Array.from(b.ram), hear = (m, ms = 600) => { p.wire(u8(m)); return p.run(ms).filter((r) => r[0] === 0xf0).map((r) => M.kindOf(r) ?? 'other'); }, other = (m, i, v) => u8(m).map((x, k) => (k === i ? v : x));
+    for (const op of [M.OP.rqf, M.OP.wsf]) assert.deepEqual(hear(other(M.word(op), 1, 0x42)).filter((k) => k !== 'other'), [], `another maker, ${op.toString(16)}: at most passed on`);
+    // a send that starts well, then a block of another maker, or with the format byte of the other family
+    const all = M.sendMessages(M.buildMemory(M.emptyMemory()).subarray(0, M.BANK)), at = [0x100, 0x200]; for (const [what, i, v] of [['another maker', 1, 0x42], ['another format', 3, all[1][3] ^ 3]]) {
+      assert.deepEqual(hear(all[0]), ['rqf'], what); const k = [...hear(other(all[1], i, v)), ...hear(all[2])]; assert.ok(!k.includes('pas'), `${what}: ${k}`); hear(M.word(M.OP.rjc)); assert.deepEqual(Array.from(b.ram).slice(...at), was.slice(...at), what);
+    }
+  });
+
   test(`${name}: every mode, running, as the simulated unit; bad cables; a lost bank message`, opt, async () => {
     const modes = { play: [], pattern: [['pattern1']], step: [['shift', 'pattern2']], tap: [['shift', 'pattern2'], ['shift', 'tap']], trackwrite: [['shift', 'track1']] }, filledMemory = someMemory(); filledMemory.patterns[0] = somePattern();
     const kinds = (port, m, wait) => { port.wire(m); return port.run(wait).filter((r) => r[0] === 0xf0).map((r) => M.kindOf(r) ?? 'damaged'); };

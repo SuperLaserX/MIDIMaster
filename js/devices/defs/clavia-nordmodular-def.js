@@ -136,7 +136,7 @@ export function makeDef(model) {
     // the last slot is known from the start: stored patches are read through it, and it gets its own back
     connectTasks: [{ label: 'Getting ready', run: async (api) => { const u = state.unit = Unit.of(api.g, model), s = u.slots[spare]; if (!s.known) await s.read(); } }],
     pages: [
-      { key: 'modules', first: true, label: 'Patch', icon: '⌗', view: (root, g) => { state.unit = Unit.of(g, model); return patchPage(root, g, model); } },
+      { key: 'modules', first: true, label: 'Patch', icon: '⌗', quietTitle: true, view: (root, g) => { state.unit = Unit.of(g, model); return patchPage(root, g, model); } },
       { key: 'knobs', first: true, label: 'Knobs and morphs', icon: '◉', view: (root, g) => { state.unit = Unit.of(g, model); return controlsPage(root, g, model); } },
     ],
     objects: [patch, settings], requests: [{ label: 'Settings', bytes: () => D.ask.settings(), needs: 'reply' }],

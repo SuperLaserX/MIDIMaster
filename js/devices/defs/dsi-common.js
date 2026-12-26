@@ -195,6 +195,16 @@ export function dsiIdentity(ids, model) {
     reply: (ch, id, major, minor, familyMs = 0) => [0xf0, 0x7e, ch & 0x7f, 0x06, 0x02, DSI, id, familyMs, 0, 0, ((minor & 7) << 4) | (major & 15), 0, 0, 0xf7],
   };
 }
+/** An oscillator's pitch in the common model: semitones and cents, 0 = a key plays its own (concert) pitch; null where
+ *  the sound gives none. Records from before 2026-12-25 name them semitone and cents. */
+export const pitchOf = (o) => {
+  const n = (...v) => v.find(Number.isFinite) ?? null;
+  return { coarse: n(o?.coarse, o?.semitone), fine: n(o?.fine, o?.cents) };
+};
+/** The pitch of a common oscillator in half steps from the key, cents included; null when the sound does not say. */
+export const semisOf = (o) => { const { coarse, fine } = pitchOf(o); return coarse == null && fine == null ? null : (coarse ?? 0) + (fine ?? 0) / 100; };
+/** Half steps as the common model's coarse and fine (cents, -50 to 50). */
+export const pitchFields = (semis) => { const coarse = Math.round(semis); return { coarse, fine: Math.round((semis - coarse) * 100) }; };
 export const isIdentityRequest = (b) => b?.[0] === 0xf0 && b[1] === 0x7e && b[3] === 0x06 && b[4] === 0x01;
 
 /** The 16-character name at `at` (ASCII 32-127). */

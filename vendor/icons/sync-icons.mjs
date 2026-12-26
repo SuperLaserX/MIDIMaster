@@ -25,6 +25,8 @@ export const ICONS = {
     'screwdriver-wrench', 'bullseye', 'arrow-up-right-from-square', 'circle-question', 'lightbulb', 'gauge-high', 'headphones',
     'microphone', 'volume-high', 'shuffle', 'repeat', 'sliders', 'puzzle-piece', 'radio', 'bell', 'arrow-down', 'arrow-up',
     'clone', 'pen-to-square', 'scissors', 'paste', 'eraser', 'folder', 'file', 'file-audio', 'code', 'robot', 'flask',
+    'water', 'stairs', 'ruler', 'arrows-left-right', 'gem', 'arrow-trend-up', 'arrow-right-to-bracket', 'bezier-curve', 'crosshairs',
+    'ban', 'voicemail', 'bars-staggered', // more pages of the definitions
     'mug-hot', // the Ko-fi link in the top bar
   ],
   regular: ['circle', 'circle-dot', 'folder-open', 'star', 'bookmark', 'file', 'copy', 'clock', 'square', 'circle-question'],

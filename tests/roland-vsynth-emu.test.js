@@ -16,6 +16,7 @@ import { P, PACK } from '../js/devices/defs/roland-vsynthxt-fw.js';
 import { readP00, packedAt, isP00 } from '../js/devices/defs/roland-vsynthxt-p00.js';
 import { parseDt1, addrToInt, dt1, intToAddr, checksum } from '../js/core/midi/roland.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
+import { headerCheck } from './helpers/roland-header-check.js';
 
 // tools/ and re/ are not in the repository: without them every test here is skipped
 const TOOL = new URL('../tools/roland/vsynth/unit.mjs', import.meta.url), IMAGE = new URL('../re/roland/vsynth/img/vsynth200.bin', import.meta.url);
@@ -414,3 +415,6 @@ test('V-Synth OS: a changed span longer than 128 bytes arrives whole; a value cu
   assert.equal(read(pt)[132] * 16 + read(pt)[133], 50, 'in one message: stored');
   tell(patchObj.sendAll.build(patchObj.init(), ctx));
 });
+
+// the OS reports a wrong sum and takes the message all the same (see above)
+test('V-Synth OS: a whole message with a wrong header changes nothing and gets no answer', { skip }, async () => { for (const obj of [sysObj, patchObj]) await headerCheck({ model: MODEL, obj, ctx, lax: ['a request with a wrong checksum', 'a write with a wrong checksum'], send: (m) => tell([Array.from(m)]) }); });

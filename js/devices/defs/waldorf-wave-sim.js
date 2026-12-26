@@ -46,6 +46,14 @@ export function simulate() {
       if (g[0x24] !== 1 && (!base || base - 1 === (raw[0] & 15))) { st.perf = g[6] ? st.perfMap[raw[1]] : st.bank * 128 + raw[1]; st.playing = Uint8Array.from(st.perfNow(st.perf)); }
       return null;
     }
+    if (raw[1] === 0x7e && raw[3] === 0x08 && raw[4] === 0x01 && raw[5] === 0 && raw.length === 408 && (st.global[0x0f] === 0x7f || raw[2] === st.global[0x0f])) {
+      st.midiTune = Uint8Array.from({ length: 128 }, (_, k) => k).reduce((d, k) => {
+        const at = 22 + 3 * k, c = Math.floor((((raw[at + 1] << 7) | raw[at + 2]) * 100) / 16384), up = c > 50;
+        if (up && raw[at] === 127) d.set([127, 0x72], 2 * k); else d.set([raw[at] + (up ? 1 : 0), 64 + c - (up ? 100 : 0)], 2 * k);
+        return d;
+      }, new Uint8Array(256));
+      return null;
+    }
     const m = X.parse(raw);
     if (!m || (m.dev !== 0x7f && m.dev !== st.global[0x0f])) return null;
     const d = m.data;

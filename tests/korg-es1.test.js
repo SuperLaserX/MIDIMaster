@@ -112,7 +112,7 @@ test('the pages: Song events and Samples', async () => {
   const x = bench(), root = document.createElement('div'); let v = Pages.eventsPage(root, x.g, def); assert.match(root.textContent, /not read yet/);
   await T.readAll(x.api); x.g.emit('groove-batch', { reload: true }); assert.match(root.textContent, /0 here, 2 in the song/);
   x.g.grooveState.es1Events.step = 1; x.g.emit('groove-batch', { reload: true }); assert.match(root.textContent, /2 here/);
-  byText(root, 'button', '＋ Add event').click(); assert.equal(D.eventsOf(def.es1.songAt(x.st, 0)), 3); assert.match(root.textContent, /1 change not sent/); byText(root, 'button', 'Clear song').click(); assert.equal(D.eventsOf(def.es1.songAt(x.st, 0)), 0); v.destroy();
+  byText(root, 'button', 'Add event').click(); assert.equal(D.eventsOf(def.es1.songAt(x.st, 0)), 3); assert.match(root.textContent, /1 change not sent/); byText(root, 'button', 'Clear song').click(); assert.equal(D.eventsOf(def.es1.songAt(x.st, 0)), 0); v.destroy();
   const r2 = document.createElement('div'); v = Pages.samplesPage(r2, x.g, def); byText(r2, 'button', 'New card file').click(); await settle(); const S = x.g.grooveState.es1Card; assert.ok(C.isCard(S.bytes)); assert.deepEqual(C.partsOf(S.bytes).patterns.slice(0, D.PATTERN), x.st.patterns.get(0));
   S.samples = [{ ...await C.sampleFrom([tone(640, 0.1)]), n: 2 }]; v.destroy(); r2.textContent = ''; v = Pages.samplesPage(r2, x.g, def); assert.match(r2.textContent, /1 samples/); byText(r2, 'button', 'Remove').click(); assert.match(r2.textContent, /No samples/); v.destroy();
 });

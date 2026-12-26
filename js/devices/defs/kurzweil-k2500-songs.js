@@ -1,7 +1,6 @@
-// The Songs page of the K2500, K2600 and K2661: the unit's songs with the settings of its EditSong COMMON and ARRANGE pages, each
-// track's channel, the events in the shared pattern editors, MIDI files in and out, and the Head Library. It works as the
-// K2000's (kurzweil-k2000/views/songs.js) and uses its modules: song.js the format, songgroove.js the events as a pattern,
-// drums.js which tracks play a drum kit.
+// The Songs page of the K2000, K2500, K2600 and K2661: the unit's songs with the settings of its EditSong COMMON and ARRANGE pages, each
+// track's channel, the events in the shared pattern editors, MIDI files in and out, and the Head Library. The modules:
+// kurzweil-k2000-song.js the format, -songgroove.js the events as a pattern, -drums.js which tracks play a drum kit.
 // A setting of a song in RAM is changed in the unit at once; anything that changes the song's size stays here until Write.
 
 import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, safeFileName, pickFiles } from '../../core/ui/dom.js';
@@ -10,10 +9,10 @@ import { fromBase64 } from '../../core/mainlib/format.js';
 import {
   TRACK_FIELDS, STEP_FIELDS, TRACKS, NEW_SONG, MAX_SONG, PPQ, readField, writeField, readMute, writeMute, fieldRange, decodeSong, commonOffset, trackSummary,
   songLength, addStep, deleteStep, importSmf, exportSmf,
-} from '../kurzweil-k2000/model/song.js';
-import { songToPattern, patternToSong, ctlOfMessage, knobMessages, ctlLabel } from '../kurzweil-k2000/model/songgroove.js';
-import { drumSource, songDrumTracks } from '../kurzweil-k2000/model/drums.js';
-import { build, parse, MSG, NAME_RULE } from '../kurzweil-k2000/protocol.js';
+} from './kurzweil-k2000-song.js';
+import { songToPattern, patternToSong, ctlOfMessage, knobMessages, ctlLabel } from './kurzweil-k2000-songgroove.js';
+import { drumSource, songDrumTracks } from './kurzweil-k2000-drums.js';
+import { build, parse, MSG, NAME_RULE } from './kurzweil-k2000-protocol.js';
 import { splitSysex } from '../../core/midi/describe.js';
 import { cleanName, nameHint } from '../generic/namefield.js';
 import { view as grooveView } from '../generic/views/groove-pattern.js';
@@ -26,8 +25,13 @@ const ID_RULE = '1-75, 100-119, 200-219 ... 900-919';
 /** A sample known by name only (one in ROM: the unit does not send it): a soundblock without parts. */
 const NAMED = Uint8Array.from([0, 1, 255, 255, 0, 8, 0, 0, 0, 0, 0, 0]);
 
-export function songsPage(root, K, params = {}, { masterStart = '' } = {}) {
-  const { g, client, name: UNIT } = K, FIELDS = commonFields(K.id), LAST = `midimaster.${K.id}.last.song`;
+/**
+ * K: the unit's tools (kurzweil-k2500-unit.js). masterStart: the Master table of a unit that is not connected. What the K2000 has of
+ * its own: last: where the song shown last is remembered; rom: its ROM sounds are known (no read for their drum names); wants(type,
+ * id): what is read for them; programInfo(id): a program by name; patch(entry, song): its Head Library patch.
+ */
+export function songsPage(root, K, params = {}, { masterStart = '', last = null, rom = false, wants = () => true, programInfo: known = null, patch = songPatch } = {}) {
+  const { g, client, name: UNIT } = K, FIELDS = commonFields(K.id), LAST = last ?? `midimaster.${K.id}.last.song`;
   const st = { list: [], cur: null, dirty: false, whole: false, locked: false, report: null, master: null, gone: false };
   const ev = { root: h('div.k2-song-events'), view: null, drums: null, ram: { programs: {}, keymaps: {}, soundblocks: {} }, cache: new WeakMap(), song: null, state: {}, run: 0 };
   const cards = {}, online = K.online;
@@ -103,6 +107,7 @@ export function songsPage(root, K, params = {}, { masterStart = '' } = {}) {
       await client.writeObject(T.SONG, id, called, cur.data);
       toast(`Written to song ${id}`, 'good');
       Object.assign(st, { dirty: false, whole: false, cur: { ...cur, id, name: called, isNew: false, inRam: true } });
+      K.refreshMemory?.();
       await refresh(id);
     } catch (err) { K.error(err, 'Write'); }
   }
@@ -118,7 +123,7 @@ export function songsPage(root, K, params = {}, { masterStart = '' } = {}) {
   async function del() {
     const cur = st.cur;
     if (!(await confirmDialog('Delete song', `Delete song ${cur.id} "${cur.name}" from the unit's memory?`, 'Delete', true))) return;
-    try { await client.deleteObject(T.SONG, cur.id); toast(`Deleted song ${cur.id}`, 'good'); st.cur = null; await refresh(cur.id); } catch (err) { K.error(err, 'Delete'); }
+    try { await client.deleteObject(T.SONG, cur.id); toast(`Deleted song ${cur.id}`, 'good'); K.refreshMemory?.(); st.cur = null; await refresh(cur.id); } catch (err) { K.error(err, 'Delete'); }
   }
   async function rename(name) {
     const cur = st.cur;
@@ -140,6 +145,7 @@ export function songsPage(root, K, params = {}, { masterStart = '' } = {}) {
   }
   /** A program's name for the export's track names; one of more than three layers is a drum program, in parentheses. */
   function programInfo(id) {
+    if (known) return known(id);
     const own = ev.ram.programs[id];
     if (own) return { name: own.name, inRam: own.inRam, drum: own.data?.[2] > 3 };
     return K.names[T.PROGRAM]?.[id] === undefined ? null : { name: K.names[T.PROGRAM][id], inRam: false, drum: false };
@@ -160,7 +166,7 @@ export function songsPage(root, K, params = {}, { masterStart = '' } = {}) {
     try {
       const lib = await g.host.shell.mainLibrary(), sub = await chooseSub(lib, 'Add to the Head Library', { name: `${UNIT} songs`, okLabel: 'Add', device: g.entry });
       if (!sub) return;
-      await lib.addPatches(sub, [songPatch(g.entry, { ...c, file: UNIT })], []);
+      await lib.addPatches(sub, [patch(g.entry, { ...c, file: UNIT })], []);
       toast(`Added ${c.name} to the Head Library`, 'good');
     } catch (err) { K.error(err, 'Add to Head Library'); }
   }
@@ -238,7 +244,7 @@ export function songsPage(root, K, params = {}, { masterStart = '' } = {}) {
   function patternOf(data) {
     let p = ev.cache.get(data);
     if (!p) {
-      ev.drums = songDrumTracks(data, drumSource({ rom: false, ...ev.ram }), { master: master() });
+      ev.drums = songDrumTracks(data, drumSource({ rom, ...ev.ram }), { master: master() });
       p = songToPattern(data, { name: st.cur?.name ?? '', drums: ev.drums.map((t) => t.drum), labels: ev.drums.map((t) => t.label || '') });
       ev.cache.set(data, p);
     }
@@ -280,11 +286,11 @@ export function songsPage(root, K, params = {}, { masterStart = '' } = {}) {
     if (!online()) return false;
     const on = () => run === ev.run && !st.gone, src = () => drumSource({ rom: false, programs: ev.ram.programs });
     const read = async (type, id, into) => { if (on()) { try { const o = await client.fetchObject(type, id); into[id] = { name: o.name, data: o.data, inRam: o.inRam }; } catch { into[id] = null; } } };
-    const progs = [...new Set(drums.map((t) => t.program).filter((id) => id && !(id in ev.ram.programs)))].slice(0, 16);
+    const progs = [...new Set(drums.map((t) => t.program).filter((id) => id && !(id in ev.ram.programs) && wants(T.PROGRAM, id)))].slice(0, 16);
     if (!progs.length) return false;
     for (const id of progs) await read(T.PROGRAM, id, ev.ram.programs);
-    for (const id of [...new Set(progs.flatMap((p) => src().layers(p) ?? []).map((l) => l[2]).filter((k) => k && !(k in ev.ram.keymaps)))].slice(0, 16)) await read(T.KEYMAP, id, ev.ram.keymaps);
-    for (const [id, name] of Object.entries(K.names[T.SAMPLE] ?? {})) ev.ram.soundblocks[id] ??= { name, data: NAMED };
+    for (const id of [...new Set(progs.flatMap((p) => src().layers(p) ?? []).map((l) => l[2]).filter((k) => k && !(k in ev.ram.keymaps) && wants(T.KEYMAP, k)))].slice(0, 16)) await read(T.KEYMAP, id, ev.ram.keymaps);
+    if (!rom) for (const [id, name] of Object.entries(K.names[T.SAMPLE] ?? {})) ev.ram.soundblocks[id] ??= { name, data: NAMED };
     return on();
   }
   function mountEvents() {
@@ -312,12 +318,12 @@ export function songsPage(root, K, params = {}, { masterStart = '' } = {}) {
     const list = (options, now) => { const sel = h('select', { onchange: () => set(Number(sel.value)) }, options.map((o) => h('option', { value: o.value }, o.text))); sel.value = String(now); return sel; };
     if (f.key === 'song' || f.key === 'chainTo') {
       const cur = v <= 0 ? 0 : v & 255, refs = [...new Set([0, ...st.list.map((i) => intId(T.SONG, i.id)), cur])];
-      return list(refs.map((r) => ({ value: r, text: fieldText(f, r, songName) })), cur);
+      return list(refs.map((r) => ({ value: r, text: fieldText(f, r, songName, 1, K.id) })), cur);
     }
-    const choices = fieldChoices(f, where.track);
-    if (choices && choices.length <= 256) return list(choices.some((o) => o.value === v) ? choices : [...choices, { value: v, text: fieldText(f, v, songName, where.track) }], v);
+    const choices = fieldChoices(f, where.track, K.id);
+    if (choices && choices.length <= 256) return list(choices.some((o) => o.value === v) ? choices : [...choices, { value: v, text: fieldText(f, v, songName, where.track, K.id) }], v);
     const { min, max } = fieldRange(f, where.track);
-    const box = h('input', { type: 'number', min, max, value: v, title: `${fieldText(f, v, songName, where.track)}; ${min} to ${max}`, onchange: () => { const n = Math.max(min, Math.min(max, Math.round(Number(box.value) || 0))); box.value = n; box.title = `${fieldText(f, n, songName, where.track)}; ${min} to ${max}`; set(n); } });
+    const box = h('input', { type: 'number', min, max, value: v, title: `${fieldText(f, v, songName, where.track, K.id)}; ${min} to ${max}`, onchange: () => { const n = Math.max(min, Math.min(max, Math.round(Number(box.value) || 0))); box.value = n; box.title = `${fieldText(f, n, songName, where.track)}; ${min} to ${max}`; set(n); } });
     return box;
   }
   const byKey = (k) => FIELDS.find((f) => f.key === k), field = (f) => h('div.pfield', h('div.p-label', f.label), control(f));

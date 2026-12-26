@@ -74,8 +74,8 @@ async function findOwner(api, i, w, layers) {
   if (layers.length === 1) owner.set(ownKey(i, w), layers[0]);
   const known = owner.get(ownKey(i, w)), { client, ctx } = api.g; if (layers.length < 2) return;
   for (const l of [...new Set([known, ...layers])].filter((q) => layers.includes(q))) {
+    const r = await client.request(askParam(chOf(ctx), i, l, w, OWN >> 8, OWN & 255), { match: (_m, raw) => parse(raw)?.cmd === CMD.param, timeout: 250 }).catch((err) => { if (err?.cancelled) throw err; return null; });
     owner.delete(ownKey(i, w));
-    const r = await client.request(askParam(chOf(ctx), i, l, w, OWN >> 8, OWN & 255), { match: (_m, raw) => parse(raw)?.cmd === CMD.param, timeout: 250 }).catch(() => null);
     if (r) { noteOwner(r.raw ?? r); return; }
   }
 }

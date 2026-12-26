@@ -24,7 +24,7 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
-import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js';
+import { DSI, packMS, unpackMS, nrpn, isIdentityRequest, pitchOf } from './dsi-common.js';
 import { noteAt, velocityAt, sequenceLength, sequenceCycle, setSequenceLength, readSequence, playback, STEP_PARAMS as P6_STEPS } from './dsi-prophet6.js';
 import { LISTS, PROGRAM, KEPT, NAME_DEFAULT, LFO_SYNC, SEQ_DEFAULTS, GLOBALS as GLOBAL_ROWS } from './oberheim-ob6-data.js';
 import { TUNING_SIZE, TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, tuningFrame, isTuning, decodeTuning, tuningName, setTuningName, tuningToCommon, tuningFromCommon } from './oberheim-ob6-tuning.js';
@@ -243,7 +243,7 @@ const VCO1_WAVE = (v) => (v < 128 ? 'saw' : 'pulse'); // VCO 1's shape: sawtooth
 const VCO2_WAVE = (v) => (v < 64 ? 'triangle' : v < 191 ? 'saw' : 'pulse'); // VCO 2's shape: triangle -> sawtooth -> pulse
 function toCommon(d) {
   const env = (a, dc, s, r) => ({ attack: u(d[a], 127), decay: u(d[dc], 127), sustain: u(d[s], 127), release: u(d[r], 127) });
-  const osc = [[0, 3, 7, VCO1_WAVE], [1, 4, 8, VCO2_WAVE]].filter(([, , lv]) => d[lv]).map(([f, sh, lv, wave], i) => ({ wave: wave(d[sh]), level: u(d[lv], 127), semitone: d[f] - 24, cents: i ? Math.round(((d[2] - 127) / 127) * 50) : 0 }));
+  const osc = [[0, 3, 7, VCO1_WAVE], [1, 4, 8, VCO2_WAVE]].filter(([, , lv]) => d[lv]).map(([f, sh, lv, wave], i) => ({ wave: wave(d[sh]), level: u(d[lv], 127), coarse: d[f] - 24, fine: i ? Math.round(((d[2] - 127) / 127) * 50) : 0 }));
   if (d[10]) osc.push({ wave: 'noise', level: u(d[10], 127) });
   const type = d[26] ? 'bpf' : d[23] < 96 ? 'lpf' : d[23] > 160 ? 'hpf' : 'notch';
   return {
@@ -269,8 +269,9 @@ function fromCommon(c, base) {
     set(sh, shape[o.wave] ?? (i === 0 ? 0 : 127), `VCO ${i + 1}`);
     if (o.wave === 'square') set(5 + i, 127);
     set(lv, (o.level ?? 1) * 127);
-    if (o.semitone != null) set(f, 24 + o.semitone);
-    if (i && o.cents != null) set(2, 127 + (o.cents / 50) * 127);
+    const p = pitchOf(o);
+    if (p.coarse != null) set(f, 24 + p.coarse);
+    if (i && p.fine != null) set(2, 127 + (p.fine / 50) * 127);
     if (o.wave === 'sine' || (i === 0 && o.wave === 'triangle')) r.approximated.push(`VCO ${i + 1}: ${o.wave} -> ${i === 0 ? 'sawtooth' : 'triangle'}`);
   });
   const noise = (c.osc || []).find((o) => o?.wave === 'noise');

@@ -3,13 +3,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import def from '../js/devices/defs/kurzweil-pc3.js';
+import def, { unit } from '../js/devices/defs/kurzweil-pc3.js';
 import * as D from '../js/devices/defs/kurzweil-pc3-data.js';
 import * as M from '../js/devices/defs/kurzweil-pc3-model.js';
 import { view, startEffect } from '../js/devices/defs/kurzweil-pc3-params.js';
-import { newKb3 } from '../js/devices/defs/kurzweil-pc3-def.js';
 
-const { T, P, HEAD } = M, flat = (x) => (Array.isArray(x) && Array.isArray(x[0]) || ArrayBuffer.isView(x?.[0]) ? x : x?.length ? [x] : []);
+const { T, P, HEAD } = M, { newKb3 } = unit, flat = (x) => (Array.isArray(x) && Array.isArray(x[0]) || ArrayBuffer.isView(x?.[0]) ? x : x?.length ? [x] : []);
 const obj = (key) => def.objects.find((o) => o.key === key), same = (a, b, why = 'the unit holds the same') => assert.deepEqual(Array.from(a), Array.from(b), why);
 /** An editor page connected to a demo unit. */
 function page(key, box = def.simulate()) {

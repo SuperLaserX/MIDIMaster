@@ -3,7 +3,8 @@
 // as .svz files, or written into the unit's tone places. Reading and writing the files: zencore-files.js.
 //
 //   zencoreBanksPage({ Z, F, object: 'tone', model: 'MV-1', places: { read(api, bank, i) } | null })   one entry of def.pages
-//     places: the unit's tone places of the object's slot list can be read (and, where writable, written) one by one
+//     places: the unit's tone places of the object's slot list can be read (and, where writable, written) one by one;
+//     places.banks: only these banks of the list (the others are presets that cannot be read)
 
 import { h, clear, toast, dialog, confirmDialog, keepScroll, pickFiles, downloadBlob, safeFileName, shortNote } from '../../core/ui/dom.js';
 import { CATEGORY_LABEL } from '../../core/mainlib/categories.js';
@@ -29,7 +30,7 @@ const needsText = (t) => t.needs.map((x) => x.text).join(', ');
 
 export function zencoreBanksPage(o) {
   const state = new WeakMap(); // device -> the banks open, kept while its pages change
-  return { key: 'soundfiles', label: 'Sound files', icon: '▥', view: (root, g) => banksView(root, g, o, state) };
+  return { key: 'soundfiles', label: 'Sound files', icon: '🗎', view: (root, g) => banksView(root, g, o, state) };
 }
 
 function banksView(root, g, { Z, F, object, model, places }, state) {
@@ -97,14 +98,15 @@ function banksView(root, g, { Z, F, object, model, places }, state) {
     const inp = h('input', { type: 'file', multiple: true });
     inp.webkitdirectory = true;
     inp.addEventListener('change', () => resolve([...inp.files]));
+    inp.addEventListener('cancel', () => resolve([]));
     inp.click();
   });
 
-  const slotBanks = () => (typeof obj.slots.banks === 'function' ? obj.slots.banks(g.ctx) : obj.slots.banks);
+  const slotBanks = () => (typeof obj.slots.banks === 'function' ? obj.slots.banks(g.ctx) : obj.slots.banks).filter(([b]) => !places?.banks || places.banks.includes(b));
   const countOf = (b) => (typeof obj.slots.count === 'function' ? obj.slots.count(b, g.ctx) : obj.slots.count);
   async function fromUnit() {
     if (!g.connected) { toast('Select the MIDI output on the Connect page first.', 'warn'); return; }
-    const boxes = slotBanks().map(([v, l]) => [v, l, h('input', { type: 'checkbox', checked: v !== 0 })]);
+    const boxes = slotBanks().map(([v, l], _, all) => [v, l, h('input', { type: 'checkbox', checked: v !== 0 || all.length === 1 })]);
     const ok = await dialog(`Read tones from the ${model}`, h('div.col', h('p.small.muted', 'Each one read becomes a bank here. Initial tones and repeats are left out.'), boxes.map(([, l, b]) => h('label.row', b, l))),
       [{ label: 'Cancel', value: false }, { label: 'Read', value: true, primary: true }]);
     if (!ok) return;
@@ -321,7 +323,7 @@ function banksView(root, g, { Z, F, object, model, places }, state) {
         shortNote('Whole banks of tones in one step: ZEN-Core .svz files, and the .bin banks the software synthesizer saves with Export, For Plug-in. A software bank saved again as .svz is the file its Export For Hardware makes, without selecting the tones one by one. Sound packs (.exz, .sdz) are bound to their licence and are not opened. A tone that plays a sound model, an expansion\'s waves or a newer effect is marked under Needs.'),
         h('div.row', h('button.btn.primary', { disabled: busy, onclick: guard(async () => { const f = await pickFiles('.svz,.bin', true); if (f?.length) await openFiles(f); }, 'Open files') }, 'Open files...'),
           h('button.btn', { disabled: busy, title: 'Every sound file in a folder and its sub-folders', onclick: guard(async () => { const f = await pickFolder(); if (f?.length) await openFiles(f); }, 'Open a folder') }, 'Open a folder...'),
-          places ? h('button.btn', { disabled: busy || !g.connected, title: g.connected ? 'The user tones and the tones of the clips, as banks' : 'Select the MIDI output on the Connect page first', onclick: guard(fromUnit, 'Read tones') }, `Read from the ${model}...`) : null,
+          places ? h('button.btn', { disabled: busy || !g.connected, title: g.connected ? (places.banks ? 'The user tones, as a bank' : 'The user tones and the tones of the clips, as banks') : 'Select the MIDI output on the Connect page first', onclick: guard(fromUnit, 'Read tones') }, `Read from the ${model}...`) : null,
           h('button.btn', { disabled: busy, title: 'Tones of the Head Library, to save them as files', onclick: guard(fromLibrary, 'Head Library') }, 'From the Head Library...')),
         st.job ? status : null, drop,
         st.errors.length ? h('details', { open: st.errors.length < 6 }, h('summary', `${plural(st.errors.length, 'item')} not read`), h('ul.small', st.errors.map((e) => h('li', h('b', e.file), ` ${e.text}`)))) : null,

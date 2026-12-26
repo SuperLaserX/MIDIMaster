@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import * as P from '../js/devices/defs/roland-gr1-params.js';
 import def from '../js/devices/defs/roland-gr1.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
+import { wrongHeaders } from './helpers/roland-header.js';
 
 const tool = await import('../tools/roland/gr/gr1.mjs').catch(() => null), rom = tool?.firmware?.() ?? null, skip = !rom && 'no firmware';
 const upTo = (n) => Array.from({ length: n }, (_, i) => i), [patch, system, song] = def.objects, ctx = { channel: 10, deviceId: 16, data: {} };
@@ -14,13 +15,13 @@ const any = (obj, roll) => { const d = obj.init(); for (const p0 of obj.params) 
 const at = (m, a, n) => Uint8Array.from(m.ram.slice(a, a + n));
 const stored = (m, n) => Uint8Array.from([...at(m, PATCHES + 64 * n, 64), ...at(m, TONES + 4 * n, 4)]);
 const same = (got, want, what = '') => assert.deepEqual(upTo(want.length).filter((i) => got[i] !== want[i]).map((i) => `${i}: ${got[i]} / ${want[i]}`), [], what);
-/** A unit whose memory the editor filled: started empty, then sent a system, 64 patches and a song. */
+/** A unit whose memory the editor filled: started with our system settings (an empty memory leaves its Device ID at 1), then sent a system, 64 patches and a song. */
 let filled = null; const roll = dice(11), bank = upTo(64).map(() => any(patch, roll)), sys = P.initSystem(), own = any(song, roll);
 const start = (nvram) => new tool.Gr1({ rom, nvram }).boot(7000);
 /** To an item of the BLK DUMP page: 0 SONG, 1 PATCHALL, 3 RECV. */
 const page = (m, item) => { m.key(6, 2, 1300); for (const _ of upTo(3)) m.key(1, 0, 120); m.key(5, 2, 200); for (const _ of upTo(item)) m.key(1, 0, 120); return m.lcd(); };
-const send = (m, msgs) => m.midi(msgs, { gap: def.gapAfter(msgs[0]), quiet: 300 });
-const unit = () => { if (!filled) { const m = start(null); assert.equal(page(m, 3).trim(), 'RECV'); send(m, P.systemMessages(sys, 16)); send(m, def.tidySend(bank.flatMap((d, i) => P.patchMessages(d, i)), ctx)); send(m, song.sendAll.build(own, ctx)); filled = m.nvram; } return start(filled); };
+const send = (m, msgs) => { for (const x of msgs) m.midi([x], { gap: 0, quiet: def.gapAfter(x) }); m.ms(300); };
+const unit = () => { if (!filled) { const first = start(null).nvram; first.set(P.initSystem(), SYSTEM - 0xa000); const m = start(first); assert.equal(page(m, 3).trim(), 'RECV'); send(m, def.tidySend([...P.systemMessages(sys, 16), ...bank.flatMap((d, i) => P.patchMessages(d, i)), ...song.sendAll.build(own, ctx)], ctx)); filled = m.nvram; } return start(filled); };
 
 test('a send is kept as sent: system, 64 patches, the song', { skip, timeout: 170000 }, () => {
   const m = unit(); same(at(m, SYSTEM, 30), sys, 'system'); bank.forEach((d, i) => same(stored(m, i), d, `patch ${i}`)); same(at(m, SONG, KEPT), own.slice(0, KEPT), 'song');
@@ -28,8 +29,8 @@ test('a send is kept as sent: system, 64 patches, the song', { skip, timeout: 17
 
 test('the unit\'s own dumps are read, and built again byte for byte', { skip, timeout: 170000 }, () => {
   for (const [item, count, build] of [[1, 129, () => [...bank.flatMap((d, i) => P.patchMessages(d, i)), ...P.systemMessages(sys)]], [0, 236, null]]) {
-    const m = unit(); page(m, item); m.key(5, 2, 900); m.out = []; m.key(5, 2, 200); let n = -1; while (m.out.length !== n) { n = m.out.length; m.ms(1500); }
-    const msgs = []; let c = null; for (const b of m.out) { if (b === 0xf0) c = []; c?.push(b); if (b === 0xf7) { msgs.push(c); c = null; } }
+    const m = unit(); page(m, item); m.key(5, 2, 900); m.out = []; m.key(5, 2, 200); let n = -1; for (let i = 0; i < 40 && m.out.length !== n; i++) { n = m.out.length; m.ms(1500); }
+    const msgs = []; let c = null; for (const b of m.out.filter((x) => x < 0xf8)) { if (b === 0xf0) c = []; c?.push(b); if (b === 0xf7) { msgs.push(c); c = null; } }
     assert.equal(msgs.length, count); assert.ok(msgs.every(def.recognise)); if (build) assert.deepEqual(msgs, build()); else { const got = P.collect(msgs).song; same(got.slice(0, KEPT), own.slice(0, KEPT)); assert.deepEqual(P.songMessages(got), msgs); }
   }
 });
@@ -77,4 +78,10 @@ test('the display shows what the editor shows: the recorder', { skip, timeout: 1
   const list = [['tempo', value('TEMPO')], ['merge', onOff('MERGE')], ['quantize', (v) => (v && v < 4 ? null : `QTZ ${Q[v]}`)], ['offset', value('OFSET')], ['beats', null], ['velocity', value('VELO')], ['click', onOff('CLICK')], ['countIn', pick('COUNT ', ['M0', 'M1', 'M2', 'M4'])], ['recordBend', onOff('BEND')], ['repeat', onOff('REPT')], ['loop', (v) => `LOOP ${v || 'OFF'}`]];
   walk(openPage(4, 4), 4, SONG, items(P.SONG_PARAMS, list).map(([p, t]) => [{ ...p, params }, t]));
   walk(openPage(4, 9), 9, SONG, items(P.SONG_PARAMS, upTo(3).map((i) => [`part${i + 1}.tone`, value(`PRT${i + 1}`)])).map(([p, t]) => [{ ...p, params }, t]));
+});
+
+test('whole messages with a wrong header are not received', { skip, timeout: 170000 }, () => {
+  const m = unit(); assert.equal(page(m, 3).trim(), 'RECV'); const was = stored(m, 5), next = any(patch, roll), msgs = P.patchMessages(next, 5);
+  for (let k = 0; k < 6; k++) { let what; send(m, msgs.map((x) => { const [name, bad] = wrongHeaders(x, [P.MODEL])[k]; what = name; return bad; })); if (what !== 'another device ID') same(stored(m, 5), was, `with ${what}`); }
+  send(m, msgs); same(stored(m, 5), next);
 });

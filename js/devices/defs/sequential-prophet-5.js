@@ -15,6 +15,7 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
+import { fromRev4 } from './seq-prophet5-convert.js';
 
 export const PROGRAM_SIZE = 24;
 export const PROGRAMS = 120; // Rev 3.3 (Rev 3.0-3.2: the first 40)
@@ -157,7 +158,7 @@ function toCommon(d) {
   if (g('sawA')) osc.push({ wave: 'saw', level: lvlA, coarse: coarseA, sync: !!g('sync') });
   if (g('pulseA')) osc.push({ wave: 'pulse', pulseWidth: u(g('pwA')), level: lvlA, coarse: coarseA, sync: !!g('sync') });
   if (coarseB != null) {
-    const b = { level: lvlB, coarse: coarseB, fine: u(g('fineB')), keyTrack: g('kbdB') ? 1 : 0 };
+    const b = { level: lvlB, coarse: coarseB, fine: Math.round((g('fineB') / 127) * 100), keyTrack: g('kbdB') ? 1 : 0 };
     if (g('sawB')) osc.push({ wave: 'saw', ...b });
     if (g('triB')) osc.push({ wave: 'triangle', ...b });
     if (g('pulseB')) osc.push({ wave: 'pulse', pulseWidth: u(g('pwB')), ...b });
@@ -178,6 +179,10 @@ function fromCommon(c, base) {
   const d = Uint8Array.from(base?.length === PROGRAM_SIZE ? base : initProgram());
   const r = emptyReport();
   if (c.extra?.family === FAMILY && c.extra.program) { d.set(fromBase64(c.extra.program).subarray(0, PROGRAM_SIZE)); r.mapped.push('the whole program (same family)'); return { data: d, report: r }; }
+  if (c.extra?.family === 'seq-prophet5rev4' && c.extra.program) {
+    const x = fromRev4(fromBase64(c.extra.program)); d.set(x.data);
+    r.mapped.push('the whole program, value for value'); r.dropped.push(...x.dropped); return { data: d, report: r };
+  }
   const put = (k, v01, what) => { if (!Number.isFinite(v01)) return; set(d, k, Math.max(0, Math.min(127, Math.round(v01 * 127)))); if (what) r.mapped.push(what); };
   const oscs = (c.osc || []).filter((o) => o && o.on !== false && o.wave !== 'noise');
   for (const k of ['sawA', 'pulseA', 'sawB', 'triB', 'pulseB', 'sync']) set(d, k, 0);
@@ -191,7 +196,7 @@ function fromCommon(c, base) {
     put(`mix${x}`, o.level ?? 1);
     if (Number.isFinite(o.coarse)) set(d, `freq${x}`, 2 * Math.max(0, Math.min(48, Math.round(o.coarse + 24))));
     if (x === 'A' && o.sync) set(d, 'sync', 1);
-    if (x === 'B' && Number.isFinite(o.fine)) put('fineB', Math.max(0, o.fine));
+    if (x === 'B' && Number.isFinite(o.fine)) put('fineB', Math.max(0, o.fine) / 100);
     r.mapped.push(`oscillator ${x}`);
   });
   if (oscs.length > 2) r.dropped.push(`oscillators 3-${oscs.length}`);

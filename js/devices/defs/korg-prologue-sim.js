@@ -4,10 +4,11 @@ import { readParam, writeParam } from '../../core/model/memmap.js';
 import { FN, TUNINGS } from './korg-logue-codec.js';
 import { range, initTuning } from './korg-logue-params.js';
 import * as P from './korg-prologue-params.js';
+import { simulatedUnits } from './korg-logue-units.js';
 
 const VERSION = [1, 0, 0, 2, 0, 10, 0];
 
-export function prologueSim(product, { M, parse }) {
+export function prologueSim(product, { M, parse }, U) {
   const demo = (n) => {
     const d = P.initProgram(`Demo ${P.progLabel(n)}`), put = (k, v) => P.put(d, k, v);
     put('subon', n % 4 === 1 ? 1 : 0); put('type', n % 3); put('category', n % 9); put('modon', +(n % 3 === 0)); put('modtype', 1 + (n % 4)); put('dlrvon', +(n % 2 === 0)); put('dlrv', 1 + ((n >> 1) & 1)); put('delay', n % 12); put('reverb', n % 10); put('arpon', +(n % 7 === 6));
@@ -17,6 +18,7 @@ export function prologueSim(product, { M, parse }) {
   const live = P.initLiveSets(); range(8).forEach((i) => P.LIVESETS[i].set(live, 12 * i));
   const s = { current: 0, bank: 0, programs: range(P.PROGRAMS, demo), global: P.initGlobal(), liveset: live, scales: range(TUNINGS, () => initTuning(false)), octaves: range(TUNINGS, () => initTuning(true)) };
   s.edit = Uint8Array.from(s.programs[0]);
+  const units = simulatedUnits(U, () => s.global[P.AT.channel], 32); s.units = units.units;
   const on = (k) => readParam(s.global, P.GLOBAL_BY.get(k)) === 1;
   return {
     state: s,
@@ -50,7 +52,7 @@ export function prologueSim(product, { M, parse }) {
         case FN.live: return put(() => { s.liveset = m.data; });
         case FN.scale: return put(() => { s.scales[m.n] = m.data; });
         case FN.octave: return put(() => { s.octaves[m.n] = m.data; });
-        default: return [];
+        default: return units.handle(b) ?? [];
       }
     },
   };

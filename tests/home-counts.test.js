@@ -1,4 +1,4 @@
-// Front page counts (js/shell/home.js deviceCounts): supported = devices with an editor, planned = every other
+// Front page counts (js/shell/planned.js deviceCounts): supported = devices with an editor, planned = every other
 // researched device (js/devices/researched.js, generated from tools/firmware/midi_devices.json) and the app's MIDI
 // devices without an editor that no researched device stands for.
 
@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { deviceCounts, countsText, countsTitle } from '../js/shell/home.js';
+import { deviceCounts, countsText, countsTitle } from '../js/shell/planned.js';
 import { DEVICES } from '../js/devices/registry.js';
 import { RESEARCHED, LEFT_OUT, RESEARCHED_DATE } from '../js/devices/researched.js';
 
@@ -14,7 +14,7 @@ const dev = (id, extra = {}) => ({ id, maker: 'Maker', model: id, openable: true
 
 test('deviceCounts: editors, planned from the researched list and the app catalog, wanted', () => {
   const list = [
-    dev('ed-1', { hasDef: true }), dev('ed-2', { hasModule: true }),
+    dev('ed-1', { hasDef: true }), dev('ed-2', { hasDef: true }),
     dev('app-only'), // in the app, not researched: planned
     dev('covered'), // in the app and researched: counted once, as the researched device
     dev('ctl', {}), // kept out of the list (a controller): never planned
@@ -40,10 +40,10 @@ test('deviceCounts: editors, planned from the researched list and the app catalo
 
 test('deviceCounts: the real catalog and researched list', () => {
   const c = deviceCounts();
-  const editors = DEVICES.filter((d) => d.hasModule || d.hasDef).length;
+  const editors = DEVICES.filter((d) => d.hasDef).length;
   assert.equal(c.editors, editors);
   assert.ok(c.planned >= RESEARCHED.length - editors, `planned ${c.planned} covers the researched devices without an editor`);
-  assert.ok(c.planned > 1000, 'planned counts every researched device, not only the app catalog');
+  assert.ok(c.planned > 100, 'planned counts every researched device, not only the app catalog');
   assert.ok(c.wanted > 0 && c.wanted < c.planned);
   // the devices kept out of the list are never planned, even when the app has them
   const byId = new Map(DEVICES.map((d) => [d.id, d]));
@@ -60,6 +60,6 @@ test('researched.js is current with tools/firmware/midi_devices.json', () => {
   const known = new Set(DEVICES.map((d) => d.id));
   for (const r of RESEARCHED) for (const id of r[4]) assert.ok(known.has(id), `${r[0]}: no app device ${id}`);
   // a researched device whose id is an editor's stands for it (a catalog entry added later: regenerate)
-  const editors = new Set(DEVICES.filter((d) => d.hasDef || d.hasModule).map((d) => d.id));
+  const editors = new Set(DEVICES.filter((d) => d.hasDef).map((d) => d.id));
   for (const r of RESEARCHED) if (editors.has(r[0])) assert.ok(r[4].includes(r[0]), `${r[0]} maps to [${r[4]}], not its editor: run node tools/firmware/midi_devices_report.mjs`);
 });

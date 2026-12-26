@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import def, { _test as T } from '../js/devices/defs/roland-juno-ds.js';
+import { headerCheck, NO_SUM } from './helpers/roland-header-check.js';
+import { dt1, intToAddr } from '../js/core/midi/roland.js';
+import { writeParam } from '../js/core/model/memmap.js';
 import { SOUNDS } from '../js/devices/defs/roland-juno-ds-fw.js';
 import { snEmu, hex } from './helpers/sn-emu.js';
 
@@ -19,7 +22,7 @@ test('JUNO-DS: the tracked parameter file is what the generator reads from the O
     const out = join(dir, 'fw.js'), names = join(dir, 'names.json');
     const split = (v) => (Array.isArray(v) ? v.map((l) => l.split('|')) : v.split('|'));
     writeFileSync(names, JSON.stringify(Object.fromEntries(Object.entries(SOUNDS).map(([k, v]) => [k, split(v)]))));
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/roland/sn/gen_junods.mjs', import.meta.url)), '--names', names, '--out', out], { encoding: 'utf8', timeout: 400000 });
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/roland/sn/gen_juno.mjs', import.meta.url)), 'junods', '--names', names, '--out', out], { encoding: 'utf8', timeout: 400000 });
     assert.equal(r.status, 0, r.stderr?.slice(-400));
     assert.equal(readFileSync(out, 'utf8'), readFileSync(new URL('../js/devices/defs/roland-juno-ds-fw.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -81,18 +84,57 @@ test('JUNO-DS: a store is taken at any time and is there after power off', { ski
   for (const [kind, [bank, i, d]] of Object.entries(made)) assert.equal(await obj(kind).slots.stored(api, bank, i, d), true, `${kind} after power off`);
 });
 
+test('JUNO-DS: a multisample is stored; the sound engine reads group ID and both samples of a key, not gain, level and fine tune', { skip }, async () => {
+  const { send, api, ctx, u, ask } = on(), o = obj('multi'), d = o.init(), dv = u.b.dv, RAM = 0x0c000000;
+  const at = (k, l) => o.params.find((p) => p.section === `k${k}` && l.test(p.label));
+  for (const [k, l, r] of [[0, 1, 0], [60, 256, 255], [127, 7, 8]]) for (const [p, v] of [[at(k, /^Sample L/), l], [at(k, /^Sample R/), r]]) { writeParam(d, { ...p, dynamic: undefined, options: undefined }, v); p.after(d); }
+  o.setName(d, 'Our multi');
+  for (const i of [0, 255]) { send(o.slots.store(0, i, ctx, d)); assert.equal(await o.slots.stored(api, 0, i, d), true); assert.deepEqual([...await o.slots.fetch(api, 0, i)], [...d]); }
+  // 0C189B88 (multisamples, answer, number from 1, key) is what the voice code asks for a key's samples
+  const OUT = 0x0cf80000, all = dv.getUint32(0x0c4f1d18 - RAM), key = (n, k) => { for (let i = 0; i < 8; i++) dv.setUint8(OUT - RAM + i, 0xee); u.call(0x0c189b88, all, OUT, n, k); return [0, 1, 2, 3].map((i) => dv.getUint16(OUT - RAM + 2 * i)); };
+  for (const n of [1, 256]) assert.deepEqual([0, 1, 60, 127].map((k) => key(n, k)), [[1, 1, 0, 0xeeee], [1, 0, 0, 0xeeee], [1, 256, 255, 0xeeee], [1, 7, 8, 0xeeee]]);
+});
+
+test('JUNO-DS: the names of its samples are read as the unit numbers them', { skip }, async () => {
+  const { u, api, raw } = on(), dv = u.b.dv, REC = 0xdcb0b8, WAVE = 0xdce0b8, got = new Map(); // 256 records of 48 bytes; +12 is FF without a sample
+  const keep = new Uint8Array(dv.buffer.slice(dv.byteOffset + REC, dv.byteOffset + REC + 256 * 48));
+  for (const n of [1, 2, 127, 128, 129, 254]) { const a = REC + 48 * (n - 1), s = `Sample ${n}`.padEnd(12); for (let i = 0; i < 12; i++) dv.setUint8(a + i, s.charCodeAt(i)); dv.setUint8(a + 12, 0); dv.setUint8(a + 13, n % 3); dv.setUint8(a + 16, 127); dv.setUint16(a + 18, n - 1); dv.setUint32(WAVE + 32 * (n - 1) + 28, 0x115888); dv.setUint32(WAVE + 32 * (n - 1) + 24, 0x100000); }
+  const a = { ...api, g: { ...api.g, client: { request: async (m, { collect }) => { for (const r of raw(m, 2e7)) collect({}, Uint8Array.from(r)); } }, setSlotName: (_o, b, i, name) => { if (name) got.set(b * 128 + i + 1, name); }, error: (e) => { throw e; } } };
+  assert.equal(await obj('multi').actions.find((x) => /names/.test(x.label)).run(a), true);
+  keep.forEach((v, i) => dv.setUint8(REC + i, v));
+  assert.deepEqual([...got].sort((x, y) => x[0] - y[0]), [1, 2, 127, 128, 129, 254].map((n) => [n, `Sample ${n}`]));
+});
+
+test('JUNO-DS: a stored multisample is gone after power off, a patch stored with it is not', { skip }, async () => {
+  let { send, api, ctx, u } = on();
+  const m = obj('multi'), p = obj('patch'), d = m.init(), e = p.init();
+  m.setName(d, 'Lost'); p.setName(e, 'Kept');
+  send(m.slots.store(0, 9, ctx, d)); send(p.slots.store(0, 9, ctx, e));
+  u.b.run(4e8);
+  ({ send, api, ctx, u } = E.off());
+  assert.equal(await p.slots.stored(api, 0, 9, e), true);
+  assert.notEqual(m.name(await m.slots.fetch(api, 0, 9)).trim(), 'Lost');
+});
+
 test('JUNO-DS: a changed setting is gone after power off, unless Save on the unit was pressed', { skip }, async () => {
   let { send, api, ctx, ask } = on();
   const o = obj('system'), level = o.params.find((p) => p.label === 'Master level');
   const put = async (v) => { const d = await o.fetch(api); set(d, level, v); send(level.send(v, ctx, d)); };
-  const now = () => ask(level.address, 1)[0][1][0], was = now();
-  await put(was - 30);
+  const now = () => ask(level.address, 1)[0][1][0], was = now(), other = was > 60 ? was - 30 : was + 30;
+  await put(other);
   ({ send, api, ctx, ask } = E.off());
   assert.equal(now(), was);
-  await put(was - 30);
-  await o.actions[0].run({ ...api, send: (list) => { for (const m of list) api.g.client.request(m, { collect: () => false }).catch(() => {}); } });
-  await new Promise((r) => setTimeout(r, 50));
-  on().u.b.run(3e8);
+  await put(other);
+  const { u, raw, writes } = on(), before = writes();
+  assert.equal(await o.actions[0].run({ ...api, send: (msgs) => { for (const m of msgs) raw(m, 1000); } }), true); // the save command, then a read: it is answered when the flash is written
+  const after = writes(); assert.ok(after > before, 'the unit wrote its flash');
+  u.b.run(1e8); assert.equal(writes(), after, 'the write was over when the editor said saved');
   ({ ask } = E.off());
-  assert.equal(now(), was - 30);
+  assert.equal(now(), other);
+});
+
+test('JUNO-DS: whole messages with a wrong header are ignored; its OS does not look at the checksum, so the editor holds damaged messages back', { skip }, async () => {
+  const x = on(), m = dt1(T.MODEL, 0x10, [0x01, 0, 0, 0], [1]);
+  await headerCheck({ model: T.MODEL, obj: obj('patch'), send: (b) => x.raw(b, 2e7), lax: NO_SUM, ctx: { deviceId: 0x10, data: {}, loaded: new Set(), names: {}, settings: {} } });
+  m[m.length - 2] ^= 1; assert.match(def.skipOnSend(m), /damaged/);
 });

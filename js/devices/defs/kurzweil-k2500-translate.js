@@ -2,9 +2,9 @@
 // units take K2000 programs as they are, and their first layers mean the same. Only the numbers of the keymaps differ: they
 // are matched by name. KDFX, KB3 and further settings the K2000 lacks stay in the program itself, which goes along in `extra`.
 
-import { programToCommon, programFromCommon, templateProgram } from '../kurzweil-k2000/model/translate.js';
-import { convertProgramForK2000 } from '../kurzweil-k2000/disk/krz.js';
-import { ROM_KEYMAPS } from '../kurzweil-k2000/model/romkeymaps.js';
+import { programToCommon, programFromCommon, templateProgram } from './kurzweil-k2000-translate.js';
+import { convertProgramForK2000 } from './kurzweil-k2000-krz.js';
+import { ROM_KEYMAPS } from './kurzweil-k2000-romkeymaps.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { HEAD, S, T, readProgram, storedProgram, setupForm, readSetup, layerAt, layersOf, zoneAt, zonesOf, nameOf, setName, s16, put16 } from './kurzweil-k2500-model.js';

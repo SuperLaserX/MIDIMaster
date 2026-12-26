@@ -42,6 +42,10 @@ function withToasts() {
   return box;
 }
 
+/** Rec, then Play: a recording starts. rec(root): the Rec button, by its word. */
+const rec = (root) => root.findAll((e) => e.tagName === 'BUTTON' && e.classList.contains('rec'))[0];
+const startRec = (root) => { rec(root).click(); byText(root, 'button', 'Play').click(); };
+
 const PARTS = [{ key: 'A', label: 'Synth', kind: 'melodic', channel: 0 }, { key: 'R', label: 'Rhythm', kind: 'drum', channel: 9, kit: 'k' }];
 const KIT = { label: 'Kit', map: [{ note: 36, label: 'Kick' }, { note: 38, label: 'Snare' }, { note: 42, label: 'CH' }] };
 
@@ -75,12 +79,12 @@ test('live recording: count-in, quantize, velocity and length, a CC into its lan
     const ps = g.grooveState.pattern;
     assert.equal(ps.grid, 24, 'the page\'s grid: 1/16');
     // the bar under the transport
-    for (const label of ['● Rec', 'Count-in', 'Click', 'Quantize', 'Into']) assert.ok(byText(root, 'span', label) || byText(root, 'button', label), label);
+    for (const label of ['Count-in', 'Click', 'Quantize', 'Into']) assert.ok(byText(root, 'span', label) || byText(root, 'button', label), label);
     const ms = 500 / 96; // ms a tick at 120 BPM
     const t0 = now() + 2000 + 60; // the first beat: one bar counted in (and the 60 ms the clock starts after)
     const at = (tick) => t0 + tick * ms;
-    byText(root, 'button', '● Rec').click();
-    assert.ok(byText(root, 'button', '■ Rec'), 'recording');
+    startRec(root);
+    assert.equal(rec(root).textContent, 'Stop recording', 'recording');
     // a note-on 3 ticks early in the count-in counts on the first beat; one a half bar early is left out
     inputs.receive(0, [0x90, 62, 90], at(-192));
     inputs.receive(0, [0x90, 60, 100], at(-3));
@@ -91,7 +95,7 @@ test('live recording: count-in, quantize, velocity and length, a CC into its lan
     inputs.receive(0, [0xb0, 74, 50], at(200)); // the Cutoff lane (its cc)
     inputs.receive(0, [0xb0, 1, 20], at(210)); // no lane
     inputs.receive(0, [0xf8], at(210)); // a clock: not a channel message
-    byText(root, 'button', '■ Rec').click();
+    rec(root).click();
     await settle(2);
     const evs = ps.pattern.events.filter((e) => e.part === 'A');
     const notes = evs.filter((e) => e.note !== undefined && e.ctl === undefined);
@@ -124,16 +128,16 @@ test('live recording: the unit\'s sequencer started on the first beat, the trans
     const ps = g.grooveState.pattern;
     assert.ok(!byText(root, 'button', 'Tracker') && !byText(root, 'button', 'TR-REC'), 'only live recording opted in');
     const t0 = now() + 60;
-    byText(root, 'button', '● Rec').click();
+    startRec(root);
     await sleep(150);
     assert.ok(sent.some((m) => m[0] === 0xfa), 'the unit started (its own sequencer plays)');
     inputs.receive(0, [0x99, 38, 110], t0 + 10 * (500 / 96)); // channel 10: the rhythm part (By channel)
     inputs.receive(0, [0x89, 38, 0], t0 + 20 * (500 / 96));
     inputs.receive(0, [0x93, 70, 90], t0 + 30 * (500 / 96)); // channel 4: no part
     transport.emit('midi', Uint8Array.of(0x90, 72, 90), t0); // From: MIDI inputs only
-    byText(root, 'button', '■ Stop').click(); // the transport's Stop
+    byText(root, 'button', 'Stop').click(); // the transport's Stop
     await settle(2);
-    assert.ok(byText(root, 'button', '● Rec'), 'the take ended with the transport');
+    assert.equal(rec(root).textContent, 'Record', 'the take ended with the transport');
     assert.ok(sent.some((m) => m[0] === 0xfc), 'Stop went to the unit');
     const ev = ps.pattern.events;
     const snare = ev.find((e) => e.part === 'R' && e.note === 38);
@@ -158,19 +162,19 @@ test('loop recording while the editor plays: each pass heard on the next, both p
     const page = view(root, g, def);
     await settle();
     const ps = g.grooveState.pattern;
-    byText(root, 'button', '● Rec').click();
+    startRec(root);
     await sleep(80);
     inputs.receive(0, [0x90, 60, 100]);
     await sleep(30);
     inputs.receive(0, [0x80, 60, 0]);
     // the first pass ends: the take so far goes into the pattern (the editor plays it from the next pass)
     await sleep(350);
-    assert.ok(byText(root, 'button', '■ Rec'), 'still recording');
+    assert.equal(rec(root).textContent, 'Stop recording', 'still recording');
     assert.equal(ps.pattern.events.filter((e) => e.note === 60).length, 1, 'pass 1 is in the pattern');
     inputs.receive(0, [0x90, 67, 90]);
     await sleep(30);
     inputs.receive(0, [0x80, 67, 0]);
-    byText(root, 'button', '■ Rec').click();
+    rec(root).click();
     await settle(2);
     const notes = ps.pattern.events.filter((e) => e.part === 'A');
     assert.deepEqual(notes.map((e) => e.note).sort(), [60, 67]);
@@ -191,7 +195,7 @@ test('TR-REC: one instrument on 16 step buttons, keys and Shift accent, pages, t
     const page = view(root, g, def);
     await settle();
     const ps = g.grooveState.pattern;
-    assert.ok(!byText(root, 'button', '● Rec'), 'live recording not opted in: no record bar');
+    assert.ok(!rec(root), 'live recording not opted in: no Rec button');
     byText(root, 'button', 'TR-REC').click();
     const el = root.findAll((e) => e.classList.contains('trrec'))[0];
     assert.ok(el, 'the TR-REC view');

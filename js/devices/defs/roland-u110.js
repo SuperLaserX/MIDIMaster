@@ -43,7 +43,7 @@ async function readSetup(api) {
   live.g = g;
   for (const dev of [first, ...U.CHANNELS.map(([c]) => c).filter((c) => c !== first)]) {
     let x = null;
-    try { [x] = await read(api, U.REQUEST.setup(dev), 'setup', 1, dev === first ? 700 : 250); } catch (err) { if (/parts arrived/.test(err.message)) throw err; continue; }
+    try { [x] = await read(api, U.REQUEST.setup(dev), 'setup', 1, dev === first ? 700 : 250); } catch (err) { if (err?.cancelled || /parts arrived/.test(err.message)) throw err; continue; }
     if (dev !== first) { g.deviceId = dev; api.toast?.(`The ${NAME} listens on CTRL CHANNEL ${dev + 1}: device ID ${dev} set.`, 'good', 5000); }
     const d = U.cleanSetup(x.data);
     keep(g.ctx, 'system', d);

@@ -79,10 +79,10 @@ export function cardPage(root, g, def) {
   const select = (n) => h('button.btn.small', { disabled: !g.connected, title: 'Select this kit on the SamplePad Pro with a program change', onclick: () => objectApi(g, obj).send([[0xc0 | g.channel, n]]) }, 'Select');
   function render() {
     const c = cardOf(g); clear(top); clear(body);
-    top.append(h('h2', 'Card'),
+    top.append(h('h1', 'Card'),
       h('button.btn.small.primary', { title: 'The SamplePad Pro\'s SD card, or a copy of it on this computer', onclick: guard('Open the card', async () => { if (await chooseCard(g)) render(); }) }, c ? 'Open another card...' : 'Open the card...'),
       h('button.btn.small', { disabled: !c?.before, title: 'The kit file the last Save to card replaced', onclick: guard('Put back', async () => { const f = await putBack(g); if (f) toast(`${F.fileKitName(f)} is as it was before.`, 'good', 3000); render(); }) }, 'Put back'),
-      shortNote('Use a card reader, or LOAD SAMPLES/KITS VIA USB in the unit\'s menu.', 'While the SamplePad Pro is connected that way it does not play. Dismount the drive on the computer first, then hold UP and LEFT on the unit to leave it. Select the kit again to hear the saved one.'));
+      shortNote('Use a card reader, or LOAD SAMPLES/KITS VIA USB in the unit\'s menu. While the SamplePad Pro is connected that way it does not play. Dismount the drive on the computer first, then hold UP and LEFT on the unit to leave it. Select the kit again to hear the saved one.'));
     const row = (first, name, n) => h('tr', h('td', { style: 'width: 8em' }, first), h('td', name), h('td', n < 99 ? select(n) : ''));
     const wrap = h('div.table-wrap.kit-wrap', { onscroll: () => { view.scroll = wrap.scrollTop; } }, h('table.list', h('thead', h('tr', h('th', ''), h('th', 'Kit'), h('th', { title: 'A program change over MIDI' }, 'On the SamplePad Pro'))),
       h('tbody', Array.from({ length: F.PRESETS }, (_, i) => row('', `${String(i + 1).padStart(2, '0')} (in the unit)`, i)),

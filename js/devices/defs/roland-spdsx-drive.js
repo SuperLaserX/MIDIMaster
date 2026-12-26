@@ -133,7 +133,7 @@ export async function addWaves(g, files, { mono = '', say = () => true } = {}) {
 const guarded = (g) => (what, fn) => async (...a) => { try { await fn(...a); } catch (err) { if (err?.name !== 'AbortError') g.error(err, what); } };
 const openButton = (g, guard) => h('button.btn.small.primary', { title: 'The drive of the SPD-SX, or a copy of it on this computer', onclick: guard('Open the drive', () => chooseDrive(g)) }, driveOf(g) ? 'Open another drive...' : 'Open the drive...');
 const backButton = (g, guard) => h('button.btn.small', { disabled: !driveOf(g)?.before, title: 'The file the last save replaced', onclick: guard('Put back', async () => { const t = await putBack(g); if (t) toast(`${t} is as it was before.`, 'good', 3000); }) }, 'Put back');
-const after = () => shortNote('When you are done, eject the drive and leave the USB mode on the SPD-SX: it then reads its files again.', 'On the SPD-SX, set USB MODE to WAVE MGR and connect it: the drive appears with the folder Roland/SPD-SX.');
+const after = () => shortNote('When you are done, eject the drive and leave the USB mode on the SPD-SX: it then reads its files again. On the SPD-SX, set USB MODE to WAVE MGR and connect it: the drive appears with the folder Roland/SPD-SX.');
 export function drivePage(root, g, def) {
   const obj = def.objects[0], top = h('div.obj-top.groove-top'), body = h('div'), guard = guarded(g);
   root.append(top, body);
@@ -142,7 +142,7 @@ export function drivePage(root, g, def) {
   body.append(box);
   function render() {
     const dr = driveOf(g), list = dr ? dr.kits : Array.from({ length: F.KITS }, (_, k) => ({ k, name: '', sub: '' }));
-    clear(top).append(h('h2', 'Drive'), openButton(g, guard), backButton(g, guard), after(),
+    clear(top).append(h('h1', 'Drive'), openButton(g, guard), backButton(g, guard), after(),
       h('span.muted.small', dr ? `${dr.label}: ${dr.kits.length} kits, ${dr.waves.size} waves${dr.damaged ? `, ${dr.damaged} damaged wave files` : ''}${dr.protected ? '. Memory protect is on: the SPD-SX itself saves nothing' : ''}` : 'No drive open. Single kits: Open kit file on the Kit page.'));
     keepScroll(box, () => clear(box).append(h('table.list', h('thead', h('tr', h('th', ''), h('th', 'Kit'), h('th', 'Sub name'), h('th', { title: 'A program change over MIDI' }, 'On the SPD-SX'))),
       h('tbody', list.map((x) => h('tr', h('td', { style: 'width: 8em' }, dr ? h('button.btn.small', { disabled: x.name == null, onclick: guard('Open the kit', async () => { await openKit(g, x.k); toast(`Kit ${x.k + 1} is on the Kit page.`, 'good', 2500); }) }, x.k === dr.open ? 'Open again' : 'Open') : ''),
@@ -195,9 +195,9 @@ export function wavesPage(root, g) {
   }
   function render() {
     const dr = driveOf(g);
-    clear(top).append(h('h2', 'Waves'), openButton(g, guard), backButton(g, guard), h('button.btn.small', { disabled: !dr, title: 'WAV or AIFF files, at the next free numbers', onclick: add }, 'Add waves...'),
+    clear(top).append(h('h1', 'Waves'), openButton(g, guard), backButton(g, guard), h('button.btn.small', { disabled: !dr, title: 'WAV or AIFF files, at the next free numbers', onclick: add }, 'Add waves...'),
       h('label.row', { title: 'What becomes of stereo files' }, 'Stereo files', h('select', { onchange: (e) => { st.mono = e.target.value; } }, [['', 'stay stereo'], ['mix', 'to mono'], ['left', 'left only'], ['right', 'right only']].map(([v, t]) => h('option', { value: v, selected: v === st.mono }, t)))),
-      shortNote('New waves become 16-bit, 44.1 kHz WAV files.', 'The SPD-SX takes nothing else. Deleting waves is left to the SPD-SX itself: its kits may use them. Close the drive as the Drive page says.'));
+      shortNote('New waves become 16-bit, 44.1 kHz WAV files. The SPD-SX takes nothing else. Deleting waves is left to the SPD-SX itself: its kits may use them. Close the drive as the Drive page says.'));
     clear(pick).append(h('option', { value: -1 }, 'All tags'), ...P.tagRows().map(([t, x]) => h('option', { value: t, selected: t === st.tag }, x)));
     list(); info();
   }

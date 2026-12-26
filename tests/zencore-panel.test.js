@@ -170,7 +170,7 @@ test('waves: the search, a pick by key sends one block and plays the clip chosen
   assert.deepEqual(short.slice(0, 2), [[0xc1, 4], [0x91, 60, 100]], 'the clip is selected once, then the note');
   assert.equal(short.filter((m) => m[0] === 0xc1).length, 1);
   tone.target.set('0:3'); p.g.setObjectData('tone', p.data());
-  assert.ok(p.button('▶ Play').disabled, 'a user tone cannot be played');
+  assert.ok(p.button('Play').disabled, 'a user tone cannot be played');
   p.view.destroy(); tone.target.set('1:0');
 });
 

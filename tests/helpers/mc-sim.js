@@ -249,7 +249,7 @@ export function mcSim({ id, model, def, T, names, mfx, reverbs = 5, pc = false }
       await assert.rejects(o.fetch(a), /Choose a sample/);
       const names = [];
       await o.slots.scanBank(a, 0, (i, n) => { names[i] = n; });
-      assert.deepEqual([names.length, names[0], names[59], names[2]], [128, 'Demo Loop', 'Demo Voice', '']);
+      assert.deepEqual([names.length, names[0], names[59], names[4]], [128, 'Demo Loop', 'Demo Voice', '']);
       const second = []; await o.slots.scanBank(a, 1, (i, n) => { second[i] = n; });
       assert.equal(second[1], 'Demo Pad');
       let d = await o.slots.fetch(a, 0, 1);

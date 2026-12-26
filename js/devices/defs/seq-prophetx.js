@@ -20,7 +20,7 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
-import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js';
+import { DSI, packMS, unpackMS, nrpn, isIdentityRequest, pitchOf } from './dsi-common.js';
 import { programList } from '../generic/program-list.js';
 import { LISTS, PROGRAM, DESCRIPTOR, POLY, CATEGORIES, BANKS as INST_BANKS, GLOBALS as GLOBAL_ROWS, KEPT, FACTORY, MOD_DESTS, RENUMBER } from './seq-prophetx-data.js';
 import { TUNING_SIZE, TUNING_SLOTS, TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, tuningFrame, isTuning, decodeTuning, tuningName, setTuningName,
@@ -38,7 +38,7 @@ export const INST_AT = [34, 99]; // bank, number, type, then the 16-character in
 const INST_NAME = 16;
 /** The 16-bit sample points: the word holds 0-999; a dump and the flash carry its high byte, then its low byte. */
 export const SIXTEEN = [7, 9, 11, 13, 15, 72, 74, 76, 78, 80];
-const BPM_AT = 386, VOICES_AT = 408, AB_AT = 407, SPLIT_AT = 409, UNISON_AT = 358, UNISON_MODE_AT = 360;
+const BPM_AT = 386, VOICES_AT = 408, AB_AT = 407, SPLIT_AT = 409, UNISON_AT = 358, UNISON_MODE_AT = 360, ARP_AT = 388, STACK = 2;
 const SEQ_AT = 439, STEPS = 64, LANES = 6, BIT7 = 0x80;
 /** Program-level settings the OS reads from layer A (A/B Mode, Split Point; Voices, which a load copies into layer B; the
  *  saved edit layer, the keyboard it was stored on, the format, which a load sets to 7 in both). */
@@ -143,6 +143,8 @@ const modelCheck = (L, xl) => { if (L[0][MODEL_AT] !== xl) { L[0][VEL_CURVE_AT] 
 const checkInstruments = (L, lib, records) => { for (let layer = 0; layer < 2; layer++) for (const k of [0, 1]) instrumentCheck(L[layer], k, lib, records, layer); };
 /** The panel's edit layer kept with the program (374: 0 A, 1 B, 2 both), with the global Save Edit Layer State (34) on. */
 export const EDIT_LAYER_AT = 374;
+/** The panel state machine's own NRPNs (0x9D029118, not in the manual): the sequence, its transpose note, the edit layer. */
+export const SEQ_NRPN = 4188, TRANSPOSE_NRPN = 4189, EDIT_LAYER_NRPN = 4190;
 /** The load's last steps (0x9D041E10 / 0x9D046E4C): Voices through the setter (over its maximum -> the maximum, the setter's
  *  limit 0x9D04D4FC) into layer A and layer B, the clamp (0x9D07C470); then the panel load's (0x9D022EB4, 0x9D0217D4): with
  *  Save Edit Layer State on (`save`), the panel goes to the program's edit layer (Both only with A/B Mode on, else it stays
@@ -187,13 +189,14 @@ const HELP = {
   125: 'The start delay of the instrument before the Inst2 Delay mod destination adds to it. The Prophet X has no control or text for it.',
   130: 'Moves Instrument 1 by this much to the right and Instrument 2 to the left (0 = as their Pan). The Prophet X has no control or text for it.',
   163: 'Moves Oscillator 1 by this much to the right and Oscillator 2 to the left (0 = as their Pan). The Prophet X has no control or text for it.',
-  374: 'The layer the panel edits after loading the program (with the global Save Edit Layer State on; A+B needs A/B Mode on).',
+  374: 'The layer the panel edits, now and after loading the program (kept with the global Save Edit Layer State on; A+B needs A/B Mode on). Sent live: not in the manual, found in the OS.',
   378: 'The Prophet X writes its own keyboard here when it stores the program. Loaded on the other keyboard, layer A\'s Velocity Curve and layer B\'s Pressure Curve go back to Curve 1.',
   410: 'The program\'s format. The Prophet X brings older programs (below 7) up to date when it loads them; the editor does the same.',
   398: 'The Prophet X shows this Off / On with no name, and nothing in it uses the setting.',
   377: 'Use Global follows Global > Alt. Tunings; 1 is equal temperament, 2-65 the alternative tunings (named as the Prophet X ships them: see the Alt Tunings page).',
 };
-const OPTIONS = { 374: [[0, 'A'], [1, 'B'], [2, 'A+B']], 378: [[0, 'Prophet X'], [1, 'Prophet XL']] };
+// (the OS shows 407 as a number; its keyboard and sequencer code take 1 as Split, 2 as Stack)
+const OPTIONS = { 374: [[0, 'A'], [1, 'B'], [2, 'A+B']], 407: [[0, 'Off'], [1, 'Split'], [2, 'Stack']], 378: [[0, 'Prophet X'], [1, 'Prophet XL']] };
 const READ_ONLY = [378, 410];
 const inst = (p) => (p >= 34 && p <= 36 ? 0 : p >= 99 && p <= 101 ? 1 : -1);
 function instrumentOptions(d, layer, k) {
@@ -305,6 +308,7 @@ function layerParams(layer) {
     if (OPTIONS[p]) { Object.assign(q, { options: OPTIONS[p] }); delete q.min; delete q.max; delete q.control; }
     if (p === 130 || p === 163) q.format = (v) => (v > 64 ? `+${v - 64}` : String(v - 64));
     if (READ_ONLY.includes(p)) q.readOnly = true;
+    if (p === EDIT_LAYER_AT) q.send = (v, ctx) => nrpn(ch(ctx), EDIT_LAYER_NRPN, v);
     if (isSixteen(p)) {
       Object.assign(q, { get: (d) => (d[offset] << 8) | d[offset + 1], set: (d, v) => { v = settle(d, layer, p, v); d[offset] = (v >> 8) & 0xff; d[offset + 1] = v & 0xff; } });
     } else if (inst(p) >= 0) {
@@ -591,8 +595,8 @@ const un = (n, max) => Math.round((n / max) * 1000) / 1000;
 const WAVES = [null, 'sine', 'saw', 'pulse', 'supersaw'];
 function toCommon(d) {
   const v = (p) => d[p];
-  const osc = [0, 1].filter((k) => v(138 + 13 * k)).map((k) => ({ wave: WAVES[v(138 + 13 * k)], level: un(v(137 + 13 * k), 127), semitone: v(135 + 13 * k) - 24, cents: v(136 + 13 * k) - 50 }));
-  for (const k of [0, 1]) if (v(INST_AT[k] + 1)) osc.push({ wave: 'sample', level: un(v(2 + 65 * k), 127), semitone: v(65 * k) - 24, cents: v(1 + 65 * k) - 50 });
+  const osc = [0, 1].filter((k) => v(138 + 13 * k)).map((k) => ({ wave: WAVES[v(138 + 13 * k)], level: un(v(137 + 13 * k), 127), coarse: v(135 + 13 * k) - 24, fine: v(136 + 13 * k) - 50 }));
+  for (const k of [0, 1]) if (v(INST_AT[k] + 1)) osc.push({ wave: 'sample', level: un(v(2 + 65 * k), 127), coarse: v(65 * k) - 24, fine: v(1 + 65 * k) - 50 });
   const env = (o) => ({ attack: un(v(o + 3), 127), decay: un(v(o + 4), 127), sustain: un(v(o + 5), 127), release: un(v(o + 6), 127) });
   return {
     model: COMMON_MODEL, kind: 'patch', name: nameOf(d), voice: { mode: v(UNISON_AT) ? 'mono' : 'poly' }, osc,
@@ -612,8 +616,9 @@ function fromCommon(c, base) {
     const o = oscs[k];
     if (!o) { set(138 + 13 * k, 0); return; }
     set(138 + 13 * k, { sine: 1, triangle: 1, saw: 2, pulse: 3, square: 3, supersaw: 4 }[o.wave] ?? 2, `oscillator ${k + 1}`);
-    if (o.semitone != null) set(135 + 13 * k, 24 + o.semitone);
-    if (o.cents != null) set(136 + 13 * k, 50 + o.cents);
+    const p = pitchOf(o);
+    if (p.coarse != null) set(135 + 13 * k, 24 + p.coarse);
+    if (p.fine != null) set(136 + 13 * k, 50 + p.fine);
     set(137 + 13 * k, (o.level ?? 1) * 127);
   });
   const f = c.filter || {};
@@ -738,6 +743,25 @@ const polyGrid = (kind, layer) => ({
     return { length: STEPS, end: data ? sequenceLength(data, layer) : STEPS, stepLabel: (i) => String(i + 1), lanes };
   },
 });
+/** Start or stop the poly sequence (0x9D028EA0 / 0x9D01D310): layer A's, with A/B Mode on Stack both. Nothing is stored. */
+export const seqPlay = (on, ctx) => nrpn(ch(ctx), SEQ_NRPN, on ? 1 : 0);
+/** The layers a start plays: B only in Stack. */
+const seqLayers = (d) => (d[AB_AT] === STACK ? [0, 1] : [0]);
+const SEQ_ACTIONS = [
+  { label: 'Play sequence', title: 'Starts the poly sequence: layer A, in Stack both layers. Turns the arpeggiator off. Seq Pedal Mode (Global) must be Normal',
+    run(api) {
+      api.send(seqPlay(true, api.ctx));
+      const d = Uint8Array.from(api.data), arp = seqLayers(d).filter((l) => d[at(l, ARP_AT)]);
+      if (arp.length) { for (const l of arp) d[at(l, ARP_AT)] = 0; api.setData(d); } // (as the OS)
+    } },
+  { label: 'Stop sequence', title: 'Stops the poly sequence', run: (api) => api.send(seqPlay(false, api.ctx)) },
+  { label: 'Transpose sequence', title: 'Shifts the poly sequence while it plays. Nothing is stored',
+    async run(api) {
+      const r = await api.form('Transpose sequence', [{ key: 'by', label: 'Half steps', type: 'select', value: '0',
+        options: Array.from({ length: 49 }, (_, i) => 24 - i).map((v) => ({ value: String(v), label: v > 0 ? `+${v}` : v ? String(v) : '0 (as written)' })) }], 'Send', 'Not in the manual: found in the OS. A key can change it again.');
+      if (r) api.send(nrpn(ch(api.ctx), TRANSPOSE_NRPN, 60 + Number(r.by)));
+    } },
+];
 const nameBox = (label, layer) => ({
   label, length: NAME_LENGTH, help: '20 characters, ASCII 32-126', get: (d) => nameIn(d, layer), set: (d, t) => setName(Uint8Array.from(d), t, layer),
   send: (d, ctx, before) => {
@@ -808,7 +832,7 @@ export default {
         writable: () => true,
         note: () => 'Edit reads a program; Store writes the editor\'s program into the slot; Play selects it (bank select CC 32 0-11: U1-U4, F1-F4, A1-A4; then the program change).',
       },
-      actions: [{
+      actions: [...SEQ_ACTIONS, {
         label: 'Get instrument names', needs: 'reply',
         title: 'Reads the names of the instruments on the Prophet X (all banks) into the Instrument lists. Needs Global > MIDI Sysex Cable set to USB and a USB connection.',
         run: async (api) => {

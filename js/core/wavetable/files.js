@@ -233,7 +233,7 @@ export function tableToWav(table, { bits = 32, rate = 48000 } = {}) {
   put(o, 'data'); v.setUint32(o + 4, dataSize, true); o += 8;
   for (const f of table.frames) {
     for (let i = 0; i < L; i++) {
-      if (bits === 16) v.setInt16(o, Math.max(-32768, Math.min(32767, Math.round(f[i] * 32767))), true);
+      if (bits === 16) v.setInt16(o, Math.max(-32768, Math.min(32767, Math.round(f[i] * 32768))), true);
       else v.setFloat32(o, f[i], true);
       o += bytes;
     }

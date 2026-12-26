@@ -8,6 +8,8 @@
 //   F0 43 75 0s 28+i 00 00 F7           request instrument i's voice;  28+i 40 nn: keep it as user voice nn (0-95)
 //   F0 43 75 0s 00 tt nn <packets> F7   dumps of the same types;  08+i 00 00: an instrument's voice
 //   F0 43 0s 0C <packets> F7            user bank 1 (request F0 43 2s 0C F7)
+//   F0 43 75 70 1n kk ff vv F7          a note on MIDI channel n with ff/128 half step above key kk;
+//                                       0n: the same note's end. (2n with a length in two more bytes: the length runs on MIDI clock)
 //   F0 43 6s cc F7                      its answer to a dump or a store: 2 done, 3 checksum wrong, 4 refused
 // A packet: two count bytes (7 bits each, high first), the data, a checksum. Voices travel as nibbles, low first (the
 // count is of nibbles); configurations as 7-bit bytes.
@@ -27,6 +29,9 @@ const packet = (data) => [data.length >> 7, data.length & 0x7f, ...data, checksu
 export const systemParam = (s, p, v) => wrap(s, [0x10, p, v & 0x7f]);
 export const instParam = (s, i, p, v) => wrap(s, [0x18 | i, p, v & 0x7f]);
 export const voiceByte = (s, i, n, v) => wrap(s, [0x18 | i, 0x40 | n, v & 15, (v >> 4) & 15]);
+
+/** A note between the keys: channel 0-15, key, cents 0-99 above it; velocity 0 ends it. */
+export const microNote = (channel, key, cents, velocity) => [0xf0, 0x43, 0x75, 0x70, (velocity ? 0x10 : 0) | channel, key, Math.min(127, Math.round(cents * 1.28)), velocity, 0xf7];
 
 export const requestBank = (s, b) => wrap(s, [0x20, 0, b]);
 export const requestCurrent = (s) => wrap(s, [0x20, 1, 0]);

@@ -6,6 +6,7 @@
 //     onChange(): the sound changed (st.edited says whether it differs from the start); onParts([[from, to], ...]): slices wanted as files
 
 import { h, clear, shortNote } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
 import { formatText, timeText } from './file.js';
 import * as E from './edit.js';
 import * as P from './player.js';
@@ -131,7 +132,7 @@ export function sampleEditor(st, { onChange = () => {}, onParts = null } = {}) {
         h('button.btn.small', { onclick: () => { st.parts = null; render(); } }, 'Remove the borders')),
       h('div.table-wrap.smp-parts', h('table.list.small', h('tbody', list.map(([a, b], i) => h('tr',
         h('td', h('input', { type: 'checkbox', checked: st.on.has(i), 'aria-label': `Tick part ${i + 1}`, onchange: (ev) => { if (ev.target.checked) st.on.add(i); else st.on.delete(i); render(); } })),
-        h('td', h('button.btn.small', { 'aria-label': `Play part ${i + 1}`, onclick: () => { P.stop(); play(a, b); } }, '▶')), h('td.mono', String(i + 1)), h('td.mono', timeText(a / r)), h('td.mono', `${timeText((b - a) / r)} long`),
+        h('td', h('button.btn.small', { 'aria-label': `Play part ${i + 1}`, onclick: () => { P.stop(); play(a, b); } }, icon('play'))), h('td.mono', String(i + 1)), h('td.mono', timeText(a / r)), h('td.mono', `${timeText((b - a) / r)} long`),
         h('td', i ? h('button.btn.small', { title: 'Remove the border before this part', onclick: () => redo(st.parts.filter((_, k) => k !== i)) }, 'Join to the one before') : null)))))));
   }
 

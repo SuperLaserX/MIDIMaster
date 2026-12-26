@@ -13,15 +13,15 @@ export function e2Sim(D) {
   demo(0, 'Demo 1', 126, 1, (d) => { beat(d, 1); osc(d, 8, 330, 0); hit(d, 8, [0, 3, 6, 11], 36, 60); d[0x100] = 9; d[0x118] = 5; upTo(16).forEach((s) => { d[0x130 + s] = 40 + 5 * s; }); });
   demo(1, 'Demo 2', 94, 2, (d) => { beat(d, 2); [[0, [48, 55, 60]], [16, [46, 53, 58]]].forEach(([s, l]) => { for (const k of upTo(8)) { const o = stepAt(9, s + k); d.set([1, k < 7 ? B.TIE : 90, 90, k ? 0 : 1, ...l.map((v) => v + 1)], o); } }); });
   demo(2, 'Long 1', 140, 4, (d) => { beat(d, 4); d[0x24] = 12; put16(d, 0x3b00, 1); d[0x3b02] = 2; });
-  const st = { edit: Uint8Array.from(patterns[0]), at: 0, patterns, global: D.initGlobal(), playing: false, bank: [0, 0], notes: [], says: [] };
+  const st = { edit: D.taken(patterns[0]), at: 0, patterns, global: D.initGlobal(), playing: false, bank: [0, 0], notes: [], says: [] };
   const ch = () => st.global[0x29] & 15, ctx = () => ({ channel: ch() }), say = (fn) => Uint8Array.of(0xf0, 0x42, 0x30 | ch(), 0, 1, D.id, fn, 0xf7);
   const PLAIN = Object.fromEntries(D.PATTERN_PARAMS.filter((p) => p.live?.[0] === 'p').map((p) => [p.live[1][0], p])), PART = Object.fromEntries(Object.entries(D.settings).filter(([, x]) => x[3] !== null).map(([k, x]) => [x[3], k]));
   /** One setting (41): out of range, it changes nothing or stops at the end of the range, as there. */
   function set(b) {
     const bank = b[7] | b[8] << 7, id = b[10], v = (b[11] | b[12] << 7 | b[13] << 14) << 11 >> 11;
-    if (b[9] === 2 && bank < B.MOTIONS) st.edit[0x130 + 64 * bank + id] = v;
+    if (b[9] === 2) { if (!(bank & 16)) st.edit[0x1b0 + id] = v; }
     else if (bank === 0 && PLAIN[id]) PLAIN[id].set ? PLAIN[id].set(st.edit, v) : (st.edit[PLAIN[id].offset] = v & 255);
-    else if (bank >= 16 && bank < 32 && PART[id]) { const o = partAt(bank - 16) + D.settings[PART[id]][2]; if (PART[id] === 'osc') put16(st.edit, o, v); else st.edit[o] = v & 255; }
+    else if (bank >= 16 && bank < 32 && PART[id]) { const o = partAt(bank - 16) + D.settings[PART[id]][2]; if (PART[id] === 'osc') put16(st.edit, o, v); else st.edit[o] = v & 255; if (PART[id] === 'filter') st.edit[o] = D.taken(st.edit)[o]; }
   }
   function one(b) {
     const s = b[0];
@@ -34,13 +34,13 @@ export function e2Sim(D) {
       if (fn === 0x41) { set(b); return []; }
       if (![0x40, 0x4c, 0x51].includes(fn)) return [];
       if (!d) return [say(b.length < 200 ? 0x26 : 0x24)];
-      if (fn === 0x40) st.edit = d; if (fn === 0x51) { D.KEPT.forEach((i) => { d[i] = st.global[i]; }); st.global = d; }
+      if (fn === 0x40) st.edit = Uint8Array.from(D.taken(d)); if (fn === 0x51) { D.KEPT.forEach((i) => { d[i] = st.global[i]; }); st.global = d; }
       if (fn === 0x4c) { if (n >= PATTERNS) return [say(0x24)]; st.patterns[n] = d; }
       return [say(0x23)];
     }
     if (s === 0xfa || s === 0xfb) { if (st.global[0x28] === 1 || st.global[0x28] === 3) st.playing = true; return []; } if (s === 0xfc) { st.playing = false; return []; }
     const rx = st.global[0x2b], c = s & 15;
-    if ((s & 0xf0) === 0xc0) { const i = st.bank[1] << 7 | b[1]; if (rx < 2 && c === ch() && i < PATTERNS) { st.at = i; st.edit = Uint8Array.from(st.patterns[i]); } return []; }
+    if ((s & 0xf0) === 0xc0) { const i = st.bank[1] << 7 | b[1]; if (rx < 2 && c === ch() && i < PATTERNS) { st.at = i; st.edit = Uint8Array.from(D.taken(st.patterns[i])); } return []; }
     if ((s & 0xf0) === 0xb0 && (b[1] === 0 || b[1] === 32)) { if (c === ch()) st.bank[b[1] ? 1 : 0] = b[2]; return []; }
     if (rx) return [];
     if ((s & 0xf0) === 0x90 && b[2]) st.notes.push([c, b[1]]);

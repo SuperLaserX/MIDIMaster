@@ -39,7 +39,7 @@ async function readModule(api, last) {
     d.set(X.parseXg(r.raw ?? r).data, p * X.PART_SIZE);
     await rest(api);
   };
-  try { await ask(0, 800); } catch { return MODE.PERFORM; } // in PERFORM the parts do not answer
+  try { await ask(0, 800); } catch (err) { if (err?.cancelled) throw err; return MODE.PERFORM; } // in PERFORM the parts do not answer
   for (const p of [1, 9]) await ask(p, 1500);
   return X.moduleOfParts(d, last, [0, 1, 9]);
 }
@@ -57,6 +57,7 @@ async function readSystem(api) {
 async function readXg(api, key) {
   let data;
   try { data = await readObject(api, key); } catch (err) {
+    if (err?.cancelled) throw err;
     const mode = await readModule(api).catch(() => null);
     if (mode === MODE.PERFORM) { setMode(api.g, mode); throw new Error('The MU50 is in the sound module mode PERFORM: use the Performance page, or change the mode on the System page.'); }
     throw err;

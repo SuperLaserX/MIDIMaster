@@ -265,7 +265,8 @@ export async function readBackup(reads, session, { onProgress, signal } = {}) {
       const data = await session.exportRow(row, { signal });
       if (!data.length) throw new LinkError('bad-reply', `The unit gave no data for row ${row} (${t.label}).`);
       bySection.get(t.section).push(data);
-      onProgress?.(++done, total, t.label);
+      done++;
+      onProgress?.(done, total, t.label);
     }
   }
   const { systemPreferences, product, calibration } = await reads.readSettings({ signal });

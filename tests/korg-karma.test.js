@@ -14,6 +14,8 @@ import triton from '../js/devices/defs/korg-triton.js';
 import * as KP from '../js/devices/defs/korg-karma-params.js';
 import * as KC from '../js/devices/defs/korg-karma-codec.js';
 import * as KF from '../js/devices/defs/korg-karma-files.js';
+import { songSmf } from '../js/devices/defs/korg-karma-smf.js';
+import { smfNotes } from '../js/core/midi/smf.js';
 import { GE_NAMES } from '../js/devices/defs/korg-karma-ge.js';
 import { midiFor } from '../js/devices/defs/korg-triton-midi.js';
 import { objectsFor } from '../js/devices/defs/korg-triton-objects.js';
@@ -323,6 +325,44 @@ test('KARMA: PCG and SNG files', async () => {
   assert.ok(KF.isKarmaSng(sng));
   const again = S.readSng(sng);
   assert.deepEqual(again.image, image);
+});
+
+/** A song with one track: bar 1 (4/4) with a note and one tied into bar 2. */
+function trackImage() {
+  const EV = (type, at, a, b, c) => [a >> 8, a & 0xff, b, c, at >> 4, ((at & 15) << 4) | type];
+  const events = U([...EV(1, 0, 0, 0, 0), ...EV(1, 1, 0, 0, 0), ...EV(9, 0, 96, 100, 60), ...EV(9, 192, 0xfff, 90, 64), ...EV(1, 2, 0, 0, 0), ...EV(9, 0xfff, 48, 90, 64), ...EV(3, 3, 0, 0, 0),
+    ...EV(1, 0, 0, 0, 0), ...EV(1, 1, 0x13, 0, 0), ...EV(1, 2, 0x13, 0, 0), ...EV(3, 3, 0, 0, 0)]);
+  const image = S.buildSeq([{ n: 3, record: songOf('My:Song', 120), events }]);
+  const start = HEAD_OF(image, 3);
+  const at = new DataView(image.buffer, image.byteOffset);
+  at.setUint32(start + 0x5ec + 8, S.EVENT_START + S.MULTI); // track 3
+  at.setUint32(start + 0x5ec + 64, S.EVENT_START + S.MULTI + events.length - 24); // the master track
+  return image;
+}
+const HEAD_OF = (d, n) => S.multiAt(d, n);
+
+test('KARMA: a song as a MIDI file: made from the song memory, message 39 is never sent', async () => {
+  const image = trackImage();
+  const res = songSmf(image, 3, 'My:Song');
+  assert.deepEqual([res.tracks, res.notes], [1, 2]);
+  const smf = smfNotes(res.bytes);
+  assert.deepEqual(smf.map((e) => [e.time, e.channel, e.note, e.on]), [[0, 2, 60, true], [0.25, 2, 60, false], [0.5, 2, 64, true], [2.125, 2, 64, false]]); // the tied note is one note
+  assert.equal(songSmf(image, 4, ''), null);
+  const sim = def.simulate(), sent = [], said = [], files = [];
+  sim.state.seq = image;
+  const api = fakeApi(sim), request = api.g.client.request;
+  api.g.client.request = (b, o) => { sent.push(U(b)); return request(b, o); };
+  api.toast = (t) => said.push(t);
+  api.form = async (_t, fields) => { files.push(fields[0].options.map((o) => o.label)); return { n: '3' }; };
+  await obj('multi').actions.find((a) => a.label === 'Save as MIDI file...').run(api);
+  assert.match(said.at(-1), /^Song 003 saved: 2 notes in 1 track\.$/);
+  assert.equal(files[0].length, 1);
+  assert.ok(sent.length && sent.every((m) => m[4] !== 0x39));
+  // the same from a .SNG; a TRITON has neither
+  await def.files.find((x) => x.kind === 'korg-sng').actions.find((a) => a.label === 'Save as MIDI file...').run(api, { bytes: S.writeSng(image) });
+  assert.match(said.at(-1), /2 notes in 1 track/);
+  assert.ok(!triton.objects.some((o) => (o.actions || []).some((a) => /MIDI file/.test(a.label))));
+  assert.ok(!triton.files.some((x) => x.actions.some((a) => /MIDI file/.test(a.label))));
 });
 
 test('KARMA: Korg\'s own preload is read whole and written back byte for byte', { skip: !fs.existsSync(RE('../karma/img/Karma_V2/V2_PRELOAD/PRELOAD.PCG')) }, () => {

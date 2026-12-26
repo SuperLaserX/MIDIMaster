@@ -3,7 +3,7 @@
 
 /** D, N, FX, FX_TEXTS: the unit's data; M: its model (kurzweil-vast-model.js); o: where a follower differs. */
 export function vastParams({ D, N, FX, FX_TEXTS, M, ...o }) {
-const { HEAD, T, P, S, C, G, ARP, STEPS, REST, s16, u16, s8, put16, hexBytes, layersOf, layerAt, zonesOf, zoneAt, isKb3, boxAt, boxesOf, stepsOf, infoOf, setInfo, slotOf } = M;
+const { HEAD, T, P, S, C, G, ARP, STEPS, REST, s16, u16, s8, put16, hexBytes, layersOf, layerAt, zonesOf, zoneAt, isKb3, boxAt, boxesOf, stepsOf, infoOf, setInfo, FIRST = 0, slotId, slotOf } = M;
 
 const range = (a, n) => Array.from({ length: n }, (_, i) => a + i);
 /** What the pages show at the moment: the layer of a program, the zone of a setup, the box of an effects chain. */
@@ -31,7 +31,7 @@ function choicesOf(type, ctx, now, first = []) {
   let list = names?.size ? null : lists.get(sig);
   if (!list) {
     const ids = new Set([...(FACTORY[type]?.keys() ?? []), ...(OWN[type]?.keys() ?? [])]);
-    if (names?.keys) for (const k of names.keys()) { const [b, i] = k.split(':').map(Number); if (names.get(k) !== '(empty)') ids.add(b * 128 + i); }
+    if (names?.keys) for (const k of names.keys()) { const [b, i] = k.split(':').map(Number); if (names.get(k) !== '(empty)') ids.add(slotId(b, i)); }
     for (const [v] of first) ids.delete(v);
     list = [...first, ...[...ids].sort((a, b) => a - b).map((id) => [id, `${id} ${nameFor(type, id, ctx) ?? ''}`.trim()])];
     if (!names?.size) lists.set(sig, list);
@@ -314,9 +314,8 @@ function programParams() {
   put('lfx', 'Layer effects', 'lfx.chain', (d) => B(d) + 1, 'Insert Chain', { n: 2, list: CHAINS, hide: own }); put('lfx', 'Layer effects', 'lfx.out', B, 'Output', { mask: 1, choices: count(['Main', 'Sec.']), hide: own });
   sends('lfx', 'Layer effects', 'lfx.', B, own);
   // CONTROLLERS: what each does in this program, in its own words, and where it starts
-  const START = { 6: 0x2e, 13: 0x2f, 22: 0x30, 23: 0x31, 24: 0x32, 25: 0x33, 26: 0x34, 27: 0x35, 28: 0x36, 1: 0x37, 2: 0x38, 29: 0x39 };
   for (const [cc, name] of [[6, 'Slider A'], [13, 'Slider B'], [22, 'Slider C'], [23, 'Slider D'], [24, 'Slider E'], [25, 'Slider F'], [26, 'Slider G'], [27, 'Slider H'], [28, 'Slider I'], [1, 'Mod Wheel'], [2, 'Breath'], [29, 'Switch 2']])
-    put('ctl', 'Start values', `start${cc}`, X + START[cc], `${name} (${cc})`, { ...(cc === 29 ? { choices: [[-1, 'None'], [0, '0'], [127, '127']] } : { disp: 112, lo: -1, hi: 127 }), show: (d) => { const t = infoOf(d).find((x) => x.cc === cc)?.text.trim(); return t ? { help: `Here: ${t}` } : {}; } });
+    put('ctl', 'Start values', `start${cc}`, X + P.STARTS[cc], `${name} (${cc})`, { ...(cc === 29 ? { choices: [[-1, 'None'], [0, '0'], [127, '127']] } : { disp: 112, lo: -1, hi: 127 }), show: (d) => { const t = infoOf(d).find((x) => x.cc === cc)?.text.trim(); return t ? { help: `Here: ${t}` } : {}; } });
   // ARPEGGIATOR and pads
   const arpAt = (o) => ARP + o, A = (key, o, label, more) => put('arp', 'Arpeggiator', `arp.${key}`, arpAt(o), label, more);
   A('on', 2, 'Active', { choices: OFF_ON }); A('low', 0, 'Low Key', { disp: 1 }); A('high', 1, 'High Key', { disp: 1 });
@@ -380,7 +379,7 @@ function kb3Params() {
 const shownZone = (d) => Math.min(view.zone, zonesOf(d) - 1);
 const CONTROLLERS = [['Pitch Wheel Up', 0x27], ['Pitch Wheel Down', 0x3c], ['Mod Wheel', 0x51], ['Pressure', 0x66], ['Slider A', 0x7b], ['Slider B', 0x90], ['Slider C', 0xa5], ['Slider D', 0xba], ['Slider E', 0x14d], ['Slider F', 0x162], ['Slider G', 0x177], ['Slider H', 0x18c], ['Slider I', 0x1a1],
   ['CC Pedal 1', 0xcf], ['CC Pedal 2', 0xe4], ['Breath', 0xf9], ['Ribbon 1', 0x10e], ['Ribbon 2', 0x123], ['Ribbon 3', 0x138]];
-const SWITCHES = [['Arp Switch', 0x285], ['Switch', 0x2a0], ['Foot Switch 1', 0x2bb], ['Foot Switch 2', 0x2d6], ['Foot Switch 3', 0x2f1], ...range(0, 8).map((i) => [`Programmable Switch ${i + 1}`, 0x30c + 0x1b * i])];
+const SWITCHES = [['Arp Switch', 0x285], ['Switch', 0x2a0], ['Foot Switch 1', 0x2bb], ['Foot Switch 2', 0x2d6], ['Foot Switch 3', 0x2f1], ...range(0, o.switches ?? 8).map((i) => [`Programmable Switch ${i + 1}`, 0x30c + 0x1b * i])];
 /** The effects a setup and the global settings share: 319 bytes from base. */
 function sharedFx(put, section, base, setup) {
   const chain = (g, key, o, label) => put(section, g, key, base + o, label, { n: 2, list: (ctx, now) => choicesOf(T.CHAIN, ctx, now, [[0, '0 None']]) });
@@ -415,7 +414,7 @@ function setupParams() {
   for (const z of range(0, S.ZONES)) {
     const a = zoneAt(z), section = `z${z + 1}`, off = (d) => z >= zonesOf(d), Z = (group, key, o, label, more = {}) => put(section, group, `${section}.${key}`, a + o, label, { ...more, hide: (d) => off(d) || !!more.hide?.(d) });
     Z('Zone', 'status', 2, 'Status', { choices: [[2, 'Active'], [1, 'Muted'], [6, 'Solo'], [5, 'Solo, muted']] });
-    Z('Zone', 'program', 0x4b8, 'Program', { n: 2, list: (ctx, now) => choicesOf(T.PROGRAM, ctx, now), after: (d, v) => { put16(d, a + 0x0b, v >> 7); d[a + 0x0d] = v & 127; }, help: 'Sets MIDI Bank and MIDI Program too.' });
+    Z('Zone', 'program', 0x4b8, 'Program', { n: 2, list: (ctx, now) => choicesOf(T.PROGRAM, ctx, now), after: (d, v) => { const [bank, i] = slotOf(v); put16(d, a + 0x0b, bank); d[a + 0x0d] = i; }, help: 'Sets MIDI Bank and MIDI Program too.' });
     Z('Zone', 'channel', 3, 'Channel', { choices: CHANNELS }); Z('Zone', 'dest', 5, 'Destination', { choices: [1, 3, 5, 7, 2, 4, 6, 0].map((v) => [v, ['None', 'Local', 'MIDI', 'Local+MIDI', 'USB MIDI', 'Local+USB', 'MIDI+USB', 'Local+MIDI+USB'][v]]) });
     out.push(value(HEAD + S.SEG1 + 0x11e + z, { key: `${section}.out`, section, group: 'Zone', label: 'Out', choices: count(['Auto', 'Primary', 'Secondary']), hide: off, help: 'Which outputs the zone goes to. Auto: as its program says.' }));
     Z('Zone', 'input', 4, 'Input Channel', { choices: [[255, 'None'], ...range(0, 35).map((v) => [v, textOf(189, v).replace(/[()]/g, '')])], help: 'L+M: the keyboard and this MIDI channel. M: MIDI only.' }); Z('Zone', 'arpeg', 0x17, 'Arpeggiator', { choices: OFF_ON, help: 'Plays what an arpeggiator plays.' }); Z('Zone', 'arpno', 0x18, 'Arp Number', { choices: range(0, 16).map((v) => [v, String(v + 1)]) });
@@ -475,7 +474,7 @@ function chainParams() {
   const title = (d, i) => { const id = u16(d, boxAt(i) + 2); return `${i + 1} ${FX[id]?.[0] ?? id}`; };
   out.push({ key: 'box', section: 'boxes', group: 'Effect', label: 'Show box', view: true, relayout: true, control: 'list', options: [[0, '1']], get: shownBox, set: (_d, v) => { view.box = v; }, dynamic: (d) => (none(d) ? { hidden: true } : { options: range(0, boxesOf(d)).map((i) => [i, title(d, i)]) }) });
   out.push({ key: 'effect', section: 'boxes', group: 'Effect', label: 'Effect', ...chooseEffect(a, {}, (d) => { const n = shownBox(d); for (const k of range(0, C.MOD_COUNT)) if (s16(d, modAt(k)) === n) clearMod(d, k); }), dynamic: (d) => (none(d) ? { hidden: true } : {}) });
-  out.push({ key: 'units', section: 'boxes', group: 'Effect', label: 'Units used', readOnly: true, min: 0, max: 64, help: 'The unit has 16 for everything that sounds.', get: (d) => range(0, boxesOf(d)).reduce((n, i) => n + unitsOf(u16(d, boxAt(i) + 2)), 0), set: () => {} });
+  out.push({ key: 'units', section: 'boxes', group: 'Effect', label: 'Units used', readOnly: true, min: 0, max: 64, help: `The unit has ${o.fxUnits ?? 16} for everything that sounds.`, get: (d) => range(0, boxesOf(d)).reduce((n, i) => n + unitsOf(u16(d, boxAt(i) + 2)), 0), set: () => {} });
   out.push(...fxValues(box, { section: 'boxes', group: 'Values', key: '' }));
   for (const k of range(0, C.MOD_COUNT)) {
     const m = modAt(k), group = `Modulation ${k + 1}`, off = (d) => s16(d, m) < 0, slot = (d) => (off(d) ? null : FX[u16(d, boxAt(s16(d, m)) + 2)]?.[3][s16(d, m + 2)] ?? null), key = (t) => `mod${k + 1}.${t}`;
@@ -543,12 +542,22 @@ function masterParams() {
   }
   return out;
 }
+/** Where each controller stands when the program is chosen: the program's own, then those of the effects chains it uses. at: where the list
+ *  begins, 4 bytes each (see kurzweil-vast-model.js); many(d): how many there are; disp: the texts of the controllers' names. */
+function entryRows({ at, many, max, disp }) {
+  const OF = [, 'Program', 'Aux 1', 'Aux 2', 'Insert'], NONE = { lo: -1, hi: 127, format: (v) => (v < 0 ? 'None' : String(v)), parse: (t) => (/^n/i.test(t) ? -1 : parseInt(t, 10)) };
+  const what = (d, i) => { const [of, to] = [d[at + 4 * i], d[at + 4 * i + 1]], own = of === 1 && infoOf(d).find((x) => x.cc === to)?.text.replace(/\0/g, '').trim(); return `${of === 1 ? '' : `${OF[of] ?? `Layer insert ${of - 4}`}: `}${own || textOf(disp, to).replace(/ *\(.*\)$/, '')} (${to})`; };
+  return range(0, max).flatMap((i) => {
+    const row = (key, group, off, more) => ({ ...value(at + 4 * i + off, { key, section: 'ctl', group, label: `Entry ${i + 1}`, ...more }), dynamic: (d) => (i >= many(d) ? { hidden: true } : { label: what(d, i) }) });
+    return [row(`entry${i + 1}`, 'Entry values', 2, NONE), row(`entryctl${i + 1}`, 'Moved by controller', 3, { ...NONE, input: 'number' })];
+  });
+}
 const MIX_HELP = 'Taken while the channel is on and MIDI Mode is Multi.';
 const channelAt = (c) => HEAD + G.AT[3] + 2 + 8 * c;
 return {
   view, FACTORY, OWN, nameFor, choicesOf, textOf, uiOf, tempoWord, MAX_FX, unitsOf, fxUi, startEffect, shownBox, shownLayer, algorithmOf, blockAfter, putFunction,
   programParams, shownZone, setupParams, chainParams, modAt, clearMod, presetParams, presetEffect, intonationParams, mapParams, patternParams, qaParams, masterParams,
   channelAt, infoOf, setInfo,
-  tools: { value, count, range, table, OFF_ON, CHANNELS, SEND, SEND_WORDS, CURVES, NOTE, fxValues, SLOT },
+  tools: { value, count, range, table, OFF_ON, CHANNELS, SEND, SEND_WORDS, CURVES, NOTE, fxValues, SLOT, entryRows, CONTROLLERS },
 };
 }

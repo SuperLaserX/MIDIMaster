@@ -206,7 +206,7 @@ export const initSample = (n = 512) => makeSample(newVoice(n, ''), new Uint8Arra
 const wordAt16 = (w, i) => ((w[2 * i] | (w[2 * i + 1] << 8)) ^ 0x8000) - 0x8000, putWord16 = (w, i, v) => { w[2 * i] = v & 255; w[2 * i + 1] = (v >> 8) & 255; };
 export const toInt16 = (d) => Int16Array.from({ length: sampleWords(d) }, (_, i) => wordAt16(waveOf(d), i));
 export function fromFloats(f, rate, name, loop = null) {
-  const n = Math.min(f.length, MAX_WORDS), w = new Uint8Array(2 * n), v = newVoice(n, name, Math.max(0, RATES.indexOf(rate))); for (let i = 0; i < n; i++) putWord16(w, i, clamp(f[i] * 32767, -32768, 32767));
+  const n = Math.min(f.length, MAX_WORDS), w = new Uint8Array(2 * n), v = newVoice(n, name, Math.max(0, RATES.indexOf(rate))); for (let i = 0; i < n; i++) putWord16(w, i, clamp(f[i] * 32768, -32768, 32767));
   if (loop && loop.end > loop.start) { putPoint(v, V.loopst, loop.start); putPoint(v, V.looped, loop.end + 1); put16(v, V.time, 0); v[V.sus] = 0; } return makeSample(v, w);
 }
 /** The picture of a wave, 16-bit words, in at most 4096 points. */

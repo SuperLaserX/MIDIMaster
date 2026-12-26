@@ -348,7 +348,7 @@ export function makeDef({ id, model, mpc, os, setup, extra = {} }) {
       return { timeout: 3000, answer: (r) => { const a = parse(r); return !!a && a.code !== null && a.code !== 0x4f && a.sec === p.sec; }, ok: (r) => { const a = parse(r); if (made && a?.code === 0x52) { sending.made = [...a.data.slice(1, 5)]; cur.cat[p.sec === 0x14 ? 'programs' : 'multis'].push({ h: sending.made, name: X.decode('s', p.data, 2)[0] }); } return a?.code === 0x44 || a?.code === 0x52; } };
     },
     sendQuestion: (l) => { const n = l.filter((m) => { const u = X.unbatch(m); return (parse(m)?.item === 0x40 && [0x14, 0x18].includes(parse(m).sec)) || (u?.kind === 'program' && u.entries[0][0] === X.TYPE && u.entries[0][1] === 0 && !same(u.handle, NONE)); }).length; return n ? `Programs and multis of the same name in the ${model} are replaced, the others are added.` : null; },
-    completeDump: async (g, { standard }) => { await survey(g); return standard(); }, completeDumpTitle: `Read every program, every multi and the settings of the ${model} and save them in the Branch Library`,
+    completeDump: async (g, { standard }) => { await survey(g); return standard(); }, beforeMissing: survey, completeDumpTitle: `Read every program, every multi and the settings of the ${model} and save them in the Branch Library`,
     get fullDump() { return dumpSteps(); },
     afterFullDump: async ({ g, results }) => { for (const r of results) if (r.step?.rebuild && r.count) { const l = await r.step.rebuild(r.messages, g); r.messages = l ?? []; r.count = r.messages.length; } },
     objects: [program, multi, mask, sample, setup_], pages: [sampleFilesPage(mpc ? 'mpc' : 'z48')],

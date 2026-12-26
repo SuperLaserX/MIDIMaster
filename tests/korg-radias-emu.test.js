@@ -2,6 +2,7 @@
 // without the program (it stays on this computer).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import * as C from '../js/devices/defs/korg-radias-codec.js';
 import * as P from '../js/devices/defs/korg-radias-params.js';
@@ -19,6 +20,12 @@ describe('RADIAS OS 2.00', opt, async () => {
   const answer = (m) => { T.out.length = 0; T.feed(m); return T.out.filter((r) => r[0] === 0xf0).map((r) => r[4]); };
 
   test('reads: the pages show what the unit holds', async () => { for (const k of ['global', 'program', 'kit']) { await T.load(k); assert.deepEqual(diff(g.objectData[k], read[k]()), [], k); } });
+
+  test('another maker, model or channel in the header is ignored', async () => {
+    await T.load('program'); const was = Uint8Array.from(read.program()), d = Uint8Array.from(was); d[0] = d[0] === 65 ? 66 : 65; settled('program');
+    await ignoresOthers({ write: M.edit(ctx, d), request: M.editReq(ctx), send: (m) => { T.out.length = 0; T.feed(m); T.settle(4e6); return T.out.splice(0).filter((r) => r[0] === 0xf0); } });
+    T.feed(M.edit(ctx, was)); T.settle(4e6); T.out.length = 0; // as before, for the tests that follow
+  });
 
   test('settings with random values, the whole program or kit compared after each change', () => {
     for (const [k, every, least] of [['program', 3, 450], ['kit', 4, 250]]) {

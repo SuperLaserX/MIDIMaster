@@ -17,6 +17,7 @@ import { TONE_FILE, PATCH_FILE, readFile, writeFile } from '../js/devices/defs/r
 import { edit } from '../js/devices/defs/roland-vsynthgt-ui.js';
 import { parseDt1, addrToInt } from '../js/core/midi/roland.js';
 import { readParam, writeParam, readText, formatParam } from '../js/core/model/memmap.js';
+import { headerCheck } from './helpers/roland-header-check.js';
 
 // tools/ and re/ are not in the repository: without them every test here is skipped
 const ROOT = new URL('../', import.meta.url), TOOL = new URL('tools/roland/vsynthgt/unit.mjs', ROOT);
@@ -261,3 +262,6 @@ test('V-Synth GT OS: the factory\'s tone and patch files, read, sent, read back 
     });
   }
 });
+
+// the OS does not look at the sum
+test('V-Synth GT OS: a whole message with a wrong header changes nothing and gets no answer', { skip }, async () => { for (const obj of [system, patch, tone]) await headerCheck({ model: C.MODEL, obj, ctx, lax: ['a request with a wrong checksum', 'a write with a wrong checksum'], send: (m) => tell([Array.from(m)]) }); });

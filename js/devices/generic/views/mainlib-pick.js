@@ -44,14 +44,14 @@ export async function importFromMainLibrary(g, obj = null) {
     };
     const toggle = (k, on) => { if (on) st.picked.add(k); else st.picked.delete(k); sync(); };
     clear(list).append(page.length ? h('div.table-wrap.ml-table', h('table.list',
-      h('thead', h('tr', h('th', all), h('th', 'Name'), h('th', 'Category'), h('th', 'From'), h('th', 'Kind'), h('th', 'Loads as'))),
+      h('thead', h('tr', h('th', all), h('th', 'Name'), h('th.roomy', 'Category'), h('th.roomy', 'From'), h('th.roomy', 'Kind'), h('th', 'Loads as'))),
       h('tbody', page.map((r) => {
         const m = fitFor(g, r);
         const k = key(r);
         const box = h('input', { type: 'checkbox', checked: st.picked.has(k), onclick: (ev) => ev.stopPropagation(), onchange: () => toggle(k, box.checked) });
         const tr = h('tr' + (st.picked.has(k) ? '.sel' : ''), { onclick: () => toggle(k, !st.picked.has(k)) },
-          h('td', box), h('td', r.name, h('div.small.muted', subName.get(r.sub) || '')),
-          h('td.small', CATEGORY_LABEL[r.category] || r.category), h('td.small', r.model), h('td.small', kindLabel(r.kind)),
+          h('td', box), h('td', r.name, h('div.small.muted', subName.get(r.sub) || ''), h('div.brief.small.muted', [CATEGORY_LABEL[r.category] || r.category, r.model, kindLabel(r.kind)].filter(Boolean).join(', '))),
+          h('td.small.roomy', CATEGORY_LABEL[r.category] || r.category), h('td.small.roomy', r.model), h('td.small.roomy', kindLabel(r.kind)),
           h('td', m.mode === 'native' ? h('span.badge.live', m.obj.label) : h('span.badge.ram', { title: `From the ${r.model} through the shared synth model` }, `${m.obj.label}, translated`)));
         boxes.set(k, [box, tr]);
         return tr;

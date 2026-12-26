@@ -9,11 +9,11 @@
 const hex = (m, n) => Array.from(m).slice(0, n).map((x) => Number(x).toString(16).padStart(2, '0')).join(' ');
 const same = (a, b) => a.length > 0 && a.length === b.length && a.every((m, i) => m.length === b[i].length && m.every((x, k) => x === b[i][k]));
 
-export async function auditionCandidates() {
-  const { DEF_IDS, loadDef, getDevice } = await import('../../js/devices/registry.js');
+export async function auditionCandidates(ids) {
+  const { loadDef, getDevice } = await import('../../js/devices/registry.js');
   const { asList } = await import('../../js/devices/generic/objects.js');
   const rows = [];
-  for (const id of DEF_IDS) {
+  for (const id of ids) {
     const def = await loadDef(id);
     const entry = getDevice(id);
     for (const obj of def?.objects || []) {

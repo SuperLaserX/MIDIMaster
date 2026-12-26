@@ -5,8 +5,8 @@
 // same objects, so its material goes to the K2600 unless the user names the K2661, whose editor also loads the K2600's patches.
 
 import { getDevice, loadDef } from '../registry.js';
-import { Program } from '../kurzweil-k2000/model/program.js';
-import { readAudio } from '../kurzweil-k2000/disk/krz.js';
+import { Program } from './kurzweil-k2000-program.js';
+import { readAudio } from './kurzweil-k2000-krz.js';
 import { fileObjects, describe, libraryPatches, sampleFile } from './kurzweil-k2500-files.js';
 import { T, readObject, layersOf, tripleAt } from './kurzweil-k2500-model.js';
 

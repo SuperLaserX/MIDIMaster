@@ -3,6 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { testByDefs } from './helpers/bydefs.js';
 
 import { fullDumpSteps, dumpEntries, requestAndRecord, optionalGroups, estimateSeconds, syxBytes } from '../js/devices/generic/fulldump.js';
 import { Emitter } from '../js/core/emitter.js';
@@ -209,8 +210,8 @@ test('complete dump: step.retry sends a request again when nothing came; step.ga
   assert.equal(silent.log.length, 1);
 });
 
-test('complete dump: every step of a bank read one sound at a time names the bank (step.entry), on every device', async () => {
-  const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
+testByDefs(import.meta.url, 'complete dump: every step of a bank read one sound at a time names the bank (step.entry), on every device', async (t, DEF_IDS) => {
+  const { loadDef } = await import('../js/devices/registry.js');
   // steps that hold no sounds, or each fetch a whole bank
   const others = /^Remote template |^Bank \d+ \(100 patches\)/;
   const bad = [];

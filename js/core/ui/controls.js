@@ -239,8 +239,19 @@ export function knob(opts) {
   // retype(state) opens the box of the new control with it
   el.typed = () => { const state = typing?.drop() ?? null; typing = null; return state; };
   el.retype = (state) => edit(true, state);
+  el.typeValue = () => edit(true); // (the menu of the control)
   el.setValue = (v, glide = true) => { el.classList.toggle('k-move', !!glide); value = v; draw(); };
   el.setState = (state) => { el.classList.toggle('pending', state === 'pending'); el.classList.toggle('error', state === 'error'); };
+  // The value the sound had when it was read, as a tick across the track (css .k-base); null: none. Made only when
+  // asked for (views/editor.js marks the settings that differ), so a page of dials does not pay for it.
+  let base = null;
+  el.setBase = (v) => {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) { base?.remove(); base = null; return; }
+    const a = A0 + (A1 - A0) * clamp01(pos(Number(v)));
+    if (!base) { base = svg('line', { class: 'k-base', 'stroke-width': 2, 'stroke-linecap': 'round' }); icon.insertBefore(base, disc); }
+    base.setAttribute('x1', (23 + 15.5 * Math.cos(a)).toFixed(2)); base.setAttribute('y1', (23 + 15.5 * Math.sin(a)).toFixed(2));
+    base.setAttribute('x2', (23 + 22.5 * Math.cos(a)).toFixed(2)); base.setAttribute('y2', (23 + 22.5 * Math.sin(a)).toFixed(2));
+  };
   return el;
 }
 
@@ -351,8 +362,16 @@ export function fader(opts) {
   draw();
   el.typed = () => { const state = typing?.drop() ?? null; typing = null; return state; }; // (as the knob's)
   el.retype = (state) => edit(state);
+  el.typeValue = () => edit();
   el.setValue = (v, glide = true) => { el.classList.toggle('k-move', !!glide); value = v; draw(); };
   el.setState = (state) => { el.classList.toggle('pending', state === 'pending'); el.classList.toggle('error', state === 'error'); };
+  // the value the sound had when it was read, as a tick across the slot (as the knob's setBase)
+  let base = null;
+  el.setBase = (v) => {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) { base?.remove(); base = null; return; }
+    if (!base) { base = h('div.f-base'); track.insertBefore(base, cap); }
+    base.style.bottom = `calc(${(Math.max(0, Math.min(1, pos(Number(v)))) * 100).toFixed(2)}% - 1px)`;
+  };
   return el;
 }
 
@@ -433,6 +452,19 @@ export function noteField(opts) {
  * steps only while the box has the focus. A number outside the range is set to the limit and the box shows that for a
  * moment (css .num.limited). A box left empty keeps its value.
  */
+/**
+ * A value that the page only shows: its text, no box and no list (they look as if they could be changed).
+ * opts: {label, value, format(v) -> text, conf}
+ */
+export function readField(opts) {
+  const out = h('output.read-value', opts.format(opts.value));
+  const name = () => out.setAttribute('aria-label', `${opts.label}: ${out.textContent}`);
+  const el = h('div.pfield.read', labelRow(opts.label, opts.conf), out);
+  el.setValue = (v) => { out.textContent = opts.format(v); name(); };
+  name();
+  return el;
+}
+
 export function numberField(opts) {
   let value = opts.value;
   // what the value reads as; nothing when that is the number itself

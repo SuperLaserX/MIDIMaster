@@ -101,6 +101,15 @@ test('messages: the copies being edited, the memories, program changes', () => {
   assert.equal(obj('multi').sendAll.build(m, ctx).length, 1, 'the patch choice is not part of the setup');
 });
 
+test('Show a text: one message of two lines of 22 characters, nothing without a text', async () => {
+  const show = obj('system').actions.find((a) => a.label === 'Show a text');
+  const run = async (r) => { const sent = []; await show.run({ ctx, send: (m) => sent.push(m), form: async () => r }); return sent; };
+  assert.deepEqual([await run(null), await run({ a: '', b: ' ' })], [[], []]);
+  const [m] = await run({ a: 'Hello \u00e9 and much more than 22', b: 'two' }), p = parse(m);
+  assert.deepEqual(p.addr, [7, 0, 0]);
+  assert.equal(String.fromCharCode(...p.data), `Hello   and much more ${'two'.padEnd(22)}`);
+});
+
 test('files: each object goes out and comes back whole, from any copy of it', () => {
   for (const [key, built, init] of [['system', T.sysBuilt, () => T.R.defaults(T.sysBuilt)], ['patch', T.patchBuilt, T.initPatch], ['multi', T.multiBuilt, T.initMulti], ['special', T.specialBuilt, T.initSpecial]]) {
     const o = obj(key); const d = init();

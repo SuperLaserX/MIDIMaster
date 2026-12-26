@@ -1,6 +1,7 @@
 // DigiTech VHM-5 Vocalist (OS 1.09, 1.02), a vocal harmony processor: the editor from its own OS; see docs/devices/digitech-vhm5.md.
 // Messages, memory and simulator: digitech-vhm5-common.js; the controls of a program: digitech-vhm5-program.js.
 import * as X from './digitech-vhm5-common.js';
+import { onlyOwn } from './digitech-foreign.js';
 import * as P from './digitech-vhm5-program.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
@@ -59,13 +60,13 @@ const putBack = {
   },
 };
 const programObject = {
-  key: 'program', page: 'Program', icon: '♫', label: 'Program', size: X.SIZE, init: () => P.initProgram(), notLive: true, cols: 4, params: P.programParams, layout: P.programLayout,
+  key: 'program', page: 'Program', icon: '♫', label: 'Program', size: X.SIZE, init: () => P.initProgram(), notLive: true, fetchOnOpen: false, autoLoad: false, cols: 4, params: P.programParams, layout: P.programLayout,
   sections: [...range(VARIATIONS).map((v) => ({ key: `v${v}`, label: `Variation ${v + 1}` })), { key: 'song', label: 'Song' }],
   groupInfo: {
-    Voices: { note: 'Interval is from the sung note: semitones (st) for Chromatic, steps of the scale for the others.' }, Notes: { wide: true, note: 'What each voice sings for each sung note, counted from the key. The interval is from the sung note.' }, Output: { note: 'Volume and vibrato are set for voices 1 and 2 (left output) and 3 and 4 (right output).' },
-    Song: { wide: true, steps: { lanes: { Key: 'Key', Variation: 'Variation' } }, note: 'Each step sets a key and one of the four variations. The footswitch moves to the next step. "End" closes the song.' },
+    ...Object.fromEntries(range(VARIATIONS).map((v) => [P.notesTitle(v), { wide: true, note: 'What each voice sings for each sung note, counted from the key. The interval is from the sung note.' }])), Harmony: { note: 'With OS 1.02, storing a program that uses a factory scale or chord can change the custom notes of another program. OS 1.09 does not do this.' }, Output: { note: 'Volume and vibrato are set for voices 1 and 2 (left output) and 3 and 4 (right output).' },
+    Steps: { wide: true, steps: { lanes: { Key: 'Key', Variation: 'Variation' } }, note: 'Each step sets a key and one of the four variations. The footswitch moves to the next step. "End" closes the song: the steps after it do not play.' },
   },
-  name: X.nameOf, setName: X.setName, note: `The ${UNIT} takes no single program changes over MIDI, only whole programs into its memory. A change is heard after Store. The Live page moves values of the program that plays.`,
+  name: X.nameOf, setName: X.setName, note: `A change is heard after Store: the ${UNIT} takes only whole programs over MIDI, into its memory. The Live page moves values of the program that plays. Reading a program also loads it on the unit.`,
   nameField: [{ length: X.NAME, chars: X.CHARS, get: X.nameOf, set: X.setName, help: 'Up to 16 letters, digits, spaces and hyphens' },
     ...range(VARIATIONS).map((v) => ({ label: 'Name', section: `v${v}`, card: 'Variation name', length: X.TITLE, chars: X.CHARS, get: (d) => X.titleOf(d, v), set: (d, t) => { d.set(X.textBytes(t, X.TITLE), X.AT.titles + X.TITLE * v); return d; }, help: 'Up to 4 characters' }))],
   category: () => 'none', patchKinds: ['effect'], toCommon, fromCommon, generator: false,
@@ -95,7 +96,7 @@ const liveParams = [
 const fillLive = (d, prog, v) => { const o = partAt(v); X.CC_VALUES.forEach((at, i) => { d[i] = prog[o + at]; }); d[LIVE.variation] = v; d[LIVE.key] = prog[o + V.key]; return d; };
 const liveObject = {
   key: 'live', page: 'Live', icon: '◉', label: 'Live values', size: LIVE.size, init: () => fillLive(new Uint8Array(LIVE.size), P.initProgram(), 0), params: liveParams, mainlib: false, generator: false, fetchOnOpen: false, autoLoad: false, history: false,
-  warning: (ctx) => { X.same(ctx); return !unit.settings ? 'Read the settings first (Get from device): the page shows the values that have a controller.' : range(X.CONTROLLERS).every((i) => assigned(i) < 0) ? 'No value has a controller number. Give them numbers on the Settings page, Controllers, and send the settings.' : null; },
+  warning: (ctx) => { X.same(ctx); return !unit.settings ? 'This page shows the values that have a controller number. Press Get from device to find them.' : range(X.CONTROLLERS).every((i) => assigned(i) < 0) ? 'No value has a controller number. Press Assign controllers, or choose the numbers on the Settings page.' : null; },
   note: 'These controls move the variation that plays. Nothing is stored. Another program or variation brings back the stored values.',
   fetch: async (api) => {
     await X.needAll(api); const n = unit.now !== null && unit.now < N ? unit.now : unit.target; if (unit.now !== n || unit.variation === null) await X.readProgram(api, n);
@@ -104,7 +105,11 @@ const liveObject = {
   sendParam: (p, _v, d, ctx) => {
     X.same(ctx); const ch = chOf(ctx); if (p.offset >= LIVE.variation) { unit.variation = d[LIVE.variation]; return X.keyMessages(ch, d[LIVE.variation], d[LIVE.key]); } const cc = assigned(p.offset); return cc < 0 ? [] : [Uint8Array.from([0xb0 | ch, cc, X.ccValue(p.offset, d[p.offset])])];
   },
-  actions: [{ label: 'Copy into the program', title: 'Put these values into the program on the Program page, in the variation shown here', available: (g) => !!g?.objectData?.program && !!unit.settings,
+  actions: [{ label: 'Assign controllers', title: 'Give every value that has none a free controller number, and send the settings', available: () => !!unit.settings && range(X.CONTROLLERS).some((i) => assigned(i) < 0),
+    run: async (api) => {
+      X.same(api.ctx); const d = Uint8Array.from(unit.settings), used = new Set(d.slice(SET.cc)), free = [...range(12).map((i) => i + 20), ...range(18).map((i) => i + 102)].filter((v) => !used.has(v)); range(X.CONTROLLERS).forEach((i) => { if (assigned(i) < 0) d[SET.cc + i] = free.shift(); });
+      return writeSettings(api, d, `Give controller numbers to the values that have none? This writes the settings of the ${UNIT}. The programs stay as they are.`);
+    } }, { label: 'Copy into the program', title: 'Put these values into the program on the Program page, in the variation shown here', available: (g) => !!g?.objectData?.program && !!unit.settings,
     run: async (api) => {
       const d = Uint8Array.from(api.g.objectData.program), o = partAt(api.data[LIVE.variation]), list = P.programParams.find((p) => p.key === 'v0_detune1').options.map(([v]) => v);
       X.CC_VALUES.forEach((at, i) => { if (assigned(i) >= 0) d[o + at] = i < 4 ? list.reduce((a, b) => (Math.abs(b - api.data[i]) < Math.abs(a - api.data[i]) ? b : a)) : api.data[i]; });
@@ -128,7 +133,10 @@ const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 async function sendSettings(api) {
   X.same(api.ctx); const d = Uint8Array.from(api.data); if (!unit.settings) { api.toast('Read the settings first (Get from device), so that you change only what you want.', 'warn', 8000); return false; }
   if (X.badSettings(d)) { api.toast('These settings hold values the unit does not have. Read them again.', 'warn', 8000); return false; } if (equal(d, unit.settings)) { api.toast('Nothing is different from the unit.', 'info'); return true; }
-  if (!(await api.confirm('Send the settings', `Write the settings, the program map and the controllers into the ${UNIT}? The programs stay as they are.`, 'Send'))) return false;
+  return writeSettings(api, d, `Write the settings, the program map and the controllers into the ${UNIT}? The programs stay as they are.`);
+}
+async function writeSettings(api, d, question) {
+  if (!(await api.confirm('Send the settings', question, 'Send'))) return false;
   const m = X.settingsMessage(chOf(api.ctx), d); if (!(await beforeWrite(api, [m]))) return false; await api.g.client.send(m); unit.settings = d; await X.takeSettings(api); api.toast('Settings sent.', 'good'); api.g.emit?.('refresh'); return true;
 }
 const settingsObject = {
@@ -187,5 +195,6 @@ export const def = {
   ],
 };
 function demoProgram(n) { const d = P.initProgram(`Demo ${n + 1}`), o = partAt(n % 4); d[o + V.key] = n % 12; if (n % 5 === 2) P.setType(d, 1, TYPE.custom); if (n % 3 === 1) P.setType(d, 2, 0); if (n % 4 === 3) d.set([0, 0x15, X.BYPASS, 0x27, X.END], X.AT.song); return X.clean(d); }
+Object.assign(def, onlyOwn(def, X.isOurs, X.UNIT));
 export default def;
 export const M = { def, X, P, toCommon, fromCommon, settingsParams, liveParams, libraryItems, describe, sendQuestion, beforeWrite, putBack, sendSettings };

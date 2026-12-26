@@ -2,6 +2,7 @@
 // interpreter for their processor. Skips without the programs (they stay on this computer). One model alone: KORG_WS=ws, ad or sr.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import * as C from '../js/devices/defs/korg-ws-codec.js';
 import * as P from '../js/devices/defs/korg-ws-params.js';
@@ -34,6 +35,11 @@ for (const key of Object.keys(IMAGE).filter((k) => !process.env.KORG_WS || proce
       }
       return n;
     }
+
+    test('another maker, model or channel in the header is ignored', async () => {
+      const send = (m) => { T.inbox.length = 0; T.feed(m); wait(3500); return T.inbox.splice(0); }, request = C.M.req(0, C.FN.systemReq), d = Uint8Array.from(C.parse(send(request).find((m) => m[4] === C.FN.system)).data.slice(0, C.SIZE.system));
+      const at = obj.global.params.find((p) => /tune/i.test(p.label)).offset; d[at] ^= 1; await ignoresOthers({ write: C.M.block(0, C.FN.system, d), request, send });
+    });
 
     test('global settings: every change read back', async () => {
       await T.load('global');

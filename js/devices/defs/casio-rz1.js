@@ -4,6 +4,7 @@
 // Over MIDI: notes in and out, Start / Stop / Continue, clock, song select, and SysEx for its two memories
 // (casio-rz1-memory.js), on request, while it is stopped on PLAY PTN or PLAY SONG. No message for one pattern or
 // setting: the editor reads the rhythm memory, puts the changes in and sends it back.
+import { icon } from '../../core/ui/icons.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { hashBytes } from './translate-helpers.js';
@@ -325,7 +326,7 @@ const sampleCard = (i) => ({ data, g }) => {
   svg.setAttribute('viewBox', '0 0 256 64'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `The wave of sample ${i + 1}`); svg.style.cssText = 'display:block;width:100%;max-width:420px;height:64px;margin-bottom:8px';
   line.setAttribute('d', path); line.setAttribute('stroke', 'currentColor'); line.setAttribute('fill', 'none'); svg.append(line);
   const play = document.createElement('button');
-  play.type = 'button'; play.className = 'btn small ghost'; play.textContent = '▶ Play'; play.style.marginBottom = '10px';
+  play.type = 'button'; play.className = 'btn small ghost'; play.append(icon('play'), 'Play'); play.style.marginBottom = '10px';
   play.title = `Send note ${S.noteOf(12 + i)}. The RZ-1 plays the sample stored in it`;
   play.onclick = () => { if (!g.connected) return; const ch = stateOf(g).ch ?? 0; g.client.sendNow?.(Uint8Array.from([0x90 | ch, S.noteOf(12 + i), 64])); setTimeout(() => g.client.sendNow?.(Uint8Array.from([0x80 | ch, S.noteOf(12 + i), 64])), 200); };
   box.append(svg, play);

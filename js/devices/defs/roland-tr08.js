@@ -1,5 +1,5 @@
 // Roland TR-08 (operating system 1.08): the knobs as controllers, patterns and tracks as backup files. docs/devices/roland-tr08.md.
-import { table, controlObject, wholeTranslator, fileObject, filesOf, airDef, transport, linesOf, line, put, get, limit, upTo, list, onOff, signed, lane, switchLane, windowField, nowOf } from './roland-air-control.js';
+import { table, controlObject, wholeTranslator, fileObject, filesOf, airDef, transport, tempoActions, linesOf, line, put, get, limit, upTo, list, onOff, signed, lane, switchLane, windowField, nowOf } from './roland-air-control.js';
 
 const UNIT = 'TR-08', MAIN = 'Unit', PLAY = 'Pattern', GRID = 'Steps', TRACKS = 'Track', BARLIST = 'Bars', SLOTS = 32, BARS = 1000, PART = 32;
 /** The instruments in the order of the bits of a step: [key, name, controllers {name: number}]. */
@@ -91,7 +91,7 @@ const KINDS = {
 const PAGE = { kit: 'Knobs', pattern: 'Pattern', track: 'Track' };
 const pages = [
   controlObject(UNIT, KIT, {
-    key: 'kit', page: PAGE.kit, icon: '◆', label: 'Knobs', layout: [MAIN, ...PARTS.map(([, name]) => name)].map((group) => ({ group })), actions: transport(UNIT),
+    key: 'kit', page: PAGE.kit, icon: '◆', label: 'Knobs', layout: [MAIN, ...PARTS.map(([, name]) => name)].map((group) => ({ group })), actions: [...transport(UNIT), ...tempoActions(UNIT)],
     note: 'The knobs of the unit move this page too. The unit cannot send the positions it has now. The switches between tom and conga, rim shot and claves, hand clap and maracas have no controller: use the unit.',
     generator: { exclude: [MAIN], parts: PARTS.map(([k, name]) => ({ key: k, label: name, groups: [name] })) }, ...wholeTranslator('roland-tr08', 'kit', () => KIT.init(), 'TR-08 kit'),
   }),
@@ -100,8 +100,8 @@ const pages = [
 ];
 
 export default airDef({
-  unit: UNIT, pages, extra: { 123: 'All notes off' },
-  coverage: 'Plays all 38 controllers of the knobs, both ways. Opens and saves patterns and tracks as backup files. Controllers, notes and files are checked with its own OS 1.08 in an emulator. Not checked on hardware.',
+  unit: UNIT, tempo: true, pages, extra: { 123: 'All notes off' },
+  coverage: 'Plays all 38 controllers of the knobs, both ways. Reads and sets the tempo over USB. Opens and saves patterns and tracks as backup files. Controllers, notes and files are checked with its own OS 1.08 in an emulator. Not checked on hardware.',
   ports: { input: /TR-?08/i, output: /TR-?08/i },
   unitSetup: [
     { name: 'CH', value: 'the channel chosen here', where: 'the setup menu of the unit, "CH"', need: 'notes and controllers in both directions.', more: 'A new unit has channel 10. The menu also has "OFF".' },

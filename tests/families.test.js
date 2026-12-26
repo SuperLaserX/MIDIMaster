@@ -13,6 +13,8 @@ test('families: grooveboxes whatever their synthesis; a synthesizer by its prima
   assert.equal(fam('roland-mc-303'), 'groovebox');
   assert.equal(fam('roland-mc303', 'seq'), 'groovebox', 'a groovebox although the catalog calls it a sequencer');
   assert.equal(fam('roland-mc-505'), 'groovebox');
+  assert.equal(fam('roland-mc707', 'seq'), 'groovebox');
+  assert.equal(fam('roland-mc101', 'seq'), 'groovebox');
   assert.equal(fam('roland-mc-500', 'seq'), 'seq', 'the MC-500 is a sequencer');
   assert.equal(fam('roland-dj70mk2', 'smp'), 'groovebox');
   assert.equal(fam('korg-opsix'), 'fm', 'subtractive too, but fundamentally FM');
@@ -45,6 +47,7 @@ test('families: a sound engine with a multitrack song sequencer is a workstation
   assert.equal(fam('korg-m3r'), 'rompler', 'the 1989 M3R module, not the 2007 M3');
   assert.equal(fam('roland-xp80'), 'workstation');
   assert.equal(fam('roland-fantom-xr'), 'rompler');
+  assert.equal(fam('roland-fantom-g'), 'workstation');
   assert.equal(fam('yamaha-motif-rack'), 'rompler');
   assert.equal(fam('ensoniq-vfxsd'), 'workstation');
   assert.equal(fam('ensoniq-vfx'), 'rompler', 'the VFX has no sequencer');
@@ -91,8 +94,15 @@ test('families: overlapping ids land in the right family', () => {
   assert.equal(fam('roland-sh201'), 'va', 'not the SH-2');
   assert.equal(fam('roland-jupiter8'), 'analog');
   assert.equal(fam('roland-jupiter80'), 'rompler', 'not the Jupiter-8');
+  assert.equal(fam('roland-jupiter50'), 'rompler');
   assert.equal(fam('roland-juno-ds'), 'rompler');
+  assert.equal(fam('roland-juno-stage'), 'rompler');
+  assert.equal(fam('roland-juno-di'), 'rompler');
+  assert.equal(fam('roland-juno-gi'), 'rompler');
+  assert.equal(fam('roland-ax09'), 'rompler');
+  assert.equal(fam('roland-gaia-sh01'), 'va');
   assert.equal(fam('roland-jupiter-x'), 'va');
+  assert.equal(fam('roland-ax-edge'), 'va');
   assert.equal(fam('roland-system100'), 'analog');
   assert.equal(fam('roland-system8'), 'va');
   assert.equal(fam('roland-system8-system100'), 'va', 'a SYSTEM-8 PLUG-OUT');
@@ -112,7 +122,7 @@ test('families: every device with an editor is in a specific family (add new syn
   const keys = new Set(FAMILIES.map((f) => f.key));
   assert.equal(keys.size, FAMILIES.length, 'family keys are unique');
   const vague = [];
-  for (const d of DEVICES.filter((x) => x.hasModule || x.hasDef)) {
+  for (const d of DEVICES.filter((x) => x.hasDef)) {
     const f = deviceFamily(d);
     assert.ok(keys.has(f), `${d.id}: unknown family ${f}`);
     if (f === 'synth' || f === 'other') vague.push(d.id);

@@ -3,11 +3,12 @@
 // a volume change or a tempo change of up to 15 steps either way, or an empty step; Erase, Copy and Append as the unit
 // does them, Song Select to the unit, and the song as a MIDI file.
 import { h, clear, toast, downloadBlob, shortNote, confirmDialog, formDialog } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { sendOut } from '../generic/objects.js';
 import { writeSmf } from '../../core/midi/smf.js';
 import * as D from './seq-drumtraks-data.js';
 import { patternSummary, songSummary } from './seq-drumtraks.js';
-import { memoryOf, setMemory, memoryButtons, pp2 } from './seq-drumtraks-ui.js';
+import { memoryOf, setMemory, memoryButtons, memoryUndo, pp2 } from './seq-drumtraks-ui.js';
 
 const st = { n: 0 };
 const KINDS = [['pattern', 'Pattern'], ['volume', 'Volume change'], ['tempo', 'Tempo change'], ['empty', 'Empty step']];
@@ -26,6 +27,7 @@ export function songPlan(song, patterns, startTempo = D.POWER_ON_TEMPO) {
 }
 
 export function songsPage(root, g) {
+  const U = memoryUndo(g, 'songs', st);
   const parsed = () => D.parseMemory(memoryOf(g));
   const model = (s) => ({ tempo: s.tempo, steps: s.steps.map((x) => ({ ...x })) });
   function commit(m) {
@@ -87,7 +89,7 @@ export function songsPage(root, g) {
         : sel(step.amount, Array.from({ length: 31 }, (_, k) => [k - 15, amountText(step.kind, k - 15)]), (v) => edit((x) => { x.steps[i].amount = Number(v); }));
     const p = plan[i];
     const info = step.kind === 'tempo' ? `${D.TEMPO_BPM[p.tempo]} BPM after it` : step.kind === 'volume' ? `volume offset ${p.vol > 0 ? '+' : ''}${p.vol}` : step.kind === 'pattern' ? `at tick ${p.tick}` : '';
-    const btn = (t, title, f, dis = false) => h('button.btn.small', { title, disabled: dis, onclick: () => edit(f) }, t);
+    const btn = (t, title, f, dis = false) => h('button.btn.small', { title, 'aria-label': typeof t === 'string' ? undefined : title, disabled: dis, onclick: () => edit(f) }, t);
     return h('tr',
       h('td.mono', pp2(i)),
       h('td', sel(step.kind, KINDS, (v) => edit((x) => { x.steps[i] = v === 'pattern' ? { kind: 'pattern', pattern: 0 } : v === 'empty' ? { kind: 'empty' } : { kind: v, amount: 0 }; }))),
@@ -96,8 +98,8 @@ export function songsPage(root, g) {
       h('td', h('div.row', { style: 'gap:4px; flex-wrap:nowrap' },
         btn('Insert', 'INSERT: a new step before this one', (x) => { x.steps.splice(i, 0, { kind: 'empty' }); }, m.steps.length >= D.MAX_STEPS),
         btn('Delete', 'DELETE: take this step out', (x) => { x.steps.splice(i, 1); }),
-        btn('↑', 'Move up', (x) => { [x.steps[i - 1], x.steps[i]] = [x.steps[i], x.steps[i - 1]]; }, i === 0),
-        btn('↓', 'Move down', (x) => { [x.steps[i + 1], x.steps[i]] = [x.steps[i], x.steps[i + 1]]; }, i === m.steps.length - 1))));
+        btn(icon('arrow-up'), 'Move up', (x) => { [x.steps[i - 1], x.steps[i]] = [x.steps[i], x.steps[i - 1]]; }, i === 0),
+        btn(icon('arrow-down'), 'Move down', (x) => { [x.steps[i + 1], x.steps[i]] = [x.steps[i], x.steps[i + 1]]; }, i === m.steps.length - 1))));
   }
 
   function render() {
@@ -108,7 +110,7 @@ export function songsPage(root, g) {
       h('div.row.obj-head', { style: 'flex-wrap:wrap; gap:8px' },
         h('h1.grow', 'Songs'),
         h('label.row', h('span.muted', 'Song'), sel(st.n, Array.from({ length: D.USER }, (_, k) => [k, `${pp2(k)} (${songSummary(p.songs[k])})`]), (v) => { st.n = Number(v); render(); })),
-        ...memoryButtons(g)),
+        U.el, ...memoryButtons(g)),
       shortNote(`Song ${pp2(st.n)} of the Drumtraks's memory: ${songSummary(s)}. Changes stay here until you send. A song loops unless its last step is an empty pattern (99 is always empty).`),
       h('div.card', h('div.row', { style: 'flex-wrap:wrap; gap:12px' },
         h('label.field', { title: 'TEMPO CHANGE on step 00 in BUILD MODE: the tempo the song starts at (40-250 BPM in the unit\'s 128 tempo steps)' }, 'Initial tempo',
@@ -127,7 +129,7 @@ export function songsPage(root, g) {
         h('button.btn', { onclick: selectOnUnit, title: 'Song Select: a stopped Drumtraks switches to SONG # and selects this song number (send the songs first if they changed here)' }, 'Select on the Drumtraks')));
   }
 
-  const off = g.on?.('object', (key) => { if (key === 'memory') render(); });
+  const off = g.on?.('object', (key) => { if (key === 'memory') U.changed(); if (key === 'memory') render(); });
   render();
-  return { destroy() { off?.(); } };
+  return { destroy() { off?.(); U.destroy(); } };
 }

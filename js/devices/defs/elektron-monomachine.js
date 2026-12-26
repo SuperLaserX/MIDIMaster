@@ -180,7 +180,7 @@ const global = {
 const BANKS = [...'ABCDEFGH'].map((c, i) => [i, `Bank ${c}`]);
 const songNames = new Map();
 /** Read the pattern's kit, so its parts and locks have names; no kit is no error. */
-export async function patternKit(api, p) { try { shownKit = await kitFor(api, p.image[F.PATTERN.kit] & 127); } catch { shownKit = null; } return shownKit; }
+export async function patternKit(api, p) { try { shownKit = await kitFor(api, p.image[F.PATTERN.kit] & 127); } catch (err) { if (err?.cancelled) throw err; shownKit = null; } return shownKit; }
 export const groove = {
   pages: ['pattern', 'song'], ppq: G.PPQ, parts: G.PARTS.map(({ key, label, t, midi }) => ({ key, label, kind: 'melodic', channel: midi ? 9 + t : t, vel: G.VEL })),
   patterns: {

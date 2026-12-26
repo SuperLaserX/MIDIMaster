@@ -3,6 +3,7 @@
 // channels). Built from the tables generated from the OS 1.05 image (korg-microx-data.js / korg-microx-params.js).
 // See docs/devices/korg-microx.md.
 
+import { storeWatched } from '../generic/answers.js';
 import * as X from './korg-microx-data.js';
 import {
   SIZE, sizeOf, noteName, specText, fromRows, effectParams, effectTypeParam, EFFECT_BLOCKS, kitOptions, categoryNames, sampleOptions, sampleNames, sampleBankName, sampleView, arpLabel, coded, COMBI_STATUS,
@@ -69,6 +70,7 @@ export const wholeIn = (object, dump = null) => (data, ctx) => {
 };
 /** A refusal (24) soon after a change: the unit left the mode on its own (panel); switch back and send the object. */
 export function afterRefusal(object, raw, data, ctx) {
+  if (storeWatched()) { if (raw?.[4] === 0x24) unit.mode = null; return; } // a Store: the page says it, nothing goes again
   if (!(raw?.[4] === 0x24 && unit.last?.object === object && now() - unit.last.at < 3000 && unit.api)) return;
   const { retry } = unit.last;
   unit.last = null;

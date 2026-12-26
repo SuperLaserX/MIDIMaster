@@ -3,6 +3,7 @@
 // Skips without the program (re/ is not in the repository). Against the simulated unit: korg-ddd1.test.js.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import { installFakeDom } from './helpers/fakedom.js';
 const restore = installFakeDom();
@@ -340,4 +341,9 @@ test('DDD-1 (emulated): a dump from the Branch Library: the memory before it is 
   assert.deepEqual(M.differences(e.st.before, M.asKept(second, L), L), []);
   await def.objects.find((o) => o.key === 'memory').actions.find((a) => a.label === 'Put back').run(e.api);
   assert.deepEqual(M.differences(memoryOf(u), M.asKept(second, L), L), []);
+});
+
+test('DDD-1 (emulated): another model in the header is ignored; the unit does not look at the maker and the channel', opt, async () => {
+  const u = unit(), request = M.dumpRequest(L);
+  await ignoresOthers({ only: 'model', write: M.encodeDump(M.buildMemory(someMemory(), L), L), request, send: (m) => { if (m.length === request.length) return u.ask(m, {}); u.b.sent(); u.b.wire([...m]); u.run(m.length < 20 ? 250 : 40); return u.b.sent(); } });
 });

@@ -652,7 +652,7 @@ test('editor page: opened before the unit was connected, it reads its sound once
 
 // ------------------------------------------------------------ the device list
 const homeShell = (more = {}) => ({ on: () => () => {}, go(hash) { this.gone.push(hash); }, gone: [], navs: 0, renderNav() { this.navs++; }, ...more });
-const openHome = async (shell) => { const { homeView } = await import('../js/shell/home.js'); const root = document.createElement('div'); const view = homeView(root, shell); return { root, view }; };
+const openHome = async (shell) => { const { homeView, loadPlanned } = await import('../js/shell/home.js'); await loadPlanned(); const root = document.createElement('div'); const view = homeView(root, shell); return { root, view }; };
 
 test('device list: the first run names the first step; after the first use, Continue', async () => {
   const { UX } = await import('../js/core/ux.js');

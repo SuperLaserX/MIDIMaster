@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { parseDt1, addrToInt, intToAddr, rq1, dt1 } from '../js/core/midi/roland.js';
 import def, { _test as T, MODEL } from '../js/devices/defs/roland-jdxa.js';
+import { headerCheck, NO_SUM } from './helpers/roland-header-check.js';
 
 const tool = new URL('../tools/roland/sn/unit.mjs', import.meta.url);
 const M = existsSync(tool) ? await import(tool) : null;
@@ -245,4 +246,10 @@ test('JD-XA: a request at 40 00 00 00 ends in the OS\'s endless loop', { skip },
   assert.deepEqual(raw([0xf0, 0x7e, 0x10, 0x06, 0x01, 0xf7], 6e7), [], 'nothing is answered any more');
   let there = 0; for (let i = 0; i < 50; i++) { u.b.run(997); if ((u.b.cpu.pc >>> 0) === 0x0c1be5d8) there++; }
   assert.ok(there > 40, 'the OS is in its loop at 0C1BE5D8');
+});
+
+test('JD-XA: whole messages with a wrong header are ignored; its OS does not look at the checksum, so the editor holds damaged messages back', { skip }, async () => {
+  const x = power(), m = dt1(MODEL, 0x10, [0x01, 0, 0, 0], [1]);
+  await headerCheck({ model: MODEL, obj: obj('program'), send: (b) => x.raw(b, 2e7), lax: NO_SUM, ctx: { deviceId: 0x10, data: {}, loaded: new Set(), names: {}, settings: {} } });
+  m[m.length - 2] ^= 1; assert.match(def.skipOnSend(m), /damaged/);
 });

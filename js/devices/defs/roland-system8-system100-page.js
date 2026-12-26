@@ -116,7 +116,7 @@ export function modulesPage(root, g, def) {
   function bar() {
     const n = cords().length, reading = g.loading.has(obj.key), tgt = obj.target;
     clear(top).append(
-      h('h2', 'SYSTEM-100 modules'), h('span.pp-name', { title: 'Change the name on the Patch page.' }, obj.name(data()) || ''),
+      h('h1', 'SYSTEM-100 modules'), h('span.pp-name', { title: 'Change the name on the Patch page.' }, obj.name(data()) || ''),
       !tgt ? null : h('label', { title: tgt.title || '' }, tgt.label, h('select', { onchange: (ev) => { tgt.set(ev.target.value); g.loadedKeys?.delete(obj.key); bar(); if (g.connected) fetch(); } }, tgt.options(g.ctx).map(([v, l]) => h('option', { value: v, selected: String(v) === String(tgt.value()) }, l)))),
       h('span.small.muted', reading ? `Reading from the ${g.entry?.model || 'unit'}...` : `${n} ${n === 1 ? 'cord' : 'cords'}`),
       h('span.grow'),

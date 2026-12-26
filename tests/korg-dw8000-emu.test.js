@@ -2,6 +2,7 @@
 // Skips without the images (they stay on this computer).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import dw from '../js/devices/defs/korg-dw8000.js';
 import ex from '../js/devices/defs/korg-ex8000.js';
@@ -45,6 +46,10 @@ for (const [model, def] of [['dw13', dw], ['dw07', dw], ['ex', ex]]) {
       }
     }
     assert.deepEqual(bad, []);
+  });
+
+  test(`${model}: another maker, model or channel in the header is ignored`, opt, async () => {
+    const u = start(), d = any(params); await ignoresOthers({ write: M.dump(c, d), request: M.request(c), send: (m) => u.midi(Uint8Array.from(m)) });
   });
 
   test(`${model}: who it answers`, opt, () => {

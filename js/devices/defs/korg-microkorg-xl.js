@@ -17,6 +17,7 @@
 // (write), 23 / 24 (load), 26 (format error). No message for all programs: a complete dump is 128 one-program
 // requests.
 
+import { korgRefusal } from './korg-refusal.js';
 import { readText } from '../../core/model/memmap.js';
 import { byteName, charRange, changedAt } from '../generic/namefield.js';
 import { pack, unpack } from './korg-ms2000.js';
@@ -673,6 +674,7 @@ export function xlDevice(cfg) {
     sysex: { manufacturer: [0x42], model: cfg.id, deviceIdDefault: 0 },
     minGap: 10,
     gapAfter: (bytes) => (fn(bytes) === 0x40 ? 150 : 0),
+    refusal: korgRefusal(fn),
     describe: (raw) => {
       if (!isOwn(raw)) return null;
       const n = NAMES[raw[at]];

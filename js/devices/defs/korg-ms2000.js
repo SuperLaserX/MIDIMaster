@@ -15,6 +15,7 @@
 // at 38-115 (Vocoder mode). Parameter IDs: common 000-02A, timbre 1 040 + n, timbre 2 0D0 + n,
 // vocoder 160 + n (Tables 8, 10, 11).
 
+import { korgRefusal } from './korg-refusal.js';
 import { named, readText, readParam, writeParam } from '../../core/model/memmap.js';
 import { ms2000Translator, setMs2000Name } from './korg-ms2000-translate.js';
 import { LCD_A00, byteName, charRange } from '../generic/namefield.js';
@@ -837,6 +838,7 @@ export default {
   sysex: { manufacturer: [0x42], model: MODEL, deviceIdDefault: 0 },
   minGap: 20,
   describe,
+  refusal: korgRefusal(fn),
   // identity reply: family 58 00, member 01 MS2000 (keyboard), 08 MS2000R (rack; the MIDI implementation table;
   // the OS 1.05 strings "KeyBoard:MS-2000" / "Rack : MS-2000R"); the B / BR are the black editions
   // (member 11h is the microKorg, korg-microkorg.js: the same family code)

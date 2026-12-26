@@ -8,6 +8,7 @@
 //   0D 05 p                   asks for a preset: 0D 03 header, 0D 04 k packets of 244 bytes, 7B at the end; 7D: there is none
 //   7A k / 79 k               "taken" / "again" for each part: the unit sends the next one only then (def.answer)
 //   0E p, 0D 01, 0D 02 k, 7F k, 7E k   the same before EOS 4: packets of 256 bytes, links without their filters
+//   70 p q                    copies preset p to place q, whatever is there (7D: there is no p)
 //   72 / 73                   the multimode map: preset, volume, pan and submix of 16 channels (32 with the MIDI expansion)
 // A preset that is sent takes its place in memory at once. There is no edit buffer: every edit changes the preset itself.
 import { h, clear, toast } from '../../core/ui/dom.js';
@@ -16,7 +17,7 @@ import * as P from './emu-e4-params.js';
 import { presetToCommon, presetFromCommon, multiToCommon, multiFromCommon } from './emu-e4-translate.js';
 
 const ALL = 0x7f, PACKET = 244, OLD_PACKET = 256, BANK = 100, EMPTY = /^Empty (Preset|Sample)$/, w = P.lo7;
-export const CMD = { set: 1, ask: 2, name: 5, askName: 6, sample: 9, askSample: 0x0a, dump: 0x0d, askOld: 0x0e, map: 0x72, askMap: 0x73, again: 0x79, taken: 0x7a, end: 0x7b, wait: 0x7c, cancel: 0x7d, againOld: 0x7e, takenOld: 0x7f };
+export const CMD = { set: 1, ask: 2, name: 5, askName: 6, sample: 9, askSample: 0x0a, dump: 0x0d, askOld: 0x0e, copy: 0x70, map: 0x72, askMap: 0x73, again: 0x79, taken: 0x7a, end: 0x7b, wait: 0x7c, cancel: 0x7d, againOld: 0x7e, takenOld: 0x7f };
 export const DUMP = { oldHead: 1, oldData: 2, head: 3, data: 4, ask: 5 };
 const sum = (d) => ~d.reduce((a, b) => a + b, 0) & 127, u8 = (x) => Uint8Array.from(x), num3 = (n) => String(n).padStart(3, '0'), text = (b) => String.fromCharCode(...b);
 const dev = (ctx) => (ctx?.deviceId ?? ALL) & 127;
@@ -95,7 +96,7 @@ const recall = (n, ctx) => { const c = (ctx?.channel ?? 0) & 15; return [[0xb0 |
 // ------------------------------------------------------------------ reading
 const same = (a, b) => a && b && a.length === b.length && a.every((x, i) => x === b[i]);
 /** The preset of the unit's memory the page holds: { n, d }; old: this unit speaks the protocol of EOS 2 and 3. */
-const live = { n: null, d: null }, unit = { old: false };
+const live = { n: null, d: null }, unit = { old: false, undo: null }; // undo: { n, d } what the last copy replaced
 const isLive = (d) => live.n !== null && same(live.d, d);
 const setLive = (n, d) => { live.n = n; live.d = Uint8Array.from(d); };
 const ask = async (g, bytes, match, timeout = 2500) => { const r = await g.client.request(bytes, { match: (_m, raw) => match(raw), timeout }); return Uint8Array.from(r.raw ?? r); };
@@ -110,6 +111,35 @@ export async function readPreset(g, n) {
   const x = presetsOf(l)[0];
   if (!x) throw new Error('The preset came incomplete. Try again.');
   return x.data;
+}
+/** The preset at place n, or null when there is none. */
+const presetAt = (g, n) => readPreset(g, n).catch((e) => { if (/^There is no preset/.test(e.message)) return null; throw e; });
+/** What the unit now has at place n: into the lists, and into the page when it shows that place. */
+function nowAt(api, n, d) {
+  const [b, i] = slotOf(n); api.g.setSlotName('preset', b, i, P.nameOf(d));
+  if (live.n === n) { P.view.voice = P.view.link = P.view.zone = 0; setLive(n, d); api.g.setObjectData('preset', d); api.g.emit?.('badge', 'preset'); }
+}
+/** Sends the messages of preset d for place n and reads it back. */
+async function putBack(api, n, d) {
+  for (const m of storeMessages(dev(api.ctx), n, d, unit.old)) await api.g.client.send(m);
+  if (!same(await presetAt(api.g, n), d)) return false;
+  nowAt(api, n, d); return true;
+}
+async function copyPreset(api) {
+  const label = (n) => { const [b, i] = slotOf(n), x = api.g.slotNames?.preset?.get(`${b}:${i}`); return `${place(n)}${x ? ` ${x}` : ''}`; };
+  const list = () => Array.from({ length: P.PRESETS }, (_, n) => ({ value: String(n), label: label(n) })), from0 = live.n ?? 0;
+  const r = await api.form('Copy preset', [{ key: 'from', label: 'Preset', type: 'select', value: String(from0), options: list() }, { key: 'to', label: 'To', type: 'select', value: String(Math.min(P.PRESETS - 1, from0 + 1)), options: list() }], 'Copy', 'The unit copies it in its memory. Save the bank on the unit to keep it.');
+  if (!r) return;
+  const from = Number(r.from), to = Number(r.to), g = api.g;
+  if (from === to) { api.toast('Choose two different places.', 'warn'); return; }
+  const d = await presetAt(g, from);
+  if (!d) { api.toast(`There is no preset ${place(from)} in memory.`, 'warn'); return; }
+  const was = await presetAt(g, to); // kept here until the next copy
+  if (was && !await api.confirm(`Replace ${place(to)}?`, `"${P.nameOf(was)}" is replaced by "${P.nameOf(d)}". "Put back" brings it back until the next copy or until you leave the page.`, 'Replace')) return;
+  await g.client.send(message(dev(api.ctx), CMD.copy, ...w(from), ...w(to)));
+  if (same(await presetAt(g, to), d)) { unit.undo = was ? { n: to, d: was } : null; nowAt(api, to, d); g.emit?.('badge', 'preset'); api.toast(`${place(from)} copied to ${place(to)}`, 'good', 2500); return; }
+  const back = was ? await putBack(api, to, was) : true;
+  api.toast(back ? 'The copy failed; nothing changed.' : `The copy failed. Read ${place(to)} again.`, 'bad');
 }
 const slotOf = (n) => [Math.floor(n / BANK), n % BANK];
 const readName = async (g, n) => nameIn(await ask(g, message(dev(g.ctx), CMD.askName, ...w(n)), (m) => isName(m, CMD.name, n)));
@@ -195,6 +225,11 @@ const preset = {
   actions: [
     { label: 'Init', title: 'A new preset with one voice, into the editor', run: async (api) => { P.view.voice = P.view.link = P.view.zone = 0; api.setData(P.initPreset()); } },
     { label: 'Read sample names', title: 'The names of all 1000 sample places, for the lists', run: (api) => readSamples(api.g) },
+    { label: 'Copy preset', title: 'Copies a preset to another place in the unit\'s memory', needs: 'reply', run: copyPreset },
+    { label: 'Put back', title: 'Undo the last copy: brings back the preset it replaced', needs: 'reply', available: () => !!unit.undo, run: async (api) => {
+      const { n, d } = unit.undo; if (!await api.confirm(`Put back "${P.nameOf(d)}"?`, `It goes to ${place(n)} and replaces the copy.`, 'Put back')) return;
+      if (await putBack(api, n, d)) { unit.undo = null; api.g.emit?.('badge', 'preset'); api.toast(`${place(n)} is back`, 'good', 2500); } else api.toast('It did not arrive whole. Try again.', 'bad');
+    } },
   ],
   note: 'Up to 256 voices, each a sample or a multisample with its own filter, envelopes, LFOs and cords. The samples stay in the unit.',
   generator: false, toCommon: (d) => presetToCommon(d, sampleName), fromCommon: (c, base) => presetFromCommon(c, base, sampleName),
@@ -298,6 +333,7 @@ export function simulate() {
         case CMD.name: if (st.presets.has(n)) P.setName(st.presets.get(n), text(b.subarray(8, 24))); return [];
         case CMD.askSample: return [nameMessage(id, CMD.sample, n, samples.get(n) ?? 'Empty Sample')];
         case CMD.sample: if (samples.has(n)) samples.set(n, text(b.subarray(8, 24)).trimEnd()); return [];
+        case CMD.copy: { const to = n14(b, 8), d = st.presets.get(n); if (!d || to >= P.PRESETS) return [message(id, CMD.cancel, 0)]; st.presets.set(to, Uint8Array.from(d)); return []; }
         case CMD.askMap: return [message(id, CMD.map, ...st.map)];
         case CMD.map: if (isMap(b)) st.map = mapOf(b); return [];
         case CMD.askOld: case CMD.dump: case CMD.end: {
@@ -327,7 +363,7 @@ function describe(m) {
     case CMD.name: return `EOS: preset ${place(n)} "${nameIn(m)}"`; case CMD.askName: return `EOS: request for the name of ${place(n)}`;
     case CMD.sample: return `EOS: sample S${num3(n)} "${nameIn(m)}"`; case CMD.askSample: return `EOS: request for the name of S${num3(n)}`;
     case CMD.dump: return m[6] === DUMP.ask ? `EOS: request for preset ${place(n14(m, 7))}` : m[6] === DUMP.head ? `EOS: preset ${place(n14(m, 7))} begins` : m[6] === DUMP.oldHead ? 'EOS: preset begins' : `EOS: preset, part ${m[6] === DUMP.data ? n14(m, 7) : m[7]}${isData(m) && !sound(m) ? ', damaged' : ''}`;
-    case CMD.askOld: return `EOS: request for preset ${place(n)}`; case CMD.map: return 'EOS: multimode map'; case CMD.askMap: return 'EOS: request for the multimode map';
+    case CMD.askOld: return `EOS: request for preset ${place(n)}`; case CMD.map: return 'EOS: multimode map'; case CMD.askMap: return 'EOS: request for the multimode map'; case CMD.copy: return `EOS: copy ${place(n)} to ${place(n14(m, 8))}`;
     case CMD.again: case CMD.againOld: return 'EOS: part damaged, again'; case CMD.taken: case CMD.takenOld: return 'EOS: part taken'; case CMD.end: return 'EOS: end of the preset'; case CMD.wait: return 'EOS: wait'; case CMD.cancel: return 'EOS: refused';
     default: return `EOS: command ${m[5].toString(16).padStart(2, '0')}`;
   }

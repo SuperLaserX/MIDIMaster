@@ -164,6 +164,7 @@ export function drumDef(D, program, t) {
     }),
     skipOnSend: (raw) => (D.isAsk(raw) ? 'requests' : D.isAnswer(raw) ? 'answers' : null),
     // the unit tells how each store went
+    refusal: (raw) => (D.isAnswer(raw) && raw[9] ? ANSWERS[raw[9]] ?? `error ${raw[9]}` : null),
     awaitOnSend: (b) => (D.isStored(b) ? { timeout: 5000, answer: D.isAnswer, ok: (m) => m[9] === 0 } : null),
     sendQuestion: (msgs) => {
       const n = msgs.filter(D.isStored).length;

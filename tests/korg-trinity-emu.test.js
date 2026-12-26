@@ -2,6 +2,7 @@
 // its processor. Skips without the OS files or the interpreter (both stay on this computer).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import def from '../js/devices/defs/korg-trinity.js';
 import * as X from '../js/devices/defs/korg-trinity-codec.js';
@@ -66,6 +67,11 @@ for (const [v, os] of Object.entries(OS)) describe(`Trinity OS ${v[0]}.${v.slice
     assert.ok(!off.length, `${kind} ${p.key} (${p.section} ${p.group}, ${view.label}) = ${x}: ${off.slice(0, 20).join(', ')}`);
     return 1;
   }
+
+  test('another maker, model or channel in the header is ignored', async () => {
+    const { u, ask } = await unit(), d = Uint8Array.from(ask(M.programReq(0))); d[0] = d[0] === 65 ? 66 : 65;
+    await ignoresOthers({ write: M.program(0, d), request: M.programReq(0), send: (m) => u.send([...m], 600) });
+  });
 
   test('starting data comes back as sent, in every mode', async () => {
     const { send, ask, u } = await unit();

@@ -5,6 +5,8 @@ import def from '../js/devices/defs/korg-prologue.js';
 import mini from '../js/devices/defs/korg-minilogue.js';
 import king from '../js/devices/defs/korg-kingkorg.js';
 import { readParam, writeShown, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { UNITS as NTS } from '../js/devices/defs/korg-nts1-units.js';
+import { demoUnit } from '../js/devices/defs/korg-logue-units.js';
 import { rng } from '../js/devices/generic/generator.js';
 
 const { P, M, parse } = def._logue, by = (k) => P.BY_KEY.get(k), [program, liveset, global, scale, octave] = def.objects, random = rng(7);
@@ -82,11 +84,26 @@ test('messages: names, damaged and foreign ones, the ones never sent', async () 
   await program.fetch(demo().api);
   const p = M.program(0, 7, P.initProgram('Hello')); assert.equal(def.describe(p), 'prologue program 008 "Hello"'); assert.equal(def.describe(M.liveReq(0)), 'prologue request live sets'); assert.match(def.describe([0xb0, 43, 64]), /Main Filter: Cutoff/); assert.match(def.describe([0xb1, 54, 64]), /Sub Multi Engine: Shape \/ Mod Depth = 64/);
   const broken = P.initProgram(); broken[333] = 0; assert.equal(parse(M.edit(0, broken)).good, false); assert.match(def.skipOnSend(M.edit(0, broken)), /incomplete/); assert.equal(def.skipOnSend(p), null);
-  for (const fn of [0x4a, 0x1b, 0x1d, 0x1e, 0x47, 0x48, 0x49, 0x78, 0x7a]) assert.match(def.skipOnSend([0xf0, 0x42, 0x30, 0, 1, 0x4b, fn, 0, 0, 0xf7]), /unknown/, fn.toString(16));
+  assert.match(def.skipOnSend([0xf0, 0x42, 0x30, 0, 1, 0x4b, 0x4a, 4, 0, 0xf7]), /page User units/);
+  for (const fn of [0x1b, 0x1d, 0x1e, 0x47, 0x48, 0x49, 0x78, 0x7a]) assert.match(def.skipOnSend([0xf0, 0x42, 0x30, 0, 1, 0x4b, fn, 0, 0, 0xf7]), /unknown/, fn.toString(16));
   assert.equal(def.recognise(mini._logue.M.edit(0, mini.objects[0].init())), false); assert.equal(mini.recognise(p), false); assert.equal(mini._logue.parse([0xf0, 0x42, 0x30, 0, 1, 0x2c, 0x16, 0xf7]).good, false, 'the minilogue has no live sets');
   assert.equal(def.fullDump.length, 514); const { ctx, one } = demo(); for (const s of def.fullDump.slice(0, 20)) assert.ok(one(s.bytes(ctx)).some(s.accept), s.label);
   assert.equal(def.libraryItems([M.live(0, P.initLiveSets())])[0].label, 'Live sets');
   for (const port of ['prologue _ SOUND', 'MIDIOUT2 (prologue)']) assert.match(port, def.ports.output); assert.ok(def.link({ output: 'X', input: 'X' }).can.includes('reply'));
+});
+
+test('user oscillators and effects: names, parameters, empty slots', async () => {
+  const { api, ctx, st, sent } = demo(), said = [], host = { value: {}, update(v) { Object.assign(this.value, v); } };
+  Object.assign(api.g, { host: { device: host }, setBusy() {}, error: (e) => { throw e; } }); Object.defineProperty(ctx, 'settings', { get: () => host.value }); api.toast = (t) => said.push(t);
+  const before = JSON.stringify(st), d = P.initProgram(); P.put(d, 'm_engine', 2); const view = (k) => { const p = by(k); return { ...p, ...p.dynamic(d, ctx) }; };
+  assert.equal(view('m_user').options[0][1], 'User 1'); assert.equal(view('m_up0').label, 'Param 1');
+  assert.equal(await def._logue.userUnits(api), true); assert.match(said.at(-1), /^5 user/); assert.equal(JSON.stringify(st), before, 'nothing changes');
+  assert.ok(sent.every((m) => m[6] === 0x19 || m[6] === 0x1a)); assert.equal(sent.length, 48 + 2);
+  assert.deepEqual(view('m_user').options.slice(0, 3).map((o) => o[1]), ['User 1: Demo Waves', 'User 2: empty', 'User 3: Demo Strings']);
+  assert.deepEqual([0, 1, 2].map((i) => { const v = view(`m_up${i}`); return [v.label, v.min, v.max, v.format(v.min), v.format(v.max), v.parse(v.format(v.max))]; }), [['Fold', 0, 100, '0%', '100%', 100], ['Spread', 50, 150, '-50%', '+50%', 150], ['Table', 0, 7, '1', '8', 7]]);
+  assert.equal(view('m_up3').hidden, true); P.put(d, 'm_user', 1); assert.equal(view('m_up3').hidden, false);
+  P.put(d, 'modtype', 5); assert.equal(view('usermod').options[0][1], 'User 1: Demo Chopper'); assert.deepEqual([view('delay').options[0][1], view('delay').options[13][1]], ['Stereo', 'User 2: Demo Echo']); P.put(d, 'dlrv', 2); assert.equal(view('reverb').options[10][1], 'User 1: Demo Hall');
+  for (const p of program.params) if (p.dynamic) p.dynamic(d, { names: {} });
 });
 
 test('translators: own sounds exactly, others within range', () => {
@@ -100,4 +117,21 @@ test('translators: own sounds exactly, others within range', () => {
   }
   const noise = program.fromCommon({ name: 'n', osc: [{ wave: 'saw' }, { wave: 'noise', level: 0.5 }] }).data; assert.equal(readParam(noise, by('m_mlevel')), 512); assert.equal(program.toCommon(noise).osc[2].wave, 'noise');
   for (const [other, count] of [[mini, 30], [king, 30]]) { const o = other.objects[0], sim = other.simulate().state; for (let i = 0; i < count; i++) inRange(program, program.fromCommon(o.toCommon(sim.programs[i]), P.initProgram()).data); for (let i = 0; i < 10; i++) assert.ok(o.fromCommon(bare(st.programs[i]), o.init()).data.length); }
+});
+
+test('user units: as a file and back, loaded with the old one kept, checked first', async () => {
+  const { api, st, sent } = demo(), kept = [], o = { keep: (x) => kept.push(x), ask: () => true }, U = def._logue.UNITS, g = api.g, writes = () => sent.filter((m) => m[6] === 0x4a).length;
+  Object.assign(g, { setBusy() {} });
+  for (const [k, u] of st.units) { const [m, s] = k.split('.').map(Number), read = await U.readUnit(g, 0, m, s), f = U.fileOf(read); assert.deepEqual(read, u); assert.match(f.name, /\.prlgunit$/); assert.deepEqual(await U.unitOf(f.bytes), u); assert.equal(U.refused(u, m), null); }
+  // signed settings as they are in the head of a unit, not as a program stores them
+  const text = new TextDecoder().decode(U.fileOf(st.units.get('4.0')).bytes), json = JSON.parse(text.slice(text.indexOf('{'), text.indexOf('\n}') + 2)); assert.deepEqual(json.header.params, [['Fold', 0, 100, '%'], ['Spread', -50, 50, '%'], ['Table', 0, 7, '']]); assert.equal(json.header.platform, 'prologue');
+  await assert.rejects(U.unitOf(NTS.fileOf(demoUnit(4, 'Other')).bytes), /for the NTS-1, not for the prologue/);
+  // the hook table of the first API is shorter: code right behind its functions is good
+  const u = demoUnit(2, 'Echo 2', [['A', 0, 1, 0]].slice(1), 400, 1); u[0x410] = 0x25; assert.equal(U.refused(u, 2), null); u[0x410] = 0x23; assert.match(U.refused(u, 2), /cannot run/); u[0x410] = 0x31;
+  await assert.rejects(U.loadUnit(g, 0, 4, 0, u, o), /delays/); await assert.rejects(U.loadUnit(g, 0, 2, 8, u, o), /No such slot/); assert.equal(writes(), 0);
+  assert.equal((await U.loadUnit(g, 0, 2, 1, u, { ...o, ask: (t) => { assert.match(t, /replaces Demo Echo in Delay 2 with Echo 2/); return false; } })).loaded, false); assert.equal(writes(), 0);
+  assert.ok((await U.loadUnit(g, 0, 2, 1, u, o)).loaded); assert.deepEqual(st.units.get('2.1'), u); assert.equal(kept.length, 2); assert.equal(writes(), 1);
+  // its check sum says nothing: a unit damaged on the way is found by the second reading
+  let k = 0; const ask = g.client.request, damage = { ...g, client: { request: async (q, ...x) => { const a = await ask.call(g.client, q, ...x); if (q[6] !== 0x1a || k++) return a; const y = Uint8Array.from(a.raw ?? a); y[300] ^= 1; return { raw: y }; } } };
+  await assert.rejects(U.readUnit(damage, 0, 4, 0), /did not arrive whole/);
 });

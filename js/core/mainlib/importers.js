@@ -17,7 +17,8 @@
 //   .j8k              SysEx (JP-8000/8080 plug-in banks), as .syx
 //   .svz (.bin)       ZEN-Core sound files and software banks (devices/defs/zencore-files.js)
 //   other formats     a definition's readFile(name, bytes) hook, sync or async (the JP-8000's WinJPLib .pat/.pfm, the
-//                     V-Synth XT's .p00 patch files, VC-2 .p02 patch files and VC-1 .P10 bank files)
+//                     V-Synth XT's .p00 patch files, VC-2 .p02 patch files and VC-1 .P10 bank files, the
+//                     .svd files of the Fantom-G and the GAIA SH-01)
 //   .iso .bin .img (+ .cue)  disk and CD images: every importable file inside is imported
 //   .zip              archives: every importable file inside (Mac resource forks skipped)
 //
@@ -31,8 +32,10 @@
 
 import { splitSysex, manufacturerName, manufacturerId } from '../midi/describe.js';
 import { smfSysex, isSmf, repairSmfLengths } from '../midi/smf.js';
+import { isDamagedRoland } from '../midi/roland.js';
 import { DEVICES, DEF_IDS, loadDef, getDevice } from '../../devices/registry.js';
 import { patchFromObject, dataPatch } from '../../devices/patches.js';
+import { deviceIndex, makerKey, modelKey } from '../../devices/deviceindex.js';
 import { makePatch, isPatch, newId } from './format.js';
 import { categorize } from './categories.js';
 import { parseWav, aiffToWav } from '../wav.js';
@@ -41,45 +44,37 @@ import { isZip } from '../disk/zip.js';
 import { isSvz } from '../../devices/defs/zencore-svz.js';
 import { PackSet, PACK_FILE, importPackFile, isMultisample, packOrder } from './packs/index.js';
 
-export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|nlas|nlap|nlab|nl4s|nl4p|nl4b|mnfbank|svz|zip|iso|bin|img|ima|cue)$/i;
-const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|svz|zip)$/i;
+export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|nlas|nlap|nlab|nl4s|nl4p|nl4b|mnfbank|svz|svd|zip|iso|bin|img|ima|cue)$/i;
+const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|svz|svd|zip)$/i;
 // inside a ZIP: the same, disk images too (one level of archives inside archives)
-const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|op6program|op6all|op6lib|nlas|nlap|nl4s|nl4p|mnfbank|svz|zip|iso|img|ima)$/i;
+const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|op6program|op6all|op6lib|nlas|nlap|nl4s|nl4p|mnfbank|svz|svd|zip|iso|img|ima)$/i;
 
 // A File (or Blob) has a bytes() method in current browsers, so test for Blob first.
 const isBlob = (f) => typeof Blob !== 'undefined' && f instanceof Blob;
 const bytesOf = async (f) => (f.blob ? new Uint8Array(await f.blob.arrayBuffer()) : Uint8Array.from(f.bytes));
 
 // ------------------------------------------------------------------ SysEx
-/** How many definitions are loaded at the same time: the browser fetches their files side by side (the first import
- *  of a session, measured in Chrome from the local server: one by one 19 s, 128 at a time 12 to 14 s; the rest is the
- *  reading of some 530 definitions, which only an index of what each one recognises would spare). */
-const DEF_BATCH = 128;
-let defsCache = null;
-let defsLoading = null;
+const DEF_BATCH = 24; // definitions loaded at the same time: the browser fetches their files side by side
+/** The definitions of these ids: [{id, def}] in the order of DEF_IDS, a definition shared by several ids (M1 and M1R)
+ *  once, under the first of them (the best fit of a message depends on both). */
+async function defsOf(ids, has) {
+  const wanted = DEF_IDS.filter((id) => ids.has(id)), taken = new Set(), out = [];
+  for (let i = 0; i < wanted.length; i += DEF_BATCH) {
+    const part = wanted.slice(i, i + DEF_BATCH), defs = await Promise.all(part.map((id) => loadDef(id)));
+    part.forEach((id, k) => { const def = defs[k]; if (def?.[has] && !taken.has(def)) { taken.add(def); out.push({ id, def }); } });
+  }
+  return out;
+}
 /**
- * The definitions that recognise SysEx: [{id, def}] in the order of DEF_IDS, a definition shared by several ids once,
- * under the first of them (the best fit of a message depends on both). They are loaded together in batches.
+ * The definitions that may read these messages, found in the table of what each editor accepts (devices/deviceindex.js),
+ * so an import loads a few of the 740 definitions and not all. wide: those of the makers of the messages; else only
+ * those of their models (the maker 41 has some 200 editors). A definition without a row there is always taken.
  */
-export async function mappedDefs() {
-  if (defsCache) return defsCache;
-  // callers that come while it loads (two imports started together) wait for the same load
-  defsLoading ??= (async () => {
-    const defs = [];
-    for (let i = 0; i < DEF_IDS.length; i += DEF_BATCH) defs.push(...await Promise.all(DEF_IDS.slice(i, i + DEF_BATCH).map((id) => loadDef(id))));
-    const seen = new Map();
-    const taken = new Set();
-    for (const [k, id] of DEF_IDS.entries()) {
-      const def = defs[k];
-      if (!def?.recognise) continue;
-      if (taken.has(def)) continue; // M1 and M1R share one definition
-      taken.add(def);
-      seen.set(id, { id, def });
-    }
-    defsCache = [...seen.values()];
-    return defsCache;
-  })().finally(() => { defsLoading = null; });
-  return defsLoading;
+export async function defsForMessages(msgs, { wide = false, also = [] } = {}) {
+  const table = await deviceIndex(), keys = new Set(msgs.map((m) => (wide ? makerKey(m) : modelKey(m))));
+  // messages with MIDI-file length bytes in front (repairSmfLengths): the maker behind those
+  if (wide) repairSmfLengths(msgs, (m) => { keys.add(makerKey(m)); return false; });
+  return defsOf(new Set([...also, ...DEF_IDS.filter((id) => { const r = table[id]; return !r || r.a || (wide ? r.s : r.m)?.some((k) => keys.has(k)); })]), 'recognise');
 }
 
 /**
@@ -89,11 +84,10 @@ export async function mappedDefs() {
  * also the hint, and SysEx of its manufacturer that no definition reads is kept as its data.
  */
 export async function importSysex(msgs, { file = '', hint = null, device = null } = {}) {
-  const defs = await mappedDefs();
   const patches = [];
   const report = [];
   hint = hint || device;
-  // Kurzweil K2000 objects (its own module, no definition): programs with their keymaps and soundblocks
+  // Kurzweil K2000 objects, before the definitions: programs with their keymaps and soundblocks
   const k2 = msgs.filter(isK2Write);
   if (k2.length) {
     const r = await importK2Sysex(k2, file, hint);
@@ -104,7 +98,12 @@ export async function importSysex(msgs, { file = '', hint = null, device = null 
   // the K2000's other messages in a recording (ENDOFBANK after a bank read, DACK...) are its protocol, not data
   const k2Other = msgs.filter(isK2Reply);
   if (k2Other.length) { msgs = msgs.filter((m) => !isK2Reply(m)); report.push({ file, note: `${k2Other.length} K2000 reply message(s) (end of bank, acknowledgements) left out` }); }
-  const reads = (d, m) => { try { return !!d.def.recognise(m); } catch { return false; } };
+  const reads = (d, m) => { if (isDamagedRoland(m)) return false; try { return !!d.def.recognise(m); } catch { return false; } };
+  const also = [device, hint].filter((id) => DEF_IDS.includes(id));
+  let defs = msgs.length ? await defsForMessages(msgs, { also }) : [];
+  // a message that none of them knows: every editor of its maker is asked
+  const knows = (d, m) => { try { return reads(d, m) || !!d.def.isRequest?.(m) || !!d.def.refusal?.(m, {}); } catch { return false; } };
+  if (msgs.some((m) => !defs.some((d) => knows(d, m)))) defs = await defsForMessages(msgs, { wide: true, also });
   // messages cut out of a MIDI file as raw SysEx (older Branch Library entries): F0 <length> <data> F7
   const repaired = repairSmfLengths(msgs, (m) => defs.some((d) => reads(d, m)));
   if (repaired !== msgs) { msgs = repaired; report.push({ file, note: 'the messages still carried MIDI-file length bytes (a .mid read as raw SysEx); removed' }); }
@@ -235,9 +234,15 @@ function linkParts(entry, def, main, parts, file, out) {
  * may carry a note for the report (items.note: what was left out, or why there are none).
  */
 async function importByDefs(bytes, file, device = null) {
-  const defs = await mappedDefs();
-  for (const { id, def } of [...defs.filter((d) => d.id === device), ...defs.filter((d) => d.id !== device)]) {
-    if (!def.readFile) continue;
+  // the device asked for, then the editors whose files have this ending, then the others that read files; one part
+  // after the other, so the rest is loaded only when nobody has read the file
+  const table = await deviceIndex(), ending = /\.[^.]+$/.exec(file.toLowerCase())?.[0];
+  const reader = DEF_IDS.filter((id) => !table[id] || table[id].r), byEnding = reader.filter((id) => String(table[id]?.r).split(',').includes(ending));
+  const parts = [reader.filter((id) => id === device), byEnding, reader];
+  const asked = new Set();
+  for (const part of parts) for (const { id, def } of await defsOf(new Set(part), 'readFile')) {
+    if (asked.has(def)) continue;
+    asked.add(def);
     let items = null;
     try { items = await def.readFile(file, bytes, { chosen: id === device }); } catch { items = null; }
     if (!items) continue;
@@ -264,9 +269,9 @@ async function importByDefs(bytes, file, device = null) {
  * samplesOf(item) -> sample refs of a soundblock. Returns {programs}.
  */
 async function k2Patches(items, file, samplesOf, patches) {
-  const { closure } = await import('../../devices/kurzweil-k2000/disk/importer.js');
-  const { k2000Patch, objectKind } = await import('../../devices/kurzweil-k2000/disk/mainlib.js');
-  const { T, typeName } = await import('../../devices/kurzweil-k2000/model/types.js');
+  const { closure } = await import('../../devices/defs/kurzweil-k2000-importer.js');
+  const { k2000Patch, objectKind } = await import('../../devices/defs/kurzweil-k2000-mainlib.js');
+  const { T, typeName } = await import('../../devices/defs/kurzweil-k2000-types.js');
   const entry = getDevice('kurzweil-k2000');
   const programs = items.filter((i) => i.type === T.PROGRAM);
   const used = new Set();
@@ -295,8 +300,8 @@ const isK2Reply = (m) => m.length >= 6 && m[0] === 0xf0 && m[1] === 0x07 && m[3]
 
 /** Head Library patches from K2000 WRITE messages: the objects as a .krz file holds them, without sample audio. */
 async function importK2Sysex(msgs, file, hint = null) {
-  const { parse } = await import('../../devices/kurzweil-k2000/protocol.js');
-  const { describeObjects } = await import('../../devices/kurzweil-k2000/disk/importer.js');
+  const { parse } = await import('../../devices/defs/kurzweil-k2000-protocol.js');
+  const { describeObjects } = await import('../../devices/defs/kurzweil-k2000-importer.js');
   const objects = [];
   let bad = 0;
   for (const m of msgs) {
@@ -319,10 +324,10 @@ async function importK2Sysex(msgs, file, hint = null) {
 }
 
 async function importKrz(src, file, opts = {}) {
-  const { readKrz, readAudio, shownIds } = await import('../../devices/kurzweil-k2000/disk/krz.js');
-  const { describeObjects, soundblockRanges } = await import('../../devices/kurzweil-k2000/disk/importer.js');
-  const { k2000Sample } = await import('../../devices/kurzweil-k2000/disk/mainlib.js');
-  const { Soundblock } = await import('../../devices/kurzweil-k2000/model/soundblock.js');
+  const { readKrz, readAudio, shownIds } = await import('../../devices/defs/kurzweil-k2000-krz.js');
+  const { describeObjects, soundblockRanges } = await import('../../devices/defs/kurzweil-k2000-importer.js');
+  const { k2000Sample } = await import('../../devices/defs/kurzweil-k2000-mainlib.js');
+  const { Soundblock } = await import('../../devices/defs/kurzweil-k2000-soundblock.js');
   const krz = await readKrz(src);
   // the K2500 and K2600 write the same files: what is theirs goes to their own editors
   const { splitUnits, importObjects } = await import('../../devices/defs/kurzweil-k2500-import.js');
@@ -405,7 +410,7 @@ async function importOne(name, getBytes, src, opts) {
   if (bytes[0] !== 0xf0) {
     const own = await importByDefs(bytes, name, opts.device);
     if (own) return own;
-    if (/\.(pat|pfm)$/.test(lower)) return { patches: [], samples: [], report: [{ file: name, error: 'not a file layout the Head Library knows' }] };
+    if (/\.(pat|pfm|svd)$/.test(lower)) return { patches: [], samples: [], report: [{ file: name, error: 'not a file layout the Head Library knows' }] };
   }
   return importSysex(splitSysex(bytes), sx);
 }

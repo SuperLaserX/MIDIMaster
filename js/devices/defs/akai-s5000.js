@@ -304,7 +304,7 @@ const def = {
   },
   awaitOnSend: (b) => { const p = parse(b); if (!p || p.code !== null || p.ref !== null) return null; return { timeout: 3000, answer: (r) => { const a = parse(r); return !!a && a.code !== null && a.code !== 0x4f && a.sec === p.sec; }, ok: (r) => { const a = parse(r); return a?.code === 0x44 || a?.code === 0x52; } }; },
   sendQuestion: (l) => (l.some((m) => { const p = parse(m); return p?.code === null && ((p.sec === 0x0a && p.item === 0x03) || (p.sec === 0x0c && p.item === 0x02)); }) ? `Programs and multis of the same name in the ${MODEL} are replaced, the others are added.` : null),
-  completeDump: async (g, { standard }) => { await survey(g); return standard(); }, completeDumpTitle: `Read every program and every multi of the ${MODEL} and save them in the Branch Library`, get fullDump() { return dumpSteps(); },
+  completeDump: async (g, { standard }) => { await survey(g); return standard(); }, beforeMissing: survey, completeDumpTitle: `Read every program and every multi of the ${MODEL} and save them in the Branch Library`, get fullDump() { return dumpSteps(); },
   afterFullDump: async ({ g, results }) => { for (const r of results) if (r.step?.rebuild && r.count) { const l = await r.step.rebuild(r.messages, g); r.messages = l ?? []; r.count = r.messages.length; } },
   objects: [program, multi, sample, setup], pages: [sampleFilesPage('s5000')],
   midiNotes: ['Notes, velocity, release velocity, pitch bend, aftertouch, controllers and program changes, on two MIDI inputs (channels 1A to 16A and 1B to 16B).'],

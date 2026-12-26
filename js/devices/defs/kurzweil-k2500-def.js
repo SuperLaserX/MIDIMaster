@@ -1,14 +1,15 @@
 // The Kurzweil K2500 family: one definition for the K2500, the K2600 and the K2661, from what each unit's own operating system says
 // (kurzweil-k2500-data.js and its neighbours, written by tools/k2500/build.py). See docs/devices/kurzweil-k2500.md.
 //
-// SysEx: F0 07 <device ID> 78 <message> ... F7, the K2000's messages (devices/kurzweil-k2000/protocol.js). Objects have a type
+// SysEx: F0 07 <device ID> 78 <message> ... F7, the K2000's messages (devices/kurzweil-k2000-protocol.js). Objects have a type
 // and an ID. The unit has no edit buffer: what is changed here is changed in its memory, by LOAD messages of the bytes that
 // differ, or a WRITE of the whole object when its size changes. An object in ROM, or a sound from a file or the library, is
 // changed only here until it is stored.
 
 import { toast } from '../../core/ui/dom.js';
-import { build, parse, isK2, MSG } from '../kurzweil-k2000/protocol.js';
-import { HEAD, T, P, S, SIZE, NAME, hexBytes, nameOf, setName, idOf, label, readObject, objectForm, layersOf, layerAt, tripleAt, isKb3, validId, extId, put16 } from './kurzweil-k2500-model.js';
+import { build, MSG } from './kurzweil-k2000-protocol.js';
+import { HEAD, T, P, S, SIZE, hexBytes, label, readObject, objectForm, layersOf, layerAt, tripleAt, isKb3, extId, put16 } from './kurzweil-k2500-model.js';
+import { k2Engine, BANKS, MASTER_ID, slotId, slotsIn, slotOf } from './kurzweil-k2-engine.js';
 import { toolsOf } from './kurzweil-k2500-unit.js';
 import { songPatch } from './kurzweil-k2500-song.js';
 import { songsPage } from './kurzweil-k2500-songs.js';
@@ -20,15 +21,13 @@ import { k2500Params, view } from './kurzweil-k2500-params.js';
 import { k2500Translator } from './kurzweil-k2500-translate.js';
 
 const range = (a, n) => Array.from({ length: n }, (_, i) => a + i);
-const MASTER_ID = 16;
-const same = (a, b) => { if (!a || !b || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
-const REFUSED = { 1: 'it is open in the unit\'s own editor. Press EXIT there.', 2: 'it arrived damaged.', 3: 'the unit has no such ID.', 4: 'the unit does not have it.', 5: 'its memory is full.' };
+export { slotId, slotsIn, slotOf };
 
-/** The banks of a type and the ID behind a slot: bank 0 starts at ID 1; types with 8-bit IDs have fewer in each bank. */
-const BANKS = range(0, 10);
-export const slotId = (bank, i) => (bank ? bank * 100 + i : i + 1);
-export const slotsIn = (type, bank) => { let n = 0; while (n < 100 && validId(type, slotId(bank, n))) n++; return bank ? n : Math.min(n, 99); };
-export const slotOf = (id) => (id < 100 ? [0, id - 1] : [Math.floor(id / 100), id % 100]);
+/** The layers of a program over the keyboard (../generic/keyranges.js): one layer is shown at a time. */
+const layerZones = {
+  low: '82.0', high: '82.1', vel: ['82.2', '82.3'], show: 'layer@layer', count: (d) => (isKb3(d) ? 0 : layersOf(d)), name: (n) => `Layer ${n + 1}`,
+  at: (n, fn) => { const was = view.layer; view.layer = n; try { return fn(); } finally { view.layer = was; } },
+};
 
 /** The objects of a .KRZ, .K25 or .K26 file: [{type, id, name, data}], or null for another file. Their samples stay in the file. */
 export function readDisk(bytes) {
@@ -60,140 +59,19 @@ export function k2500Definition(u) {
     qa: { type: T.QA, label: 'Quick Access Bank', many: 'Quick Access Banks' }, master: { type: T.MASTER, label: 'Master', many: 'Master' },
   };
   if (!NAMES[T.EFFECT]) delete KINDS.effect;
-  const keyOf = (type) => Object.keys(KINDS).find((k) => KINDS[k].type === type) ?? null;
-  const typeText = (type) => KINDS[keyOf(type)]?.label ?? { [T.SAMPLE]: 'Sample', [T.SONG]: 'Song', [T.OLDSETUP]: 'K2000 setup', 143: 'FX Algorithm' }[type] ?? `Object type ${type}`;
+  const typeText = (type) => Object.values(KINDS).find((k) => k.type === type)?.label ?? { [T.SAMPLE]: 'Sample', [T.SONG]: 'Song', [T.OLDSETUP]: 'K2000 setup', 143: 'FX Algorithm' }[type] ?? `Object type ${type}`;
   const START_BYTES = Object.fromEntries(Object.entries(START).map(([t, x]) => [t, hexBytes(x)])), MASTER = hexBytes(D.MASTER);
   MASTER[1] |= 3; // MIDI Mode Multi, as the operating system sets it (1A4E4AA)
   const init = (key) => () => { const { type } = KINDS[key]; return label(readObject(type, type === T.MASTER ? MASTER : START_BYTES[type]), type === T.MASTER ? 'Master' : `New ${KINDS[key].label.replace(/ (Table|Bank)$/, '')}`.slice(0, 16)); };
 
-  // ------------------------------------------------------------------ messages
-  const dev = (ctx) => (ctx?.deviceId ?? 0) & 127, chan = (ctx) => (ctx?.channel ?? 0) & 15;
-  const own = (raw) => isK2(raw), read = (raw) => (own(raw) ? parse(Uint8Array.from(raw)) : null);
-  const isWrite = (raw) => own(raw) && raw[4] === MSG.WRITE;
-  const write = (type, id, d, ctx, name = nameOf(d)) => build.write(dev(ctx), type, id, 0, type === T.MASTER ? '' : name, objectForm(type, d));
-  /** What a WRITE message holds: {key, type, id, name, data}, or null when it is none, or one no page shows. */
-  function decode(raw) {
-    const m = isWrite(raw) ? read(raw) : null, key = m && keyOf(m.type);
-    if (!key || !m.checksumOk || (key === 'master' && m.id !== MASTER_ID)) return null;
-    const d = readObject(m.type, m.data);
-    return d ? { key, type: m.type, id: m.id, name: m.objName, data: label(d, key === 'master' ? 'Master' : m.objName, m.id) } : null;
-  }
-  const choose = (id, ctx) => [[0xb0 | chan(ctx), 32, Math.floor(id / 100)], [0xc0 | chan(ctx), id % 100]];
-
-  // ------------------------------------------------------------------ live: which object of the unit's memory each page holds
-  const live = {};
-  const setLive = (key, id, d, ram = true) => { const { type } = KINDS[key]; live[key] = { type, id, ram, d: Uint8Array.from(d), form: objectForm(type, d), sent: new Map() }; if (ram) PAR.learn(type, id, d); };
-  /** True while the page still holds what was read from (or stored to) the unit, with every change since then sent. */
-  const isLive = (key, d) => !!live[key]?.ram && same(live[key].d, d);
-  /** The messages that bring the unit's object from what it holds to d; key: the parameter, whose messages waiting in the queue these replace. */
-  function changes(key, d, ctx, pkey) {
-    const L = live[key], form = objectForm(L.type, d), old = L.form, sent = L.sent.get(pkey) ?? new Set();
-    L.sent.set(pkey, sent);
-    L.d = Uint8Array.from(d); L.form = form; PAR.learn(L.type, L.id, d);
-    if (!old || old.length !== form.length || sent.has('all')) { sent.add('all'); return [write(L.type, L.id, d, ctx)]; }
-    form.forEach((v, i) => { if (v !== old[i]) sent.add(i); });
-    const at = [...sent].sort((a, b) => a - b), out = [];
-    for (let i = 0; i < at.length;) { let j = i; while (j + 1 < at.length && at[j + 1] - at[j] <= 8) j++; out.push(build.load(dev(ctx), L.type, L.id, at[i], form.subarray(at[i], at[j] + 1))); i = j + 1; }
-    return out;
-  }
-  const sendParam = (key) => (p, v, d, ctx) => {
-    const L = live[key];
-    if (p.view || !L?.ram) return [];
-    const before = Uint8Array.from(L.d), range = view.range;
-    if (p.moves) view.range = view.was;
-    p.set(before, v);
-    view.range = range;
-    return same(before, d) ? changes(key, d, ctx, p.key) : []; // anything else is another sound than the unit's
-  };
-  function sendName(key) {
-    return (d, ctx) => {
-      const L = live[key];
-      if (!L?.ram) return null;
-      const before = Uint8Array.from(L.d); before.set(d.subarray(0, 17), 0);
-      if (!same(before, d)) return null;
-      L.d = before;
-      return [build.change(dev(ctx), L.type, L.id, 0, nameOf(d))];
-    };
-  }
-  /** Change the shown object as a whole: into the editor and, while it is live, to the unit. */
-  function apply(api, key, d) {
-    const on = isLive(key, api.data);
-    api.setData(d);
-    if (on) api.send(changes(key, d, api.ctx, 'whole'), `${key}:whole`);
-  }
-
-  // ------------------------------------------------------------------ reading
-  const waitFor = (size) => 2500 + Math.ceil(size / 2);
-  const ask = (api, bytes, match, timeout) => api.g.client.request(Uint8Array.from(bytes), { match: (_m, raw) => own(raw) && match(read(raw)), timeout }).then((r) => read(r.raw ?? r));
-  async function readFrom(api, type, id) {
-    const info = type === T.MASTER ? { size: 400, inRam: true } : await ask(api, build.dir(dev(api.ctx), type, id), (m) => m?.msg === MSG.INFO && m.type === type && m.id === id, 2500);
-    if (!info.size) throw new Error(`The ${UNIT} has no ${typeText(type)} ${id}.`);
-    const m = await ask(api, build.read(dev(api.ctx), type, id), (x) => (x?.msg === MSG.WRITE || x?.msg === MSG.DNAK) && x.type === type && x.id === id, waitFor(info.size + 1000));
-    if (m.msg === MSG.DNAK) throw new Error(`${typeText(type)} ${id} was not sent: ${REFUSED[m.code] ?? m.reason}`);
-    if (!m.checksumOk) throw new Error('The reply arrived damaged. Try again.');
-    const d = readObject(type, m.data);
-    if (!d) throw new Error(`${typeText(type)} ${id} is not laid out as this editor knows it.`);
-    return { d: label(d, type === T.MASTER ? 'Master' : m.objName, id), ram: info.inRam };
-  }
+  const { keyOf, dev, own, read, isWrite, decode, setLive, apply, readFrom, common, initAction, envelope, bankStep, master, fields } = k2Engine({ UNIT, KINDS, NAMES, SIZE, readObject, objectForm, init, PAR, view, typeText, onRead: readStudio });
   /** The studio of a program or setup, when it is one of the unit's own: its effects name the FXMods' parameters. */
   async function readStudio(api, key, d) {
-    const id = key === 'program' ? d[HEAD + P.KDFX + 2] << 8 | d[HEAD + P.KDFX + 3] : 0;
+    if (key !== 'program') return;
+    const id = d[HEAD + P.KDFX + 2] << 8 | d[HEAD + P.KDFX + 3];
     if (!id || PAR.studioOf(id)) return;
     try { const s = await readFrom(api, T.STUDIO, id); PAR.learn(T.STUDIO, id, s.d); } catch { /* the parameters stay numbered */ }
   }
-  async function fetchId(api, key, id) {
-    const { type } = KINDS[key], { d, ram } = await readFrom(api, type, id);
-    if (key === 'program') await readStudio(api, key, d);
-    view.layer = 0; view.level = 0; view.range = 0;
-    setLive(key, id, d, ram);
-    if (!ram) PAR.learn(type, id, d);
-    if (key === 'program') api.send(choose(id, api.ctx));
-    api.g.emit?.('badge', key);
-    return d;
-  }
-  const names = async (api, key, bank, onName) => {
-    const { type } = KINDS[key], got = new Map();
-    const r = await api.g.client.request(build.dirBank(dev(api.ctx), type, bank, false), { collect: (_m, raw) => read(raw)?.msg === MSG.INFO, match: (_m, raw) => { const m = read(raw); return m?.msg === MSG.ENDOFBANK && m.type === type; }, quiet: 3000, resolveOnQuiet: true, timeout: 4000 });
-    for (const x of r.messages || []) { const m = read(x.raw ?? x); if (m.type === type) got.set(slotOf(m.id)[1], m.objName); }
-    for (let i = 0; i < slotsIn(type, bank); i++) onName(i, got.get(i) ?? '(empty)');
-  };
-  const slots = (key) => {
-    const { type, label: word, many } = KINDS[key];
-    return {
-      label: many, banks: BANKS.map((b) => { const n = slotsIn(type, b); return [b, `${slotId(b, 0)}-${slotId(b, n - 1)}`]; }), count: (bank) => slotsIn(type, bank), slotLabel: (bank, i) => String(slotId(bank, i)), name: nameOf,
-      scanBank: (api, bank, onName) => names(api, key, bank, onName),
-      fetch: (api, bank, i) => fetchId(api, key, slotId(bank, i)),
-      ...(key === 'program' ? { recall: (bank, i, ctx) => choose(slotId(bank, i), ctx) } : {}),
-      store: (bank, i, ctx, d) => { const id = slotId(bank, i), out = write(type, id, d, ctx); setLive(key, id, d); return [out, ...(key === 'program' ? choose(id, ctx) : [])]; },
-      storeQuestion: (bank, i, ctx) => { const id = slotId(bank, i), n = PAR.nameFor(type, id, ctx); return `Store as ${word} ${id}? ${n && n !== '(empty)' ? `This replaces "${n}"${NAMES[type]?.[id] !== undefined ? '; deleting it on the unit brings the factory\'s own back' : ''}.` : 'The place is free.'} From then on, changes here are changes there.`; },
-      note: `Edit reads the ${word.toLowerCase()}${key === 'program' ? ' and selects it' : ''}. One in RAM is changed as you edit; one in ROM only here, until you store it.`,
-    };
-  };
-  const receive = (key) => (raw) => {
-    const m = own(raw) && raw[4] === MSG.DNAK ? read(raw) : null, L = live[key];
-    if (!m || !L || m.type !== L.type || m.id !== L.id) return null;
-    L.form = null; // what the unit holds is not known any more: the next change sends it all
-    toast(`${typeText(m.type)} ${m.id} was not changed: ${REFUSED[m.code] ?? m.reason}`, 'warn', 8000);
-    return null;
-  };
-  const badge = (key) => (g) => {
-    const d = g.objectData?.[key], L = live[key];
-    if (!d) return null;
-    if (isLive(key, d)) return { text: L.type === T.MASTER ? 'Live' : `Live: ${L.id}`, kind: 'live', title: 'Changes go to the unit\'s memory as you make them' };
-    return { text: 'Only here', kind: 'warn', title: L && !L.ram && same(L.d, d) ? 'This one is in ROM: store it to an ID to hear changes' : 'Store it to an ID to hear it' };
-  };
-  const common = (key) => {
-    const { type } = KINDS[key], one = type === T.MASTER;
-    return {
-      key, label: KINDS[key].label, size: SIZE[type], init: init(key), cols: 3, sendParam: sendParam(key), receive: receive(key), badge: badge(key),
-      warning: () => (live[key]?.ram ? null : 'What is here is not in the unit\'s memory yet: Edit one of its own, or store this one, and changes are heard as you make them.'),
-      match: (raw) => decode(raw)?.key === key, decode: (raw) => decode(raw).data,
-      toSyx: (d, ctx) => write(type, one ? MASTER_ID : idOf(d) || 200, d, ctx),
-      fromSyx: (msgs) => { for (const m of msgs) { const x = decode(m); if (x?.key === key) return x.data; } return null; },
-      ...(one ? {} : { name: nameOf, setName, nameField: { ...NAME, get: nameOf, set: setName, send: sendName(key) }, slots: slots(key) }),
-    };
-  };
-  const initAction = (key) => ({ label: 'Init', title: `A new ${KINDS[key].label.toLowerCase()} as the unit starts one, into the editor`, run: async (api) => { view.layer = 0; api.setData(init(key)()); } });
 
   // ------------------------------------------------------------------ programs: layers
   const tooMany = (n) => { if (n > P.LAYERS) toast(`A program has ${P.LAYERS} layers at most.`, 'warn'); return n > P.LAYERS; };
@@ -212,21 +90,12 @@ export function k2500Definition(u) {
     ...(D.TRIPLE ? [{ label: 'Add triple', title: 'Three layers that work as one, as the unit starts a new triple', run: async (api) => { append(api, readObject(T.PROGRAM, hexBytes(D.TRIPLE)).slice(layerAt(0), layerAt(3))); } }] : []),
     { label: 'Delete layer', title: `Takes the layer shown${D.TRIPLE ? ', or its whole triple,' : ''} out of the program`, run: async (api) => { const d = Uint8Array.from(api.data), n = layersOf(d), [from, k] = together(d); if (n <= k) { toast('A program keeps at least one layer.', 'warn'); return; } if (!(await api.confirm(k > 1 ? 'Delete triple' : 'Delete layer', `Take ${k > 1 ? `layers ${from + 1} to ${from + k}` : `layer ${from + 1}`} of ${n} out of the program?`, 'Delete', true))) return; d.copyWithin(layerAt(from), layerAt(from + k), layerAt(n)); d.fill(0, layerAt(n - k), layerAt(n)); d[HEAD + 2] = n - k; view.layer = Math.max(0, Math.min(from, n - k - 1)); apply(api, 'program', d); } },
   ];
-  const envelope = (name, bipolar) => (ps) => {
-    const by = (t) => ps.find((p) => p.group === name && p.label === t)?.key;
-    return by('Att1 Time') ? { ...(bipolar ? { bipolar: true } : {}), start: 0, times: ['Att1', 'Att2', 'Att3', 'Dec1', 'Rel1', 'Rel2', 'Rel3'].map((t) => by(`${t} Time`)), levels: [...['Att1', 'Att2', 'Att3', 'Dec1', 'Rel1', 'Rel2'].map((t) => by(`${t} Level`)), by('Rel3 Level') ?? 0], sustain: 3 } : false;
-  };
   const TR = k2500Translator({ NAMES, family: u.id, init: init('program'), initSetup: init('setup') });
 
   // ------------------------------------------------------------------ files, dumps, the demo unit
   const FROM_FILE = new Set([T.PROGRAM, T.SETUP, T.KEYMAP, T.STUDIO, T.PRESET, ...(KINDS.effect ? [T.EFFECT] : []), T.INTONATION, T.VELOCITY, T.PRESSURE]);
   const fileObjects = (bytes) => (readDisk(bytes) || []).filter((x) => FROM_FILE.has(x.type)).flatMap((x) => { const d = readObject(x.type, x.data); return d ? [{ object: keyOf(x.type), name: x.name, data: label(d, x.name, x.id), id: x.id }] : []; });
   const DUMPED = [[T.INTONATION, 'Intonation Tables'], [T.VELOCITY, 'Velocity Maps'], [T.PRESSURE, 'Pressure Maps'], [T.KEYMAP, 'Keymaps'], [T.PRESET, 'FX Presets'], [T.STUDIO, 'Studios'], [T.EFFECT, 'Effects'], [T.PROGRAM, 'Programs'], [T.SETUP, 'Setups'], [T.QA, 'Quick Access Banks'], [T.SONG, 'Songs']].filter(([t]) => t !== T.EFFECT || KINDS.effect);
-  const bankStep = (type, many, bank) => ({
-    label: `${many} ${slotId(bank, 0)}-${slotId(bank, slotsIn(type, bank) - 1)}`, entry: `${many} ${slotId(bank, 0)}-${slotId(bank, slotsIn(type, bank) - 1)}`, bytes: (ctx) => build.readBank(dev(ctx), type, bank, undefined, true), silentOk: true,
-    accept: (raw) => isWrite(raw) && read(raw).type === type, end: (raw) => { const m = read(raw); return m?.msg === MSG.ENDOFBANK && m.type === type; }, expect: () => false, timeout: 8000, seconds: type === T.PROGRAM && bank > 1 ? 4 : 0.3,
-  });
-  const master = { label: 'Master and MIDI settings', bytes: (ctx) => build.read(dev(ctx), T.MASTER, MASTER_ID), accept: (raw) => isWrite(raw) && read(raw).type === T.MASTER, expect: 1, timeout: 5000, seconds: 0.5, separate: false };
 
   function simulator() {
     const st = { id: 0, mem: new Map(), rom: new Map(), program: 200 };
@@ -286,10 +155,9 @@ export function k2500Definition(u) {
     pages: [
       page('songs', 'Songs', '♪', (root, K, params) => songsPage(root, K, params, { masterStart: D.MASTER })),
       page('samples', 'Samples', '∿', (root, K, params) => samplesPage(root, K, params, { def })),
-      page('files', 'Object files', '⇥', (root, K, params) => filesPage(root, K, params, { def })),
+      page('files', 'Object files', '🗎', (root, K, params) => filesPage(root, K, params, { def })),
     ],
     dataKinds: ['song'], sds: false, // songs go as they are stored; Sample Dumps have the Samples page
-    sysex: { manufacturer: [0x07], deviceIdDefault: 0 },
     identity: { family: [0x78, 0x00] },
     /** The K2661 answers with a number of its own; the K2500 and K2600 answer alike (4, 3, or 2 without KDFX). */
     describeIdentity: (raw) => (raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && raw[5] === 7 && raw[6] === 0x78 && raw[8] >= 2 ? `${raw[8] === 4 ? 'K2661' : `K2500 or K2600${raw[8] === 2 ? ' without KDFX' : ''}`} (OS ${raw[11]}.${raw[12]}${raw[13]})` : null),
@@ -303,29 +171,14 @@ export function k2500Definition(u) {
     speedTest: { read: { probe: { label: 'Object request', bytes: (ctx) => build.dir(dev(ctx), T.PROGRAM, 1), match: (raw) => read(raw)?.msg === MSG.INFO } } },
     recognise: (raw) => { const m = isWrite(raw) ? read(raw) : null; return !!m?.checksumOk && !!(decode(raw) || [T.SONG, T.SAMPLE, T.OLDSETUP].includes(m.type)); },
     prefer: (msgs) => (msgs.some((raw) => { const m = read(raw); return m?.data && (m.type === T.PROGRAM ? m.data[1] > 2 && (m.data[1] < 5 || !!D.TRIPLE) : [T.SETUP, T.STUDIO, T.PRESET].includes(m.type)); }) ? 2 : 0),
-    isOwn: own,
-    isRequest: (raw) => own(raw) && [MSG.DUMP, MSG.DIR, MSG.READ, MSG.READBANK, MSG.DIRBANK, MSG.MEMQUERY].includes(raw[4]),
+    ...fields,
     simulate: simulator,
-    describe: (raw) => {
-      const m = read(raw);
-      if (!m) return null;
-      const what = m.type !== undefined ? `${typeText(m.type)}${m.id !== undefined ? ` ${m.id}` : m.bank !== undefined ? 's' : ''}` : '';
-      return { [MSG.WRITE]: `${UNIT} ${what} "${m.objName}"${m.checksumOk ? '' : ', damaged'}`, [MSG.LOAD]: `${UNIT} ${what}: ${m.size} bytes from ${m.offs}`, [MSG.DACK]: `${UNIT}: ${what} taken`, [MSG.DNAK]: `${UNIT}: ${what} refused (${REFUSED[m.code] ?? m.code})`, [MSG.INFO]: `${UNIT} ${what} "${m.objName}", ${m.size} bytes${m.inRam ? ', in RAM' : ''}`,
-        [MSG.DIR]: `${UNIT} question about ${what}`, [MSG.READ]: `${UNIT} request for ${what}`, [MSG.DUMP]: `${UNIT} request for ${what}`, [MSG.READBANK]: `${UNIT} request for ${what} of bank ${m.bank}`, [MSG.DIRBANK]: `${UNIT} request for the list of ${what} in bank ${m.bank}`, [MSG.ENDOFBANK]: `${UNIT}: end of bank ${m.bank}`, [MSG.CHANGE]: `${UNIT} new name for ${what}: "${m.objName}"`, [MSG.DEL]: `${UNIT} deletes ${what}` }[m.msg] ?? `${UNIT} ${m.name}`;
-    },
     libraryItems: (msgs) => msgs.map((m, i) => {
       const x = decode(m), r = x ? null : read(m);
       if (x) return { key: String(i), label: x.key === 'master' ? 'Master' : `${typeText(x.type)} ${x.id}`, name: x.key === 'master' ? '' : x.name, object: x.key, data: x.data, msgs: [m] };
       if (r?.type === T.SONG && r.data) { const p = songPatch({ id: u.id }, { id: r.id, name: r.objName, data: r.data }); return { key: String(i), label: `Song ${r.id}`, name: r.objName, kind: 'song', settings: p.settings, msgs: [m] }; }
       return { key: String(i), label: r?.type !== undefined ? `${typeText(r.type)} ${r.id}` : `Message ${i + 1}`, name: r?.objName ?? '', msgs: [m] };
     }),
-    sendQuestion: (msgs) => {
-      const all = [...new Set(msgs.map((m) => (isWrite(m) ? read(m) : null)).filter(Boolean).map((m) => (m.type === T.MASTER ? 'the Master settings' : `${typeText(m.type)} ${m.id}`)))];
-      return all.length ? { title: 'Overwrite the unit\'s memory', text: `This replaces ${all.length > 6 ? `${all.slice(0, 5).join(', ')} and ${all.length - 5} more` : all.join(', ')} in the ${UNIT}.`, ok: 'Replace' } : null;
-    },
-    skipOnSend: (b) => (own(b) && !isWrite(b) ? 'a reply of the unit, no object' : null),
-    rewriteOnSend: (b, ctx) => (isWrite(b) && b[2] !== dev(ctx) ? [Uint8Array.from([...b.slice(0, 2), dev(ctx), ...b.slice(3)])] : null),
-    awaitOnSend: (b) => { if (!isWrite(b)) return null; const m = read(b); return { answer: (raw) => { const r = read(raw); return !!r && (r.msg === MSG.DACK || r.msg === MSG.DNAK) && r.type === m.type; }, ok: (raw) => raw[4] === MSG.DACK, timeout: waitFor(b.length) }; },
     fullDump: [...DUMPED.flatMap(([type, many]) => BANKS.map((b) => bankStep(type, many, b))), master],
     requests: [{ label: 'Programs in the unit\'s RAM', bytes: (ctx) => build.dirBank(dev(ctx), T.PROGRAM, 127, true) }],
     files: [{
@@ -341,7 +194,7 @@ export function k2500Definition(u) {
         groupInfo: { AMPENV: { envelope: envelope('AMPENV') }, ENV2: { envelope: envelope('ENV2', true) }, ENV3: { envelope: envelope('ENV3', true) }, ...Object.fromEntries(['ENVCTL Attack', 'ENVCTL Decay', 'ENVCTL Release', 'LFO1', 'LFO2', 'GLFO2', 'ASR1', 'ASR2', 'GASR2', 'FASR1', 'FASR2', 'PERC2', 'KEYCLK', 'PERC'].map((g) => [g, { envelope: false }])) },
         actions: [...layerActions, initAction('program')],
         note: 'Edit a program below, or store what is here to an ID: from then on the unit plays every change.',
-        toCommon: TR.toCommon, fromCommon: TR.fromCommon,
+        zones: layerZones, toCommon: TR.toCommon, fromCommon: TR.fromCommon,
       },
       {
         ...common('setup'), page: 'Setup', icon: '▤', params: PAR.setupParams(), namesFrom: ['program', 'setup', 'studio', 'effect'],
@@ -356,7 +209,7 @@ export function k2500Definition(u) {
         toCommon: TR.setupToCommon, fromCommon: TR.setupFromCommon,
       },
       {
-        ...common('keymap'), page: 'Keymap', icon: '▦', params: PAR.keymapParams(), sections: [{ key: 'main', label: 'Keymap' }], namesFrom: ['keymap'], mainlib: false,
+        ...common('keymap'), page: 'Keymap', icon: '▦', params: PAR.keymapParams(), groupInfo: PAR.keymapGroups, sections: [{ key: 'main', label: 'Keymap' }], namesFrom: ['keymap'], mainlib: false,
         actions: [{ label: 'New range', title: 'Splits the key range shown in the middle', run: async (api) => {
           const d = Uint8Array.from(api.data), P2 = PAR.keymapParams(), lo = P2.find((p) => p.key === 'lo'), hi = P2.find((p) => p.key === 'hi');
           const a = lo.get(d), b = hi.get(d);

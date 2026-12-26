@@ -22,13 +22,15 @@ export const SETTING_DEFAULTS = {
     panicOnClose: true,
     filterRealtime: true, // hide clock and active sensing in the monitor
   },
-  keyboard: { show: true, channel: 0, velocity: 100, octave: 3, computerKeys: true, patternBpm: 120 },
+  // collapsed: the bar without the keys; null = by itself (without keys in a window under 760 px high)
+  keyboard: { show: true, collapsed: null, channel: 0, velocity: 100, octave: 3, computerKeys: true, patternBpm: 120 },
   // MIDI inputs (core/midi/inputs.js): up to 4 controllers; global controller mappings
   inputs: {
     slots: Array.from({ length: 4 }, (_, i) => ({ port: '', enabled: true, thru: true, channel: i })), // input n -> channel n
     mappings: [],
   },
   monitor: { maxEntries: 400 },
+  nav: { toolsFolded: false }, // the group Tools of the sidebar shows its name only
 };
 
 function merge(base, over) {
@@ -146,3 +148,13 @@ export function pageState(name) {
   try { const v = JSON.parse(localStorage.getItem(`midimaster.${name}`) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
 }
 export function savePageState(name, value) { store(`midimaster.${name}`, value); }
+
+/**
+ * What js/shell/early.js shows before the device list is loaded: {counts: the line under the title, cards: {id: {maker,
+ * model, type}}} of the recent and the pinned devices (js/shell/home.js keepStartCards).
+ */
+export function startCards() {
+  const v = pageState('startCards');
+  return { counts: typeof v.counts === 'string' ? v.counts : '', cards: v.cards && typeof v.cards === 'object' ? v.cards : {} };
+}
+export function saveStartCards(value) { savePageState('startCards', value); }

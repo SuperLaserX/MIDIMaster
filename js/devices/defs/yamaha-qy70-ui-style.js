@@ -12,12 +12,12 @@ import * as F from './yamaha-qy700-files.js';
 import * as Q from './yamaha-qy70-format.js';
 import * as W from './yamaha-qy70-work.js';
 import * as X from './yamaha-qy70-xg.js';
-import { addNew, current, itemsPage, mark, nothingOpen, pageHead, refresh, saveMidi, setupBit, setupNumber, setupSelect, tabs, work } from './yamaha-qy70-ui.js';
+import { addNew, current, itemsPage, mark, nothingOpen, pageHead, refresh, saveMidi, setupBit, setupNumber, setupSelect, tabs, work, PAGE_UNDO } from './yamaha-qy70-ui.js';
 import { LISTS, PAN, UNIT, live, playEffects, run, toLive } from './yamaha-qy70-ui-song.js';
 
 const D = Q.STYLE_FIELDS;
 const n3 = (v) => String(v).padStart(3, '0');
-const styleHead = (g, style, title) => pageHead(g, 'styles', { title, buttons: [button('New style', () => addNew(g, 'styles'))],
+const styleHead = (g, style, title, undo) => pageHead(g, 'styles', { title, undo, buttons: [button('New style', () => addNew(g, 'styles'))],
   name: text(8, Q.nameOf(style), (v) => { Q.setField(style.setup, D.name, 0, v); mark(g, style); refresh(g); }, 'Style name') });
 const userLabel = (style, i) => { const p = W.userPhrase(style, i); return `US ${n3(i + 1)} ${p ? `(${p.measures} measure${p.measures > 1 ? 's' : ''})` : '(empty)'}`; };
 const presetOption = (p) => [p.no, `${n3(p.no + 1)} ${p.name} (${p.measures})`];
@@ -83,10 +83,10 @@ const styleSettings = (g, style) => card('Style', h('div.params', field('Tempo',
 table(['Track', 'Mute'], Q.STYLE_TRACK_NAMES.map((t, i) => [t, setupBit(g, style, D.mutes, i, `Mute track ${t}`)])));
 
 export function patternPage(root, g) {
-  return itemsPage(root, g, (box, render) => {
+  return itemsPage(root, g, (box, render, undo) => {
     const style = current(g, 'styles');
     if (!style) { box.append(nothingOpen(g, 'styles', 'Pattern')); return null; }
-    const head = styleHead(g, style, 'Pattern');
+    const head = styleHead(g, style, 'Pattern', undo);
     box.append(head.el, tabs(g, 'style', [['sections', 'Sections'], ['settings', 'Style'], ['voices', 'Voices'], ['effects', 'Play effects']], render));
     const t = work(g).tabs.style;
     if (t === 'sections') box.append(sections(g, style, render));
@@ -94,7 +94,7 @@ export function patternPage(root, g) {
     else if (t === 'voices') box.append(...voices(g, style, render));
     else box.append(playEffects(g, style, D, Q.STYLE_TRACK_NAMES));
     return head;
-  });
+  }, 'styles', 'style');
 }
 
 // ---- Phrases ------------------------------------------------------------------------------------------------------
@@ -117,14 +117,14 @@ function userPhrases(g, style, redraw) {
     } catch (err) { g.error(err, 'Load a MIDI file'); }
   };
   out.push(h('div.row', select(style.phrases.map((_, k) => [k, userLabel(style, k)]), i, (v) => { w.phrase = v; redraw(); }, { 'aria-label': 'User phrase' }),
-    button('◂', () => { w.phrase = Math.max(0, i - 1); redraw(); }, { title: 'Previous' }), button('▸', () => { w.phrase = Math.min(last, i + 1); redraw(); }, { title: 'Next' }),
+    button(['chevron-left'], () => { w.phrase = Math.max(0, i - 1); redraw(); }, { title: 'Previous' }), button(['chevron-right'], () => { w.phrase = Math.min(last, i + 1); redraw(); }, { title: 'Next' }),
     ph ? null : [at < 0 ? field('For track', select(Q.STYLE_TRACK_NAMES.map((n, t) => [t, n]), w.at.newTrack ?? 4, (v) => { w.at.newTrack = v; }, { 'aria-label': 'For track' })) : null, button('New phrase', () => put(fresh()))],
-    button('MIDI file ⇧', importMidi, { title: 'A track of a MIDI file as this phrase' }),
-    ph ? button('MIDI file ⇩', () => saveMidi(`${Q.nameOf(style)}_US${n3(i + 1)}`, W.phraseToMidi(ph))) : null,
+    button(['file-import', 'Open MIDI file'], importMidi, { title: 'A track of a MIDI file as this phrase' }),
+    ph ? button(['file-export', 'Save MIDI file'], () => saveMidi(`${Q.nameOf(style)}_US${n3(i + 1)}`, W.phraseToMidi(ph))) : null,
     ph ? field('Copy to', select([[-1, '...'], ...style.phrases.map((_, k) => [k, userLabel(style, k)]).filter(([k]) => k !== i)], -1, async (to) => {
       if (style.phrases[to].length && !(await confirmDialog('Copy phrase', `It replaces ${userLabel(style, to)}.`, 'Copy', true))) { redraw(); return; }
       style.phrases[to] = Uint8Array.from(style.phrases[i]); w.phrase = to; mark(g, style); redraw(); })) : null,
-    ph ? button('✕', async () => { if (await confirmDialog('Delete phrase', `Delete ${userLabel(style, i)}?${uses.length ? ` ${uses.join(', ')} use${uses.length > 1 ? '' : 's'} it.` : ''}`, 'Delete', true)) put(null); }, { title: 'Delete this phrase' }) : null,
+    ph ? button(['xmark'], async () => { if (await confirmDialog('Delete phrase', `Delete ${userLabel(style, i)}?${uses.length ? ` ${uses.join(', ')} use${uses.length > 1 ? '' : 's'} it.` : ''}`, 'Delete', true)) put(null); }, { title: 'Delete this phrase' }) : null,
     uses.length ? h('span.small.muted', `Used in ${uses.join(', ')}`) : null));
   if (!ph) { out.push(h('div.empty', 'This user phrase is empty.')); return { out }; }
   const ownKit = X.isKitBank(ph.bank[0]);
@@ -134,7 +134,7 @@ function userPhrases(g, style, redraw) {
     field('Phrase type', select(W.PHRASE_TYPES, ph.type, (v) => change({ type: v })), 'How the notes follow the chord'),
     field('Source chord', h('span.row', select(ROOTS, ph.root, (v) => change({ root: v }), { 'aria-label': 'Source chord root' }), select(TYPES, ph.chord, (v) => change({ chord: v }), { 'aria-label': 'Source chord type' })), 'The chord the phrase was played on')),
   h('p.small.muted', 'The QY70 has no screen for phrase type and source chord; it keeps them with the phrase.')));
-  const pane = groovePane(g, style, grooveOf(g, { label: `US ${n3(i + 1)}`, maxBars: Q.MAX_MEASURES, open: () => W.phrasePattern(W.userPhrase(style, i)), sounds: phraseSounds(() => W.userPhrase(style, i)), unit: UNIT,
+  const pane = groovePane(g, style, grooveOf(g, { label: `US ${n3(i + 1)}`, maxBars: Q.MAX_MEASURES, open: () => W.phrasePattern(W.userPhrase(style, i)), sounds: phraseSounds(() => W.userPhrase(style, i)), unit: UNIT, undo: PAGE_UNDO,
     keep: (p) => { W.setPhrase(style, i, W.phraseFromPattern(W.userPhrase(style, i), p)); mark(g, style); } }), w.grooves);
   w.pane = pane;
   out.push(card(ownKit ? 'Notes (kit)' : 'Notes', pane.el));
@@ -147,8 +147,8 @@ function presetPhrases(g, redraw) {
   table(['Number', 'Name', 'Measures', 'Time signature'], list.map((p) => { const m = F.meterOf(p.meter); return [n3(p.no + 1), p.name, p.measures, `${m.num}/${m.den}`]; }))];
 }
 export function phrasesPage(root, g) {
-  return itemsPage(root, g, (box, render) => {
-    const style = current(g, 'styles'), head = style ? styleHead(g, style, 'Phrases') : null;
+  return itemsPage(root, g, (box, render, undo) => {
+    const style = current(g, 'styles'), head = style ? styleHead(g, style, 'Phrases', undo) : null;
     box.append(head?.el ?? nothingOpen(g, 'styles', 'Phrases'), tabs(g, 'phrases', [...(style ? [['user', 'User phrases']] : []), ['preset', 'Preset phrases']], render));
     if (style && work(g).tabs.phrases === 'user') {
       const r = userPhrases(g, style, render);
@@ -157,5 +157,5 @@ export function phrasesPage(root, g) {
     }
     box.append(...presetPhrases(g, render));
     return head;
-  });
+  }, 'styles', 'phrases');
 }

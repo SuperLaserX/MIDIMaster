@@ -1,4 +1,4 @@
-// The Roland JUNO-DS's parameters from its OS 2.11. Written by tools/roland/sn/gen_junods.mjs.
+// The Roland JUNO-DS's parameters from its OS 2.11. Written by tools/roland/sn/gen_juno.mjs.
 // The same as roland-fantom-fw.js except for what stands here.
 import * as X from './roland-fantom-fw.js';
 

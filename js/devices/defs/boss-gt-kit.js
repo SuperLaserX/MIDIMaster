@@ -110,7 +110,7 @@ export function gtEditor(model) {
   let told = 0; // when the last refusal was shown
   const refused = () => (load ? `Not stored: the ${UNITNAME} has to show ${load}. See the Connect page.` : `Not stored: the ${UNITNAME} did not confirm it. See the Connect page.`);
   /** Compare with what the unit now holds; an answer that does not come counts as not stored. */
-  const check = async (api, now, want) => { let ok = false; try { ok = same(await now(), want); } catch { /* it has left the page */ } if (!ok && Date.now() - told > 5000) { told = Date.now(); api.toast?.(refused(), 'warn', 8000); } return ok; };
+  const check = async (api, now, want) => { let ok = false; try { ok = same(await now(), want); } catch (err) { if (err?.cancelled) throw err; /* it has left the page */ } if (!ok && Date.now() - told > 5000) { told = Date.now(); api.toast?.(refused(), 'warn', 8000); } return ok; };
   async function sendSystem(api) {
     if (api.confirm && !(await api.confirm(`Send to ${UNITNAME}`, `Replace all system settings, scales and the program map of the ${UNITNAME}?${load ? ` It must show ${load}.` : ''}`, 'Send', true))) return;
     const d = Uint8Array.from(api.data), now = await fetchSystem(api); // nothing is written to a unit that does not answer

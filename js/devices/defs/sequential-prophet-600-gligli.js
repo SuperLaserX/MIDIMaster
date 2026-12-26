@@ -295,6 +295,7 @@ const ORIG_FAMILY = 'sequential-prophet-600';
 const un = (v) => Math.round((v / 0xffff) * 1000) / 1000;
 const bi = (v) => Math.round(((v - 0x8000) / 0x8000) * 1000) / 1000;
 const lfoWave = ['square', 'triangle', 'sample-hold', 'sine', 'sample-hold', 'saw', 'square', 'square'];
+const KEY_AT = 12; // semitones at which a key plays its own pitch (midi.c: note 24 is key 0, C at 16.35 Hz in tuner.c)
 function toCommon(d) {
   const v = (k) => g(d, k);
   const env = (p) => ({ attack: un(v(`${p}Att`)), decay: un(v(`${p}Dec`)), sustain: un(v(`${p}Sus`)), release: un(v(`${p}Rel`)) });
@@ -304,7 +305,7 @@ function toCommon(d) {
     if (v(`${x.toLowerCase()}Saw`)) out.push({ wave: 'saw' });
     if (v(`${x.toLowerCase()}Tri`)) out.push({ wave: 'triangle' });
     if (v(`${x.toLowerCase()}Sqr`)) out.push({ wave: 'pulse', pulseWidth: un(v(`${x.toLowerCase()}PW`)) });
-    return out.map((w) => ({ ...w, coarse: v(`freq${x}`) >> 10, level: lvl(`vol${x}`) }));
+    return out.map((w) => ({ ...w, coarse: (v(`freq${x}`) >> 10) - KEY_AT, level: lvl(`vol${x}`) }));
   };
   const targets = { pitch: !!v('lfoToFreq'), pulseWidth: !!v('lfoToPW'), filter: !!v('lfoToFil') };
   const track = v('trackFull') && v('trackHalf') ? 0 : (v('trackFull') ? 1 : 0) + (v('trackHalf') ? 0.5 : 0);
@@ -342,7 +343,7 @@ function fromCommon(c, base) {
     const w = /saw/.test(os.wave) ? 'Saw' : /tri|sine/.test(os.wave) ? 'Tri' : /pulse|square/.test(os.wave) ? 'Sqr' : 'Saw';
     s(d, `${lx}${w}`, 1);
     if (w === 'Sqr' && os.pulseWidth != null) set(`${lx}PW`, os.pulseWidth);
-    if (Number.isFinite(os.coarse)) s(d, `freq${x}`, Math.max(0, Math.min(63, Math.round(os.coarse))) << 10);
+    if (Number.isFinite(os.coarse)) s(d, `freq${x}`, Math.max(0, Math.min(63, Math.round(KEY_AT + os.coarse))) << 10);
     s(d, `vol${x}`, Math.max(0, Math.min(0xffff, Math.round((os.level ?? 1) * 0x8000))));
     r.mapped.push(`oscillator ${x}`);
   });

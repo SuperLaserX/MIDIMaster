@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { parseDt1, intToAddr } from '../js/core/midi/roland.js';
 import def from '../js/devices/defs/roland-vr760.js';
+import { headerCheck } from './helpers/roland-header-check.js';
 import { MFX } from '../js/devices/defs/roland-ckp-fw.js';
 
 const tool = await import('../tools/roland/ckp/panel.mjs').catch(() => null), board = await import('../tools/roland/ckp/board.mjs').catch(() => null);
@@ -95,3 +96,5 @@ test('registrations are stored at their address, loaded by their number and kept
   assert.deepEqual([...readAll(again.u, 'registration', 12)], [...d], 'after a power cycle'); assert.deepEqual([...readAll(again.u, 'registration', 11)], [...fifth], 'the one that plays is written over itself');
   start();
 });
+
+test('a whole message with a wrong header or sum changes nothing and gets no answer', opts, async () => { const { u } = boot(); await headerCheck({ model: T.MODEL, obj: R, ctx, send: (m) => u.send(Array.from(m), QUIET) }); });

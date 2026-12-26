@@ -140,6 +140,24 @@ test('the simulator answers the editor: reads, names, Store, Hear edits puts the
   }
 });
 
+test('Unit display: read on opening, followed on request, stops with the page or an error', async () => {
+  const { installFakeDom, text, change, settle } = await import('./helpers/fakedom.js'), restore = installFakeDom(), { h } = await import('../js/core/ui/dom.js');
+  try {
+    for (const def of [rack, mr, zr]) {
+      const page = def.pages.find((p) => p.key === 'display'), sim = def.simulate(), sent = [], errors = []; let fail = false;
+      const g = { connected: true, ctx, error: (e, c) => errors.push(c), client: { request: async (m, { match }) => { sent.push([...m]); if (fail) throw new Error('No reply'); const raw = sim.handle(m)[0]; assert.ok(match(null, raw)); return { raw }; } } };
+      const root = h('div'), v = page.view(root, g); await settle();
+      assert.deepEqual(sent, [[0xf0, 0x0f, 9, 0, 2, 9, 0xf7]]); assert.match(text(root), def === rack ? /RAM000:032\nDemo .*Lit buttons: Performance/s : /Sound +\nSong .*Lit buttons: Select Sound/s);
+      const box = root.findAll((e) => e.tagName === 'INPUT')[0]; box.checked = true; box.onchange?.({ target: box }); if (sent.length < 2) change(box, 'on'); await new Promise((r) => setTimeout(r, 620)); assert.ok(sent.length >= 3, 'followed');
+      fail = true; await new Promise((r) => setTimeout(r, 560)); const n = sent.length; assert.deepEqual([errors, box.checked], [['Read the display'], false]); await new Promise((r) => setTimeout(r, 560)); assert.equal(sent.length, n, 'stopped after an error'); v.destroy();
+      const off = h('div'); page.view(off, { ...g, connected: false }); assert.match(text(off), /Connect the .* first/); assert.equal(sent.length, n);
+    }
+    const D = rack._test.parseDisplay, raw = Uint8Array.from([0xf0, 0x0f, 9, 0, 0, 0x49, ...Buffer.from('pt01 \x0601'.padEnd(40)), ...Buffer.from(''.padEnd(40)), 0, 1, 0, 0, 0, 0, 2, 0, 0xf7]);
+    assert.deepEqual(D(raw), { lines: ['pt01 •01'.padEnd(20), ''.padEnd(20)], turn: [''.padEnd(20), ''.padEnd(20)], lights: [['System', false], ['Mute', true]] }); assert.equal(D(raw.slice(0, 60)), null);
+    assert.equal(Buffer.from(rack.simulate().handle([0xf0, 0x0f, 9, 0, 0, 9, 1, 0xf7])[0]).toString('hex'), 'f00f0900007f01f7');
+  } finally { restore?.(); }
+});
+
 test('Hear edits writes nothing when the program cannot be read first', async () => {
   const { sent, g, api } = client(rack), s = obj(rack, 'sound');
   g.client.request = async (m) => { sent.push(m); throw new Error('no answer'); };

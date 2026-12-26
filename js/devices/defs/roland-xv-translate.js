@@ -42,7 +42,7 @@ function find(name, jv80 = true) {
  * number] of names[i], and nameOf(type, id, number)) and rhythmBanks (bank MSBs of rhythm sets). Effects of its own: mfx ({kind of effect:
  * its number}), chorus ({rate, rateMax, depth}: parameter numbers) and delay ({time: [numbers], off: [the sync switches], feedback});
  * partCount: how many parts (32); sameBlocks: the units of this family have the same blocks and effects and differ in their wave lists, so the
- * names of the waves are kept too and looked up again on the other unit; ownBoards: its expansions are not the SRX boards of the others. noFx: its patches and rhythm sets have no effects of their own (it
+ * names of the waves are kept too and looked up again on the other unit; noMfx: its performances have a chorus and a reverb only; ownBoards: its expansions are not the SRX boards of the others. noFx: its patches and rhythm sets have no effects of their own (it
  * has the unit's word for where they are); rhythmKeys: [first, last] note of a rhythm set, pads: [the usual drum notes of each of them].
  */
 export function xvTranslator(B, unit) {
@@ -89,7 +89,7 @@ export function xvTranslator(B, unit) {
       if (!readParam(d, p)) continue;
       const type = readParam(d, t);
       const board = type === 1;
-      if (board && !x.ownBoards && !unit.ownBoards) continue; // the same on both
+      if (board && !x.ownBoards && !unit.ownBoards && readParam(d, i) <= 12) continue; // an SRX board: the same on both (the JUNO-STAGE has one more built in, 47)
       const name = x.waves?.[there(p.offset)];
       const n = name ? nearestName(name, rom.names) : -1;
       if (n < 0) { put(d, t, 0); put(d, i, rom.id); put(d, p, 0); r.dropped.push(name ? `Wave ${name} (not in the ${unit.name})` : board ? 'Waves of an expansion the other unit cannot have' : 'Samples (they are only in the unit they were made on)'); continue; }
@@ -121,7 +121,7 @@ export function xvTranslator(B, unit) {
         const now = fxMove(p.fx, was, modelOf(x.model), model) || (was && p.fx !== 'mfx' ? 1 : 0);
         put(d, p, now);
         if (was && fxTypes(model, p.fx)[now].from !== type?.from) {
-          d.set(fxFirst(model, p.fx, now), p.offset + FX[p.fx].first);
+          d.set(fxFirst(model, p.fx, now), p.offset + fxShape(model, p.fx).first);
           r.approximated.push(`${FX[p.fx].name} ${bare(type?.name) || was} is not on the ${unit.name}: ${now ? bare(fxTypes(model, p.fx)[now].name) : 'off'}`);
         }
       }
@@ -181,14 +181,14 @@ export function xvTranslator(B, unit) {
     const g = (l) => readParam(d, P('mfx', l));
     const slot = (kind, i) => readParam(d, P('mfx', `${FX[kind].name} parameter ${i}`));
     const out = {};
-    if (sends.mfx && g('MFX type')) out.modulation = { type: mfxName(g('MFX type')), level: Math.max(g('MFX dry send'), g('MFX chorus send'), g('MFX reverb send')) / 127 };
+    if (sends.mfx && !unit.noMfx && g('MFX type')) out.modulation = { type: mfxName(g('MFX type')), level: Math.max(g('MFX dry send'), g('MFX chorus send'), g('MFX reverb send')) / 127 };
     if (sends.chorus && g('Chorus type') === 1) out.chorus = { type: 'Chorus', level: (g('Chorus level') / 127) * sends.chorus, rate: slot('chorus', CH.rate) / CH.rateMax, depth: slot('chorus', CH.depth) / 127 };
     if (sends.chorus && g('Chorus type') === 2) out.delay = { type: 'panning-lr', time: Math.min(1, slot('chorus', DL.time[0]) / 1000), feedback: Math.max(0, (slot('chorus', DL.feedback) - 49) / 49), level: (g('Chorus level') / 127) * sends.chorus };
     const rt = g('Reverb type');
     if (sends.reverb && rt) {
-      const kind = rt === 1 ? REVERBS[slot('reverb', 1)] : ['', '', 'SRV ROOM', 'SRV HALL', 'SRV PLATE', 'GM2'][rt];
+      const kind = rt === 1 ? REVERBS[slot('reverb', 1)] : ['', '', 'SRV ROOM', 'SRV HALL', 'SRV PLATE', 'GM2'][rt] ?? bare(fxTypes(model, 'reverb')[rt]?.name);
       const level = (g('Reverb level') / 127) * sends.reverb;
-      const time = slot('reverb', rt === 5 && !rom ? 4 : 2) / 127;
+      const time = slot('reverb', rt === 5 && !rom ? 4 : 2) / (rt > 5 ? 60 : 127); // the Fantom-G's own reverbs: 0.1 s steps up to 6 s
       if (kind === 'DELAY' || kind === 'PAN-DLY') out.delay ??= { type: kind === 'DELAY' ? 'mono-long' : 'panning-lr', time, feedback: slot('reverb', 4) / 127, level };
       else out.reverb = { type: kind, level, time };
     }
@@ -204,7 +204,7 @@ export function xvTranslator(B, unit) {
     const type = (kind, v) => { // a type with its first values, as when chosen on the unit
       const part = P('mfx', `${FX[kind].name === 'MFX' ? 'MFX' : FX[kind].name} type`);
       put(d, part, v);
-      d.set(fxFirst(model, kind, v), part.offset + FX[kind].first);
+      d.set(fxFirst(model, kind, v), part.offset + fxShape(model, kind).first);
     };
     const e = (l, v, what) => { put(d, P('mfx', l), Math.round(v)); if (what) r.mapped.push(what); };
     let mfx = 0;
@@ -215,7 +215,7 @@ export function xvTranslator(B, unit) {
       // by this unit's name or the XV-5050's
       const named = String(mod.type || '').toUpperCase();
       const exact = fxTypes(model, 'mfx').findIndex((t, i) => i && (mfxName(i) === named || (!unit.mfx && bare(fxTypes('5050', 'mfx')[t.from].name).toUpperCase() === named)));
-      const t = exact > 0 ? exact : kind === 'distortion' ? (/DIST|FUZZ/i.test(mod.type) ? kinds.distortion : kinds.overdrive) : kinds[kind];
+      const t = unit.noMfx ? 0 : exact > 0 ? exact : kind === 'distortion' ? (/DIST|FUZZ/i.test(mod.type) ? kinds.distortion : kinds.overdrive) : kinds[kind];
       if (t) { type('mfx', t); e('MFX dry send', mod.level * 127); mfx = 1; if (exact > 0) r.mapped.push(`MFX ${mfxName(t)}`); else r.approximated.push(`Effect ${mod.type} → MFX ${mfxName(t)} (its parameters at their first values)`); } else { chorus = Math.max(chorus, mod.level); r.mapped.push(`Effect ${mod.type} → chorus`); }
     }
     const [rv, dl] = [fx?.reverb, fx?.delay];

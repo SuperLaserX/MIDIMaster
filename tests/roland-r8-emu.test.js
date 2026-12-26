@@ -10,6 +10,7 @@ import * as S from '../js/devices/defs/roland-r8-seq.js';
 import r8 from '../js/devices/defs/roland-r8.js';
 import mk2 from '../js/devices/defs/roland-r8mk2.js';
 import { readParam, writeShown, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { wrongHeaders } from './helpers/roland-header.js';
 
 const BOARD = new URL('../tools/roland/r8/machine.mjs', import.meta.url), IMAGES = new URL('../re/roland/r8/', import.meta.url);
 const skipOf = (id) => ({ skip: !(existsSync(BOARD) && existsSync(new URL(`${id}.bin`, IMAGES))) && 're/roland/r8 or tools/roland/r8 is missing' });
@@ -653,3 +654,14 @@ for (const def of [r8, mk2]) {
     same(b.held('system'), d, 'after all changes the unit holds what the page shows');
   });
 }
+
+for (const def of [r8, mk2]) test(`${def._test.m.name}: whole messages with a wrong header: no answer, nothing changed`, skipOf(def._test.m.key), async () => {
+  const b = await bench(def), { m, u } = b, dev = b.g.deviceId, p = def.objects.find((o) => o.key === 'sounds').params.find((x) => x.max >= 20 && x.len === 1), at = D.addressOf(m, 'sounds', p.offset);
+  const ask = D.request(m, dev, 0, m.sizes[0]), now = () => { u.run(400); const x = u.midi(ask, 1000).map((q) => D.parse(m, q)).filter(Boolean); assert.ok(x.length, 'an answer'); return x.find((y) => at >= y.off && at < y.off + y.data.length).data[at - x[0].off]; };
+  const was = now(), next = was === 5 ? 6 : 5, write = list(D.write(m, dev, at, [next])); assert.equal(write.length, 1);
+  // after a wrong sum the display says so, and the unit takes nothing until a key is pressed
+  const seen = (what) => { assert.equal(/Check ?sum error/.test(u.screen().join('|')), what === 'a wrong checksum', what); if (what === 'a wrong checksum') b.key('EXIT'); };
+  for (const [what, x] of wrongHeaders(ask, [m.model], 1)) { u.run(400); assert.deepEqual(u.midi(Array.from(x), 1000), [], `a request with ${what}`); seen(what); }
+  for (const [what, x] of wrongHeaders(write[0], [m.model], 1)) { u.run(400); u.midi(Array.from(x), 1000); seen(what); assert.equal(now(), what === 'a wrong checksum' ? next : was, `a write with ${what}`); } // it shows the error, but the data are in
+  const back = D.write(m, dev, at, [was])[0]; u.run(400); u.midi(back, 1000); assert.equal(now(), was);
+});

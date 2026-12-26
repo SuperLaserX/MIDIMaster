@@ -81,4 +81,6 @@ test('kits and the shared model', () => {
   assert.equal(F.kitName(data), 'Other'); assert.deepEqual([v(data, 0, 0), v(data, 0, 0x12), v(data, 0, 0x20, 2), v(data, 0, 12, 2)], [50, -15, 36, -195]); assert.equal(F.instOf(data, 1), 70); assert.equal(v(data, 2, 0x20, 2), 75); assert.equal(F.instOf(data, 9), F.OFF); assert.ok(report.mapped.length);
 });
 
-test('the simulated unit', () => { const s = T.simulate(); assert.equal(s.handle([0xf0, 0x7e, 0x7f, 6, 1, 0xf7])[0][6], 0x78); s.handle([0xc9, 12]); assert.equal(s.state.kit, 12); });
+test('the simulated unit', () => { const s = T.simulate(); assert.equal(s.handle([0xf0, 0x7e, 0x7f, 6, 1, 0xf7])[0][6], 0x78); s.handle([0xc9, 12]); assert.equal(s.state.kit, 12);
+  for (const k of [0, 127, 128, 199]) { const msgs = C.selectMsgs(M, 9, k); assert.equal(msgs.length, 3); msgs.forEach((m) => s.handle(m)); assert.equal(s.state.kit, k); } assert.deepEqual(C.selectMsgs(M, 9, 130), [[0xb9, 0, 1], [0xb9, 32, 0], [0xc9, 2]]);
+});

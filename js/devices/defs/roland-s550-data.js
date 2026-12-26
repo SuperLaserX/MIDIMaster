@@ -7,6 +7,9 @@
 //   8000 the panel                                100000 the sound: a word of 12 bits is two bytes of seven
 import { byteName } from '../generic/namefield.js';
 
+// What the shared modules (-common, -wav) ask of a model; the S-50 has its own in roland-s50-data.js.
+export const MODEL = [0x1e], ADDR = 4, GAP = 50, FAMILY = 'roland-s550', KEYPAD = 0x8000, BLOCKS = ['Block I', 'Block II'], LETTERS = 'ABCDEFGH', KEYTOP = 108, LIVE = false;
+
 export const range = (n, f = (i) => i) => Array.from({ length: n }, (_, i) => f(i));
 export const PATCHES = 32, TONES = 64, PARTS = 8, PATCH = 256, TONE = 128, PLAY = 768, LABEL = 60, LOWKEY = 12, KEYS = 109, SEGMENT = 0x3000, SEGMENTS = 18, BANK = 0x40000, WAVE = 0x100000, OFF = 255;
 export const REGION = { patch: { at: 0, size: PATCH, count: PATCHES }, play: { at: 0x2000, size: PLAY, count: 1 }, tone: { at: 0x6000, size: TONE, count: TONES } };
@@ -67,7 +70,7 @@ export function putPoint(d, k, v) { put24(d, POINTS[k], Math.max(0, Math.min(Mat
 function toneParams() {
   const T = make('common'), W = make('wave'), L = make('lfo'), F = make('tvf'), A = make('tva');
   const fact = (key, label, f, t) => W('Sample', 0, key, label, { readOnly: true, get: () => 0, set: () => {}, options: [[0, '']], dynamic: (d, ctx) => ({ options: [[0, isEmpty(d) ? '-' : f(d, ctx)]] }), generator: false, ...(t ? help(t) : {}) });
-  const at = (k, label, t) => W('Points', POINTS[k], k, label, { max: 0x3ffff, input: 'number', get: (d) => w24(d, POINTS[k]), set: (d, v) => putPoint(d, k, v), generator: false, ...help(t) });
+  const at = (k, label, t) => W('Points', POINTS[k], k, label, { max: 0x3ffff, input: 'number', get: (d) => w24(d, POINTS[k]), set: (d, v) => putPoint(d, k, v), generator: false, places: [[POINTS[k], 3], [LENGTH, 3]], ...help(t) });
   return [
     T('Tone', 0x47, 'level', 'Level'), T('Tone', 0x08, 'output', 'Output', { options: range(8, (i) => [i, `Out ${i + 1}`]), ...help('Used by patches with output Tone') }), T('Tone', 0x31, 'tvfOn', 'TVF', { options: onOff }), T('Tone', 0x32, 'bender', 'Pitch bender', { options: onOff }), T('Tone', 0x7d, 'after', 'Aftertouch', { options: onOff }),
     T('Pitch', 0x0c, 'key', 'Original key', { options: keys(12, 108), ...help('This key plays the sample at its own pitch. Keys more than two octaves above it are silent') }), T('Pitch', 0x69, 'follow', 'Pitch follow', { options: onOff, ...help('Off: all keys play the same pitch') }), T('Pitch', 0x24, 'shift', 'Pitch shift', sg(24)), T('Pitch', 0x25, 'fine', 'Fine tune', half), T('Pitch', 0x21, 'lfoPitch', 'LFO depth'),
@@ -94,12 +97,15 @@ function playParams() {
   ];
   for (let i = 0; i < PARTS; i++) {
     const P = make(`p${i}`), k = 'ABCDEFGH'[i], sw = (at, key, label, more = {}) => P('Receive', MIDI + at + i, `${key}${k}`, label, { options: onOff, generator: false, ...more });
-    out.push(P('Part', F.patch + i, `patch${k}`, 'Patch', { dynamic: (_d, ctx) => numbered(ctx, 'patch'), ...numbered(null, 'patch'), control: 'program' }), P('Part', F.channel + i, `channel${k}`, 'MIDI channel', { options: channels, set: (d, v) => { d[F.channel + i] = v; d[BLOCK2 + F.channel + i] = v; d[MIDI + X.channel + i] = v; } }), P('Part', F.level + i, `level${k}`, 'Level'),
+    out.push(P('Part', F.patch + i, `patch${k}`, 'Patch', { dynamic: (_d, ctx) => numbered(ctx, 'patch'), ...numbered(null, 'patch'), control: 'program' }), P('Part', F.channel + i, `channel${k}`, 'MIDI channel', { options: channels, places: [F.channel, BLOCK2 + F.channel, MIDI + X.channel].map((o) => [o + i, 1]), set: (d, v) => { d[F.channel + i] = v; d[BLOCK2 + F.channel + i] = v; d[MIDI + X.channel + i] = v; } }), P('Part', F.level + i, `level${k}`, 'Level'),
       sw(X.program, 'program', 'Program change'), sw(X.bend, 'bend', 'Pitch bend'), sw(X.bendRange, 'range', 'Bend range', help('Takes the bend range that comes over MIDI')), sw(X.mod, 'mod', 'Modulation'), sw(X.hold, 'hold', 'Hold'), sw(X.after, 'after', 'Aftertouch'), sw(X.volume, 'volume', 'Volume'));
   }
   for (let p = 0; p < PATCHES; p++) out.push(N(p < 16 ? 'Patches of block I' : 'Patches of block II', MIDI + X.map + p, `prog${p}`, numberOf('patch', p), { options: range(128, (v) => [v, String(v + 1)]), generator: false }));
   return out;
 }
+/** The programs of the patches, and the sections, columns and texts of the page Play. */
+export const PROGRAMS = MIDI + X.map, TONE_SECTIONS = [['common', 'Tone'], ['wave', 'Sample'], ['tvf', 'Filter'], ['tva', 'Amplifier'], ['lfo', 'LFO']], PLAY_SECTIONS = [['programs', 'Program numbers']], PART_COLUMNS = [], partOn = (d, i) => d[F.channel + i] < 16;
+export const TEXTS = [[F.label, 'I'], [BLOCK2 + F.label, 'II']].flatMap(([base, b]) => range(5, (l) => ({ length: 12, label: `Disk label ${b}, line ${l + 1}`, help: 'Letters, digits and signs. It is saved with the disk', at: (i) => base + 12 * l + i, places: [[base + 12 * l, 12]] })));
 export const PATCH_PARAMS = patchParams(), TONE_PARAMS = toneParams(), PLAY_PARAMS = playParams();
 
 // ------------------------------------------------------------------ new records, as the unit's own after it is switched on

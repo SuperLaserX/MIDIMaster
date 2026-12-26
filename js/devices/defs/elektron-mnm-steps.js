@@ -1,9 +1,11 @@
 // Monomachine pages beside the shared Pattern and Song pages, on the same pattern and song (g.grooveState): Steps (a
 // track's trigs, notes, slides, swing and parameter locks on the shared step grid, its arpeggiator, transpose and
 // scale, and the pattern's settings) and Song tracks (the song's name, the mutes and transposes of each track).
-import { h, clear, toast, confirmDialog } from '../../core/ui/dom.js';
+import { h, clear, toast, confirmDialog, keepScroll } from '../../core/ui/dom.js';
 import { patternEditor } from '../../core/ui/stepgrid.js';
 import { grooveApi, grooveRead, showReport } from '../generic/views/groove-common.js';
+import { samePattern } from '../generic/views/groove-pattern.js';
+import { stateUndo } from '../generic/groove/undo.js';
 import { nameInput } from '../generic/namefield.js';
 import { PATTERN as F, STATUS, msg } from './elektron-mnm-format.js';
 import * as P from './elektron-mnm-params.js';
@@ -83,17 +85,22 @@ export function stepsPage(root, g, def) {
   const top = h('div.obj-top.groove-top'), settings = h('div.row.groove-tools'), body = h('div');
   root.append(top, settings, body);
   const kitNo = () => ps.pattern.image[F.kit] & 127, kit = () => { const k = kitAt(g, kitNo()); return k && !P.isEmpty(k) ? k : null; }, slot = () => 16 * ps.bank + ps.index;
-  const put = (p, draw = true) => { ps.pattern = p; if (!ps.dirty) { ps.dirty = true; renderTop(); } if (draw) render(); };
+  // undo with the steps of the Pattern page, which shows the same pattern
+  const U = stateUndo(ps, 'pattern', { id: () => `${ps.bank}:${ps.index}`, same: samePattern, size: (p) => p?.events?.length ?? 0, show: (p, was) => {
+    if (p.image[F.kit] !== was.image[F.kit]) { ps.kits = {}; if (g.connected) patternKit(api(), p).then((k) => { if (k && root.isConnected !== false) render(); }, () => {}); }
+    keepScroll(root, render);
+  } });
+  const put = (p, draw = true) => { const was = ps.dirty; U.edit(p); if (ps.dirty !== was) renderTop(); if (draw) render(); };
   const head = (change, draw = true) => put(G.withImage(ps.pattern, change, g, kit()), draw);
   async function get() {
     if (ps.dirty && !(await confirmDialog('Get pattern', 'Your edits to this pattern are not sent. Read it from the unit anyway (they are lost)?', 'Read'))) return;
-    try { ps.pattern = await grooveRead(g, def, `pattern ${P.patternText(slot())}`, (a) => gr.read(a, ps.bank, ps.index)); ps.kits = {}; ps.dirty = false; render(); } catch (err) { g.error(err, 'Read the pattern'); }
+    try { const p = await grooveRead(g, def, `pattern ${P.patternText(slot())}`, (a) => gr.read(a, ps.bank, ps.index)); ps.kits = {}; U.read(p); render(); } catch (err) { g.error(err, 'Read the pattern'); }
   }
   async function send() {
     try {
       g.setBusy?.(1, `Sending ${P.patternText(slot())}`);
-      const report = await gr.write(api(), ps.bank, ps.index, ps.pattern);
-      ps.dirty = false; render();
+      const going = ps.pattern, report = await gr.write(api(), ps.bank, ps.index, going);
+      U.sent(going); render();
       if (report?.length) showReport('Sent, with changes', report); else toast(`${P.patternText(slot())} sent`, 'good', 1500);
     } catch (err) { g.error(err, 'Send the pattern'); } finally { g.setBusy?.(0); }
   }
@@ -101,20 +108,21 @@ export function stepsPage(root, g, def) {
     if (await confirmDialog('Play this pattern', `The unit goes to ${P.patternText(slot())} as it is stored there, with its kit. Changes to a kit that were not stored are lost.`, 'Select')) { api().send(msg(0x57, slot())); const st = P.stateOf(g); st.pattern = slot(); st.kit = kitNo(); g.emit('badge', 'multi'); }
   }
   function renderTop() {
-    clear(top).append(h('h2', 'Steps'), pick(range(128).map((i) => [i, P.patternText(i)]), slot(), 'Pattern', async (v) => {
+    clear(top).append(h('h1', 'Steps'), pick(range(128).map((i) => [i, P.patternText(i)]), slot(), 'Pattern', async (v) => {
       if (ps.dirty && !(await confirmDialog('Another pattern', 'Your edits to this pattern are not sent. Leave it (they are lost)?', 'Leave'))) { renderTop(); return; }
-      ps.bank = v >> 4; ps.index = v & 15; ps.pattern = G.toModel(G.emptyPattern(), v, g); ps.dirty = false; ps.kits = {}; render(); if (g.connected) get();
+      ps.bank = v >> 4; ps.index = v & 15; ps.kits = {}; U.open(G.toModel(G.emptyPattern(), v, g)); render(); if (g.connected) get();
     }),
     h('button.btn.small', { onclick: get, disabled: !g.connected, title: 'Read this pattern from the unit' }, 'Get'),
     h(`button.btn.small${ps.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected, title: 'Write the pattern into this memory on the unit. Its SYSEX RECV page must wait' }, 'Send'),
     h('button.btn.small.ghost', { onclick: choose, disabled: !g.connected, title: 'Make this pattern the one the unit plays' }, 'Select on the unit'),
+    U.el,
     ps.dirty ? h('span.badge.warn', { title: 'Edited in the editor, not sent' }, 'not sent') : null);
   }
   function render() {
     renderTop();
     const p = ps.pattern, d = p.image, names = g.slotNames?.multi, k = kit(), key = ui.track, midi = key[0] === 'M', t = Number(key.slice(1)) - 1;
     clear(settings).append(
-      field('Kit', pick(range(128).map((i) => [i, `${ppp(i)} ${names?.get(`0:${i}`) ?? ''}`.trim()]), kitNo(), 'The kit this pattern plays', async (v) => { ps.kits = {}; head((x) => { x[F.kit] = v; }); const now = await patternKit(api(), ps.pattern); ps.pattern = G.withKit(ps.pattern, now); render(); })),
+      field('Kit', pick(range(128).map((i) => [i, `${ppp(i)} ${names?.get(`0:${i}`) ?? ''}`.trim()]), kitNo(), 'The kit this pattern plays', async (v) => { ps.kits = {}; head((x) => { x[F.kit] = v; }); const now = await patternKit(api(), ps.pattern); U.amend(G.withKit(ps.pattern, now)); render(); })),
       field('Length', pick(range(63, 2).map((i) => [i, `${i} steps`]), Math.round(p.length / G.STEP), 'Length', (v) => put({ ...p, length: v * G.STEP, events: p.events.filter((e) => e.tick < v * G.STEP) }))),
       field('Speed', pick(G.SPEEDS, d[F.speed], 'Against the tempo', (v) => head((x) => { x[F.speed] = v; }))),
       field('Swing', pick(range(31, 50).map((i) => [i, `${i} %`]), G.swingPct(d), 'How late the swing steps come; 50 % is none', (v) => head((x) => G.putSwing(x, v)))),
@@ -150,32 +158,35 @@ export function stepsPage(root, g, def) {
   render();
   if (g.connected && first) get();
   else if (g.connected && !kitAt(g, kitNo())) patternKit(api(), ps.pattern).then((k) => { if (k && root.isConnected !== false) render(); });
-  return { destroy() {} };
+  return { destroy() { U.destroy(); } };
 }
 
 export function songPage(root, g, def) {
   const first = !g.grooveState?.song?.song, ss = songState(g), S = def.groove.songs, api = () => grooveApi(g, def), top = h('div.obj-top.groove-top'), body = h('div'), ui = (g.mnmSong ??= { view: 'grid', state: {} });
   root.append(top, body);
-  const put = (song, draw = true) => { ss.song = song; if (!ss.dirty) { ss.dirty = true; renderTop(); } if (draw) render(); };
+  // undo with the steps of the Song page, which shows the same song
+  const U = stateUndo(ss, 'song', { id: () => ss.index, same: (a, b) => JSON.stringify(a) === JSON.stringify(b), size: (s) => s?.steps?.length ?? 0, show: () => keepScroll(root, render) });
+  const put = (song, draw = true) => { const was = ss.dirty; U.edit(song); if (ss.dirty !== was) renderTop(); if (draw) render(); };
   async function get() {
     if (ss.dirty && !(await confirmDialog('Get song', 'Your edits to this song are not sent. Read it from the unit anyway (they are lost)?', 'Read'))) return;
-    try { ss.song = await grooveRead(g, def, `song ${pp(ss.index)}`, (a) => S.read(a, ss.index)); ss.dirty = false; render(); } catch (err) { g.error(err, 'Read the song'); }
+    try { U.read(await grooveRead(g, def, `song ${pp(ss.index)}`, (a) => S.read(a, ss.index))); render(); } catch (err) { g.error(err, 'Read the song'); }
   }
   async function send() {
-    try { g.setBusy?.(1, `Sending song ${pp(ss.index)}`); await S.write(api(), ss.index, ss.song); ss.dirty = false; render(); toast(`Song ${pp(ss.index)} sent`, 'good', 1500); } catch (err) { g.error(err, 'Send the song'); } finally { g.setBusy?.(0); }
+    try { g.setBusy?.(1, `Sending song ${pp(ss.index)}`); const going = ss.song; await S.write(api(), ss.index, going); U.sent(going); render(); toast(`Song ${pp(ss.index)} sent`, 'good', 1500); } catch (err) { g.error(err, 'Send the song'); } finally { g.setBusy?.(0); }
   }
   async function choose() {
     if (await confirmDialog('Play this song', `The unit goes to song mode and loads song ${pp(ss.index)} as it is stored there. Changes to a song or kit that were not saved on it are lost.`, 'Select')) { api().send(msg(0x71, STATUS.songMode, 1)); api().send(msg(0x6c, ss.index)); }
   }
   function renderTop() {
-    clear(top).append(h('h2', 'Song tracks'), pick(range(24).map((i) => [i, S.slotLabel(i)]), ss.index, 'Song', async (v) => {
+    clear(top).append(h('h1', 'Song tracks'), pick(range(24).map((i) => [i, S.slotLabel(i)]), ss.index, 'Song', async (v) => {
       if (ss.dirty && !(await confirmDialog('Another song', 'Your edits to this song are not sent. Leave it (they are lost)?', 'Leave'))) { renderTop(); return; }
-      ss.index = v; ss.song = { name: '', loop: 0, steps: [] }; ss.dirty = false; render(); if (g.connected) get();
+      ss.index = v; U.open({ name: '', loop: 0, steps: [] }); render(); if (g.connected) get();
     }),
     nameInput(P.nameField(), ss.song.name ?? '', (text) => put({ ...ss.song, name: text }), { label: 'Song name' }),
     h('button.btn.small', { onclick: get, disabled: !g.connected, title: 'Read this song from the unit' }, 'Get'),
     h(`button.btn.small${ss.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected, title: 'Write the song into this memory on the unit. Its SYSEX RECV page must wait' }, 'Send'),
     h('button.btn.small.ghost', { onclick: choose, disabled: !g.connected, title: 'Make this song the one the unit plays' }, 'Select on the unit'),
+    U.el,
     ss.dirty ? h('span.badge.warn', { title: 'Edited in the editor, not sent' }, 'not sent') : null);
   }
   function render() {
@@ -193,5 +204,5 @@ export function songPage(root, g, def) {
   }
   render();
   if (g.connected && first) get();
-  return { destroy() {} };
+  return { destroy() { U.destroy(); } };
 }

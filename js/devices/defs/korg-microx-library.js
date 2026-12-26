@@ -260,7 +260,7 @@ async function sendInTurn(api, list, progress) {
     try {
       const r = await c.request(bytes, { match: (_x, raw) => wait.answer(raw), timeout: wait.timeout });
       if (!wait.ok(r.raw ?? r)) refused++;
-    } catch { refused++; }
+    } catch (err) { if (err?.cancelled) throw err; refused++; }
     progress?.(i + 1, list.length);
   }
   return refused;

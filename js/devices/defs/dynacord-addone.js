@@ -34,7 +34,7 @@ async function hearOn(api) {
 }
 async function hearOff(api) {
   const s = stateOf(api.g), d = s.back;
-  for (let i = 0; !same(await read(api, SCRATCH).catch(() => []), d); i++) { // (asked first: it answers when the last change is worked off)
+  for (let i = 0; !same(await read(api, SCRATCH).catch((err) => { if (err?.cancelled) throw err; return []; }), d); i++) { // (asked first: it answers when the last change is worked off)
     if (i === 3) throw new Error(`Program ${SCRATCH} did not go back. Is MEMORY PROTECT on? Try again.`);
     api.send([M.programMsg(SCRATCH, d)]);
   }

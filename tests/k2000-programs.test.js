@@ -5,11 +5,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { readKrz, completeProgram, missingSegments, LAYER_ORDER, PROGRAM_GLOBALS } from '../js/devices/kurzweil-k2000/disk/krz.js';
-import { Program } from '../js/devices/kurzweil-k2000/model/program.js';
-import { ProgramMap, algorithmSelectors, blocksForAlgorithm, paramValues, DSP_FUNCTIONS, ALGORITHMS } from '../js/devices/kurzweil-k2000/model/fwmodel.js';
-import { ALG_FLOW, describeAlgorithm } from '../js/devices/kurzweil-k2000/model/algorithms.js';
-import { DEFAULT_PROGRAM } from '../js/devices/kurzweil-k2000/model/fwparams.js';
+import { readKrz, completeProgram, missingSegments, LAYER_ORDER, PROGRAM_GLOBALS } from '../js/devices/defs/kurzweil-k2000-krz.js';
+import { Program } from '../js/devices/defs/kurzweil-k2000-program.js';
+import { ProgramMap, algorithmSelectors, blocksForAlgorithm, paramValues, DSP_FUNCTIONS, ALGORITHMS } from '../js/devices/defs/kurzweil-k2000-fwmodel.js';
+import { ALG_FLOW, describeAlgorithm } from '../js/devices/defs/kurzweil-k2000-algorithms.js';
+import { DEFAULT_PROGRAM } from '../js/devices/defs/kurzweil-k2000-fwparams.js';
 
 const FARM = 'D:/midi/K2000/K2KFARM/ANALEADS.KRZ';
 const fileSource = (path) => { const b = fs.readFileSync(path); return { name: path, size: b.length, read: async (o, n) => new Uint8Array(b.subarray(o, o + n)) }; };

@@ -33,6 +33,7 @@ export const DEFAULTS = {
   drift: true, // Synth Common pitch drift and condition exist (reserved on the Fantom-0 and Juno-D)
   sizeIs: 'data', // an RQ1's size: 'data' = data bytes sent (MV-1, see requestSize), 'span' = the address span asked for
   chunk: 256, // most data bytes in a DT1: the MV-1 sends each block (up to 158 bytes) whole and takes it so
+  insts: null, // the group IDs of the drum instruments the model has (null: all of zencore-waves.js)
   kitPhrase: true, // Drum Kit Common has the phrase settings (reserved on the Fantom-0 and Juno-D)
   // highest value the model takes where it is lower than the engine's: { parameter key without its partial, key or
   // compressor number: value }, found by writing every value and reading back (the MV-1 has no COMP or SUB outputs)
@@ -402,10 +403,12 @@ export function zencore(options = {}) {
   /** A key's instrument: bank, group ID and number as one list. */
   function instParam(b, x) {
     const o = b.off;
+    const known = O.insts ? INST_LIST.filter(([v]) => v === 0 || O.insts.includes(instOf(v)[1])) : INST_LIST;
+    const names = O.insts ? new Map(known) : INST_NAMES;
     const get = (d) => instCode(d[o + 4], read(d, o + 5, 4), read(d, o, 4));
-    return { key: `k${KIT_FIRST + b.part}_inst`, label: 'Instrument', ...x, offset: o, size: 9, options: INST_LIST, default: 0, control: 'list', get,
+    return { key: `k${KIT_FIRST + b.part}_inst`, label: 'Instrument', ...x, offset: o, size: 9, options: known, default: 0, control: 'list', get,
       set: (d, v) => { const [bank, id, n] = instOf(v); for (let i = 0; i < 4; i++) { d[o + i] = (n >> (12 - 4 * i)) & 15; d[o + 5 + i] = (id >> (12 - 4 * i)) & 15; } d[o + 4] = bank; },
-      dynamic: (d) => { const v = get(d); return INST_NAMES.has(v) ? {} : { options: [...INST_LIST, [v, instName(v)]] }; } };
+      dynamic: (d) => { const v = get(d); return names.has(v) ? {} : { options: [...known, [v, instName(v)]] }; } };
   }
 
   function init(L, name) {
@@ -450,11 +453,13 @@ export function zencore(options = {}) {
   async function readObject(client, dev, L, base, { tries = 4, quiet = 400, timeout = 2500, onRetry = null } = {}) {
     const data = new Uint8Array(L.size);
     const have = new Uint8Array(L.size);
-    const missing = () => L.blocks.filter((b) => have.subarray(b.off, b.off + b.size).includes(0));
+    // a block's `spare` last bytes may stay away: a field that the unit's document prints in another block
+    const short = (b) => have.subarray(b.off, b.off + b.size - (b.spare ?? 0)).includes(0);
+    const missing = () => L.blocks.filter(short);
     const ask = async (addr, size, want) => {
       try {
         await client.request(Uint8Array.from(rq1(model, dev, intToAddr(base + addr), size)), {
-          collect: (m, r) => place(L, base, r ?? m.raw, data, have), complete: () => want.every((b) => !have.subarray(b.off, b.off + b.size).includes(0)), quiet, resolveOnQuiet: true, timeout,
+          collect: (m, r) => place(L, base, r ?? m.raw, data, have), complete: () => !want.some(short), quiet, resolveOnQuiet: true, timeout,
         });
       } catch (err) { if (err.cancelled || client.hold) throw err; }
     };

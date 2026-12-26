@@ -29,7 +29,7 @@ export const valueOf = (d, b, k) => (BLOCKS[b].w === 2 ? signed((d[at(b, k)] << 
 const setValue = (d, b, k, v) => { const a = at(b, k); if (BLOCKS[b].w === 2) { d[a] = (v >> 8) & 0xff; d[a + 1] = v & 0xff; } else d[a] = v & 0xff; };
 
 // ------------------------------------------------------------------ messages
-const CMD = { value: 0x00, ask: 0x01, key: 0x10, bypass: 0x12, askBypass: 0x13, load: 0x40, result: 0x52, program: 0x70, askProgram: 0x71, system: 0x72, clock: 0x74, askClock: 0x75, out: 0x76, askOut: 0x77 };
+const CMD = { value: 0x00, ask: 0x01, key: 0x10, bypass: 0x12, askBypass: 0x13, load: 0x40, result: 0x52, swap: 0x64, protect: 0x68, program: 0x70, askProgram: 0x71, system: 0x72, clock: 0x74, askClock: 0x75, out: 0x76, askOut: 0x77 };
 const nib = (b) => Array.from(b).flatMap((v) => [v >> 4, v & 15]);
 const unnib = (b) => Uint8Array.from({ length: b.length >> 1 }, (_, i) => (b[2 * i] << 4) | b[2 * i + 1]);
 const nib16 = (v) => [(v >> 12) & 15, (v >> 8) & 15, (v >> 4) & 15, v & 15];
@@ -43,6 +43,9 @@ const recall = (ch, n) => message(ch, CMD.load, ...place(n));
 export const valueMessage = (ch, b, k, v) => message(ch, CMD.value, b, k, ...nib16(v));
 const askValue = (ch, b, k) => message(ch, CMD.ask, b, k);
 export const SYSTEM = 312;
+/** Two user memories change places; a user memory is protected or not. Not in the manual, found in the OS, which answers 52 (0 done). */
+export const swapMessage = (ch, a, b) => message(ch, CMD.swap, ...place(a), ...place(b));
+export const protectMessage = (ch, n, on) => message(ch, CMD.protect, ...place(n), on ? 1 : 0);
 export const systemDump = (ch, d) => message(ch, CMD.system, ...d.subarray(0, SYSTEM));
 export const clockMessage = (ch, now = new Date()) => message(ch, CMD.clock, now.getFullYear() % 100, now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes());
 /** Goes before what is sent. The OS counts the bytes of a message on from what came before it: after a cut-off message (a pulled cable), a
@@ -75,6 +78,8 @@ export function parse(raw) {
     case CMD.askOut: return b.length ? null : { kind: 'request', what: 'out', ch };
     case CMD.out: return b.length === 1 ? { kind: 'out', on: b[0], ch } : null;
     case CMD.key: return b.length === 2 ? { kind: 'key', code: b[0], turn: b[0] ? 0 : signed(b[1] << 1) >> 1, ch } : null;
+    case CMD.swap: return b.length === 4 && b[2] < 4 && b[3] >= 1 && b[3] <= BANK ? memory('swap', { to: b[2] * BANK + b[3] - 1 }) : null;
+    case CMD.protect: return b.length === 3 ? memory('protect', { on: b[2] ? 1 : 0 }) : null;
     case CMD.result: return b.length === 1 ? { kind: 'result', ok: !b[0], ch } : null;
     default: return null;
   }
@@ -482,6 +487,44 @@ async function open(api, bank, i) {
   return took(asLoaded(d));
 }
 
+// ------------------------------------------------------------------ user memories: swap, protect
+const FOUND = 'Not in the manual: found in the OS.';
+/** The user memories as a list, with the names read so far. */
+const memoryList = (ctx) => range(FIRST[0], 4 * BANK - 1).map((n) => { const t = ctx?.names?.program?.get?.(`${Math.floor(n / BANK)}:${n % BANK}`); return { value: String(n), label: `${placeText(n)}${t ? ` ${t}` : ''}` }; });
+const nameOrEmpty = (d) => (d ? `"${nameOf(d)}"` : 'empty');
+const showName = (api, n, d) => api.g.setSlotName?.('program', Math.floor(n / BANK), n % BANK, d ? nameOf(d) : '');
+const alike = (a, b) => (a && b ? a.length === b.length && a.every((v, i) => v === b[i]) : !a && !b);
+/** Sends one of the two and waits for its answer. Without an answer the memories are read all the same: they tell what happened. */
+const order = async (api, msg) => { try { api.send([clean()]); return (await ask(api, msg, (y) => y.kind === 'result', 3000)).ok; } catch (err) { if (err?.cancelled) throw err; return null; } };
+const SWAP = {
+  label: 'Swap two memories...', title: 'Two user memories of the unit change places. With an empty one, the program moves', needs: 'sysex',
+  async run(api) {
+    needsUnit(api, 'DPS-V77', 'its memories');
+    const options = memoryList(api.ctx), f = await api.form('Swap two memories', [{ key: 'a', label: 'Memory', type: 'select', value: options[0].value, options }, { key: 'b', label: 'With', type: 'select', value: options[1].value, options }], 'Next', `Protected programs move too. ${FOUND}`);
+    if (!f) return;
+    const a = Number(f.a), b = Number(f.b); if (a === b) throw new Error('Choose two different memories');
+    const [x, y] = [await readMemory(api, a), await readMemory(api, b)]; if (!x && !y) throw new Error('Both memories are empty');
+    if (!(await api.confirm('Swap two memories?', `${placeText(a)}: ${nameOrEmpty(x)}. ${placeText(b)}: ${nameOrEmpty(y)}. They change places in the memory of the DPS-V77. The same swap brings them back.`, 'Swap'))) return;
+    const ok = await order(api, swapMessage(chOf(api.ctx), a, b)), now = [await readMemory(api, a), await readMemory(api, b)];
+    showName(api, a, now[0]); showName(api, b, now[1]);
+    if (alike(now[0], y) && alike(now[1], x)) { api.toast(`${placeText(a)} and ${placeText(b)} changed places`); return; }
+    throw new Error(ok === null || !ok ? 'The unit did not swap the memories' : 'The memories are not as expected after the swap. Look at both on the unit');
+  },
+};
+const PROTECT = {
+  label: 'Protect a memory...', title: 'Protects a user memory of the unit, or takes the protection off. The program is not sent', needs: 'sysex',
+  async run(api) {
+    needsUnit(api, 'DPS-V77', 'its memories');
+    const options = memoryList(api.ctx), f = await api.form('Protect a memory', [{ key: 'n', label: 'Memory', type: 'select', value: options[0].value, options }, { key: 'on', label: 'Protection', type: 'select', value: '1', options: [{ value: '1', label: 'On' }, { value: '0', label: 'Off' }] }], 'Set', `Protection stops Save on the unit. Store and Swap from here still write. ${FOUND}`);
+    if (!f) return;
+    const n = Number(f.n), on = Number(f.on), d = await readMemory(api, n); if (!d) throw new Error(`${placeText(n)} is empty`);
+    await order(api, protectMessage(chOf(api.ctx), n, on));
+    const now = await readMemory(api, n); showName(api, n, now);
+    if (((now?.[0] ?? 0) >> 6 & 1) !== on) throw new Error('The unit did not change the protection');
+    api.toast(`${placeText(n)} ${nameOrEmpty(now)}: protection ${on ? 'on' : 'off'}`);
+  },
+};
+
 const program = {
   key: 'program', page: 'Program', icon: '◆', label: 'Program', size: SIZE, cols: 6,
   init: () => started([16, 62, 16, 32, 0]),
@@ -497,6 +540,7 @@ const program = {
   note: 'Changes are heard at once; a new type, structure or order takes the unit two seconds. Name, picture, protection, controllers and the PLAY page reach the unit with Store only. After a type change from here, the unit shows its edit page. It then takes no program changes until you press PLAY on it or play a memory from here.',
   warning: () => (unit.unsure ? 'The unit does not send the name, picture, controllers and PLAY page of what plays: those shown may not be its own. Play or Edit a memory to have them right.' : null),
   fetch: readPlaying,
+  actions: [SWAP, PROTECT],
   sendParam: (p, _v, d, ctx) => {
     const ch = chOf(ctx); if (p.stored || !p.block) return [];
     return [clean(), valueMessage(ch, p.block, p.place, valueOf(d, p.block, p.place)), ...(p.place && !reloads(p.id) ? [] : [loaded(ch)])];
@@ -764,6 +808,8 @@ export function simulate() {
         case 'load': if (used(held(x.n))) st.edit = Uint8Array.from(held(x.n)); return [];
         case 'program': if (isUser(x.n)) st.users[x.n - ROM] = x.data; return [];
         case 'system': st.system = x.data; return [];
+        case 'swap': { if (!isUser(x.n) || !isUser(x.to)) return answer(CMD.result, 1); const [a, b] = [x.n - ROM, x.to - ROM]; [st.users[a], st.users[b]] = [st.users[b], st.users[a]]; return answer(CMD.result, 0); }
+        case 'protect': { if (!isUser(x.n)) return answer(CMD.result, 1); const a = st.users[x.n - ROM] = Uint8Array.from(st.users[x.n - ROM]); if (used(a)) a[0] = (a[0] & 0xbf) | (x.on << 6); return answer(CMD.result, 0); }
         case 'clock': st.clock = x.data; return [];
         default: return [];
       }
@@ -780,6 +826,8 @@ function describe(raw) {
     case 'load': return `DPS-V77 load program ${placeText(x.n)}`;
     case 'system': return 'DPS-V77 system settings';
     case 'clock': return 'DPS-V77 clock';
+    case 'swap': return `DPS-V77 swap ${placeText(x.n)} and ${placeText(x.to)}`;
+    case 'protect': return `DPS-V77 protection of ${placeText(x.n)} ${x.on ? 'on' : 'off'}`;
     case 'bypass': return `DPS-V77 bypass ${x.on ? 'on' : 'off'}`;
     case 'out': return `DPS-V77 MIDI OUT/THRU: ${x.on ? 'OUT' : 'THRU'}`;
     case 'key': return `DPS-V77 ${x.code ? `key ${x.code}` : `dial ${x.turn > 0 ? '+' : ''}${x.turn}`}`;
@@ -825,11 +873,11 @@ export default withFirmware({
     'SysEx F0 4C 0n 15 01 command ... F7, n the unit\'s MIDI channel (omni does not count), taken only with EXCLV on under MIDI Receive Switch (SYSTEM, MIDI, Rx-Sw). No checksum. Bytes of a program are sent as two halves, the upper one first; values as four.',
     '00 block place value sets one value of what plays (blocks: 1 EQ A, 2 effect A, 3 EQ B, 4 effect B, 5 mixer; place 0 is the type, which loads its starting values and takes 1.7 seconds). 01 block place asks for one: 00 answers.',
     '40 bank number loads a memory, 70 bank number data writes one, 71 bank number asks for one. Banks 0-3 are P1, P2, U1, U2, numbers 1-99. 72 system settings: the unit sends them from its own page only (SYSTEM, MIDI, Bulk-Tx: Type SYSTM, EXEC).',
-    '10 key or dial (the unit sends these with Panel on under Tx-Sw, never the values that were changed), 12 bypass (13 asks), 74 clock (75 asks): year, month, day, hour, minute, 76 OUT/THRU (77 asks). 52 answers 60-68, which copy, move, exchange, delete and protect memories; this editor does not use them.',
+    '10 key or dial (the unit sends these with Panel on under Tx-Sw, never the values that were changed), 12 bypass (13 asks), 74 clock (75 asks): year, month, day, hour, minute, 76 OUT/THRU (77 asks). 64 bank number bank number swaps two user memories, 68 bank number 1 or 0 protects one or not (both not in the manual): 52 answers, 0 done, 1 refused.',
     'There is no message for the name, picture, controllers and PLAY page of what plays: they come and go with a stored program.',
     'Control changes, bend, pressure, notes and the MIDI clock move what the program\'s controllers say. Program changes load what the table on the System page says.',
     'After a note off (8n), a key pressure (An) or a message that was cut off, the OS loses the next SysEx message: it does not count its bytes from 0. The editor sends a tune request (F6), which the unit does not use, before its messages: that sets the count to 0.',
   ],
 }, firmware, ['program']);
 
-export const _test = { FACTORY, unit, fresh, program, system, params, valueMessage, playMessages, setType, genuine, typeOf, kindOf, placesOf, stamped, started, sameSound, took, readTypes, askValue, open, shape, blank, longOf, dateOf, clean, loaded, typed, FIRST, STRUCTURES, ICON_NAMES, SOURCES, typeName };
+export const _test = { SWAP, PROTECT, FACTORY, unit, fresh, program, system, params, valueMessage, playMessages, setType, genuine, typeOf, kindOf, placesOf, stamped, started, sameSound, took, readTypes, askValue, open, shape, blank, longOf, dateOf, clean, loaded, typed, FIRST, STRUCTURES, ICON_NAMES, SOURCES, typeName };

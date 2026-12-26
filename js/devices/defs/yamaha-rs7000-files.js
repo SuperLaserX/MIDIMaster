@@ -52,17 +52,17 @@ export function fileKind(b) {
 }
 
 // ---- The box ------------------------------------------------------------------------------------------------------
-/** A box as Map(kind -> [{ name, no, id, uses, links, data }]). */
-export function readBox(b) {
-  const at = {}, out = new Map(), bad = () => new Error('The file is damaged or cut short.');
+/** A box as Map(kind -> [{ name, no, id, uses, links, data }]). size: bytes of a name in its lists. */
+export function readBox(b, size = 16) {
+  const row = size + 16, at = {}, out = new Map(), bad = () => new Error('The file is damaged or cut short.');
   for (let p = 0x80; p + 8 <= 0x200 && b[p] && b[p] !== 255; p += 8) at[ascii(b, p, 4)] = w32(b, p + 4);
   for (const t of Object.keys(at).filter((x) => x[0] === 'E')) {
     const e = at[t], d = at[`D${t.slice(1)}`], list = [];
     if (d === undefined || e + 32 > b.length) throw bad();
-    for (let o = e + 32, end = e + w32(b, e + 4); o < end; o += 32) {
-      const r = d + w32(b, o + 24), n = w32(b, r + 4), size = w32(b, o + 20), from = size ? d + w32(b, r + 8) : r;
-      if (r + 32 > b.length || from + size > b.length) throw bad();
-      list.push({ name: nameOf(ascii(b, o, 16)), no: w32(b, o + 16), id: w32(b, o + 28), links: Array.from({ length: n }, (_, k) => b.slice(r + 32 + 32 * k, r + 64 + 32 * k)), data: b.slice(from, from + size) });
+    for (let o = e + 32, end = e + w32(b, e + 4); o < end; o += row) {
+      const v = o + size, r = d + w32(b, v + 8), n = w32(b, r + 4), length = w32(b, v + 4), from = length ? d + w32(b, r + 8) : r;
+      if (r + 32 > b.length || from + length > b.length) throw bad();
+      list.push({ name: nameOf(ascii(b, o, size)), no: w32(b, v), id: w32(b, v + 12), links: Array.from({ length: n }, (_, k) => b.slice(r + 32 + row * k, r + 32 + row * (k + 1))), data: b.slice(from, from + length) });
     }
     out.set(t.slice(1), list);
   }

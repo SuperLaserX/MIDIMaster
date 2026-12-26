@@ -151,7 +151,7 @@ export function memoryPage(root, g) {
   const render = () => keepScroll(box, () => {
     clear(box);
     const { set } = state, songs = set.songs.some(Boolean), patterns = set.patterns.some(Boolean), used = S.blocksUsed(set), any = songs || patterns || set.settings, blocked = !g.connected || busy;
-    box.append(h('div.obj-top', h('div.row', h('h2', 'Songs and patterns'), button('Open files ⇧', open, { title: '.syx dumps of a QY20, or a MIDI file' }),
+    box.append(h('div.obj-top', h('div.row', h('h1', 'Songs and patterns'), button(['folder-open', 'Open files'], open, { title: '.syx dumps of a QY20, or a MIDI file' }),
       h('button.btn.small.primary', { disabled: blocked || !(songs || patterns), onclick: () => send('all'), title: 'Replaces all songs and user patterns of the QY20' }, 'Send all'),
       button('Send songs', () => send('songs'), { disabled: blocked || !songs }), button('Send patterns', () => send('patterns'), { disabled: blocked || !patterns }),
       button('Save .syx', () => save(S.setDump(set, 'all'), 'QY20_all'), { disabled: !any, title: 'All that is on this page' }),

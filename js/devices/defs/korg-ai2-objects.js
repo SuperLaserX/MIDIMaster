@@ -4,6 +4,8 @@
 // in every mode. A change therefore first puts the unit there and sends the object whole; later ones go alone. When the panel has
 // left the mode the unit refuses (24), and the change goes again the same way.
 
+import { korgRefusal } from './korg-refusal.js';
+import { storeWatched } from '../generic/answers.js';
 import { toast } from '../../core/ui/dom.js';
 import { changedAt } from '../generic/namefield.js';
 import { X5, MODE } from './korg-ai2-codec.js';
@@ -67,6 +69,7 @@ export function ai2Def({ name, member, version = 1, os = 12, have = X5_PARAMS.FU
   };
   /** A refusal of a change: the unit is in another mode now. There again, with the object whole. */
   function refused(kind, m, d, ctx) {
+    if (storeWatched()) { if (m.fn === FN.error) unit.mode = null; return; } // a Store: the page says it, nothing goes again
     if (m.fn === FN.writeError) { if (kind === 'program') toast(`Not stored: memory protect is on (GLOBAL, page 3)${X.cards ? ', or no card that can be written' : ''}.`, 'warn', 6000); return; }
     if (m.fn !== FN.error || unit.last?.kind !== kind || now() - unit.last.at > 3000 || !unit.api) return;
     unit.last = null; unit.mode = null;
@@ -296,7 +299,7 @@ export function ai2Def({ name, member, version = 1, os = 12, have = X5_PARAMS.FU
         keep(n, out);
         return n === unit.kit ? out : null;
       }
-      if (m?.fn === FN.error && unit.last?.kind === 'kit' && now() - unit.last.at < 3000 && unit.api) { unit.last = null; unit.mode = null; unit.api.send(sendKits(d, ctx)); }
+      if (m?.fn === FN.error && !storeWatched() && unit.last?.kind === 'kit' && now() - unit.last.at < 3000 && unit.api) { unit.last = null; unit.mode = null; unit.api.send(sendKits(d, ctx)); }
       return null;
     },
     slots: {
@@ -395,6 +398,7 @@ export function ai2Def({ name, member, version = 1, os = 12, have = X5_PARAMS.FU
     sysex: { manufacturer: [0x42], model: X.FAMILY_ID, deviceIdDefault: 0 },
     unitName: name,
     describe: (raw) => { const m = X.parse(raw); return m ? `${name} ${TEXT[m.fn]?.(m) ?? 'message'}` : null; },
+    refusal: korgRefusal((raw) => X.parse(raw)?.fn, { [FN.error]: 'another mode, or memory protect', [FN.writeError]: `memory protect is on (GLOBAL, page 3)${X.cards ? ', or no card that can be written' : ''}` }),
     recognise: isMsg, isOwn: isMsg, isRequest: (raw) => REQUESTS.has(X.parse(raw)?.fn),
     identity: (raw) => X.identity(raw)?.member === member,
     libraryItems,

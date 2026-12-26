@@ -1,7 +1,8 @@
 // Numbered steps are drawn as a step grid (js/devices/generic/step-lanes.js), and the card says what they do.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEF_IDS, loadDef } from '../js/devices/registry.js';
+import { testByDefs } from './helpers/bydefs.js';
+import { loadDef } from '../js/devices/registry.js';
 import { stepOf, findStepLanes, lengthParam, stepModel } from '../js/devices/generic/step-lanes.js';
 import { readParam } from '../js/core/model/memmap.js';
 
@@ -48,7 +49,7 @@ test('an "on" stored as 0 is drawn as the filled step', async () => {
   assert.equal(lane.zero, 1);
 });
 
-test('every card drawn as steps says what they do', async () => {
+testByDefs(import.meta.url, 'every card drawn as steps says what they do', async (t, DEF_IDS) => {
   const missing = [];
   for (const id of DEF_IDS) {
     const def = await loadDef(id);

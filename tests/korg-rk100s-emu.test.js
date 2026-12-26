@@ -3,6 +3,7 @@
 // settings; Store, Play and names. More rounds: RK100S_ROUNDS=4000.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import { existsSync } from 'node:fs';
 import { readParam } from '../js/core/model/memmap.js';
 
@@ -63,4 +64,9 @@ test('RK-100S OS: Store and Play over the bank border, the name, the global sett
   const wild = Uint8Array.from({ length: 164 }, () => rnd(256)), had = u.read.global(); wild[4] = 0;
   u.feed(RK.msg.global(u.ctx, wild));
   assert.deepEqual(diff(u.read.global(), RK.unitGlobal(wild, had)), [], 'what the unit keeps of its own');
+});
+
+test('RK-100S OS: another maker, model or channel in the header is ignored', { skip }, async () => {
+  const { unitOf, RK } = await load(), u = unitOf(), d = Uint8Array.from(await u.obj.program.fetch(u.api)); d[0] = d[0] === 65 ? 66 : 65;
+  await ignoresOthers({ write: RK.msg.program(u.ctx, d), request: RK.msg.programRequest(u.ctx), send: (m) => { u.out.length = 0; u.feed(m); return u.out.splice(0); } });
 });

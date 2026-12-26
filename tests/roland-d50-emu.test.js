@@ -11,6 +11,7 @@ installFakeDom();
 const { default: d50 } = await import('../js/devices/defs/roland-d50.js');
 const { default: d550 } = await import('../js/devices/defs/roland-d550.js');
 const { default: d05 } = await import('../js/devices/defs/roland-d05.js');
+const { wrongHeaders } = await import('./helpers/roland-header.js');
 const { D05_PRESET_NAMES } = await import('../js/devices/defs/roland-d05-presets.js');
 const { readMemory, sendMemory, MEMORY_SIZE } = await import('../js/devices/defs/roland-d50-memory.js');
 const { readParam, writeParam } = await import('../js/core/model/memmap.js');
@@ -225,6 +226,14 @@ withD05('answers on its channel with Exclusive on, never to an identity request 
     await u.midi([0xf0, 0x41, 0, 0x14, 0x12, ...ck([...a, 5, 5, 5]), 0xf7]);
   }
   assert.deepEqual(await u.bank(0), before);
+});
+
+withD05('whole messages with a wrong header: no answer, nothing changed', async (u) => {
+  const obj = d05.objects[0], model = d05.sysex.model, want = d05._test.init(); await u.say(obj.sendAll.build(want, ctx));
+  const p = d05._test.params.find((x) => x.max >= 50), v = readParam(want, p) === 5 ? 6 : 5, e = Uint8Array.from(want); writeParam(e, p, v); const write = p.send(v, ctx, e);
+  for (const [what, m] of wrongHeaders(d05.requests[0].bytes(ctx), model, 9)) assert.deepEqual(await u.midi(m), [], `a request with ${what}`);
+  for (const [what, m] of wrongHeaders(write, model, 9)) { await u.midi(m); assert.deepEqual(await u.temp(), want, `a write with ${what}`); }
+  await u.midi(write); assert.deepEqual(await u.temp(), e);
 });
 
 withD05('the editor\'s bank select reaches all 14 banks', async (u) => {

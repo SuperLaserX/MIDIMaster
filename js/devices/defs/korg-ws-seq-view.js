@@ -2,6 +2,7 @@
 // settings are parameters of their own (hidden: the table draws them), so that a change goes out as any other.
 
 import { h, svg } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { lazySelect } from '../generic/views/lazyselect.js';
 import { MAX_STEPS, MAX_DURATION, MAX_FADE, NEW_STEP, getStep, setStep, stepsOf, withSteps, settle, stepAt } from './korg-ws-seq.js';
 import { SOURCES, waveOptions, waveText, waveCount, FIRST_WAVE } from './korg-ws-params.js';
@@ -94,10 +95,10 @@ export function stepsDraw(u, restructure) {
     for (let i = 0; i < count; i++) {
       const cells = [wave(i, el), ...['Level', 'Dur', 'Fade', 'Semi', 'Fine'].map((k) => num(i, k))];
       const row = h('tr', h('td.mono', String(i + 1)), cells.map((c) => h('td', c)), h('td', h('div.row', { style: 'flex-wrap:nowrap;gap:2px' },
-        button('+', `Add a step after step ${i + 1}, a copy of it`, () => { const s = stepsOf(el.now); s.splice(i + 1, 0, { ...s[i] }); change(s); }, count >= MAX_STEPS),
-        button('↑', `Move step ${i + 1} up`, () => { const s = stepsOf(el.now); s.splice(i - 1, 0, s.splice(i, 1)[0]); change(s); }, i === 0),
-        button('↓', `Move step ${i + 1} down`, () => { const s = stepsOf(el.now); s.splice(i + 1, 0, s.splice(i, 1)[0]); change(s); }, i === count - 1),
-        button('×', `Remove step ${i + 1}`, () => { const s = stepsOf(el.now); s.splice(i, 1); change(s); }, count === 1))));
+        button(icon('plus'), `Add a step after step ${i + 1}, a copy of it`, () => { const s = stepsOf(el.now); s.splice(i + 1, 0, { ...s[i] }); change(s); }, count >= MAX_STEPS),
+        button(icon('arrow-up'), `Move step ${i + 1} up`, () => { const s = stepsOf(el.now); s.splice(i - 1, 0, s.splice(i, 1)[0]); change(s); }, i === 0),
+        button(icon('arrow-down'), `Move step ${i + 1} down`, () => { const s = stepsOf(el.now); s.splice(i + 1, 0, s.splice(i, 1)[0]); change(s); }, i === count - 1),
+        button(icon('xmark'), `Remove step ${i + 1}`, () => { const s = stepsOf(el.now); s.splice(i, 1); change(s); }, count === 1))));
       rows.push({ row, cells });
     }
     const scroll = h('div.table-wrap', { style: 'max-height:32em;overflow:auto' }, h('table.list', h('thead', h('tr', ['Step', 'Wave', 'Level', 'Duration', 'Crossfade', 'Semitone', 'Fine', ''].map((t) => h('th', t)))), h('tbody', rows.map((r) => r.row))));

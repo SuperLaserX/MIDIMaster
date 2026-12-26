@@ -27,7 +27,7 @@ test('HARDWARE_VERIFIED: registry editors, each check well formed; emulator-only
   for (const id of Object.keys(list)) {
     const d = byId.get(id);
     assert.ok(d, `${id}: not in the registry`);
-    assert.ok(d.hasDef || d.hasModule, `${id}: no editor`);
+    assert.ok(d.hasDef, `${id}: no editor`);
     const checks = hardwareChecks(id);
     assert.ok(checks.length, `${id}: no check`);
     for (const c of checks) {

@@ -2,7 +2,9 @@
 // (one pattern, or all 250 with the global settings). Samples (electribe sampler): its card file e2sSample.all, opened, changed
 // and saved again; no MIDI message carries a sample (korg-e2-card.js).
 import { h, clear, shortNote, toast, formDialog, confirmDialog, downloadBlob, pickFiles } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { batchBar } from '../generic/views/groove-common.js';
+import { setUndo } from '../generic/groove/undo.js';
 import { lazySelect } from '../generic/views/lazyselect.js';
 import { resample, mono, normalize, peak } from '../../core/sample/edit.js';
 import { readSound } from '../../core/sample/keep.js';
@@ -44,7 +46,7 @@ export function filesPage(root, g, def) {
   });
   function render() {
     clear(head); clear(body);
-    head.append(h('h2', 'Pattern files'), S.name ? h('span', S.name) : null);
+    head.append(h('h1', 'Pattern files'), S.name ? h('span', S.name) : null);
     body.append(shortNote(`The files that the ${D.name} writes on its memory card: one pattern (${D.file.one}) or all (${D.file.all}).`),
       h('div.row',
         h('button.btn.small', { onclick: openFile }, 'Open file'),
@@ -82,22 +84,25 @@ export function samplesPage(root, g, def) {
   const head = h('div.obj-top'), body = h('div.col');
   root.append(head, body);
   let gone = false;
-  const busy = (t) => g.setBusy?.(t ? 1 : 0, t);
+  let working = false;
+  const busy = (t) => { working = !!t; g.setBusy?.(t ? 1 : 0, t); };
   const guard = (what, run) => async () => { try { await run(); } catch (err) { g.error?.(err, what); } finally { busy(''); if (!gone) render(); } };
   const sorted = () => [...S.samples].sort((a, b) => a.n - b.n), nameOf = (s) => C.read(s).name, fileOf = (s) => fileName(`${C.labelOf(s)} ${nameOf(s)}`);
   /** The sample lists of the patterns show the names. */
   const names = () => { D.names.list = S.samples.length ? new Map(S.samples.map((s) => [s.n, nameOf(s)])) : null; };
   const keep = (list) => { S.samples = list; S.changed = true; names(); };
+  const U = setUndo(S, { keys: ['samples'], busy: () => working, bytes: (x) => x.samples.reduce((n, s) => n + s.wav.length, 0), show: () => { stop(); names(); if (!gone) render(); } });
   const openFile = guard('Open card file', async () => {
     const [f] = await pickFiles('.all'); if (!f || S.changed && !(await confirmDialog('Samples', 'The changes to this card file are not saved. Go on without them?', 'Go on'))) return;
-    const c = C.openCard(await bytesIn(f)); stop(); Object.assign(S, { samples: c.samples, name: f.name, changed: false }); names();
+    const c = C.openCard(await bytesIn(f)); stop(); Object.assign(S, { samples: c.samples, name: f.name }); U.fresh(true); names();
     if (c.bad.length) toast(`Damaged samples left out: ${c.bad.slice(0, 12).join(', ')}.`, 'warn', 8000);
   });
-  const saveFile = guard('Save card file', async () => { downloadBlob(C.buildCard(S.samples), 'e2sSample.all'); Object.assign(S, { name: 'e2sSample.all', changed: false }); });
+  const saveFile = guard('Save card file', async () => { downloadBlob(C.buildCard(S.samples), 'e2sSample.all'); S.name = 'e2sSample.all'; U.saved(); });
   const exportAll = guard('Export', async () => { busy('Making the WAV files'); await new Promise((r) => { setTimeout(r, 20); }); downloadBlob(zipBytes(sorted().map((s) => ({ name: `${fileOf(s)}.wav`, bytes: C.wavOfSample(s) }))), 'electribe sampler samples.zip', 'application/zip'); });
 
   /** Files into the card file; into: the sample they replace. */
   async function take(files, into = null) {
+    busy('Reading the files');
     const read = [], done = [];
     for (const f of files) { const bytes = await bytesIn(f), own = C.ownSample(bytes); read.push({ name: f.name, own, sound: own ? null : await readSound(bytes) }); }
     let how = 'stereo', list = [...S.samples];
@@ -142,15 +147,15 @@ export function samplesPage(root, g, def) {
       h('td', number(r.tune, -63, 63, (v) => set(s, { tune: v }), 'Tune')),
       h('td', h('input', { type: 'checkbox', checked: r.loud, title: '12 dB louder', onchange: () => set(s, { loud: !r.loud }) })),
       h('td', r.slices || '-'),
-      h('td.row', h('button.btn.small.ghost', { title: 'Hear it here', onclick: () => listen(s) }, playing(key) ? '■' : '▶'),
-        h('button.btn.small.ghost', { title: 'Save as a WAV file. Imported again unchanged, it gives the same bytes', onclick: () => downloadBlob(C.wavOfSample(s), `${fileOf(s)}.wav`, 'audio/wav') }, 'WAV ⇩'),
+      h('td.row', h('button.btn.small.ghost', { title: 'Hear it here', 'aria-label': 'Hear it here', onclick: () => listen(s) }, playing(key) ? icon('stop') : icon('play')),
+        h('button.btn.small.ghost', { title: 'Save as a WAV file. Imported again unchanged, it gives the same bytes', onclick: () => downloadBlob(C.wavOfSample(s), `${fileOf(s)}.wav`, 'audio/wav') }, icon('file-export'), 'Save WAV'),
         h('button.btn.small.ghost', { title: 'Another sound in its place: WAV or AIFF', onclick: replace(s) }, 'Replace'),
         h('button.btn.small.ghost', { title: 'Remove it from the card file', onclick: () => { stop(); keep(S.samples.filter((x) => x !== s)); render(); } }, 'Remove')));
   }
   function render() {
-    clear(head); clear(body);
+    U.changed(); clear(head); clear(body);
     const some = S.samples.length > 0;
-    head.append(h('h2', 'Samples'), S.name ? h('span', S.name) : null, S.changed ? h('span.badge.warn', { title: 'Changed here, not saved as a file' }, 'not saved') : null);
+    head.append(h('div.row', h('h1', 'Samples'), S.name ? h('span', S.name) : null, S.changed ? h('span.badge.warn', { title: 'Changed here, not saved as a file' }, 'not saved') : null, some || U.used ? U.el : null));
     body.append(shortNote('No MIDI message carries a sample: they travel as a file on the memory card. On the unit: Data Utility, Export All Sample. Then open e2sSample.all here. To bring the saved file back: Data Utility, Import Sample. This replaces all samples of the unit, and it must start again. In the folder KORG/electribe sampler/Sample the file loads at every start.'),
       h('div.row',
         h('button.btn.small', { onclick: openFile }, 'Open card file'),
@@ -163,5 +168,5 @@ export function samplesPage(root, g, def) {
       h('div.table-wrap', h('table.list', h('thead', h('tr', ['Number', 'Name', 'Category', 'Length', 'Start', 'End', 'Loop', 'Tune', '+12 dB', 'Slices', ''].map((t) => h('th', t)))), h('tbody', sorted().map(row)))));
   }
   names(); render();
-  return { destroy() { gone = true; stop(); } };
+  return { destroy() { gone = true; stop(); U.destroy(); } };
 }

@@ -8,7 +8,7 @@ import * as F from './roland-hpd20-files.js';
 import * as P from './roland-hpd20-params.js';
 
 const T = tdDrive(F), { EVENT, driveOf, replace, goodBackups, chooseDrive } = T;
-export const { setDrive, openFolder, placeText, readKit, openKit, openSetup, places, saveKit, saveSetup, putBack, drivePage } = T;
+export const { setDrive, openFolder, placeText, readKit, openKit, openSetup, places, saveKit, saveSetup, putBack, drivePage, selectMsgs } = T;
 export { driveOf, chooseDrive };
 const three = (n) => String(n + 1).padStart(3, '0');
 /** What the HPD-20 plays: 16-bit, 44.1 kHz, mono or stereo (its own import refuses anything else). */
@@ -91,9 +91,9 @@ export function wavesPage(root, g) {
   }
   function render() {
     const dr = driveOf(g), now = backupOf(g), pick = h('select', { 'aria-label': 'Backup', onchange: () => { st.sel = null; Play.stop(); useBackup(g, Number(pick.value)); } }, (dr ? goodBackups(dr) : []).map((n) => h('option', { value: n, selected: n === now }, `Backup ${three(n)}${dr.backups.get(n).waves ? '' : ' (none)'}`)));
-    clear(top).append(h('h2', 'User instruments'), h('button.btn.small.primary', { title: 'The USB memory of the HPD-20, or a copy of it on this computer', onclick: guard('Open the USB memory', () => chooseDrive(g, F.M)) }, dr ? 'Open another one...' : 'Open the USB memory...'),
+    clear(top).append(h('h1', 'User instruments'), h('button.btn.small.primary', { title: 'The USB memory of the HPD-20, or a copy of it on this computer', onclick: guard('Open the USB memory', () => chooseDrive(g, F.M)) }, dr ? 'Open another one...' : 'Open the USB memory...'),
       h('button.btn.small', { disabled: !dr?.before, title: 'The file the last save replaced', onclick: guard('Put back', async () => { const t = await putBack(g); if (t) toast(`${t} is as it was before.`, 'good', 3000); }) }, 'Put back'),
-      shortNote('They are part of a backup. Load it on the HPD-20 with With User Inst ON.', 'On the HPD-20: USB MEMORY, SAVE BACKUP and LOAD BACKUP. A backup replaces everything in the unit. New sounds become 16-bit, 44.1 kHz.'));
+      shortNote('They are part of a backup. Load it on the HPD-20 with With User Inst ON. On the HPD-20: USB MEMORY, SAVE BACKUP and LOAD BACKUP. A backup replaces everything in the unit. New sounds become 16-bit, 44.1 kHz.'));
     clear(bar); if (dr) bar.append(h('label.field', h('span', 'In'), pick), h('button.btn.small', { disabled: now == null, title: 'WAV or AIFF files, at the next free numbers', onclick: add }, 'Add sounds...'),
       h('label.field', { title: 'What becomes of stereo files' }, h('span', 'Stereo files'), h('select', { onchange: (e) => { st.mono = e.target.value; } }, [['', 'stay stereo'], ['mix', 'to mono'], ['left', 'left only'], ['right', 'right only']].map(([v, t]) => h('option', { value: v, selected: v === st.mono }, t)))),
       h('label.row', { title: 'New sounds start again at their end' }, h('input', { type: 'checkbox', checked: st.loop, onchange: (e) => { st.loop = e.target.checked; } }), 'Loop'), find, count);

@@ -14,6 +14,7 @@
 // - Global: Speaker (72 b0), Favorites 1-8 (80-87, programs 0-255); no user scale and no program change map
 //   (60-71 and 88-199 reserved); POSITION is on the MIDI page.
 
+import { korgRefusal } from './korg-refusal.js';
 import { named, readText } from '../../core/model/memmap.js';
 import { pack, unpack } from './korg-ms2000.js';
 import { ms2000Translator, setMs2000Name } from './korg-ms2000-translate.js';
@@ -334,6 +335,7 @@ export default {
   // the 40 itself takes about 0.1 s on DIN, then about 0.1 s for the S to take it (not measured on a unit)
   gapAfter: (bytes) => (fn(bytes) === 0x40 ? 200 : 0),
   describe,
+  refusal: korgRefusal(fn),
   // identity reply: family 40 01, member 01 00 (MIDI implementation 1-3)
   identity: (raw) => raw?.[1] === 0x7e && raw[5] === 0x42 && raw[6] === 0x40 && raw[7] === 0x01 && raw[8] === 0x01 && raw[9] === 0x00,
   describeIdentity: (raw) => (raw?.[1] === 0x7e && raw[5] === 0x42 && raw[6] === 0x40 && raw[7] === 0x01 && raw[8] === 0x01 && raw[9] === 0x00 ? `Korg microKORG S (OS ${raw[12]}.${String(raw[10]).padStart(2, '0')})` : null),

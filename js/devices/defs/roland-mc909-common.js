@@ -4,22 +4,23 @@
 //
 // The 16 parts receive on the MIDI channels 1-16. Each part's sound is chosen by three bytes (bank MSB, LSB, program). The unit answers
 // requests for its user memories. The MC-909 refuses writes to them: a sound goes to a part, and [WRITE] on the unit keeps it. The MC-808 takes them
-// in its PC Mode (cfg.pcMode, roland-mc808-pcmode.js), and its samples have a page (cfg.samples, roland-mc808-samples.js).
+// in its PC Mode (cfg.pcMode, roland-mc808-pcmode.js), and its samples have a page (cfg.samples, roland-sample-audio.js).
 
 import { readText, readParam } from '../../core/model/memmap.js';
-import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1 } from '../../core/midi/roland.js';
+import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1, isDamaged, DAMAGED } from '../../core/midi/roland.js';
 import { categoryFromRoland } from '../../core/mainlib/categories.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { byteName, charRange, paramChanges } from '../generic/namefield.js';
 import { addUnit, noteName, num3, srxLabel, SRX_TITLES } from './roland-xv-map.js';
-import { xvBlocks, TONE_CARDS, ENVELOPES, NAME_HELP } from './roland-xv-build.js';
+import { xvBlocks, rangeEnds, TONE_CARDS, ENVELOPES, NAME_HELP } from './roland-xv-build.js';
 import { xvTranslator, setXvName } from './roland-xv-translate.js';
 import { clamp, tidy } from './translate-helpers.js';
 import { SRX_BANKS, WRITTEN, sentence, by, waveChoice } from './roland-fantom.js';
 import { patternPage } from './roland-mc909-pattern.js';
 import { pcMode, SAVE, PC_MODE, PC_ANSWER } from './roland-mc808-pcmode.js';
-import { sampleObject, simulatedSamples } from './roland-mc808-samples.js';
+import { SAMPLE_SIZE } from './roland-mc808-samples.js';
+import { samplesWithAudio, simulatedAudio } from './roland-sample-audio.js';
 import { unitNames } from './roland-mc909-names.js';
 
 const A = (s) => addrToInt(s.split(' ').map((x) => parseInt(x, 16)));
@@ -133,7 +134,7 @@ export function mcUnit(cfg) {
   const srxType = cfg.waveTypes.indexOf('SRX');
   const NAMES = unitNames({ N, MODEL, groups: cfg.sampleGroups, sampleType: cfg.waveTypes.indexOf('SAMPLE'), whole: cfg.wholeNames, board: cfg.board });
   const wave = NAMES.withNames(waveChoice(WAVES, cfg.waveTypes, ['INT'], {
-    srx: srxType, ...(srxType > 0 ? { [srxType]: Object.keys(SRX_TITLES).map((k) => [Number(k), srxLabel(k)]) } : {}), [cfg.waveTypes.indexOf('SAMPLE')]: [[1, 'PRESET'], [2, 'USER'], [3, 'CARD']],
+    srx: srxType, ...(srxType > 0 ? { [srxType]: Object.keys(SRX_TITLES).map((k) => [Number(k), srxLabel(k)]) } : {}), [cfg.waveTypes.indexOf('SAMPLE')]: [[1, 'PRESET'], [2, 'USER'], [3, 'CARD']], first: { [cfg.waveTypes.indexOf('SAMPLE')]: 2 },
   }));
   const { build, soundPicker, defaults: first, cardOrder, nameFieldOf } = xvBlocks({ sysex: MODEL, model: id, caps: { wave }, bankOptions, programOptions });
 
@@ -148,6 +149,7 @@ export function mcUnit(cfg) {
     { fw: 'rhythm', key: 'r', address: RB, section: 'common' },
     ...PADS.map((k, i) => ({ fw: 'key', key: `k${k}`, address: RB + KEYS_AT + i * A('00 00 02 00'), section: `k${k}` })),
   ], (a) => a - PB + partSound(target.rhythm));
+  for (const built of [patchBuilt, rhythmBuilt]) rangeEnds(built, MODEL);
   const partLabel = (l) => sentence(l.replace(/^Part (?=[A-Z])/, ''));
   const partsBuilt = build([
     { fw: 'reserve', key: 'v', address: PART_INFO, section: 'common', group: 'Voice reserve', label: (l) => l.replace('Voice Reserve', 'Part') },
@@ -293,7 +295,7 @@ export function mcUnit(cfg) {
     fetchAt: (api, w) => fetchParts(api, BUILT[w.object], w.base), writeAt: (ctx, w, d) => writeParts(BUILT[w.object], d, ctx.deviceId, w.base), nameOf: (w, d) => (NAMED[w.object] ? nameOf(d).trim() : ''),
     memoryAt: (a) => { const w = place(a); return w?.key.startsWith('u') ? w : null; },
   }) : null;
-  const tidySend = (msgs, ctx) => { const out = msgs.filter((m) => !isCommand(m) && (PC || !isUser(m))); return PC && out.some(isUser) ? PC.keep(ctx, out) : out; };
+  const tidySend = (msgs, ctx) => { const out = msgs.filter((m) => !isCommand(m) && !isDamaged(m, MODEL) && (PC || !isUser(m))); return PC && out.some(isUser) ? PC.keep(ctx, out) : out; };
   /** Store, for a user memory (where the unit takes writes to them). */
   const storing = (kind, number, isUserBank, label) => (PC ? {
     writable: isUserBank,
@@ -416,7 +418,7 @@ export function mcUnit(cfg) {
     };
   };
 
-  const SAMPLE = cfg.samples ? sampleObject({ N, MODEL, read }) : null;
+  const SAMPLE = cfg.samples ? samplesWithAudio({ N, MODEL, read, size: SAMPLE_SIZE }) : null;
 
   // ------------------------------------------------------------------ simulator (demo mode, tests)
   function simulate() {
@@ -439,7 +441,7 @@ export function mcUnit(cfg) {
       if (b.user) copy(kind, userAddress(kind, b.from + pc), to); else if (b.known) put(kind, to, b.known[pc]);
     }
     const touches = (a, n, from, size) => a < from + size && a + n > from;
-    const sim = { mem, refused: 0, commands: 0, muted: new Set(), pc: false, saves: 0, pages: [], samples: cfg.samples ? simulatedSamples({ MODEL, init: SAMPLE.init }) : null };
+    const sim = { mem, refused: 0, commands: 0, muted: new Set(), pc: false, saves: 0, pages: [], samples: cfg.samples ? simulatedAudio({ MODEL, init: SAMPLE.init }) : null };
     const say = (dev) => (addr, data) => dt1(MODEL, dev, addr, data), at4 = (a, b) => a.every((x, i) => x === b[i]);
     return Object.assign(sim, {
       handle(d) {
@@ -591,7 +593,7 @@ export function mcUnit(cfg) {
     describe, simulate, libraryItems, tidySend,
     ...(PC ? { beforeWrite: PC.beforeWrite, afterSend: PC.afterSend, awaitOnSend: PC.awaitOnSend, sendQuestion: PC.sendQuestion, connectTasks: [PC.connectTask] } : {}),
     ...(cfg.board ? { connectTasks: [{ label: 'Checking the expansion board', run: NAMES.checkBoard }] } : {}),
-    skipOnSend: (m) => (isCommand(m) ? 'command' : isUser(m) && !PC ? `message(s) for user memories (the ${N} takes them only on its own panel)` : null),
+    skipOnSend: (m) => (isCommand(m) ? 'command' : isDamaged(m, MODEL) ? DAMAGED : isUser(m) && !PC ? `message(s) for user memories (the ${N} takes them only on its own panel)` : null),
     identity: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x41 && cfg.answers(Array.from(raw.slice(6, 14))),
     recognise: (raw) => !!parseDt1(raw, MODEL)?.ok,
     isOwn: isOurs,

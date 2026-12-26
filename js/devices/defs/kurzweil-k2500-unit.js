@@ -1,11 +1,11 @@
-// What the K2500 / K2600 / K2661 pages for songs, samples and object files share: the K2000's client (kurzweil-k2000/client.js) on the
+// What the K2500 / K2600 / K2661 pages for songs, samples and object files share: the K2000's client (kurzweil-k2000-client.js) on the
 // editor's own message queue, the unit's lists and free memory, the Sample Dump Standard, and the K2000's words changed to
 // the unit's in the errors of the K2000 modules these pages use.
 
-import { K2Client } from '../kurzweil-k2000/client.js';
-import { isK2, parse } from '../kurzweil-k2000/protocol.js';
+import { K2Client } from './kurzweil-k2000-client.js';
+import { isK2, parse } from './kurzweil-k2000-protocol.js';
 import { SampleDump } from '../../core/midi/sds.js';
-import { sdsNumberForId } from '../kurzweil-k2000/sds-ids.js';
+import { sdsNumberForId } from './kurzweil-k2000-sds-ids.js';
 import { sleep } from '../../core/bits.js';
 import { h } from '../../core/ui/dom.js';
 import { T, extId, intId, validId } from './kurzweil-k2500-model.js';

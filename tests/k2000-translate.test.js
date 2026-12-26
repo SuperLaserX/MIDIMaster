@@ -1,16 +1,16 @@
-// Kurzweil K2000 programs <-> the shared synth model (js/devices/kurzweil-k2000/model/translate.js) and the
+// Kurzweil K2000 programs <-> the shared synth model (js/devices/defs/kurzweil-k2000-translate.js) and the
 // Head Library settings listed by the Program Editor's pages (model/programpages.js).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { programToCommon, programFromCommon, templateProgram, K2000_PROGRAM, patchContext } from '../js/devices/kurzweil-k2000/model/translate.js';
-import { programSettings } from '../js/devices/kurzweil-k2000/model/programpages.js';
-import { k2000Patch, translatedK2000Patch, krzFromPatches } from '../js/devices/kurzweil-k2000/disk/mainlib.js';
-import { Program } from '../js/devices/kurzweil-k2000/model/program.js';
-import { ProgramMap, pageEntries, formatParam } from '../js/devices/kurzweil-k2000/model/fwmodel.js';
-import { readKrz } from '../js/devices/kurzweil-k2000/disk/krz.js';
+import { programToCommon, programFromCommon, templateProgram, K2000_PROGRAM, patchContext } from '../js/devices/defs/kurzweil-k2000-translate.js';
+import { programSettings } from '../js/devices/defs/kurzweil-k2000-programpages.js';
+import { k2000Patch, translatedK2000Patch, krzFromPatches } from '../js/devices/defs/kurzweil-k2000-mainlib.js';
+import { Program } from '../js/devices/defs/kurzweil-k2000-program.js';
+import { ProgramMap, pageEntries, formatParam } from '../js/devices/defs/kurzweil-k2000-fwmodel.js';
+import { readKrz } from '../js/devices/defs/kurzweil-k2000-krz.js';
 import { patchFromObject, objectFromPatch } from '../js/devices/patches.js';
 import { getDevice } from '../js/devices/registry.js';
 import { setUserEquivalents } from '../js/core/mainlib/aliases.js';

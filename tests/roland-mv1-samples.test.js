@@ -86,7 +86,7 @@ test('the page: opening, what each file works for, search in banks, a wrong fold
   await T.click('Open the card...'); assert.match(T.errors.pop(), /No ROLAND\/MV\/SAMPLE folder in "Other"/);
   globalThis.showDirectoryPicker = async () => { throw Object.assign(new Error('no'), { name: 'AbortError' }); }; await T.click('Open the card...'); assert.deepEqual(T.errors, []);
   globalThis.showDirectoryPicker = async () => c; await T.click('Open the card...');
-  assert.match(T.row(/^▶Kick\.wav/).textContent, /Tones, kits, vocals, Looper/); assert.match(T.row(/Pad 96/).textContent, /96 kHz 24-bit stereoTones, kits, vocals$/);
+  assert.match(T.row(/^Kick\.wav/).textContent, /Tones, kits, vocals, Looper/); assert.ok(T.row(/^Kick\.wav/).findAll((e) => e.tagName === 'BUTTON' && e.attributes['aria-label'] === 'Play Kick.wav').length, 'it can be played'); assert.match(T.row(/Pad 96/).textContent, /96 kHz 24-bit stereoTones, kits, vocals$/);
   assert.match(T.row(/Old\.wav/).textContent, /Not taken: 22\.05 kHz/); assert.match(T.row(/Float\.wav/).textContent, /float monoLooper$/); assert.match(T.row(/Bank\.svz/).textContent, /Sample bank, 2 samples/); assert.match(T.row(/pack\.sdz/).textContent, /Licensed pack: not opened/);
   assert.equal(T.row(/Bank\.svz/).findAll((e) => e.tagName === 'INPUT').length, 0, 'a bank cannot be ticked'); assert.equal(T.row(/pack\.sdz/).findAll((e) => e.tagName === 'BUTTON').length, 0);
   T.row(/Bank\.svz/).click(); await settle(); assert.match(T.root.textContent, /Made up 1/); assert.match(T.root.textContent, /stored scrambled/); assert.match(T.root.textContent, /0:01\.000/);
@@ -96,12 +96,14 @@ test('the page: opening, what each file works for, search in banks, a wrong fold
 
 test('adding files: converted, named, copied; nothing on the card is replaced', async () => {
   const c = card(); const T = setup(c); const before = await outside(c); const old = Buffer.from(await fold(c).read('Kick.wav'));
+  // the copy list's row: it has the box for the new name (the folder's list may hold a file of the same name)
+  const planRow = (re) => T.root.findAll((e) => e.tagName === 'TR' && re.test(e.textContent) && e.findAll((x) => x.classList.contains('smp-file')).length)[0];
   await T.click('Open the card...');
   const fits = wav(44100, 0.25); await T.drop([file('Kick.wav', fits), file('A long name for a snare.wav', wav(48000, 1, 24, 2)), file('broken.wav', new Uint8Array(60)), file('notes.txt', new Uint8Array(5))]);
   assert.match(openDialog().textContent, /broken\.wav: Not a WAV/); await answer('OK');
-  assert.match(T.root.textContent, /2 of 2 ticked/); assert.match(T.row(/A long name/).textContent, /48 kHz 24-bit stereo44\.1 kHz 24-bit stereo/); assert.match(T.row(/^Kick\.wav0/).textContent, /copied as it is/);
-  const name = (re) => T.row(re).findAll((e) => e.classList.contains('smp-file'))[0];
-  assert.equal(name(/^Kick\.wav0/).value, 'Kick 2'); change(name(/^Kick\.wav0/), 'kick'); assert.match(T.row(/^Kick\.wav0/).textContent, /Already in the folder/); assert.ok(T.find('Copy 1 file onto the card'));
+  assert.match(T.root.textContent, /2 of 2 ticked/); assert.match(T.row(/A long name/).textContent, /48 kHz 24-bit stereo44\.1 kHz 24-bit stereo/); assert.match(planRow(/^Kick\.wav0/).textContent, /copied as it is/);
+  const name = (re) => planRow(re).findAll((e) => e.classList.contains('smp-file'))[0];
+  assert.equal(name(/^Kick\.wav0/).value, 'Kick 2'); change(name(/^Kick\.wav0/), 'kick'); assert.match(planRow(/^Kick\.wav0/).textContent, /Already in the folder/); assert.ok(T.find('Copy 1 file onto the card'));
   change(name(/^Kick\.wav0/), 'New: kick'); assert.equal(name(/^Kick\.wav0/).value, 'New kick');
   await T.click('Copy 2 files onto the card', 40); assert.deepEqual(T.errors, []); assert.equal(T.st.plan.length, 0);
   const f = fold(c); assert.deepEqual(Buffer.from(await f.read('New kick.wav')), Buffer.from(fits)); const s = await probe(await f.file('A long name for.wav')); assert.deepEqual([s.rate, s.bits, s.channels, s.frames], [44100, 24, 2, 44100]);

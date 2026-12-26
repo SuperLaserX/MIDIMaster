@@ -3,6 +3,7 @@
 // with the sound, level, pan, key shift and reverb send of each part, as the unit writes them itself.
 
 import { h, clear, toast, shortNote, confirmDialog } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { view as grooveView } from '../generic/views/groove-pattern.js';
 import { saveFile, openFile, showReport } from '../generic/views/groove-common.js';
 import { emptyPattern, smfToPattern, readSmfTicks, barTicks, partEvents, isNote, isCtl } from '../generic/groove/model.js';
@@ -159,10 +160,10 @@ export function patternPage(U) {
         return kept;
       });
     }
-    top.append(h('h2', 'Pattern'),
+    top.append(h('h1', 'Pattern'),
       h('button.btn.small.ghost', { title: 'Start again from an empty pattern', onclick: () => start(() => fresh(g)) }, 'New'),
-      h('button.btn.small', { title: U.cfg.pattern.save, onclick: save }, 'MIDI file ⇩'),
-      h('button.btn.small', { title: 'Open a MIDI file: channel 1 goes to part 1, channel 2 to part 2, and so on', onclick: open }, 'MIDI file ⇧'),
+      h('button.btn.small', { title: U.cfg.pattern.save, onclick: save }, icon('file-export'), 'Save MIDI file'),
+      h('button.btn.small', { title: 'Open a MIDI file: channel 1 goes to part 1, channel 2 to part 2, and so on', onclick: open }, icon('file-import'), 'Open MIDI file'),
       shortNote(U.cfg.pattern.note));
     mutes.append(h('span.small.muted', { title: `Mutes the parts of the pattern the ${N} plays. It does not tell the editor which parts are muted.` }, `Parts on the ${N}:`), ...range(PARTS, (n) => {
       const b = h('button.btn.small.toggle.switch.on', { title: `Part ${n + 1}: PLAY or MUTE`, onclick: () => { if (!g.connected) { toast(`Connect the ${N} first.`, 'warn'); return; } const on = !b.classList.contains('on'); b.classList.toggle('on', on); g.client.sendNow(Uint8Array.from(U.muteMsg(g.ctx, n, on))); } }, String(n + 1));

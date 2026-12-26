@@ -36,13 +36,13 @@ const mayLoad = (n) => { unit.tries = Math.ceil((LOADING * n) / 1500); };
 /** Asks until the unit answers. */
 async function ready(api) {
   for (;;) {
-    try { await ask(api, M.state(), (m) => m.id === ID.stateIs, unit.tries ? 1500 : 3000); unit.tries = 0; return; } catch (err) { if (!unit.tries) throw err; unit.tries--; }
+    try { await ask(api, M.state(), (m) => m.id === ID.stateIs, unit.tries ? 1500 : 3000); unit.tries = 0; return; } catch (err) { if (!unit.tries || err?.cancelled) throw err; unit.tries--; }
   }
 }
 /** True in Multi mode. The first question tells a silent unit from one in Single mode. */
 async function inMulti(api) {
   await ready(api);
-  try { await ask(api, M.partReq(0, X.PART_IDS[0]), (m) => m.id === ID.part, 600); return true; } catch { return false; }
+  try { await ask(api, M.partReq(0, X.PART_IDS[0]), (m) => m.id === ID.part, 600); return true; } catch (err) { if (err?.cancelled) throw err; return false; }
 }
 /** bank 0-15; a sound comes without its place, so one question at a time. */
 const readSound = async (api, b, n) => (await ask(api, M.soundReq(b + 1, n), (m) => m.id === ID.sound)).data;

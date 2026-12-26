@@ -93,13 +93,17 @@ export class MidiTransport extends Emitter {
    * the SYSTEM-8's "CTRL" port, the one that answers SysEx), then to the given defaults, then to ports
    * whose names match `hint` (a regex for the device), then to the first ports.
    */
-  autoSelect({ input = '', output = '', defaultInput = '', defaultOutput = '', hint = null, prefer = null } = {}) {
+  autoSelect({ input = '', output = '', defaultInput = '', defaultOutput = '', hint = null, prefer = null, outputOnly = false } = {}) {
     const { inputs, outputs } = this.ports();
     const pick = (list, ...names) => names.map((n) => n && list.find((p) => p.name === n)).find(Boolean) || null;
     const like = (list, re) => (re ? list.find((p) => re.test(p.name)) || null : null);
     let inp = pick(inputs, input) || like(inputs, prefer?.input) || pick(inputs, defaultInput);
     let out = pick(outputs, output) || like(outputs, prefer?.output) || pick(outputs, defaultOutput);
-    if (!inp || !out) {
+    if (outputOnly) { // a unit that sends nothing back (def.sendOnly): no input is opened
+      inp = null;
+      const model = !out && hint && outputs.find((p) => hint.test(p.name));
+      out = out || model || outputs.find((p) => /midi/i.test(p.name)) || outputs[0] || null;
+    } else if (!inp || !out) {
       const score = (n) => (hint && hint.test(n) ? 2 : 0) + (/midi/i.test(n) ? 1 : 0);
       inp = inp || [...inputs].sort((a, b) => score(b.name) - score(a.name))[0] || null;
       // Prefer an output with the same name as the chosen input.

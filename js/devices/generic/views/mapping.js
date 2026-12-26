@@ -34,7 +34,7 @@ export async function mapDialog({ obj, patch, fromModel, toModel, mapping = [], 
     const inp = h('input.map-to', { type: 'text', list: listId, value: start, 'aria-label': `Where ${f.label} goes`, title: 'Type or select a setting of this model' });
     const keys = now.get(f.path) || [];
     const where = keys.length ? keys.map((k) => labelOf.get(k) || k).join(', ') : 'Not used';
-    const tr = h('tr', h('td', f.label), h('td.small.muted', shownValue(f)), h('td.small', { title: 'Where the translator puts it' }, where), h('td', inp));
+    const tr = h('tr', h('td.line', f.label, h('div.brief.small.muted', `${shownValue(f)}; now goes to: ${where}`)), h('td.small.muted.roomy', shownValue(f)), h('td.small.roomy', { title: 'Where the translator puts it' }, where), h('td.line', inp));
     const read = () => {
       const t = inp.value.trim();
       if (!t || t.toLowerCase() === AS_TRANSLATED.toLowerCase()) return null;
@@ -52,8 +52,8 @@ export async function mapDialog({ obj, patch, fromModel, toModel, mapping = [], 
   const body = h('div.col',
     h('div.small.muted', `Where each setting of the ${fromModel} sound goes on the ${toModel}. "${AS_TRANSLATED}" keeps the translator's choice.`),
     fields.length
-      ? h('div.table-wrap.map-table', h('table.list',
-        h('thead', h('tr', h('th', 'Setting'), h('th', 'Value'), h('th', 'Now goes to'), h('th', 'Send it to'))),
+      ? h('div.table-wrap.map-table', h('table.list.stacked',
+        h('thead', h('tr', h('th', 'Setting'), h('th.roomy', 'Value'), h('th.roomy', 'Now goes to'), h('th', 'Send it to'))),
         h('tbody', rows.map((r) => r.tr))))
       : h('div.empty', 'This sound carries no settings to map.'),
     datalist,

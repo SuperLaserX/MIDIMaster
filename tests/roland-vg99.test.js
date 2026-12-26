@@ -14,7 +14,7 @@ const defs = {};
 for (const id of ['vg99', 'vb99']) { const m = await import(`../js/devices/defs/roland-${id}.js`); defs[id] = { def: m.default, T: m._test }; }
 
 for (const [id, N] of [['vg99', 'VG-99'], ['vb99', 'VB-99']]) {
-  const { def, T } = defs[id], obj = (k) => def.objects.find((o) => o.key === k), patch = obj('patch');
+  const { def, T } = defs[id], X = T.X, whole = def.objects.filter((o) => o.sendAll), obj = (k) => def.objects.find((o) => o.key === k), patch = obj('patch');
   const ctx = () => ({ deviceId: 0, channel: 0, data: {}, loaded: {}, names: {}, settings: {} });
   const now = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, ctx()) } : p);
   const par = (o, section, group, label) => { const p = o.params.find((x) => x.section === section && x.group === group && x.label === label); assert.ok(p, `${section} ${group} ${label}`); return p; };
@@ -34,7 +34,7 @@ for (const [id, N] of [['vg99', 'VG-99'], ['vb99', 'VB-99']]) {
     const u = unit();
     Object.assign(T.target, { gk: 3, global: 2, cat: 5, map: 1 });
     try {
-      for (const o of def.objects) {
+      for (const o of whole) {
         const d = fill(o), held = o.key === 'system' ? T.BUILT.system.all.filter((p) => !o.params.includes(p)) : [];
         for (const p of held) p.set(d, p.default);
         u.api.send(o.sendAll.build(d, u.ctx)); assert.deepEqual(await o.fetch(u.api), d, o.key);
@@ -43,7 +43,7 @@ for (const [id, N] of [['vg99', 'VG-99'], ['vb99', 'VB-99']]) {
         assert.ok(o.params.every((p) => p.kind === 'char' || (p.label && p.group && !/undefined/.test(p.label))), o.key);
         for (const p of o.params) if (p.options) assert.equal(new Set(p.options.map(([v]) => v)).size, p.options.length, `${p.label}: a value twice`);
       }
-      assert.deepEqual(def.objects.map((o) => o.sendAll.memory), [false, true, true, true, true, true]);
+      assert.deepEqual(whole.map((o) => o.sendAll.memory), [false, true, true, true, true, true]);
     } finally { Object.assign(T.target, { gk: 0, global: 0, cat: 0, map: 0 }); }
   });
 
@@ -99,8 +99,8 @@ for (const [id, N] of [['vg99', 'VG-99'], ['vb99', 'VB-99']]) {
     assert.deepEqual(u.sim.writes(), [130]); assert.equal(await s.stored(u.api, 0, 130, mine), true); assert.equal(await s.stored(u.api, 0, 131, mine), false);
     assert.equal(await s.fetchName(u.api, 0, 130), 'Mine'); assert.equal(s.writable(1), false);
     assert.ok(def.gapAfter(Uint8Array.from(msgs.at(-1))) >= 1000);
-    assert.match(def.sendQuestion(msgs), /replaces a user patch/); assert.equal(def.sendQuestion(patch.sendAll.build(mine, u.ctx)), null);
-    assert.match(def.sendQuestion([...T.writeParts(T.BUILT.patch, mine, 0, T.userAt(1)), ...T.writeParts(T.BUILT.patch, mine, 0, T.userAt(2))]), /2 user patches/);
+    assert.match(def.sendQuestion(msgs).text, /replaces a user patch/); assert.equal(def.sendQuestion(patch.sendAll.build(mine, u.ctx)), null);
+    assert.match(def.sendQuestion([...T.writeParts(T.BUILT.patch, mine, 0, T.userAt(1)), ...T.writeParts(T.BUILT.patch, mine, 0, T.userAt(2))]).text, /2 user patches/);
   });
 
   test(`${N}: what must never reach the unit is held back`, () => {
@@ -113,6 +113,72 @@ for (const [id, N] of [['vg99', 'VG-99'], ['vb99', 'VB-99']]) {
     for (const got of [bytes(obj('system').sendAll.build(obj('system').init(), ctx())), bytes(def.tidySend([dt('00 00 00 00', [1, 2, 3, 4, 5, 6, 7])]))]) { for (let a = 1; a <= 6; a++) assert.ok(!got.has(a), 'calibration'); assert.ok(got.has(0)); }
     const u = unit(); for (const s of def.fullDump) assert.equal(def.skipOnSend(s.bytes(u.ctx)), null, s.label);
     assert.ok(def.fullDump.every((s) => s.entry)); assert.equal(def.fullDump.filter((s) => /^User patch/.test(s.label)).length, 200);
+  });
+
+  // a page with its buttons: forms and questions answered by the test, the copies of the Branch Library kept in `library`
+  function desk(answers) {
+    const u = unit(), said = [], library = [], asked = [];
+    const g = { ...u.api.g, setBusy() {}, entry: { id }, connected: true, objectData: {}, on: () => () => {}, emit() {}, error: (e) => assert.fail(e), setObjectData(k, d) { this.objectData[k] = d; }, host: { library: { put: async (e) => library.push(e) } } };
+    g.client.send = async (m) => { u.sent.push(Array.from(m)); u.sim.handle(Uint8Array.from(m)); };
+    const api = { ...u.api, g, toast: (t) => said.push(t), confirm: async (t, x) => { asked.push(x); return answers.shift() ?? true; }, form: async (t, f) => { asked.push(f); return answers.shift(); }, setData: (d) => g.setObjectData('fav', d), get data() { return g.objectData.fav; } };
+    return { ...u, g, api, said, library, asked };
+  }
+  const press = (o, label, api) => o.actions.find((a) => a.label === label).run(api);
+
+  test(`${N}: favorites of every type: read, edited, stored in all places the OS keeps them, only their own settings shown`, async () => {
+    const u = unit(), o = obj('fav');
+    for (const [t] of o.slots.banks()) {
+      const i = rnd(10), d = await o.slots.fetch(u.api, t, i); assert.match(o.name(d), /^FAVORITE/);
+      const own = new Set(X.types.get(t).own.map((p) => p.key)), see = shown(o, d).filter((p) => p.key !== 'type');
+      assert.ok(see.length && see.every((p) => own.has(p.key)), `type ${t}`);
+      for (let k = 0; k < 2; k++) for (const p of see) { const q = now(p, d); if (!q.hidden) writeParam(d, { ...q, dynamic: undefined }, q.options ? q.options[rnd(q.options.length)][0] : q.min + rnd(q.max - q.min + 1)); }
+      o.nameField.set(d, 'TEST 1');
+      const msgs = o.slots.store(t, i, u.ctx, d); assert.ok(msgs.every((m) => def.skipOnSend(m) === null)); u.api.send(msgs);
+      const x = await o.slots.fetch(u.api, t, i); assert.equal(o.name(x), 'TEST 1'); assert.equal(await o.slots.stored(u.api, t, i, d), true);
+      for (const p of X.types.get(t).own) assert.equal(p.get(x), p.get(d), `${t} ${p.key}`);
+      for (const q of X.types.get(t).places) q.nos.forEach((n, k) => { const a = T.BUILT.patch.byNo.get(n), b = T.BUILT.patch.byNo.get(X.types.get(t).places[0].nos[k]); if (a && b) assert.equal(u.sim.mem.get(X.pageOf(t, i) + a.sx), u.sim.mem.get(X.pageOf(t, i) + b.sx)); });
+    }
+    assert.deepEqual(o.slots.store(1, 0, u.ctx, X.blank(0)), []);
+  });
+
+  test(`${N}: a favorite goes into the patch and comes from it, a store keeps a copy, Put back restores both`, async () => {
+    const o = obj('fav'), t = [...X.types].find(([, x]) => x.label.startsWith('MOD: PHASER'))[0], x = X.types.get(t), u = desk([{ at: '3' }, { at: '0' }, true, true]);
+    const d = await o.slots.fetch(u.api, t, 4); for (const p of x.own) p.set(d, p.max); u.g.objectData.fav = d;
+    const was = await patch.fetch(u.api); assert.equal(await press(o, 'Use in patch', u.api), true);
+    const is = await patch.fetch(u.api), q = x.places[3], P = T.BUILT.patch; assert.equal(P.byNo.get(q.sel).get(is), x.value); assert.equal(P.byNo.get(q.no).get(is), 5);
+    q.nos.forEach((n) => { const p = P.byNo.get(n); if (p) assert.equal(p.get(is), p.max); });
+    assert.equal(await press(o, 'Take from patch', u.api), true); assert.ok(X.types.has(u.g.objectData.fav[X.T]));
+    assert.equal(await press(o, 'Put back', u.api), true); assert.deepEqual(await patch.fetch(u.api), was);
+    const old = await o.slots.fetch(u.api, t, 4), msgs = o.slots.store(t, 4, u.ctx, d); o.nameField.set(d, 'NEW ONE');
+    assert.equal(await def.beforeWrite(u.api, o.slots.store(t, 4, u.ctx, d), {}), true); u.api.send(o.slots.store(t, 4, u.ctx, d)); assert.equal(u.library.length, 1); assert.ok(msgs.length);
+    assert.notDeepEqual(await o.slots.fetch(u.api, t, 4), old); assert.equal(await press(o, 'Put back', u.api), true); assert.deepEqual(await o.slots.fetch(u.api, t, 4), old);
+    assert.equal(await def.beforeWrite(u.api, [], {}), false);
+  });
+
+  test(`${N}: copy and exchange change only the patch that plays; Put back undoes them`, async () => {
+    const u = desk([]), rows = X.EXCHANGES, P = T.BUILT.patch, d0 = fill(patch); if (P.byNo.get(1152)?.max === 1 && id === 'vg99') P.byNo.get(1152).set(d0, 0);
+    u.api.send(patch.sendAll.build(d0, u.ctx)); const start = await patch.fetch(u.api);
+    for (let i = 0; i < rows.length; i++) {
+      const api = { ...u.api, form: async () => ({ part: String(i) }) }, [s, d] = rows[i], a = await patch.fetch(u.api); u.sent.length = 0;
+      assert.equal(await press(patch, 'Exchange parts', api), true); const b = await patch.fetch(u.api);
+      X.blocks.get(s).nos.forEach((n, k) => { const p = P.byNo.get(n), q = P.byNo.get(X.blocks.get(d).nos[k]); if (p && q) { assert.equal(p.get(b), q.get(a), `${n}`); assert.equal(q.get(b), p.get(a), `${n}`); } });
+      assert.deepEqual(u.sent.map((m) => m.slice(7, 11)), [[0x75, 0, 0, 0]]);
+      assert.equal(await press(patch, 'Put back', u.api), true); assert.deepEqual(await patch.fetch(u.api), start);
+    }
+    assert.equal(await press(patch, 'Copy part', { ...u.api, form: async () => ({ from: '205', part: String(X.COPIES.length - 1) }) }), true);
+    assert.equal(await press(patch, 'Copy part', { ...u.api, form: async () => ({ from: String(X.NOW), part: String(X.COPIES.length - 1) }) }), false); // the same part
+    assert.deepEqual(u.sim.writes(), []); assert.equal(u.library.length, 0);
+    assert.equal(def.skipOnSend(u.sent.find((m) => m[7] === 0x75) ?? dt1(T.MODEL, 0, [0x75, 0, 0, 0], [0])) === null, false, 'never from a file');
+  });
+
+  test(`${N}: Initialize patch empties one user patch after a question, never on a preset, and Put back restores it`, async () => {
+    const u = desk([]), d = fill(patch); T.BUILT.patch.byNo.get(0); u.api.send(patch.slots.store(0, 7, u.ctx, d));
+    await T.select(u.api, 1, 3); u.sent.length = 0; assert.equal(await press(patch, 'Initialize patch', u.api), false); assert.equal(u.sent.length, 0);
+    await T.select(u.api, 0, 7); const was = await T.fetchParts(u.api, T.BUILT.patch, T.userAt(7)), other = await T.fetchParts(u.api, T.BUILT.patch, T.userAt(8)); u.sent.length = 0;
+    assert.equal(await press(patch, 'Initialize patch', { ...u.api, confirm: async () => false }), false); assert.equal(u.sent.length, 0);
+    assert.equal(await press(patch, 'Initialize patch', u.api), true); assert.match(u.asked.at(-1), /user patch 008/); assert.equal(u.library.length, 1);
+    const e = await T.fetchParts(u.api, T.BUILT.patch, T.userAt(7)); assert.notDeepEqual(e, was); assert.deepEqual(await patch.fetch(u.api), e); assert.deepEqual(await T.fetchParts(u.api, T.BUILT.patch, T.userAt(8)), other);
+    assert.equal(await press(patch, 'Put back', u.api), true); assert.deepEqual(await T.fetchParts(u.api, T.BUILT.patch, T.userAt(7)), was); assert.deepEqual(await patch.fetch(u.api), was);
   });
 
   test(`${N}: identity, own messages and the Branch Library`, () => {

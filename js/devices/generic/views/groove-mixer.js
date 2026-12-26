@@ -7,8 +7,9 @@
 // role: 'patch', 'channel', 'level', 'pan', 'send', 'keyShift', 'mute', 'on' (others show as knobs or lists).
 
 import { h, clear, toast } from '../../../core/ui/dom.js';
+import { icon } from '../../../core/ui/icons.js';
 import { knob, fader, selectField, switchField, numberField } from '../../../core/ui/controls.js';
-import { readParam, writeShown, paramRange, formatParam, controlKind, listOptions } from '../../../core/model/memmap.js';
+import { readParam, writeShown, paramRange, formatParam, controlKind, listOptions, zeroValue } from '../../../core/model/memmap.js';
 import { sendOut, loadObject, canFetch } from '../objects.js';
 
 /** The strips of a mixer: [{ index, label, cells: [{ role, label, params }] }] (pure, for tests). */
@@ -32,7 +33,7 @@ export function view(root, g, def) {
   const st = (g.grooveState ??= {});
   st.solo ??= null;
   const body = h('div.groove-mixer');
-  const head = h('div.obj-top.groove-top');
+  const head = h('div.groove-head');
   root.append(head, body);
   const spec = typeof def.groove.mixer === 'string' ? { object: def.groove.mixer } : def.groove.mixer;
   const obj = def.objects.find((o) => o.key === spec.object);
@@ -64,16 +65,17 @@ export function view(root, g, def) {
       titled();
       return el;
     }
-    return knob({ label, value, min, max, format: (x) => formatParam(v, x), onChange: (x) => change(p, x) });
+    const fmt = (x) => String(formatParam(v, x));
+    return knob({ label, value, min, max, size: 's', zero: zeroValue(v, min, max, fmt), format: (x) => shortValue(fmt(x)), onChange: (x) => change(p, x) });
   }
   function muteOf(strip) { return strip.cells.find((c) => c.role === 'mute')?.params[0] || null; }
 
   function render() {
     clear(head); clear(body);
     const { strips } = mixerStrips(def, data(), g.ctx);
-    head.append(h('h2', obj.multi.mixerLabel || 'Mixer'),
-      canFetch(obj) ? h('button.btn.small', { onclick: async () => { try { g.setBusy(1, `Reading ${obj.label}`); await loadObject(g, obj); } catch (err) { g.error(err, `Read ${obj.label}`); } finally { g.setBusy(0); } } }, 'Get from device') : null,
-      obj.multi.mixerNote ? h('span.small.muted', obj.multi.mixerNote) : null);
+    head.append(h('h1', obj.multi.mixerLabel || 'Mixer'),
+      obj.multi.mixerNote ? h('span.small.muted', obj.multi.mixerNote) : null,
+      canFetch(obj) ? h('button.btn.primary.groove-get', { title: `Read the ${obj.label.toLowerCase()} from the ${g.entry.model}`, onclick: async () => { try { g.setBusy(1, `Reading ${obj.label}`); await loadObject(g, obj); } catch (err) { g.error(err, `Read ${obj.label}`); } finally { g.setBusy(0); } } }, icon('download'), 'Get from device') : null);
     const solo = (strip) => {
       const all = strips.filter((s) => muteOf(s));
       st.solo = st.solo === strip.index ? null : strip.index;
@@ -89,12 +91,20 @@ export function view(root, g, def) {
       const order = ['patch', 'channel', null, 'keyShift', 'send', 'pan', 'level', 'on', 'mute'];
       const cells = [...s.cells].sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
       const mp = muteOf(s);
-      return h(`div.strip${st.solo === s.index ? '.solo' : ''}`,
-        h('div.strip-name', s.label),
-        ...cells.filter((c) => c.role !== 'mute').flatMap((c) => c.params.map((p) => control(p, c.role, cellLabel(c, p)))),
+      // top to bottom: the name, the lists, the dials two by two, then the fader and Mute / Solo, which stay in view:
+      // where the page is too low for a strip, the part above the fader scrolls
+      const made = cells.filter((c) => c.role !== 'mute').flatMap((c) => c.params.map((p) => ({ fader: c.role === 'level', el: control(p, c.role, cellLabel(c, p)) })));
+      const isKnob = (x) => x.el.classList.contains('knob');
+      const upper = made.filter((x) => !x.fader);
+      return h(`div.strip${st.solo === s.index ? '.solo' : ''}`, { role: 'group', 'aria-label': s.label },
+        h('div.strip-top',
+          h('div.strip-name', { title: s.label }, s.label),
+          ...upper.filter((x) => !isKnob(x)).map((x) => x.el),
+          h('div.strip-knobs', upper.filter(isKnob).map((x) => x.el))),
+        ...made.filter((x) => x.fader).map((x) => x.el),
         mp ? h('div.row.strip-buttons',
-          switchField({ label: '', value: readParam(data(), mp), options: [[listOptions(shown(mp))[0][0], 'M'], [listOptions(shown(mp)).at(-1)[0], 'M']], title: 'Mute', onChange: (x) => { change(mp, x); } }),
-          h(`button.btn.small.toggle.switch${st.solo === s.index ? '.on' : ''}`, { title: 'Solo: mute every other part', onclick: () => solo(s) }, h('span.lamp'), 'S')) : null);
+          named(`Mute ${s.label}`, switchField({ label: '', value: readParam(data(), mp), options: [[listOptions(shown(mp))[0][0], 'M'], [listOptions(shown(mp)).at(-1)[0], 'M']], title: `Mute ${s.label}`, onChange: (x) => { change(mp, x); } })),
+          h(`button.btn.small.toggle.switch${st.solo === s.index ? '.on' : ''}`, { type: 'button', title: 'Solo: mute every other part', 'aria-label': `Solo ${s.label}`, 'aria-pressed': String(st.solo === s.index), onclick: () => solo(s) }, h('span.lamp'), 'S')) : null);
     }));
     if (!strips.length) body.append(h('p.muted', 'No parts.'));
   }
@@ -102,8 +112,14 @@ export function view(root, g, def) {
   return { destroy() { for (const off of offs) off?.(); } };
 }
 
+/** A switch with only a letter on it: its button gets the full name for a screen reader. */
+function named(text, el) { [...el.childNodes].find((c) => c.tagName === 'BUTTON')?.setAttribute('aria-label', text); return el; }
+
 /** The label of a control: the column's, or in a cell of several settings each setting's own. */
 function cellLabel(cell, p) { return cell.params.length > 1 ? p.label : cell.label; }
 
-export const _test = { mixerStrips, cellLabel };
+/** A dial's value as the narrow strip shows it: without a remark in brackets, semitones as st. */
+function shortValue(text) { return text.replace(/\s*\([^)]*\)$/, '').replace(/ semitones?$/, ' st'); }
+
+export const _test = { mixerStrips, cellLabel, shortValue };
 void toast;

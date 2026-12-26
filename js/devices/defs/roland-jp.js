@@ -126,7 +126,7 @@ async function readEvents(client, dev, start, size, { quiet = 800, timeout = 300
       },
       quiet, resolveOnQuiet: true, timeout,
     });
-  } catch { /* no reply: no events */ }
+  } catch (err) { if (err?.cancelled) throw err; /* no reply: no events */ }
   const out = [];
   for (const off of [...parts.keys()].sort((a, b) => a - b)) out.push(...parts.get(off));
   return Uint8Array.from(out);

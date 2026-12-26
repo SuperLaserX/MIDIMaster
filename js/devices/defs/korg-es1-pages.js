@@ -1,8 +1,10 @@
 // The ES-1's own pages. Song events: what the unit recorded while a song played (hits, knob moves, mutes, tempo), one position
 // at a time; kept in the editor until Send, as the song's steps. Samples: a card file (.ES1), opened, changed and saved again;
 // no MIDI message carries a sample (korg-es1-card.js).
-import { h, clear, shortNote, toast, formDialog, confirmDialog, downloadBlob, pickFiles } from '../../core/ui/dom.js';
+import { h, clear, keepScroll, shortNote, toast, formDialog, confirmDialog, downloadBlob, pickFiles } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { batchBar } from '../generic/views/groove-common.js';
+import { watchUndo, setUndo, sameBytes } from '../generic/groove/undo.js';
 import { lazySelect } from '../generic/views/lazyselect.js';
 import { resample, mono, normalize, peak } from '../../core/sample/edit.js';
 import { readSound } from '../../core/sample/keep.js';
@@ -23,7 +25,13 @@ export function eventsPage(root, g, def) {
   const head = h('div.obj-top.groove-top'), bar = batchBar(g, def), body = h('div.col');
   root.append(head, bar, body);
   const data = () => songAt(st, at.song);
-  function put(steps) { def.es1.keepSong(st, at.song, D.songBytes(steps, data())); g.emit('groove-batch'); render(); }
+  function put(steps) { def.es1.keepSong(st, at.song, D.songBytes(steps, data())); g.emit('groove-batch'); U.changed(); render(); }
+  // undo of the song shown; the position of the change comes into view
+  const U = watchUndo({ keep: at, id: () => at.song, read: data, same: sameBytes, size: (d) => (d?.length ?? 0) / 8, write: (d, was) => {
+    const now = D.songSteps(d), old = D.songSteps(was), text = (s) => JSON.stringify(s), moved = now.findIndex((s, i) => text(s) !== text(old[i]));
+    if (moved >= 0 && text(now[at.step]) === text(old[at.step])) at.step = moved;
+    def.es1.keepSong(st, at.song, d); g.emit('groove-batch'); keepScroll(root, render);
+  } });
   function change(events) { const steps = D.songSteps(data()); steps[at.step].events = events.map((e, i) => [e, i]).sort((a, b) => a[0][0] - b[0][0] || a[1] - b[1]).map(([e]) => e); put(steps); }
   function valueOf(e, set) {
     const c = D.eventChoices(e[1]);
@@ -36,14 +44,14 @@ export function eventsPage(root, g, def) {
     const d = data(), steps = d ? D.songSteps(d) : [];
     at.step = Math.max(0, Math.min(at.step, steps.length - 1));
     const step = steps[at.step], total = d ? D.eventsOf(d) : 0;
-    head.append(h('h2', 'Song events'), pick(upTo(D.SONGS).map((i) => [i, `${D.songLabel(i)}${songAt(st, i) ? `  ${D.songWord(songAt(st, i))}` : ''}`]), at.song, (v) => { at.song = v; at.step = 0; render(); }, 'Song'));
+    head.append(h('h1', 'Song events'), pick(upTo(D.SONGS).map((i) => [i, `${D.songLabel(i)}${songAt(st, i) ? `  ${D.songWord(songAt(st, i))}` : ''}`]), at.song, (v) => { at.song = v; at.step = 0; U.open(); render(); }, 'Song'));
     if (!d) { body.append(h('p.muted', 'Songs not read yet. Select Get all.')); return; }
-    head.append(pick(steps.map((s, i) => [i, `Position ${i + 1}: ${D.patternLabel(s.pattern)}${s.events.length ? ` (${s.events.length})` : ''}`]), at.step, (v) => { at.step = v; render(); }, 'Position in the song'));
+    head.append(pick(steps.map((s, i) => [i, `Position ${i + 1}: ${D.patternLabel(s.pattern)}${s.events.length ? ` (${s.events.length})` : ''}`]), at.step, (v) => { at.step = v; render(); }, 'Position in the song'), U.el);
     const events = step.events, full = total >= D.EVENTS_MAX;
     const edit = (k, change1) => change(events.map((e, i) => (i === k ? change1([...e]) : e)));
     body.append(shortNote('What was recorded while the song played: hits, knob moves, mutes and tempo. A position is one pass of its pattern.'),
       h('div.row',
-        h('button.btn.small', { disabled: full, title: 'Add an event at this position', onclick: () => change([...events, events.length ? [...events.at(-1)] : [0, 0x80, 0]]) }, '＋ Add event'),
+        h('button.btn.small', { disabled: full, title: 'Add an event at this position', onclick: () => change([...events, events.length ? [...events.at(-1)] : [0, 0x80, 0]]) }, icon('plus'), 'Add event'),
         h('button.btn.small.ghost', { disabled: !events.length, title: 'Remove the events of this position', onclick: () => change([]) }, 'Clear position'),
         h('button.btn.small.ghost', { disabled: !total, title: 'Remove the events of every position', onclick: () => put(steps.map((s) => ({ ...s, events: [] }))) }, 'Clear song'),
         h('span.small.muted', `${events.length} here, ${total} in the song`)),
@@ -51,11 +59,11 @@ export function eventsPage(root, g, def) {
         h('td', number(e[0] + 1, 1, 64, (v) => edit(k, (x) => { x[0] = v - 1; return x; }), 'Step of the pattern, 1-64')),
         h('td', pick(D.EVENT_KINDS, e[1], (v) => edit(k, (x) => { x[1] = v; const c = D.eventChoices(v); if (c === 'none') x[2] = 0; else if (c === 'parts') x[2] = 0x7f; else if (c && !c.some(([y]) => y === x[2])) x[2] = c[0][0]; return x; }))),
         h('td', valueOf(e, (v) => edit(k, (x) => { x[2] = v; return x; }))),
-        h('td', h('button.btn.small.ghost', { title: 'Remove this event', onclick: () => change(events.filter((_, i) => i !== k)) }, '✕'))))))) : h('p.muted', 'No events at this position.'));
+        h('td', h('button.btn.small.ghost', { title: 'Remove this event', 'aria-label': 'Remove this event', onclick: () => change(events.filter((_, i) => i !== k)) }, icon('xmark')))))))) : h('p.muted', 'No events at this position.'));
   }
-  const off = g.on('groove-batch', (w) => { if (w?.reload) render(); });
-  render();
-  return { destroy() { off?.(); bar.destroy(); } };
+  const off = g.on('groove-batch', (w) => { if (w?.reload) { U.open(); render(); } });
+  U.open(); render();
+  return { destroy() { off?.(); U.destroy(); bar.destroy(); } };
 }
 
 // ------------------------------------------------------------------ samples
@@ -77,15 +85,17 @@ export function samplesPage(root, g, def) {
   const head = h('div.obj-top'), body = h('div.col');
   root.append(head, body);
   let gone = false;
-  const busy = (t) => g.setBusy?.(t ? 1 : 0, t);
+  let working = false;
+  const busy = (t) => { working = !!t; g.setBusy?.(t ? 1 : 0, t); };
   const guard = (what, run) => async () => { try { await run(); } catch (err) { g.error?.(err, what); } finally { busy(''); if (!gone) render(); } };
   const sorted = () => [...S.samples].sort((a, b) => a.stereo - b.stereo || a.n - b.n);
+  const U = setUndo(S, { keys: ['samples', 'bytes'], busy: () => working, bytes: (x) => x.samples.reduce((n, s) => n + s.data.reduce((m, d) => m + d.length, 0), 0), show: () => { stop(); if (!gone) render(); } });
   const mayLose = async () => !S.changed || confirmDialog('Samples', 'The changes to this card file are not saved. Go on without them?', 'Go on');
 
   const openFile = guard('Open card file', async () => {
     const [f] = await pickFiles('.es1'); if (!f || !(await mayLose())) return;
     const c = C.openCard(await bytesIn(f)); stop();
-    Object.assign(S, { bytes: c.bytes, samples: c.samples, name: f.name, changed: false });
+    Object.assign(S, { bytes: c.bytes, samples: c.samples, name: f.name }); U.fresh(true);
     if (c.bad.length) toast(`Damaged samples left out: ${c.bad.join(', ')}.`, 'warn', 8000);
   });
   /** The patterns, songs and global settings as the editor holds them; what was not read is empty. */
@@ -94,7 +104,7 @@ export function samplesPage(root, g, def) {
     upTo(D.PATTERNS).forEach((i) => patterns.set(patternAt(st, i) ?? D.initPattern(), i * D.PATTERN));
     return { patterns, global, songs: D.joinSongs(upTo(D.SONGS).map((i) => songAt(st, i) ?? D.initSong())), whole: !!st.at };
   }
-  const newFile = guard('New card file', async () => { if (!(await mayLose())) return; stop(); Object.assign(S, { bytes: C.newCard(ofEditor()), samples: [], name: '', changed: true }); });
+  const newFile = guard('New card file', async () => { if (!(await mayLose())) return; stop(); Object.assign(S, { bytes: C.newCard(ofEditor()), samples: [], name: '' }); U.fresh(false); });
   const putPatterns = guard('Put in patterns', async () => {
     const p = ofEditor(); if (!p.whole) { toast('First read the patterns and songs: select Get all on the Pattern page.', 'warn', 5000); return; }
     S.bytes = C.putParts(S.bytes, p); S.changed = true; toast('The patterns, songs and global settings of the editor are in the card file now.', 'good', 4000);
@@ -104,7 +114,7 @@ export function samplesPage(root, g, def) {
     const r = await formDialog('Save card file', [{ key: 'n', label: 'File on the card', type: 'select', value: was, options: upTo(9).map((i) => ({ value: String(i + 1), label: `${i + 1}.ES1` })) }], 'Save', 'Copy it to the card, not into a folder. On the ES-1 load it with All Load (Shift + step key 15): it replaces everything there.');
     if (!r) return;
     const file = C.buildCard(S.bytes, S.samples);
-    downloadBlob(file, `${r.n}.ES1`); Object.assign(S, { bytes: file, name: `${r.n}.ES1`, changed: false });
+    downloadBlob(file, `${r.n}.ES1`); S.name = `${r.n}.ES1`; U.saved();
   });
   const toLibrary = guard('Branch Library', async () => {
     const p = C.partsOf(S.bytes), ctx = g.ctx;
@@ -115,6 +125,7 @@ export function samplesPage(root, g, def) {
 
   /** Files into the card file; into: the sample they replace. */
   async function take(files, into = null) {
+    busy('Reading the files');
     const read = [];
     for (const f of files) { const bytes = await bytesIn(f), own = C.ownSample(bytes); read.push({ name: f.name, own, sound: own ? null : await readSound(bytes) }); }
     const wide = read.some((x) => x.sound?.channels.length > 1);
@@ -153,15 +164,15 @@ export function samplesPage(root, g, def) {
       h('td', number(s.end, s.start, s.frames - 1, (v) => set(s, { end: v }), 'End, in samples')),
       h('td', number(s.fade, 0, s.frames, (v) => set(s, { fade: v }), 'Fadeout, in samples')),
       h('td', s.slices ? `${s.slices}, ${s.tempo.toFixed(1)} BPM` : '-'),
-      h('td.row', h('button.btn.small.ghost', { title: 'Hear it here', onclick: () => listen(s) }, playing(key) ? '■' : '▶'),
-        h('button.btn.small.ghost', { title: 'Save as a WAV file. Imported again unchanged, it gives the same bytes', onclick: () => downloadBlob(C.wavOfSample(s), `${key}.wav`, 'audio/wav') }, 'WAV ⇩'),
+      h('td.row', h('button.btn.small.ghost', { title: 'Hear it here', 'aria-label': 'Hear it here', onclick: () => listen(s) }, playing(key) ? icon('stop') : icon('play')),
+        h('button.btn.small.ghost', { title: 'Save as a WAV file. Imported again unchanged, it gives the same bytes', onclick: () => downloadBlob(C.wavOfSample(s), `${key}.wav`, 'audio/wav') }, icon('file-export'), 'Save WAV'),
         h('button.btn.small.ghost', { title: 'Another sound in its place: WAV or AIFF', onclick: replace(s) }, 'Replace'),
         h('button.btn.small.ghost', { title: 'Remove it from the card file', onclick: () => { stop(); S.samples = S.samples.filter((x) => x !== s); S.changed = true; render(); } }, 'Remove')));
   }
   function render() {
-    clear(head); clear(body);
+    U.changed(); clear(head); clear(body);
     const some = !!S.bytes;
-    head.append(h('h2', 'Samples'), some ? h('span', S.name || 'New card file') : null, S.changed ? h('span.badge.warn', { title: 'Changed here, not saved as a file' }, 'not saved') : null);
+    head.append(h('div.row', h('h1', 'Samples'), some ? h('span', S.name || 'New card file') : null, S.changed ? h('span.badge.warn', { title: 'Changed here, not saved as a file' }, 'not saved') : null, some ? U.el : null));
     body.append(shortNote(`No MIDI message carries a sample: they travel as a card file. On the ES-1: Shift + step key 15 (Card), Save. Then open the file here.`),
       h('div.row',
         h('button.btn.small', { onclick: openFile, title: 'Open a card file of the ES-1: 1.ES1 to 9.ES1' }, 'Open card file'),
@@ -177,5 +188,5 @@ export function samplesPage(root, g, def) {
       S.samples.length ? h('div.table-wrap', h('table.list', h('thead', h('tr', ['Number', 'Length', 'Start', 'End', 'Fadeout', 'Slices', ''].map((t) => h('th', t)))), h('tbody', sorted().map(row)))) : h('p.muted', 'No samples.'));
   }
   render();
-  return { destroy() { gone = true; stop(); } };
+  return { destroy() { gone = true; stop(); U.destroy(); } };
 }

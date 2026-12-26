@@ -9,13 +9,16 @@
 //                  motion control's `cc` goes to that lane, the rest is left out
 //                  sources: ['inputs', 'unit']   where notes may come from (default both: the MIDI inputs of
 //                  Settings and the unit's own keys / pads on its MIDI out)
-//                  note }                        a plain line in the bar's ⓘ
+//                  note }                        a plain line in the bar's information mark
 //   trRec: true | { accent: { ctl, label, levels: [[value, label]] } }   the TR-REC view for rhythm parts; accent: an
 //                  accent track kept as knob events `ctl` of the part (the TR-8S's ACCENT), else Shift sets velocity 127
 //   tracker: true | { stepEntry: false }   the Tracker view (notes as numbers or names, velocity and length columns,
 //                  rest "-" and tie "=") with step entry from a MIDI input (default on)
 //
-//   grooveRecorder(g, def, page) -> { el, halted(), destroy(), recording }
+//   grooveRecorder(g, def, page) -> { el (the row of options), record (for the transport: its Rec button, armed(),
+//   start()) | null, redraw() (after the transport was made), halted(), destroy(), recording }
+//   Rec arms the recording (UX.recordArm): the options show and Play starts it; while the pattern plays, Rec starts it
+//   at once. On a page without a transport, or with recordArm off, Rec starts it and the options are always there.
 //   page: { pattern(), setPattern(p), part(), parts(), grid(), transport() (grooveTransport's element or null), preview
 //           (groovePreview's object or null), step(bytes, from) (a message while nothing records), ctl(part, bytes) }
 //   The editor's clock places what is played: the editor plays the pattern (def.groove.preview, "Editor plays"), else a
@@ -27,7 +30,9 @@ import { h, clear, toast } from '../../../core/ui/dom.js';
 import { createPlayer } from '../groove/player.js';
 import { createTake, applyTake, clickTicks } from '../groove/capture.js';
 import * as M from '../groove/model.js';
-import { choice } from './groove-common.js';
+import { choice, infoMark } from './groove-common.js';
+import { icon } from '../../../core/ui/icons.js';
+import { UX } from '../../../core/ux.js';
 
 const now = () => globalThis.performance?.now?.() ?? Date.now();
 
@@ -80,9 +85,10 @@ export function grooveRecorder(g, def, page) {
   const R = recordOpts(def);
   const st = (g.grooveState ??= {});
   const rs = (st.record ??= { countIn: 1, click: 'on', quantize: 'grid', mode: 'overdub', into: 'part', from: 'all', stepEntry: true });
-  const el = h('div.row.groove-rec');
+  const el = h('div.row.groove-rec', { role: 'group', 'aria-label': 'Recording' });
   const click = clicker();
-  let rec = null, starting = false;
+  let rec = null, starting = false, armed = false;
+  const arms = () => UX.recordArm && !!page.transport();
   const ctlOf = R.live?.ctl ? (part, b) => R.live.ctl(part, b, g.ctx) : ccToLane(def);
   const sources = R.live?.sources ?? ['inputs', 'unit'];
   const inputs = g.host?.shell?.inputs;
@@ -98,8 +104,17 @@ export function grooveRecorder(g, def, page) {
     page.step?.(bytes, from);
   });
 
-  const state = h('span.small.muted.rec-state');
-  const recBtn = h('button.btn.small.rec', { title: 'Record what a MIDI input plays into this pattern (again: stop)', onclick: () => (rec ? stop() : start()) }, '● Rec');
+  const state = h('span.small.muted.rec-state', { role: 'status' });
+  const hint = h('span.small.rec-hint', 'Press Play to record.');
+  const recWord = h('span.sr-word', 'Record');
+  const recBtn = h('button.icon-btn.tr-btn.rec', { type: 'button', onclick: press }, icon('circle'), recWord);
+  function press() {
+    if (rec) { stop(); return; }
+    if (starting) return;
+    if (!arms() || page.transport().bar?.playing?.()) { start(); return; }
+    armed = !armed;
+    sync();
+  }
 
   function draw() {
     clear(el);
@@ -107,7 +122,8 @@ export function grooveRecorder(g, def, page) {
     const grids = [[0, 'Off'], ['grid', 'Grid'], ...(def.groove.patterns?.grids ?? gridList(page.pattern()?.ppq ?? def.groove.ppq ?? 96))];
     const fromList = [['all', 'All'], ...(sources.includes('inputs') ? [['inputs', 'MIDI inputs']] : []), ...(sources.includes('unit') ? [['unit', 'The unit']] : []),
       ...(sources.includes('inputs') ? (inputs?.slots ?? []).map((s, i) => (s.port ? [`${i}`, s.port] : null)).filter(Boolean) : [])];
-    el.append(recBtn,
+    if (!page.transport()) el.append(recBtn); // else it stands in the transport's group
+    el.append(hint,
       h('span.small.muted', 'Count-in'), choice([[0, 'Off'], [1, '1 bar'], [2, '2 bars']], rs.countIn, (v) => { rs.countIn = v; }, { title: 'Bars counted in before recording starts' }),
       h('span.small.muted', 'Click'), choice([['off', 'Off'], ['count', 'Count-in'], ['on', 'On']], rs.click, (v) => { rs.click = v; }, { title: 'The metronome, in the browser' }),
       h('span.small.muted', 'Quantize'), choice(grids, rs.quantize, (v) => { rs.quantize = v; }, { title: 'Notes start on this grid (Grid: the page\'s); lengths stay as played' }),
@@ -115,13 +131,22 @@ export function grooveRecorder(g, def, page) {
       h('span.small.muted', 'Into'), choice([['part', 'This part'], ['channel', 'By channel']], rs.into, (v) => { rs.into = v; }, { title: 'This part: everything goes to the part shown. By channel: each part takes its own channel' }),
       fromList.length > 2 ? h('span.small.muted', 'From') : null,
       fromList.length > 2 ? choice(fromList, rs.from, (v) => { rs.from = v; }, { title: 'Where the notes come from: the MIDI inputs of Settings, the unit\'s own keys or pads' }) : null,
-      state,
-      R.live.note ? h('span.small.muted', { title: R.live.note }, 'ⓘ') : null);
+      infoMark(R.live.note),
+      state);
     sync();
   }
   function sync() {
-    recBtn.classList.toggle('on', !!rec || starting);
-    recBtn.textContent = rec || starting ? '■ Rec' : '● Rec';
+    if (!R.live) return;
+    const on = !!rec || starting;
+    recBtn.classList.toggle('on', armed || on);
+    recBtn.classList.toggle('live', on);
+    recBtn.setAttribute('aria-pressed', String(armed || on));
+    recWord.textContent = on ? 'Stop recording' : 'Record';
+    recBtn.title = on ? 'Stop recording' : armed ? 'Recording is ready: press Play to start, or press here to leave it'
+      : arms() ? 'Record what a MIDI input plays into this pattern: its settings show, then press Play' : 'Record what a MIDI input plays into this pattern (again: stop)';
+    hint.hidden = !armed || on;
+    el.hidden = arms() && !armed && !on;
+    page.transport()?.bar?.sync?.();
     if (!rec) { state.textContent = starting ? 'Starting…' : ''; return; }
     const t = rec.clock.tickAt();
     if (t != null && t < 0) state.textContent = `Count-in ${Math.ceil(-t / rec.beat)}`;
@@ -175,7 +200,7 @@ export function grooveRecorder(g, def, page) {
       rec.timer = setInterval(pump, 40);
     } catch (err) {
       g.error?.(err, 'Record');
-    } finally { starting = false; sync(); }
+    } finally { starting = false; if (rec) armed = false; sync(); }
   }
 
   /** Each tick of the timer: the click ahead, a pass ended (what was recorded is heard on the next), the end. */
@@ -223,6 +248,7 @@ export function grooveRecorder(g, def, page) {
   draw();
   return {
     el,
+    record: R.live ? { button: recBtn, armed: () => armed, start, recording: () => !!rec, stop } : null,
     /** The transport stopped: a recording ends there. */
     halted() { if (rec) finish(rec.clock.tickAt() ?? rec.last, false); },
     get recording() { return !!rec || starting; },

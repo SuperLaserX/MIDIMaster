@@ -5,13 +5,15 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import * as song from '../js/devices/kurzweil-k2000/model/song.js';
-import { songToPattern, patternToSong, ctlOfMessage, knobMessages } from '../js/devices/kurzweil-k2000/model/songgroove.js';
-import { drumSource, keySounds, trackDrums, songDrumTracks } from '../js/devices/kurzweil-k2000/model/drums.js';
-import { T } from '../js/devices/kurzweil-k2000/model/types.js';
-import { MockK2000 } from '../js/devices/kurzweil-k2000/mock.js';
-import { seedDemo, demoObjects as D } from '../js/devices/kurzweil-k2000/demo.js';
-import { K2Client } from '../js/devices/kurzweil-k2000/client.js';
+import * as song from '../js/devices/defs/kurzweil-k2000-song.js';
+import { songToPattern, patternToSong, ctlOfMessage, knobMessages } from '../js/devices/defs/kurzweil-k2000-songgroove.js';
+import { drumSource, keySounds, trackDrums, songDrumTracks } from '../js/devices/defs/kurzweil-k2000-drums.js';
+import { T } from '../js/devices/defs/kurzweil-k2000-types.js';
+import { MockK2000 } from '../js/devices/defs/kurzweil-k2000-mock.js';
+import { seedDemo, demoObjects as D } from '../js/devices/defs/kurzweil-k2000-demo.js';
+import { K2Client } from '../js/devices/defs/kurzweil-k2000-client.js';
+import def from '../js/devices/defs/kurzweil-k2000.js';
+import { k2Unit, waitFor } from './helpers/k2000-unit.js';
 import { installFakeDom, settle, answer, openDialog } from './helpers/fakedom.js';
 
 const V = JSON.parse(fs.readFileSync(new URL('./k2000-songs.vectors.json', import.meta.url), 'utf8'));
@@ -145,31 +147,14 @@ let restoreDom;
 before(() => { restoreDom = installFakeDom(); });
 after(() => restoreDom());
 
-function fakeApp(k2) {
-  const client = new K2Client(k2, { deviceId: 0, minGap: 0, timeout: 1500 });
-  const errors = [];
-  return {
-    client, connected: true, online: true, errors, names: new Map(), memory: { programFreeK: 700, sampleFreeK: 0 },
-    rememberInfo() {}, refreshMemory() {}, nav() {},
-    error: (e) => errors.push(e),
-    on: () => () => {}, emit: () => {},
-    setBusy() {},
-    host: { entry: { id: 'kurzweil-k2000', maker: 'Kurzweil', model: 'K2000' }, shell: {} },
-  };
-}
-const waitFor = async (pred, ms = 4000) => { for (let t = 0; t < ms && !pred(); t += 20) await new Promise((r) => setTimeout(r, 20)); return pred(); };
 const button = (root, label) => root.findAll((e) => e.tagName === 'BUTTON' && e.textContent === label)[0];
 const mouse = (type, extra = {}) => Object.assign(new Event(type, { bubbles: false }), { button: 0, clientX: 0, clientY: 0, ...extra });
 
 test('Songs page: a drum track in the drum grid named by the kit, a melodic one in the piano roll; Write puts the whole song in RAM', async () => {
-  const { songsView } = await import('../js/devices/kurzweil-k2000/views/songs.js');
   const { drumRows } = await import('../js/devices/generic/views/groove-pattern.js');
-  const k2 = new MockK2000();
-  seedDemo(k2);
+  const app = await k2Unit(), k2 = app.mem, root = document.createElement('div');
   const before0 = Uint8Array.from(k2.get(T.SONG, 200).data);
-  const app = fakeApp(k2);
-  const root = document.createElement('div');
-  songsView(root, app, { id: 200 });
+  def.pages.find((p) => p.key === 'songs').view(root, app.g, { id: 200 });
   assert.ok(await waitFor(() => root.findAll((e) => e.classList.contains('gp-part')).length === 16), 'the 16 tracks as parts');
   await settle(5);
   const part = (k) => root.findAll((e) => e.classList.contains('gp-part') && e.findAll((x) => x.classList.contains('gp-key'))[0]?.textContent === k)[0];
@@ -179,7 +164,7 @@ test('Songs page: a drum track in the drum grid named by the kit, a melodic one 
   assert.ok(await waitFor(() => root.textContent.includes('22in Dry Kick')), 'the kit\'s names');
   assert.ok(button(root, 'Drum grid').classList.contains('primary'));
   for (const v of ['Steps', 'Tracker', 'TR-REC', 'Event list']) assert.ok(button(root, v), `${v} a click away`);
-  const ps = app.grooveState.pattern;
+  const ps = app.g.grooveState.pattern;
   const p10 = ps.pattern.parts[9];
   const rows = drumRows(ps.pattern, p10, ps.kits.t10);
   const r = rows.findIndex((x) => x.note === 56);
@@ -213,7 +198,7 @@ test('Songs page: a drum track in the drum grid named by the kit, a melodic one 
   const a = song.decodeSong(before0), b = song.decodeSong(now);
   assert.ok(same(a.common, b.common) && sameSteps(a.steps, b.steps), 'settings and arrangement kept');
   assert.equal(app.errors.length, 0, app.errors.map((e) => e.message).join());
-  await waitFor(() => !app.client.pending);
+  await waitFor(() => !app.g.client.pending);
   await settle(10);
-  app.client.dispose();
+  app.g.destroy();
 });

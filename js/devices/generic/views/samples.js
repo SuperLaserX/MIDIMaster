@@ -1,6 +1,7 @@
 // Sample Dump Standard transfers for any sampler that supports SDS.
 
 import { h, toast, downloadBlob, pickFiles, safeFileName, formDialog } from '../../../core/ui/dom.js';
+import { icon } from '../../../core/ui/icons.js';
 import { SampleDump, sdsTransferSeconds } from '../../../core/midi/sds.js';
 import { parseWav, writeWav, floatToInt16, mixToMono, resampleLinear } from '../../../core/wav.js';
 import { sleep } from '../../../core/bits.js';
@@ -66,13 +67,11 @@ export function samplesView(root, g) {
   }
 
   root.append(
-    h('h1', 'Samples'),
-    h('div.sub', { title: `Each sampler numbers its samples in its own way. If a sample arrives in an unexpected place, see the ${g.entry.model} manual.` }, 'Sample Dump Standard transfers. Over DIN MIDI, one second of 44.1 kHz audio takes about 45 seconds.'),
-    h('div.card.col',
-      h('div.row', h('label.field', 'Sample number', num),
-        h('button.btn.primary', { onclick: receive }, 'Receive as WAV'),
-        h('button.btn', { onclick: send }, 'Send a WAV file')),
-      h('div.small.muted', 'Both MIDI cables are needed.')),
+    h('div.row.obj-head', h('h1', 'Samples'),
+      h('div.obj-actions', h('label.row.target', h('span.muted', 'Sample number'), num),
+        h('button.btn.primary', { onclick: receive, title: `Read this sample from the ${g.entry.model} and save it as a WAV file` }, icon('download'), 'Receive as WAV'),
+        h('button.btn', { onclick: send, title: `Send a WAV file to the ${g.entry.model}` }, icon('paper-plane'), 'Send a WAV file'))),
+    h('div.sub', { title: `Each sampler numbers its samples in its own way. If a sample arrives in an unexpected place, see the ${g.entry.model} manual.` }, 'Sample Dump Standard transfers. Over DIN MIDI, one second of 44.1 kHz audio takes about 45 seconds. Both MIDI cables are needed.'),
     box);
   return { destroy() { st.sds?.cancel(); } };
 }

@@ -250,7 +250,7 @@ export function drSynth(cfg) {
   async function readSetup(api) {
     const d = await read(api, [0x20, 0, 0], SETUP_SIZE);
     if (!d[S0 + 2]) {
-      const whole = mend(d.subarray(S0, S0 + 4), await readBlock(api.g.client, GS_MODEL, dev(api.ctx), [0x40, 0, 0], 4, { timeout: 1500, quiet: 300, retries: 1 }).catch(() => null));
+      const whole = mend(d.subarray(S0, S0 + 4), await readBlock(api.g.client, GS_MODEL, dev(api.ctx), [0x40, 0, 0], 4, { timeout: 1500, quiet: 300, retries: 1 }).catch((err) => { if (err?.cancelled) throw err; return null; }));
       if (whole) d.set(whole, S0);
     }
     return d;

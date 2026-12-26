@@ -1,4 +1,4 @@
-// The Samples page of the Fantom-X and Fantom-XR (roland-sample-audio.js): with the simulator, and against the units' own OS 2.10 and 2.02 run in
+// The Samples page of the Fantom-X, Fantom-XR and MC-808 (roland-sample-audio.js): with the simulator, and against the units' own OS 2.10, 2.02 and 1.03 run in
 // tools/roland/fantom (skipped without the images). No manual names these messages. The sample memory and the kernel's waits are stubs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,6 +7,7 @@ import { parseWav } from '../js/core/wav.js';
 import { audioOf, audioFrom, askAudio, readAudio } from '../js/devices/defs/roland-sample-audio.js';
 import x, { _test as TX } from '../js/devices/defs/roland-fantom-x.js';
 import xr, { _test as TXR } from '../js/devices/defs/roland-fantom-xr.js';
+import mc, { _test as TMC } from '../js/devices/defs/roland-mc808.js';
 
 let Unit = null, haveImage = () => false;
 try { ({ Unit, haveImage } = await import('../tools/roland/fantom/unit.mjs')); } catch { /* the emulator is not in this copy */ }
@@ -18,6 +19,7 @@ const list = (m) => (Array.isArray(m[0]) || m[0]?.length ? m : [m]);
 const AT = {
   fx: { wait: 0x8cf8e220, set: 0x8cf8e2d0, lock: 0x8cf8e460, unlock: 0x8cf8e500, load: 0x8c061af0, store: 0x8c061b80, settings: [0x8c05b0a0, 0x8cfada70], reader: [0x8c0505f0, 0x8cfab210], post: 0x8c0505a0, table: 0x8cfaf922, card: 0x8cfb1862, base: 0x8cfaf600, job: 0x8c04f0f0, field: 0x8c0450e0, progress: 0x8c0a3f10, failed: 0x8c0a4140 },
   fxr: { wait: 0x8c91ea20, set: 0x8c91ead0, lock: 0x8c91ec60, unlock: 0x8c91ed00, load: 0x8c0619c0, store: 0x8c061a50, settings: [0x8c05af70, 0x8c93b0c0], reader: [0x8c050530, 0x8c938860], post: 0x8c0504e0, table: 0x8c93cf3a, card: 0x8c93ee7a, base: 0x8c93cc50, job: 0x8c04f000, field: 0x8c044ff0, progress: 0x8c0a3b70, failed: 0x8c0a3da0 },
+  mc808: { wait: 0x8c316170, set: 0x8c316220, lock: 0x8c3163b0, unlock: 0x8c316450, load: 0x8c060d50, store: 0x8c060de0, settings: [0x8c05a3b0, 0x8c32ca50], reader: [0x8c04fec0, 0x8c32a2f0], post: 0x8c04fe70, table: 0x8c32e87a, card: 0x8c3307ba, base: 0x8c32e5e0 },
 };
 const BASE = 0x100000, be = (v) => [v >>> 24 & 255, v >>> 16 & 255, v >>> 8 & 255, v & 255];
 // the sample memory gives the two halves of 32 bits back the other way round: the OS turns records before it writes them and audio after it reads it
@@ -57,7 +59,7 @@ function running(id, T) {
   };
 }
 
-for (const [id, name, def, T] of [['fx', 'Fantom-X', x, TX], ['fxr', 'Fantom-XR', xr, TXR]]) {
+for (const [id, name, def, T] of [['fx', 'Fantom-X', x, TX], ['fxr', 'Fantom-XR', xr, TXR], ['mc808', 'MC-808', mc, TMC]]) {
   const opts = { skip: haveImage(id) ? false : 'no OS image' }, o = def.objects.find((q) => q.key === 'sample');
 
   test(`${name} OS: the audio of a sample comes as it is, 14 bits of 16, mono, stereo and from a card; nothing is written`, opts, async () => {
@@ -85,7 +87,8 @@ for (const [id, name, def, T] of [['fx', 'Fantom-X', x, TX], ['fxr', 'Fantom-XR'
     assert.equal(audioFrom(T.MODEL, raw, 2, 49, 250, 20), null);
   });
 
-  test(`${name} OS: each setting keeps its lowest and highest value, and a process gets what the editor sends`, opts, () => {
+  // the MC-808: tests/roland-mc808-emu.test.js
+  if (id !== 'mc808') test(`${name} OS: each setting keeps its lowest and highest value, and a process gets what the editor sends`, opts, () => {
     const r = running(id, T), { u, m, a } = r, cannot = [];
     r.sample({ number: 1, record: 5, name: 'Sample', start: 0x40000, words: new Int16Array(1000) });
     r.give(o.slots.recall(0, 0, ctx));
@@ -163,7 +166,7 @@ for (const [id, name, def, T] of [['fx', 'Fantom-X', x, TX], ['fxr', 'Fantom-XR'
 }
 
 test('sample messages never leave with a file', () => {
-  for (const [def, T] of [[x, TX], [xr, TXR]]) {
+  for (const [def, T] of [[x, TX], [xr, TXR], [mc, TMC]]) {
     const o = def.objects.find((q) => q.key === 'sample');
     for (const m of [askAudio(T.MODEL, 0x10, 2, 1, 0, 5), o._test.selectMsg(ctx, 2, 1), o.params[0].send(0, ctx, o.init())]) { assert.equal(def.skipOnSend(Uint8Array.from(m)), 'command'); assert.deepEqual(def.tidySend([m], ctx), []); }
   }

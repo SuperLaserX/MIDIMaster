@@ -6,6 +6,7 @@
 // roland-tr-8s-samples.js; design: intdocs/TR8S_SAMPLES.md.
 
 import { h, clear, toast, confirmDialog, dialog, downloadBlob, safeFileName } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { selectField, numberField, switchField } from '../../core/ui/controls.js';
 import { parseWav, parseAiff } from '../../core/wav.js';
 import { chooseSub } from '../../core/ui/mainlib.js';
@@ -707,8 +708,8 @@ export function samplesPage(root, g, model = TR8S) {
         numberField({ label: 'End (frame)', value: e.end, min: 1, max: frames - 1, onChange: (v) => { edit(s, { end: Math.max(v, edited(s).start + 1) }); renderDetail(); } }),
         h('span.small.muted', `${secs(frames, r.rate)} · ${rateText(r.rate)} · ${r.channels === 2 ? 'stereo' : 'mono'} · ${KB(S.blocksOf(S.audioBytes(r)) * S.BLOCK)}`)),
       h('div.row',
-        h('button.btn.small', { disabled: st.busy, onclick: () => play(s), title: `Play it in the browser with this start, end and gain (read from the ${N} once). A click on a sample in the list plays it too` }, '▶ Play here'),
-        h('button.btn.small', { disabled: dis, onclick: () => playOnUnit(s), title: `Play it on the ${N}: kit 128 lends its ${INSTRUMENTS[model.lend]} for a moment and is put back as it was (nothing is saved)` }, `▶ Play on the ${N}`),
+        h('button.btn.small', { disabled: st.busy, onclick: () => play(s), title: `Play it in the browser with this start, end and gain (read from the ${N} once). A click on a sample in the list plays it too` }, icon('play'), 'Play here'),
+        h('button.btn.small', { disabled: dis, onclick: () => playOnUnit(s), title: `Play it on the ${N}: kit 128 lends its ${INSTRUMENTS[model.lend]} for a moment and is put back as it was (nothing is saved)` }, icon('play'), `Play on the ${N}`),
         h('button.btn.small', { disabled: dis, onclick: () => exportTones([s.tone]) }, 'Export WAV'),
         h('button.btn.small', { disabled: dis, onclick: () => toLibrary([s.tone]), title: 'Add it to the Head Library as a sample item' }, 'To Head Library...'),
         h('button.btn.small', { disabled: dis, onclick: () => replaceInKits(s), title: 'Put another sample in its place on every instrument that plays it (the kits are saved)' }, 'Replace in kits...'),
@@ -748,7 +749,7 @@ export function samplesPage(root, g, model = TR8S) {
         h('td.mono.small', `${secs(pr.conv.frames, pr.conv.rate)} ${rateText(pr.conv.rate)} ${pr.conv.channels.length === 2 ? 'st' : 'mo'}`),
         h('td.mono.small', { title: `As the file is: ${KB(S.blocksOf(asIs) * S.BLOCK)}` }, KB(pr.blocks * S.BLOCK), S.blocksOf(asIs) > pr.blocks ? h('span.muted', ` (saves ${KB((S.blocksOf(asIs) - pr.blocks) * S.BLOCK)})`) : null),
         h('td.small', pr.problem ? h('span.c-bad', pr.problem) : `${S.toneLabel(pr.tone)}`),
-        h('td', h('button.icon-btn', { title: 'Leave this file out', onclick: () => { imp.rows.splice(i, 1); if (!imp.rows.length) st.imp = null; renderImport(); } }, '✕')),
+        h('td', h('button.icon-btn', { title: 'Leave this file out', 'aria-label': 'Leave this file out', onclick: () => { imp.rows.splice(i, 1); if (!imp.rows.length) st.imp = null; renderImport(); } }, icon('xmark'))),
       );
     }));
     impBox.append(h('div.card.col',

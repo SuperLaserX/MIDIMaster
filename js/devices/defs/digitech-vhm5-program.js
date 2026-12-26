@@ -18,16 +18,18 @@ const START = { scale: [2, 4, 7, -7], half: [4, 7, 12, -12] };
 export function setType(d, v, t) {
   const o = partAt(v), was = d[o + V.type]; if (was === t) return; const notes = notesKnown(d, v) ? d.slice(o + V.notes, o + X.PART) : null; d[o + V.type] = t; const c = X.clean(d); d.set(c.slice(o, o + X.PART), o); if (was < 6 && t < 6) return;
  
-  if (t < 6) range(4).forEach((i) => { d[o + i] = 64 + (t ? START.scale : START.half)[i]; }); else if (t === TYPE.chord) d.set([1, 0, 0], o + V.count); else if (!hasNotes(t)) { d[o + V.bend] = 2; d[o + V.split + 1] = 127; if (t === TYPE.pitch) d.set([2, 3], o + V.attack); }
+  if (t < 6) range(4).forEach((i) => { d[o + i] = 64 + (t ? START.scale : START.half)[i]; }); else if (t === TYPE.chord) d.set([1, 0, 0], o + V.count); else if (!hasNotes(t)) { d[o + V.bend] = 2; if (d[o + V.transpose] < 61) d[o + V.transpose] = 64; d[o + V.split + 1] = 127; if (t === TYPE.pitch) d.set([2, 3], o + V.attack); }
   if (isCustom(t)) { if (notes) d.set(notes, o + V.notes); else d.fill(64, o + V.notes, o + X.PART); } if (isFactory(t)) setTable(d, v, 0);
 }
 /** A factory table by its number; its notes show when a program with it was read before. */
 export function setTable(d, v, n) { const o = partAt(v); d[o + V.table] = n >> 7; d[o + V.table + 1] = n & 127; const t = unit.tables.get(n); if (t) d.set(t, o + V.notes); else d.fill(0, o + V.notes, o + X.PART); }
 
 const steps = (t) => { const [a, b] = X.REACH[t]; return range(b - a + 1).map((i) => [i + a + 64, i === -a ? 'Unison' : `${signed(i + a)} ${t ? `step${Math.abs(i + a) > 1 ? 's' : ''}` : 'st'}`]); };
+/** Card titles: one card for each variation, because its rows name that variation's controls. */
+export const voicesOf = (v) => `Voices of variation ${v + 1}`, notesTitle = (v) => `Notes of variation ${v + 1}`;
 const P = [], notesOf = (o, q, k) => o + V.notes + 12 * q + k;
 range(VARIATIONS).forEach((v) => {
-  const o = partAt(v), section = `v${v}`, type = (d) => typeOf(d, v), only = (f) => (d) => (f(type(d)) ? { hidden: false } : { hidden: true }), later = (t) => t > 7 && t < 13;
+  const o = partAt(v), section = `v${v}`, voices = voicesOf(v), notes = notesTitle(v), type = (d) => typeOf(d, v), only = (f) => (d) => (f(type(d)) ? { hidden: false } : { hidden: true }), later = (t) => t > 7 && t < 13;
   const add = (group, key, label, offset, more) => P.push({ key: `v${v}_${key}`, label, section, group, offset: o + offset, ...more });
   add('Harmony', 'type', 'Type', V.type, { control: 'list', options: KINDS, relayout: true, get: type, set: (d, t) => setType(d, v, t) });
   add('Harmony', 'key', 'Key', V.key, { options: opts(KEYS), help: 'The root of the scale or chord' });
@@ -42,27 +44,27 @@ range(VARIATIONS).forEach((v) => {
   add('Harmony', 'splitnote', 'Split note', V.split + 1, { options: NOTE_LIST, dynamic: only(later) });
   add('Harmony', 'attack', 'Glide, attack', V.attack, { min: 0, max: 10, dynamic: only((t) => t === TYPE.pitch) }); add('Harmony', 'release', 'Glide, release', V.release, { min: 0, max: 10, dynamic: only((t) => t === TYPE.pitch) });
   range(VOICES).forEach((q) => {
-    add('Voices', `voicing${q + 1}`, 'Interval', V.voicing + q, { control: 'list', min: 40, max: 76, options: steps(0), dynamic: (d) => (type(d) > 5 ? { hidden: true } : { hidden: false, options: steps(type(d)) }) });
-    P.push({ key: `v${v}_on${q + 1}`, label: 'On', section, group: 'Voices', options: [[0, 'Off'], [1, 'On']], get: (d) => (d[o + V.voices] >> q) & 1, set: (d, x) => { d[o + V.voices] = (d[o + V.voices] & ~(1 << q)) | x << q; } });
-    add('Voices', `detune${q + 1}`, 'Detune', V.detune + q, { options: DETUNE.map((x) => [x + 64, `${signed(x)} cents`]), control: 'knob' });
-    add('Voices', `glide${q + 1}`, 'Portamento', V.portamento + q, { options: GLIDE });
-    range(12).forEach((k) => add('Notes', `n${q}_${k}`, DEGREE[k], V.notes + 12 * q + k, { control: 'list', options: NOTE_VALUES, get: (d) => (d[notesOf(o, q, k)] & 127) - 64, dynamic: (d) => ({ hidden: !notesKnown(d, v) }), set: (d, x) => { d[notesOf(o, q, k)] = x + 64; const t = type(d); if (isFactory(t)) d[o + V.type] = t === TYPE.factory ? TYPE.custom : TYPE.customChord; } }));
+    add(voices, `voicing${q + 1}`, 'Interval', V.voicing + q, { control: 'list', min: 40, max: 76, options: steps(0), help: 'From the sung note: semitones (st) for Chromatic, steps of the scale for the others', dynamic: (d) => (type(d) > 5 ? { hidden: true } : { hidden: false, options: steps(type(d)) }) });
+    P.push({ key: `v${v}_on${q + 1}`, label: 'On', section, group: voices, options: [[0, 'Off'], [1, 'On']], get: (d) => (d[o + V.voices] >> q) & 1, set: (d, x) => { d[o + V.voices] = (d[o + V.voices] & ~(1 << q)) | x << q; } });
+    add(voices, `detune${q + 1}`, 'Detune', V.detune + q, { options: DETUNE.map((x) => [x + 64, `${signed(x)} cents`]), control: 'knob' });
+    add(voices, `glide${q + 1}`, 'Portamento', V.portamento + q, { options: GLIDE });
+    range(12).forEach((k) => add(notes, `n${q}_${k}`, DEGREE[k], V.notes + 12 * q + k, { control: 'list', options: NOTE_VALUES, get: (d) => (d[notesOf(o, q, k)] & 127) - 64, dynamic: (d) => ({ hidden: !notesKnown(d, v) }), set: (d, x) => { d[notesOf(o, q, k)] = x + 64; const t = type(d); if (isFactory(t)) d[o + V.type] = t === TYPE.factory ? TYPE.custom : TYPE.customChord; } }));
   });
   add('Vibrato', 'delay', 'Delay', V.delay, { min: 0, max: 10, format: offOr });
-  ['left', 'right'].forEach((t, i) => { add('Vibrato', `speed${i}`, `Speed, ${t}`, V.speed + i, { min: 1, max: 10 }); add('Vibrato', `depth${i}`, `Depth, ${t}`, V.depth + i, { min: 0, max: 10, format: offOr }); });
+  ['left', 'right'].forEach((t, i) => add('Vibrato', `speed${i}`, `Speed, ${t}`, V.speed + i, { min: 1, max: 10 })); ['left', 'right'].forEach((t, i) => add('Vibrato', `depth${i}`, `Depth, ${t}`, V.depth + i, { min: 0, max: 10, format: offOr }));
   add('Output', 'volume0', 'Volume 1 and 2 (left)', V.volume, { min: 1, max: 20 }); add('Output', 'volume1', 'Volume 3 and 4 (right)', V.volume + 1, { min: 1, max: 20 });
   add('Output', 'random', 'Pitch randomize', V.random, { options: RANDOM });
 });
-const ended = (d, i) => d.slice(AT.song, AT.song + i).some((x) => (x & 15) === X.END);
 range(STEPS).forEach((i) => {
-  const at = AT.song + i, base = { section: 'song', group: 'Song' };
-  P.push({ ...base, key: `s${i}_key`, label: `Step ${i + 1} Key`, relayout: true, options: [...opts(KEYS), [X.BYPASS, 'Bypass'], [X.END, 'End']], get: (d) => (d[at] & 15), set: (d, x) => { d[at] = x === X.END ? X.END : (d[at] & 0x30) | x; }, dynamic: (d) => ({ hidden: ended(d, i) }) });
-  P.push({ ...base, key: `s${i}_var`, label: `Step ${i + 1} Variation`, options: opts(['1', '2', '3', '4']), get: (d) => (d[at] >> 4) & 3, set: (d, x) => { d[at] = (d[at] & 15) | x << 4; }, dynamic: (d) => ({ hidden: ended(d, i) || (d[at] & 15) >= X.BYPASS }) });
+  const at = AT.song + i, base = { section: 'song', group: 'Steps' };
+  P.push({ ...base, key: `s${i}_key`, label: `Step ${i + 1} Key`, options: [...opts(KEYS), [X.BYPASS, 'Bypass'], [13, 'End']], get: (d) => Math.min(13, d[at] & 15), set: (d, x) => { d[at] = (d[at] & 0x30) | (x > 12 ? X.END : x); } });
+  P.push({ ...base, key: `s${i}_var`, label: `Step ${i + 1} Variation`, options: opts(['1', '2', '3', '4']), get: (d) => (d[at] >> 4) & 3, set: (d, x) => { d[at] = (d[at] & 15) | x << 4; } });
 });
 export const programParams = P;
 export const programLayout = [
-  { group: 'Harmony' }, { group: 'Voices', rows: range(VARIATIONS).flatMap((v) => range(VOICES).map((q) => ({ label: `Voice ${q + 1}`, keys: ['on', 'voicing', 'detune', 'glide'].map((k) => `v${v}_${k}${q + 1}`) }))) },
-  { group: 'Vibrato' }, { group: 'Output' }, { group: 'Notes', wide: true, rows: range(VARIATIONS).flatMap((v) => range(VOICES).map((q) => ({ label: `Voice ${q + 1}`, keys: range(12).map((k) => `v${v}_n${q}_${k}`) }))) }, { group: 'Song', wide: true },
+  { group: 'Harmony' }, { group: 'Vibrato' }, { group: 'Output' },
+  ...range(VARIATIONS).map((v) => ({ group: voicesOf(v), wide: true, rows: range(VOICES).map((q) => ({ label: `Voice ${q + 1}`, keys: ['on', 'voicing', 'detune', 'glide'].map((k) => `v${v}_${k}${q + 1}`) })) })),
+  ...range(VARIATIONS).map((v) => ({ group: notesTitle(v), wide: true, rows: range(VOICES).map((q) => ({ label: `Voice ${q + 1}`, keys: range(12).map((k) => `v${v}_n${q}_${k}`) })) })), { group: 'Steps', wide: true },
 ];
 export function initProgram(name = 'New program') {
   const d = new Uint8Array(X.SIZE); X.setName(d, name); d.fill(X.END, AT.song, AT.variation);

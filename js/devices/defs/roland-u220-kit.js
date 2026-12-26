@@ -33,7 +33,7 @@ export function make(kind) {
     const { g } = api, first = devOf(g.ctx);
     for (const dev of [first, ...Array.from({ length: 32 }, (_, i) => (i + 16) & 31).filter((d) => d !== first)]) {
       let d;
-      try { d = U.unnib(await readBlock(g.client, U.MODEL, dev, [0, 0, 0], 2 * O.system.size, { timeout: dev === first ? 900 : 200, quiet: 300, retries: 0 })); } catch { continue; }
+      try { d = U.unnib(await readBlock(g.client, U.MODEL, dev, [0, 0, 0], 2 * O.system.size, { timeout: dev === first ? 900 : 200, quiet: 300, retries: 0 })); } catch (err) { if (err?.cancelled) throw err; continue; }
       if (dev !== first) { g.deviceId = dev; api.toast?.(`The ${NAME} has SysEx Device ID ${dev + 1}: set here.`, 'good', 5000); }
       return O.system.clean(d);
     }
@@ -42,11 +42,11 @@ export function make(kind) {
   async function readLive(api, key, n = nOf(key)) {
     if (!has(api.g.ctx, 'system')) api.g.setObjectData?.('system', await readSetup(api)); // the first read of a connection: its device ID
     let d;
-    try { d = await readBytes(api, O[key].live[n], O[key].size); } catch (err) { throw new Error(/^Incomplete/.test(err.message) ? err.message : SILENT); }
+    try { d = await readBytes(api, O[key].live[n], O[key].size); } catch (err) { if (err?.cancelled) throw err; throw new Error(/^Incomplete/.test(err.message) ? err.message : SILENT); }
     return O[key].clean(d);
   }
   const readPlace = async (api, key, bank, i, bytes = O[key].size) => {
-    try { return await readBytes(api, L.placeAddr(key, bank, i), bytes, bank ? { timeout: 700, retries: 1 } : {}); } catch (err) { throw new Error(/^Incomplete/.test(err.message) ? err.message : bank ? NO_CARD : SILENT); }
+    try { return await readBytes(api, L.placeAddr(key, bank, i), bytes, bank ? { timeout: 700, retries: 1 } : {}); } catch (err) { if (err?.cancelled) throw err; throw new Error(/^Incomplete/.test(err.message) ? err.message : bank ? NO_CARD : SILENT); }
   };
 
   // ---------------------------------------------------------------- what is played
@@ -73,7 +73,7 @@ export function make(kind) {
       await api.g.client.send(Uint8Array.from([0xc0 | ch, i + 64 * bank]));
       const now = O[key].clean(await readBytes(api, O[key].live[0], O[key].size));
       return now.every((v, k) => v === d[k]);
-    } catch { return false; }
+    } catch (err) { if (err?.cancelled) throw err; return false; }
   }
   /** Plays a stored patch: with its own timbres and rhythm set (chords) from the memory it lies in. */
   async function play(api, key, bank, i) {

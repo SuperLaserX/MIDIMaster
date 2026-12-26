@@ -103,7 +103,7 @@ export async function getEditBuffer(g) {
 // ------------------------------------------------------------------ Head Library
 const PATCHES_A_CALL = 10; // a performance is about 2 MB as a Head Library patch (its settings listed): added a few at a time
 
-async function openHeadLibrary(g) {
+export async function openHeadLibrary(g) {
   try { return await g.host.shell.mainLibrary(); } catch (err) { toast(`The Head Library could not be opened: ${err.message}`, 'bad'); return null; }
 }
 
@@ -111,7 +111,7 @@ async function openHeadLibrary(g) {
  * Where sounds go in the Head Library: {kinds ('perf' / 'prog'), mode ('each': a sub-library per kind | 'one'), sub,
  * name} or null. counts: {perf, prog}.
  */
-async function askHeadLibrary(g, lib, { title, counts, note }) {
+export async function askHeadLibrary(g, lib, { title, counts, note }) {
   const offered = ['perf', 'prog'].filter((k) => counts[k]);
   const boxes = Object.fromEntries(offered.map((k) => [k, h('input', { type: 'checkbox', checked: true })]));
   const modeSel = h('select', h('option', { value: 'each' }, 'Performances and programs each their own sub-library'), h('option', { value: 'one' }, 'All into one sub-library'));
@@ -140,7 +140,7 @@ function patchOf(g, s, file) {
 }
 
 /** Sounds [{kind, name, data, category, slot}] into the Head Library as the dialog chose. */
-async function addSounds(g, lib, choice, sounds, file, io = null) {
+export async function addSounds(g, lib, choice, sounds, file, io = null) {
   let target = choice.mode === 'one' ? choice.sub || null : null;
   let n = 0;
   let made = 0;
@@ -162,7 +162,7 @@ async function addSounds(g, lib, choice, sounds, file, io = null) {
   }
   return { n, made, target };
 }
-const addedText = (r, lib, choice) => `${plural(r.n, 'sound')} added to the Head Library${choice.mode === 'one'
+export const addedText = (r, lib, choice) => `${plural(r.n, 'sound')} added to the Head Library${choice.mode === 'one'
   ? ` (${quoted(lib.subs().find((x) => x.id === r.target)?.name || choice.name)})` : ` as ${r.made} sub-librar${r.made === 1 ? 'y' : 'ies'}`}.`;
 
 /**

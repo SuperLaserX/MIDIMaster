@@ -2,7 +2,7 @@
 // it knows no device (intdocs/GROOVEBOX_CONTROLS.md 4.3).
 //
 //   pianoRoll({ notes: [{ tick, note, gate, vel, ... }], length (ticks), snap (ticks), beat (ticks), bar (ticks),
-//               range: [lo, hi], zoom (px a tick), rowH, defaultVel, noteLabel(n), overlap: false,
+//               range: [lo, hi], zoom (px a tick, at least: the roll fills the width it has), rowH, defaultVel, noteLabel(n), overlap: false,
 //               onChange(notes), onAudition(note, vel), onPick(note | null) })
 //
 // Double-click an empty place to add a note (one snap long); drag a note to move it (snapped), its right edge to
@@ -58,28 +58,30 @@ export function stretchNote(notes, n, { gate, snap = 1, length = Infinity, overl
 export function pianoRoll(opts) {
   let notes = opts.notes.slice();
   const [lo, hi] = opts.range || [24, 96];
-  const rowH = opts.rowH || 12;
+  const rowH = opts.rowH || 16;
   const zoom = opts.zoom || 24 / (opts.beat || 96); // px a tick: 24 px a beat
   const length = opts.length;
   const snap = opts.snap || 1;
   const overlap = opts.overlap !== false;
-  const W = Math.max(1, Math.round(length * zoom));
+  const W = Math.max(1, Math.round(length * zoom)); // the least width; places are in % of the width it gets (css .pr-grid)
+  const pct = (t) => `${((t / length) * 100).toFixed(3)}%`;
+  const px = () => { const r = grid.getBoundingClientRect?.(); return r?.width ? r.width / length : zoom; }; // px a tick now
   const keys = hi - lo + 1;
   let picked = null;
   let drag = null;
 
   const el = h('div.pianoroll', { tabindex: 0 });
   const kb = h('div.pr-keys', { style: { height: `${keys * rowH}px` } });
-  const grid = h('div.pr-grid', { style: { width: `${W}px`, height: `${keys * rowH}px` } });
-  const lane = h('div.pr-vel', { style: { width: `${W}px` }, title: 'Velocity: click or drag (the selected note, else the notes starting there)' });
+  const grid = h('div.pr-grid', { style: { minWidth: `${W}px`, height: `${keys * rowH}px` } });
+  const lane = h('div.pr-vel', { style: { minWidth: `${W}px` }, title: 'Velocity: click or drag (the selected note, else the notes starting there)' });
   const posEl = h('div.pr-pos', { style: { display: 'none', height: `${keys * rowH}px` } });
   const label = opts.noteLabel || ((n) => noteName(n));
   for (let n = hi; n >= lo; n--) {
     const black = [1, 3, 6, 8, 10].includes(n % 12);
-    kb.append(h(`div.pr-key${black ? '.black' : ''}${n % 12 === 0 ? '.c' : ''}`, { style: { height: `${rowH}px` }, title: label(n), onmousedown: () => opts.onAudition?.(n, opts.defaultVel ?? 100) }, n % 12 === 0 || opts.noteLabel ? label(n) : ''));
+    kb.append(h(`div.pr-key${black ? '.black' : ''}${n % 12 === 0 ? '.c' : ''}`, { style: { height: `${rowH}px` }, title: label(n), onmousedown: () => opts.onAudition?.(n, opts.defaultVel ?? 100) }, n % 12 === 0 ? label(n) : ''));
     grid.append(h(`div.pr-row${black ? '.black' : ''}`, { style: { top: `${(hi - n) * rowH}px`, height: `${rowH}px` } }));
   }
-  for (let t = 0; t < length; t += opts.beat || 96) grid.append(h(`div.pr-line${opts.bar && t % opts.bar === 0 ? '.bar' : ''}`, { style: { left: `${Math.round(t * zoom)}px` } }));
+  for (let t = 0; t < length; t += opts.beat || 96) grid.append(h(`div.pr-line${opts.bar && t % opts.bar === 0 ? '.bar' : ''}`, { style: { left: pct(t) } }));
   grid.append(posEl);
   el.append(h('div.pr-wrap', kb, h('div.pr-scroll', grid, lane)));
 
@@ -95,7 +97,7 @@ export function pianoRoll(opts) {
     for (const n of notes) {
       if (n.note < lo || n.note > hi) continue;
       const e = h(`div.pr-note${n === picked ? '.picked' : ''}`, {
-        style: { left: `${Math.round(n.tick * zoom)}px`, top: `${(hi - n.note) * rowH}px`, width: `${Math.max(3, Math.round(n.gate * zoom))}px`, height: `${rowH - 1}px`, opacity: String(0.35 + 0.65 * ((n.vel ?? 100) / 127)) },
+        style: { left: pct(n.tick), top: `${(hi - n.note) * rowH}px`, width: `max(3px, ${pct(n.gate)})`, height: `${rowH - 1}px`, opacity: String(0.35 + 0.65 * ((n.vel ?? 100) / 127)) },
         title: `${label(n.note)} · tick ${n.tick} · length ${n.gate} · velocity ${n.vel}`,
         onmousedown: (ev) => {
           ev.stopPropagation?.(); ev.preventDefault?.();
@@ -107,7 +109,7 @@ export function pianoRoll(opts) {
         oncontextmenu: (ev) => { ev.preventDefault?.(); ev.stopPropagation?.(); remove(n); },
       }, h('div.pr-edge', { onmousedown: (ev) => { ev.stopPropagation?.(); ev.preventDefault?.(); pick(n); drag = { kind: 'stretch', n, x: ev.clientX ?? 0 }; } }));
       grid.append(e);
-      lane.append(h('div.pr-velbar', { style: { left: `${Math.round(n.tick * zoom)}px`, height: `${Math.round(((n.vel ?? 100) / 127) * 100)}%` } }));
+      lane.append(h('div.pr-velbar', { style: { left: pct(n.tick), height: `${Math.round(((n.vel ?? 100) / 127) * 100)}%` } }));
     }
   }
   function pick(n) { picked = n; opts.onPick?.(n); draw(); }
@@ -116,7 +118,7 @@ export function pianoRoll(opts) {
   grid.addEventListener('dblclick', (ev) => {
     const { x, y } = local(ev, grid);
     const before = new Set(notes);
-    notes = addNote(notes, { tick: x / zoom, note: yNote(y), snap, vel: opts.defaultVel ?? 100, length, overlap });
+    notes = addNote(notes, { tick: x / px(), note: yNote(y), snap, vel: opts.defaultVel ?? 100, length, overlap });
     const added = notes.find((n) => !before.has(n) && n.note === yNote(y));
     picked = added ?? null;
     if (added) opts.onAudition?.(added.note, added.vel);
@@ -128,13 +130,14 @@ export function pianoRoll(opts) {
     const r = lane.getBoundingClientRect?.();
     const vel = clamp(Math.round((1 - y / ((r && r.height) || 40)) * 127), 1, 127);
     if (picked) notes = notes.map((n) => (n === picked ? (picked = { ...n, vel }) : n));
-    else { const t0 = snapTick(x / zoom, snap); notes = notes.map((n) => (n.tick >= t0 && n.tick < t0 + snap ? { ...n, vel } : n)); }
+    else { const t0 = snapTick(x / px(), snap); notes = notes.map((n) => (n.tick >= t0 && n.tick < t0 + snap ? { ...n, vel } : n)); }
     draw(); emit();
   });
   el.addEventListener('keydown', (ev) => { if ((ev.key === 'Delete' || ev.key === 'Backspace') && picked) { ev.preventDefault?.(); remove(picked); } });
 
   const move = (ev) => {
     if (!drag) return;
+    const zoom = px();
     if (drag.kind === 'move') {
       const dt = ((ev.clientX ?? 0) - drag.x) / zoom, dn = -Math.round(((ev.clientY ?? 0) - drag.y) / rowH);
       const next = moveNote(notes, drag.n, { dt, dn, snap, length, range: [lo, hi], overlap: true });
@@ -159,7 +162,7 @@ export function pianoRoll(opts) {
   globalThis.addEventListener?.('mouseup', up);
   el.destroy = () => { globalThis.removeEventListener?.('mousemove', move); globalThis.removeEventListener?.('mouseup', up); };
   el.setNotes = (list) => { notes = list.slice(); picked = null; draw(); };
-  el.setPos = (t) => { posEl.style.display = t == null ? 'none' : ''; if (t != null) posEl.style.left = `${Math.round(t * zoom)}px`; };
+  el.setPos = (t) => { posEl.style.display = t == null ? 'none' : ''; if (t != null) posEl.style.left = pct(t); };
   el.notes = () => notes;
   draw();
   return el;

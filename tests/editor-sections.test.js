@@ -3,6 +3,7 @@
 // slot's name when the object's data holds none. Also a guard over every definition: a layout lists every group.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { testByDefs } from './helpers/bydefs.js';
 import { installFakeDom, settle, change, byText, answer } from './helpers/fakedom.js';
 import { Emitter } from '../js/core/emitter.js';
 
@@ -149,6 +150,23 @@ test('editor sections: the kit tab stays; no layout = every group; nothing anywh
   v3.destroy();
 });
 
+test('one section: no tab bar; a value that is only shown is a text, a lock by another setting keeps the list', async () => {
+  const obj = {
+    key: 'patch', label: 'Patch', size: 4, init: () => Uint8Array.from([1, 5, 0, 1]), sections: [{ key: 'a', label: 'The only one' }], params: [
+      { key: 'kind', label: 'Kind', group: 'Main', section: 'a', offset: 0, min: 0, max: 2, options: MODES, readOnly: true },
+      { key: 'count', label: 'Count', group: 'Main', section: 'a', offset: 1, min: 0, max: 100, unit: ' of 100', readOnly: true },
+      { key: 'lock', label: 'Lock', group: 'Main', section: 'a', offset: 3, min: 0, max: 2, options: MODES, dynamic: () => ({ readOnly: true }) },
+    ],
+  };
+  const root = document.createElement('div'), page = editorView(root, makeG(obj), { autoFetch: false }, obj);
+  await settle();
+  const all = (tag) => root.findAll((e) => e.tagName === tag);
+  assert.equal(root.findAll((e) => /^WA-TAB/.test(e.tagName)).length, 0);
+  assert.deepEqual(all('OUTPUT').map((e) => e.getAttribute('aria-label')), ['Kind: Two', 'Count: 5 of 100']);
+  assert.equal(all('SELECT').filter((s) => s.disabled).length, 1);
+  page?.destroy?.();
+});
+
 test('editor slots: Edit and Store keep a name the object\'s data does not hold; else the object\'s own name', async () => {
   const run = async (extra, { stored = 'Certain Doom', button = 'Edit' } = {}) => {
     const base = testObject();
@@ -182,8 +200,8 @@ test('editor slots: Edit and Store keep a name the object\'s data does not hold;
   assert.equal(await run({ name: () => 'Mine', nameField: undefined, slots: store }, { button: 'Store' }), 'Mine');
 });
 
-test('definitions: every layout lists every group of the parameters it should draw (render() draws only the listed groups)', async () => {
-  const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
+testByDefs(import.meta.url, 'definitions: every layout lists every group of the parameters it should draw (render() draws only the listed groups)', async (t, DEF_IDS) => {
+  const { loadDef } = await import('../js/devices/registry.js');
   // No exceptions (queue row 75 settled the two row 74 found: the Tetra combo's Program card is drawn, the SYSTEM-8
   // family's 'Name (unused)' words are hidden). The opt-out for values kept undrawn on purpose is the parameter's own
   // `hidden: true` (the page never draws it, the guard skips it), with the reason in its help and the device doc.

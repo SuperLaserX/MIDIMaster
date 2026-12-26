@@ -4,6 +4,7 @@
 
 import { Emitter } from '../../core/emitter.js';
 import { h, toast } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { loadSlotNames, saveSlotNames } from './namecache.js';
 import { DeviceClient } from '../../core/midi/device-client.js';
 import { LoopbackTransport } from '../../core/midi/loopback.js';
@@ -17,6 +18,7 @@ import { setupHint } from './unit-setup.js';
 import { waitAfter } from './pacing.js';
 import { portsByModel } from './port-match.js';
 import { UX } from '../../core/ux.js';
+import { settingsIndex } from './search.js';
 import { paramsView } from './views/params.js';
 import { editorView } from './views/editor.js';
 import { multiView } from './views/multi.js';
@@ -57,6 +59,7 @@ export class GenericContext extends Emitter {
     this.leaveGuards = new Map(); // questions before the device closes (opt-in): see beforeLeave()
     this.client = new DeviceClient(this.transport, this.clientSettings(), { deviceName: entry.model });
     if (def?.parse) this.client.parse = (raw) => def.parse(raw) || DeviceClient.prototype.parse.call(this.client, raw);
+    if (def?.refusal) this.client.refusal = (raw) => def.refusal(raw, this.ctx); // the unit's own reason in place of "No reply" (fulldump.js)
     // def.gapAfter(bytes, ctx) -> ms: a pause the device needs after a message before it takes the next one
     // (the EX5 after a large drum kit); every path that sends through the client honours it.
     // (def.skipOnSend(bytes, ctx) -> reason: messages the Branch Library leaves out when it sends a dump back,
@@ -90,7 +93,9 @@ export class GenericContext extends Emitter {
     // the send pace (row 78: a send pace of "back to back", 1 000 000 bytes/s, gave a 21 s microX bank over DIN a 4 s
     // timeout); over DIN MIDI (def.link key 'din') no reply comes faster than the wire's 3125 bytes/s
     const replyBps = this.link?.key === 'din' ? Math.min(sp?.receiveBps || m.bytesPerSecond, DIN_BPS) : sp?.receiveBps || m.bytesPerSecond;
-    return { deviceId: this.deviceId, minGap: this.demo ? 10 : Math.max(this.def?.minGap ?? 0, gap), timeout: m.replyTimeout, bytesPerSecond: bps, replyBps };
+    // def.ownTiming (Connect page, MIDI speed): a gap and a timeout the person set for a unit that is not measured
+    const own = this.def?.ownTiming ? this.host.device.value.timing || {} : {};
+    return { deviceId: this.deviceId, minGap: this.demo ? 10 : own.gap ?? Math.max(this.def?.minGap ?? 0, gap), timeout: own.timeout ?? m.replyTimeout, bytesPerSecond: bps, replyBps };
   }
 
   /** Bytes a second a message travels at on the open port: a cable's, unless replies were measured coming in faster (USB). */
@@ -213,7 +218,7 @@ export class GenericContext extends Emitter {
    *  one that shows it in its own head (the editor's banner, views/editor.js) sets `banner`, and the corner message
    *  then goes by itself; `quiet` when the page shows that same failure already (no second message). */
   error(err, context, opts = {}) {
-    if (err?.cancelled) return;
+    if (cutOffQuiet(err, context, this.destroyed)) return;
     const shown = { err, context, banner: false, quiet: false };
     this.emit('error', shown);
     if (shown.quiet) { console.error(err); return; }
@@ -331,6 +336,7 @@ export class GenericContext extends Emitter {
    * waits behind it).
    */
   setBusy(n, text, background = false) {
+    if (this.standardRead && !this.askedReads) background = true; // the progress that an object's own fetch reports in loadStandard
     const mine = n ? text || true : null;
     if (background) this.bgBusy = mine; else this.fgBusy = mine;
     const line = this.fgBusy || this.bgBusy; // what the person asked for comes first
@@ -346,7 +352,7 @@ export class GenericContext extends Emitter {
   async connect(names) {
     // def.ports: {input, output} regexes of the ports to use when none are remembered (a device with
     // several USB ports, e.g. the SYSTEM-8 answers SysEx only on "SYSTEM-8 CTRL")
-    await this.host.connectPorts({ ...(names || {}), prefer: this.def?.ports || null });
+    await this.host.connectPorts({ ...(names || {}), prefer: this.def?.ports || null, ...(this.def?.sendOnly ? { outputOnly: true } : {}) });
     this.renderStatus();
     if (this.connected) this.identify().catch(() => {}).then(() => this.loadStandard());
     return this.connected;
@@ -368,14 +374,16 @@ export class GenericContext extends Emitter {
     this.loadingStandard = true;
     const t0 = performance.now();
     const stop = () => this.destroyed || !this.connected || !!this.job || this.stoppedSince(t0);
-    const failed = [];
+    const failed = []; // (failed.refused, only when the unit refused something: {object label: its reason})
+    const refused = {};
     try {
       for (const obj of objs.filter((o) => o.autoLoad && canFetch(o) && this.can(o.needs))) {
         if (stop()) return;
         if (this.loadedKeys.has(obj.key) || this.loading.has(obj.key)) continue; // an open page read it
         this.loading.add(obj.key);
         this.setBusy(1, `Reading ${obj.label}`, true);
-        try { await loadObject(this, obj); } catch { failed.push(obj.label); } finally { this.loading.delete(obj.key); }
+        this.standardRead = true;
+        try { await loadObject(this, obj); } catch (err) { failed.push(obj.label); if (err?.refused) { refused[obj.label] = err.refused; failed.refused = refused; } } finally { this.standardRead = false; this.loading.delete(obj.key); }
       }
       for (const task of this.def.connectTasks || []) {
         if (stop()) return;
@@ -398,9 +406,12 @@ export class GenericContext extends Emitter {
           } catch { failed.push(`${obj.slots.label || obj.label} names`); }
         }
       }
+      if (this.destroyed) return; // (the device was closed: no answer is missing)
       this.reportNameChanges();
       this.emit('standard-loaded', failed);
-      if (failed.length) this.host.error(new Error(`No reply for: ${failed.join(', ')}. Check the MIDI connection and the device ID.${setupHint(this.def)}`), 'Reading device information');
+      const no = failed.filter((l) => refused[l]), silent = failed.filter((l) => !refused[l]);
+      const said = no.length ? `The ${this.entry.model} refused: ${no.map((l) => `${l} (${refused[l]})`).join(', ')}.` : '';
+      if (failed.length) this.host.error(new Error([said, silent.length ? `No reply for: ${silent.join(', ')}. Check the MIDI connection and the device ID.${setupHint(this.def)}` : ''].filter(Boolean).join(' ')), 'Reading device information');
     } finally {
       this.loadingStandard = false;
       this.setBusy(0, undefined, true);
@@ -410,8 +421,9 @@ export class GenericContext extends Emitter {
   /** Universal identity request; many devices from the mid-1990s on answer it. */
   async identify() {
     if (this.def?.identity === false) return null; // it answers none: nothing is sent, nothing is waited for
+    // (identity.ownId: the unit answers requests to its own device ID only)
     try {
-      const raw = await this.client.identity(0x7f, 1200);
+      const raw = await this.client.identity(this.def?.identity?.ownId ? this.deviceId : 0x7f, 1200);
       this.identityReply = raw;
       this.online = true;
     } catch { this.identityReply = null; }
@@ -432,7 +444,7 @@ export class GenericContext extends Emitter {
     let gauges = [];
     try { gauges = this.def?.status?.(this) || []; } catch { gauges = []; }
     for (const x of gauges) {
-      items.push(x.run ? h('button.icon-btn', { title: x.title || '', onclick: () => x.run(this) }, x.icon || '↻')
+      items.push(x.run ? h('button.icon-btn', { title: x.title || '', 'aria-label': x.title || null, onclick: () => x.run(this) }, icon(x.icon || '↻'))
         : h('span.gauge' + (x.warn ? '.c-warn' : ''), { title: x.title || '' }, `${x.label} `, h('b', x.value)));
     }
     this.host.setStatus(h('div.mem', items));
@@ -475,18 +487,44 @@ export class GenericContext extends Emitter {
   }
 }
 
-export function createGenericModule(entry, def = null) {
+/**
+ * True for a failure nobody needs to be told: what was cancelled, and a read that ended because its device was closed
+ * (also where the definition made a text of its own of it: "The unit did not answer"). A write that waited for the
+ * unit's answer then is told: the person should look at the unit.
+ */
+export function cutOffQuiet(err, context, closed) {
+  if (/^(read|get|load|open|look|find|check|identi|scan|names)/i.test(String(context || '')) && (closed || err?.cancelled)) return true;
+  return !!err?.cancelled && !err.cutOff;
+}
+
+/**
+ * A page a definition adds itself: its name is the title, until the page has a heading of its own (css .page-title; many
+ * pages load their view later). quietTitle: the page needs the room, so the title is for screen readers only.
+ */
+const titled = (p) => ({ ...p, view(root, g, params) {
+  const box = h('div', { 'data-own': '' });
+  root.append(h(`h1.page-title${p.quietTitle ? '.quiet' : ''}`, p.label), box);
+  return p.view(box, g, params);
+} });
+
+// def.variant(settings) -> definition | null (opt-in): another definition of the same device by its settings on this
+// computer (host.device.value), e.g. the H3500's "Tiliqua mode"; a switch of def.connectOptions with `reopen` changes it.
+// def.sendOnly: true: the unit sends no MIDI back. The input port, Find, the tests, the speed card, Complete dump and the
+// recording of dumps are not shown; the definition leaves out what reads (fetch, receive, scanBank, panelDump ...).
+// def.opened(g) (opt-in): called once when the device is open and what was kept is back.
+export function createGenericModule(entry, base = null) {
   return {
     id: entry.id,
     title: entry.title,
     async create(host) {
+      const def = base?.variant?.(host.device.value) ?? base;
       const g = new GenericContext(host, entry, def);
       // the generic Sample Dump page: samplers and def.sds; def.sds === false when the editor has its own
       const sampler = (entry.type === 'smp' || def?.sds) && def?.sds !== false;
       // each object's page, then its gallery pages (obj.galleries, views/gallery.js; one with `after`
       // is a tab of the object's page instead)
       const objectPages = (def?.objects || []).flatMap((obj) => [{
-        key: obj.key, label: obj.page || obj.label, icon: obj.icon || '◆',
+        key: obj.key, label: obj.page || obj.label, icon: obj.icon || '◆', group: obj.navGroup, stored: !!obj.slots?.store,
         view: (root, ctx, params) => editorView(root, ctx, params, obj),
       }, ...(obj.galleries || []).filter((gal) => gal.after === undefined || !obj.sections).map((gal) => ({
         key: `${obj.key}-${gal.key}`, label: gal.page, icon: gal.icon || '▦',
@@ -516,7 +554,7 @@ export function createGenericModule(entry, def = null) {
       // Objects that opt in to the sound generator (obj.generator, generator.js) get a Generator page.
       const genObjs = (def?.objects || []).filter((obj) => obj.generator && obj.params?.length && obj.init);
       const generatorPages = genObjs.map((obj) => ({
-        key: `${obj.key}-generator`, label: generatorOf(obj).page || (genObjs.length > 1 ? `${obj.page || obj.label} Generator` : 'Generator'), icon: '✦',
+        key: `${obj.key}-generator`, label: generatorOf(obj).page || (genObjs.length > 1 ? `${obj.page || obj.label} Generator` : 'Generator'), icon: 'wand-magic-sparkles',
         view: (root, ctx, params) => generatorView(root, ctx, params, obj),
       }));
       // A groovebox (def.groove, groove/views.js) gets its groove pages (Pattern, Song, Pads, Mixer...) first.
@@ -524,18 +562,22 @@ export function createGenericModule(entry, def = null) {
       const pages = [
         { key: 'intro', label: 'Connect', icon: '◉', view: introView },
         ...groove,
-        ...defPages.filter((p) => p.first),
+        ...defPages.filter((p) => p.first).map(titled),
         ...objectPages,
         ...multiPages,
-        ...defPages.filter((p) => !p.first),
+        ...defPages.filter((p) => !p.first).map(titled),
         ...generatorPages,
         def?.params?.length ? { key: 'params', label: def.paramsPage || 'Parameters', icon: '◇', view: paramsView } : null,
-        def?.controllers === false ? null : { key: 'play', label: 'Controllers', icon: '♪', view: playView }, // false: ordinary controllers are sound settings there
+        def?.controllers === false ? null : { key: 'play', label: 'Controllers', icon: '♪', view: playView, group: 'tools' }, // false: ordinary controllers are sound settings there
         { key: 'inputs', label: 'Input mappings', icon: '⇆', view: inputsView },
         { key: 'librarian', label: 'Branch Library', icon: '☰', view: librarianView },
         sampler ? { key: 'samples', label: 'Samples (SDS)', icon: '∿', view: samplesView } : null,
         { key: 'console', label: 'SysEx Console', icon: '⌨', view: consoleView },
       ].filter(Boolean);
+      // a page of the application whose key an object or page of the definition has too (an object 'play', the Controllers
+      // page 'play') gets a key of its own: both pages open
+      const used = new Set();
+      for (const [i, p] of pages.entries()) { if (used.has(p.key)) pages[i] = { ...p, key: `${p.key}-page` }; used.add(pages[i].key); }
       // def.restore(g) (opt-in): state the definition kept from an earlier session (the MC-303's sequencer memory, kept
       // as a Branch Library entry), put back as the device opens; editor pages wait for it before reading on open
       // The sounds that were changed and not stored when the device was left (kept.js) come back after that: nothing is
@@ -545,6 +587,7 @@ export function createGenericModule(entry, def = null) {
         g.restoring = Promise.resolve().then(() => def.restore(g)).catch((err) => g.error(err, 'Opening what was kept from last time'))
           .finally(() => { kept(); g.restoring = null; g.emit('restored'); });
       } else kept();
+      def?.opened?.(g);
       if (typeof window !== 'undefined' && window.addEventListener) {
         const flush = () => g.keepNow();
         window.addEventListener('pagehide', flush);
@@ -555,8 +598,16 @@ export function createGenericModule(entry, def = null) {
       return {
         client: g.client,
         context: g,
-        pages: pages.map(({ key, label, icon }) => ({ key, label, icon })),
+        pages: pages.map(({ key, label, icon, group, stored }) => ({ key, label, icon, group, stored })), // group, stored: js/shell/navgroups.js
         render(key, root, params) { return pages.find((p) => p.key === key).view(root, g, params); },
+        // the search (Ctrl+K, js/shell/search.js): every setting that applies now, with its page, tab and card
+        search: () => [{ label: 'MIDI channel', where: 'Connect', page: 'intro', key: 'channel', parts: { page: 'Connect' }, also: 'receive global basic' },
+          ...settingsIndex(def, { pages, ctx: g.ctx, data: (obj) => g.objectData[obj.key] || obj.init?.() })],
+        dumps: true, // (the Branch Library page has "Complete dump")
+        // def.docks: [{key, label, icon, mount(box, g)}]: panels beside every page (a unit's front panel; js/shell/app.js mountDocks);
+        // def.oldPages: {former page key: key}, for bookmarks and the page shown last
+        docks: (def?.docks || []).map((d) => ({ ...d, mount: (box) => d.mount(box, g) })),
+        oldPages: def?.oldPages,
         // the device's own question before it closes (g.leaveGuards: e.g. the Generator's result in a user program)
         leaveAsks: () => g.leaveAsks(),
         beforeLeave: () => g.beforeLeave(),

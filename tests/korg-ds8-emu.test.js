@@ -2,6 +2,7 @@
 // Skips without the image (it stays on this computer).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import def from '../js/devices/defs/korg-ds8.js';
 import * as P from '../js/devices/defs/korg-ds8-params.js';
@@ -98,4 +99,9 @@ test('the editor\'s pace, with eight notes held', opt, () => {
   const fast = P.PARAMS.filter((p) => p.group !== P.G.fx); for (let i = 0; i < 120; i++) { const p = fast[(i * 7) % fast.length]; d[p.offset] = rnd(P.topOf(p, d) + 1); x.paced(program.sendParam(p, 0, d, x.ctx)); }
   x.u.run(100); assert.deepEqual(x.edit(), d); assert.equal(answers(x.u.sent())[1], 0);
   for (let i = 0; i < 5; i++) { const e = anyProgram(); x.paced(program.slots.store(0, 30 + i, x.ctx, e)); assert.deepEqual(x.u.ram(0xa008 + 66 * (30 + i), 66), P.packProgram(e)); }
+});
+
+test('another maker, model or channel in the header: refused with 24, nothing taken', opt, async () => {
+  const x = start(), d = Uint8Array.from(x.edit()); d[P.PARAMS[0].offset] ^= 1;
+  await ignoresOthers({ write: M.dump(x.ctx, d), request: M.request(x.ctx), send: (m) => x.ask(m, 400), says: (a) => a.slice(8) === '24f7' });
 });

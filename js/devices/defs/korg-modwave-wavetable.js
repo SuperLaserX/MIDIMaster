@@ -263,9 +263,9 @@ export function readFile(bytes) {
   });
 }
 
-/** ExtendedFileInfo for a new file: {1 kind, 2 "modwave", 3 version, 4 time}. */
-function extInfo(kind, { now = Date.now() / 1000, version = '1.1.0' } = {}) {
-  return Uint8Array.from([...str(1, kind), ...str(2, 'modwave'), ...str(3, version), ...pbField(4, 1, fixed64(now))]);
+/** ExtendedFileInfo for a new file: {1 kind, 2 product, 3 version, 4 time}. */
+function extInfo(kind, { now = Date.now() / 1000, version = '1.1.0', product = 'modwave' } = {}) {
+  return Uint8Array.from([...str(1, kind), ...str(2, product), ...str(3, version), ...pbField(4, 1, fixed64(now))]);
 }
 
 /** A table as a .mwwavetable file (the one it came from, byte for byte, when nothing changed). */
@@ -288,25 +288,28 @@ export function writeBundle(tables, opts = {}) {
  *   read(g, slot) -> the WaveTable item bytes of that row (ExportToBuffer), or a table
  *   send(g, itemBytes, slot, table) -> stores it on the unit
  *   slots: [{id, label}] | (g) => [...]   (the unit's wavetable rows, e.g. from its library list)
+ * The multi/poly keeps the same tables: unit (its name), file {product, version} (in its files) and exts {one, bundle,
+ * backup} are its own.
  */
-export function modwaveWavetables({ read = null, send = null, slots = null, page = 'Wavetables' } = {}) {
+export function modwaveWavetables({ read = null, send = null, slots = null, page = 'Wavetables', unit = 'modwave', file = {},
+  exts = { one: '.mwwavetable', bundle: '.mwbundle', backup: '.mwbackup' } } = {}) {
   return {
     page,
     frameLength: FRAME_LENGTH,
     frames: { min: 1, max: MAX_FRAMES },
     depth: 32, float: true, rate: null,
     names: { length: NAME_LENGTH, keep: keepsName },
-    note: 'Up to 64 waveforms of 2048 samples, 32-bit float; the modwave makes the higher-pitch copies itself.',
-    help: 'Position sweeps through the waveforms: 0 is the first, 100 the last. Tables are stored as the modwave\'s WaveTable items: .mwwavetable files hold one, bundles and backups many (every one is read).',
+    note: `Up to 64 waveforms of 2048 samples, 32-bit float; the ${unit} makes the higher-pitch copies itself.`,
+    help: `Position sweeps through the waveforms: 0 is the first, 100 the last. Tables are stored as the ${unit}'s WaveTable items: ${exts.one} files hold one, bundles and backups many (every one is read).`,
     slots,
     toDevice: (table, opts = {}) => writeItem(table, opts),
     fromDevice: (bytes) => readItem(bytes),
     read: read ? async (g, slot) => { const r = await read(g, slot); return r instanceof Uint8Array || r instanceof ArrayBuffer ? readItem(new Uint8Array(r)) : r; } : null,
     send: send ? async (g, table, slot) => send(g, writeItem(table), slot, table) : null,
     files: [
-      { ext: '.mwwavetable', label: 'modwave wavetable', read: (buf) => readFile(new Uint8Array(buf)), write: (t) => writeFile(t) },
-      { ext: '.mwbundle', label: 'modwave bundle (its wavetables)', read: (buf) => readFile(new Uint8Array(buf)), write: (t) => writeBundle([t]), readOnly: false },
-      { ext: '.mwbackup', label: 'modwave backup (its wavetables)', read: (buf) => readFile(new Uint8Array(buf)), readOnly: true },
+      { ext: exts.one, label: `${unit} wavetable`, read: (buf) => readFile(new Uint8Array(buf)), write: (t) => writeFile(t, file) },
+      { ext: exts.bundle, label: `${unit} bundle (its wavetables)`, read: (buf) => readFile(new Uint8Array(buf)), write: (t) => writeBundle([t], file), readOnly: false },
+      { ext: exts.backup, label: `${unit} backup (its wavetables)`, read: (buf) => readFile(new Uint8Array(buf)), readOnly: true },
     ],
   };
 }

@@ -120,6 +120,7 @@ export function initProgram() {
 // ------------------------------------------------------------------ translator (family "sequential-prophet-600")
 const FAMILY = 'sequential-prophet-600';
 const u = (n, max) => Math.round((n / max) * 1000) / 1000;
+const KEY_AT = 12; // the frequency at which a key plays its own pitch (docs/devices/sequential-prophet-600.md)
 function toCommon(d) {
   const g = (k) => BY_KEY.get(k).get(d);
   const env = (a, dec, s, r) => ({ attack: u(g(a), 15), decay: u(g(dec), 15), sustain: u(g(s), 15), release: u(g(r), 15) });
@@ -129,13 +130,13 @@ function toCommon(d) {
     if (g(`saw${x}`)) o.push({ wave: 'saw', level: lvl });
     if (g(`tri${x}`)) o.push({ wave: 'triangle', level: lvl });
     if (g(`pulse${x}`)) o.push({ wave: 'pulse', pulseWidth: u(g(`pw${x}`), 127), level: lvl });
-    return o.map((w) => ({ ...w, coarse: g(`freq${x}`) }));
+    return o.map((w) => ({ ...w, coarse: Math.min(48, g(`freq${x}`)) - KEY_AT }));
   };
   const lfoTargets = { pitch: !!g('lfoPitch'), pulseWidth: !!g('lfoPW'), filter: !!g('lfoFil') };
   return {
     model: COMMON_MODEL, kind: 'patch',
     voice: { mode: g('unison') ? 'unison' : 'poly', portamento: { on: g('glide') > 0, time: u(g('glide'), 15) } },
-    osc: [...osc('A', Math.round((1 - mixB) * 1000) / 1000).map((o) => ({ ...o, sync: !!g('syncA') })), ...osc('B', Math.round(mixB * 1000) / 1000).map((o) => ({ ...o, fine: u(g('fineB'), 127) }))],
+    osc: [...osc('A', Math.round((1 - mixB) * 1000) / 1000).map((o) => ({ ...o, sync: !!g('syncA') })), ...osc('B', Math.round(mixB * 1000) / 1000).map((o) => ({ ...o, fine: Math.round((g('fineB') / 127) * 50) }))],
     pitch: lfoTargets.pitch ? { lfo1: u(g('lfoAmt'), 31) } : {},
     filter: { type: 'lpf', slope: 24, cutoff: u(g('cutoff'), 127), resonance: u(g('reso'), 63), keyTrack: (g('trackFull') ? 1 : 0) + (g('trackHalf') ? 0.5 : 0), envDepth: u(g('filEnvAmt'), 15), env: env('filAtk', 'filDec', 'filSus', 'filRel') },
     amp: { env: env('ampAtk', 'ampDec', 'ampSus', 'ampRel') },
@@ -157,6 +158,8 @@ function fromCommon(c, base) {
     const w = /saw/.test(o.wave) ? 'saw' : /tri|sine/.test(o.wave) ? 'tri' : /pulse|square/.test(o.wave) ? 'pulse' : 'saw';
     BY_KEY.get(`${w}${x}`).set(d, 1);
     if (w === 'pulse' && o.pulseWidth != null) set(`pw${x}`, o.pulseWidth);
+    if (Number.isFinite(o.coarse)) BY_KEY.get(`freq${x}`).set(d, Math.max(0, Math.min(48, Math.round(KEY_AT + o.coarse))));
+    if (x === 'B' && Number.isFinite(o.fine)) set('fineB', Math.max(0, o.fine) / 50);
     r.mapped.push(`oscillator ${x} wave`);
   });
   if ((c.osc || []).some((o) => o?.wave === 'noise')) r.dropped.push('noise (the Prophet-600 has none)');

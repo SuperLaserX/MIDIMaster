@@ -181,6 +181,13 @@ test('Poly Evolver identity, Head Library hooks and demo mode', () => {
   assert.ok(both.some(E.isMain) && both.some(P.isPolyGlobals));
 });
 
+test('Evolver panel buttons: Start/Stop and Reset as the manual writes them', () => {
+  const press = (label) => { const sent = []; prog.actions.find((a) => a.label === label).run({ send: (m) => sent.push(...m) }); return sent; };
+  assert.deepEqual(press('Start / stop sequencer'), [[0xf0, 0x01, 0x20, 0x01, 0x12, 0xf7]]);
+  assert.deepEqual(press('Reset sequencer'), [[0xf0, 0x01, 0x20, 0x01, 0x04, 0xf7]]);
+  assert.match(def.describe([0xf0, 0x01, 0x20, 0x01, 0x12, 0xf7]), /Start\/Stop/);
+});
+
 test('Poly Evolver combo translator: the whole combo in the family; parts through the common model', () => {
   const d = P.initCombo();
   const set = (k, v) => P.COMBO_PARAMS.find((p) => p.key === k).set(d, v);

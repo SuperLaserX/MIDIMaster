@@ -10,6 +10,7 @@
 //     length,                      steps per lane
 //     end,                         steps in use (1-based count); later ones are dimmed
 //     stepLabel(i) -> text,        column / row label (default i + 1)
+//     column,                      what a column is when it is no step in time: 'key', 'note' (default 'step')
 //     groups: [{                   optional: the lanes in blocks (a sequencer's tracks), each block under
 //                                  a header row in the grid and a header cell over its columns in the tracker
 //       key, label,                lane.group = key
@@ -121,6 +122,7 @@ export function patternEditor(opts) {
 
   const endOf = (x) => (typeof x === 'function' ? x() : x);
   const inUse = (i, lane) => !lane?.blank?.(i) && i < (endOf(lane?.end) ?? endOf(model.end) ?? model.length);
+  const col = model.column || 'step', Col = col[0].toUpperCase() + col.slice(1);
   const stepLabel = (i) => (model.stepLabel ? model.stepLabel(i) : String(i + 1));
   // groups: the folded ones (opts.state.folded keeps them across redraws)
   const groups = model.groups || null;
@@ -146,7 +148,7 @@ export function patternEditor(opts) {
     const bars = shown.some((l) => l.kind === 'bar' && !isToggle(l));
     const toggles = shown.some(isToggle);
     tabText.textContent = view === 'grid'
-      ? [bars ? 'Click or drag to draw step values.' : '', toggles ? `A click switches ${bars ? 'an on / off' : 'a'} step on or off.` : '', notes ? 'Click a step for on/rest, Shift+click for a tie, drag up/down for the level, right-click to rest.' : ''].filter(Boolean).join(' ')
+      ? [bars ? (model.column ? `Click or drag to draw a value for each ${col}.` : 'Click or drag to draw step values.') : '', toggles ? `A click switches ${bars ? 'an on / off' : 'a'} ${col} on or off.` : '', notes ? 'Click a step for on/rest, Shift+click for a tie, drag up/down for the level, right-click to rest.' : ''].filter(Boolean).join(' ')
       : `Type a value and press Enter${notes ? '; "-" is a rest and "=" a tie' : ''}. Arrow keys move between cells.${shown.some((l) => l.hint) ? ' Point at a column title for what it takes.' : ''}`;
     dims = [];
     cursorApi = null;
@@ -176,7 +178,7 @@ export function patternEditor(opts) {
     const laneRows = (lanes) => {
       for (const lane of lanes) {
         const head = h('div.pg-head', h('div.pg-label', lane.hint ? { title: lane.hint } : null, lane.label), opts.header?.(lane, 'lane') || null);
-        const cells = lane.steps.map((s, i) => h('div.pg-cell' + (inUse(i, lane) ? '' : '.off'), { title: `${lane.label}, step ${stepLabel(i)}` }));
+        const cells = lane.steps.map((s, i) => h('div.pg-cell' + (inUse(i, lane) ? '' : '.off'), { title: `${lane.label}, ${col} ${stepLabel(i)}` }));
         const row = h('div.pg-steps.lane-' + lane.kind + (isToggle(lane) ? '.lane-toggle' : '') + (lane.muted ? '.muted' : ''), lane.height ? { style: `--cell-h: ${lane.height}px` } : null, cells);
         const paint = (i) => { if (i < cells.length) paintCell(lane, i, cells[i]); };
         painters.push(paint);
@@ -211,8 +213,8 @@ export function patternEditor(opts) {
   function paintCell(lane, i, cell) {
     const v = opts.read(lane.steps[i]);
     clear(cell);
-    if (lane.blank?.(i)) { cell.title = `${lane.label}, step ${stepLabel(i)}: not used`; return; }
-    cell.title = `${lane.label}, step ${stepLabel(i)}: ${opts.format(lane.steps[i], v)}`;
+    if (lane.blank?.(i)) { cell.title = `${lane.label}, ${col} ${stepLabel(i)}: not used`; return; }
+    cell.title = `${lane.label}, ${col} ${stepLabel(i)}: ${opts.format(lane.steps[i], v)}`;
     if (lane.kind === 'bar') {
       const span = lane.max - lane.min || 1;
       const z = ((lane.zero ?? lane.min) - lane.min) / span;
@@ -410,7 +412,7 @@ export function patternEditor(opts) {
     repaint = () => { for (const list of shows) for (const f of list) f(); };
     const th = (lane, first) => h('th' + (lane.muted ? '.muted' : '') + (first ? '.tr-gstart' : ''), lane.hint ? { title: lane.hint } : null, lane.label);
     let head;
-    if (!groups) head = h('thead', h('tr', h('th', 'Step'), layout.map((x) => th(x.lane))));
+    if (!groups) head = h('thead', h('tr', h('th', Col), layout.map((x) => th(x.lane))));
     else {
       // two header rows: each group over its columns (a folded one over its empty column), then the lanes
       const groupCells = groups.filter((g) => lanesIn('tracker', g).length).map((g) => {
@@ -420,7 +422,7 @@ export function patternEditor(opts) {
       });
       const loose = lanesIn('tracker', null).length;
       head = h('thead',
-        h('tr', h('th', { rowSpan: 2 }, 'Step'), groupCells, loose ? h('th', { colSpan: loose }, '') : null),
+        h('tr', h('th', { rowSpan: 2 }, Col), groupCells, loose ? h('th', { colSpan: loose }, '') : null),
         h('tr', layout.filter((x) => x.lane).map((x) => th(x.lane, x.first))));
     }
     return h('div.table-wrap.tracker-wrap', h('table.list.tracker' + (groups ? '.grouped' : ''), head, h('tbody', rows)));

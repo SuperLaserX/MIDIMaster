@@ -146,6 +146,25 @@ const OB = 'oberheim-ob6';
 const KEYS = 120; // the unit tunes keys 0 to 119 and leaves the last eight alone
 const KEY_PARAMS = TUNING_PARAMS.slice(1, 1 + KEYS).map((p) => ({ ...p, group: 'Keys' })); const KEY_SET = new Set(KEY_PARAMS.map((p) => p.key));
 const KEY_LAYOUT = TUNING_LAYOUT.filter((x) => x.group !== 'Slot').map((x) => ({ ...x, group: 'Keys', rows: x.rows.map((r) => ({ ...r, keys: r.keys.filter((k) => KEY_SET.has(k)) })).filter((r) => r.keys.length) }));
+/** One key of the tuning that plays, the others left as they are (the MIDI Tuning Standard's single note change: not in the
+ *  manual, taken by both OSes, stored nowhere). pitch: note x 16384 + fraction. */
+export const tuneKey = (key, pitch) => [0xf0, 0x7f, 0x00, 0x08, 0x02, 0x00, 0x01, key, pitch >> 14, (pitch >> 7) & 0x7f, pitch & 0x7f, 0xf7];
+const KEY_NAMES = Array.from({ length: 128 }, (_, n) => `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][n % 12]}${Math.floor(n / 12) - 1}`);
+const TUNE_KEY = {
+  label: 'Tune one key...', title: 'Changes one key of the tuning that plays on the unit. The other keys stay as they are', needs: 'sysex',
+  async run({ form, data, setData, send }) {
+    const f = await form('Tune one key', [
+      { key: 'key', label: 'Key', type: 'select', value: '60', options: KEY_NAMES.slice(0, KEYS).map((label, n) => ({ value: String(n), label })) },
+      { key: 'note', label: 'Plays', type: 'select', value: '', options: [{ value: '', label: 'Its own note' }, ...KEY_NAMES.slice(0, 127).map((label, n) => ({ value: String(n), label }))] },
+      { key: 'cents', label: 'Cents', type: 'number', value: '0', min: -100, max: 100 },
+    ], 'Send', 'Switches microtuning on. Nothing is stored. Not in the manual: found in the OS.');
+    if (!f) return;
+    const key = Number(f.key), note = f.note === '' ? key : Number(f.note), cents = Math.max(-100, Math.min(100, Number(f.cents) || 0));
+    const pitch = Math.max(0, Math.min(127 * 16384, Math.round((note + cents / 100) * 16384)));
+    setData(setKeyPitch(Uint8Array.from(data), key, pitch));
+    send(tuneKey(key, pitch));
+  },
+};
 const tuningObj = {
   key: 'tuning', page: 'Microtuning', icon: '♯', label: 'Microtuning', size: TUNING_SIZE, init: () => { const d = tuningInit(); d[0] = 0; return d; }, needs: 'sysex', fetchOnOpen: false,
   params: KEY_PARAMS, layout: KEY_LAYOUT, cols: 4, name: tuningName,
@@ -155,6 +174,7 @@ const tuningObj = {
   sendAll: { label: 'Send to the unit', title: 'Plays this tuning and switches microtuning on', needs: 'sysex', build: (d) => tuningFrame(d) },
   toSyx: tuningFrame, fromSyx: (msgs) => { for (const m of msgs) if (isTuning(m)) return tuningOf(m); return null; },
   actions: [
+    TUNE_KEY,
     ...TUNING_PRESETS.map(([label, title, make]) => ({ label, title, needs: 'sysex', run: ({ setData, data, send }) => { const d = make(data); setData(d); send(tuningFrame(d)); } })),
     { label: 'Save on the unit...', title: 'Sends the tuning and opens the unit\'s save page: select the place there', needs: 'sysex', run: ({ data, send, toast }) => { send([tuningFrame(data), M.tuningSave(unit.model, tuningName(data))]); toast('Select the place on the unit and press ENTER.', '', 6000); } },
   ],

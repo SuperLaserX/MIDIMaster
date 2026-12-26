@@ -92,6 +92,16 @@ test('FB-01: the demo unit answers, stores and gives a complete dump that goes b
   _test.unit.inst = 0;
 });
 
+test('FB-01: a note between the keys goes to the instrument\'s channel and ends', async () => {
+  const sent = [], d = initConfig(), voice = def.objects[0];
+  d[instAt(0) + 1] = 4;
+  const run = voice.actions.find((a) => a.label === 'Play between keys').run, api = { ctx: { deviceId: 0 }, send: (m) => sent.push(m), form: async () => ({ key: '60', cents: '50', ms: '0' }), request: async (_b, ok, decode) => { const raw = X.currentDump(0, d); assert.ok(ok(raw)); return decode(raw); } };
+  await run(api); await new Promise((r) => { setTimeout(r, 20); });
+  assert.deepEqual(sent, [[0xf0, 0x43, 0x75, 0x70, 0x14, 60, 64, 100, 0xf7], [0xf0, 0x43, 0x75, 0x70, 0x04, 60, 64, 0, 0xf7]]);
+  await run({ ...api, form: async () => null });
+  assert.equal(sent.length, 2);
+});
+
 test('FB-01: files and the System page', () => {
   const v = some(1)[0]; assert.deepEqual(voice.fromSyx([voice.toSyx(v, ctx)]), v);
   const c = initConfig(); assert.deepEqual(config.fromSyx([config.toSyx(c, ctx)]), c);

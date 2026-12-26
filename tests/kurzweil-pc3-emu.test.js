@@ -3,13 +3,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import def from '../js/devices/defs/kurzweil-pc3.js';
+import def, { unit } from '../js/devices/defs/kurzweil-pc3.js';
 import * as M from '../js/devices/defs/kurzweil-pc3-model.js';
 import { view, channelAt } from '../js/devices/defs/kurzweil-pc3-params.js';
-import { newKb3 } from '../js/devices/defs/kurzweil-pc3-def.js';
 import { present, boot, ask } from '../tools/kurzweil/pc3_unit.mjs';
+import { wrongWays, checkVastHeaders } from './helpers/kurzweil-header.js';
 
-const { T, P, S, G, HEAD } = M, skip = present() ? false : 're/kurzweil/pc3 is not here';
+const { T, P, S, G, HEAD } = M, { newKb3 } = unit, skip = present() ? false : 're/kurzweil/pc3 is not here';
 const flat = (x) => (Array.isArray(x) && Array.isArray(x[0]) || ArrayBuffer.isView(x?.[0]) ? x : x?.length ? [x] : []);
 /** An editor page connected to the emulated unit. */
 function page(b, key) {
@@ -108,4 +108,10 @@ test('the complete dump finds and reads the unit\'s own objects', { skip }, asyn
     assert.ok(over || (typeof s.expect === 'function' && s.expect(mine)), s.label);
   }
   const items = def.libraryItems(got); assert.deepEqual(items.map((x) => x.name), ['Mine']); assert.deepEqual(items[0].data.subarray(HEAD), one.subarray(HEAD));
+});
+
+test('messages of other units, makers and device IDs, and damaged ones, change nothing', { skip }, async () => {
+  const b = await boot(), p = page(b, 'program'), say = (m) => ask(b, m, { quiet: 400 });
+  await checkVastHeaders(def, M, { ways: wrongWays({ device: 3, model: 2, models: [0x41, 0x46, 0x78] }), ask: say, fetch: (bank, i) => p.o.slots.fetch(p.api, bank, i), slot: [8, 110], own: M.build });
+  for (const c of [1, 0x59, 0x7e]) { const m = M.build.ask(127, M.IO.DIR, T.PROGRAM, 1); m[4] = c; assert.deepEqual(say(m).map((r) => [r[4], r.at(-2)]), [[c, 0x20]], 'an unknown command is refused'); }
 });

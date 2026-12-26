@@ -1,4 +1,4 @@
-// The K2000's Branch Library (js/devices/kurzweil-k2000/branch.js on the generic page; the user, 2026-12-07:
+// The K2000's Branch Library (js/devices/defs/kurzweil-k2000-dump.js on the generic page; the user, 2026-12-07:
 // "K2000 should function as all other editors"): its complete dump against the simulated K2000, empty banks
 // recording nothing, the entries' items, the way a dump goes back (each WRITE answered), and the Head Library.
 
@@ -6,15 +6,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { fullDumpSteps, requestAndRecord } from '../js/devices/generic/fulldump.js';
-import { K2_BRANCH } from '../js/devices/kurzweil-k2000/branch.js';
-import { DemoTransport } from '../js/devices/kurzweil-k2000/demo.js';
-import { K2Client } from '../js/devices/kurzweil-k2000/client.js';
-import { MSG, isK2, build } from '../js/devices/kurzweil-k2000/protocol.js';
+import K2_BRANCH from '../js/devices/defs/kurzweil-k2000.js';
+import { k2Unit } from './helpers/k2000-unit.js';
+import { MSG, isK2, build } from '../js/devices/defs/kurzweil-k2000-protocol.js';
 import { importSysex } from '../js/core/mainlib/importers.js';
 
 test('K2000 complete dump: one step per RAM object type and the master table; empty banks record nothing', async () => {
-  const transport = new DemoTransport();
-  const client = new K2Client(transport, { deviceId: 0, minGap: 0, timeout: 2000 });
+  const { g, transport } = await k2Unit(), { client } = g;
   const ctx = { deviceId: 0, channel: 0 };
   const steps = fullDumpSteps(K2_BRANCH);
   assert.deepEqual(steps.map((s) => s.label).slice(0, 3), ['RAM samples (headers; audio by Sample Dump)', 'RAM keymaps', 'RAM programs'], 'samples, keymaps, programs: the order the K2000 needs them back');
@@ -36,7 +34,7 @@ test('K2000 complete dump: one step per RAM object type and the master table; em
   const all = [...by['RAM samples (headers; audio by Sample Dump)'], ...by['RAM keymaps'], ...by['RAM programs']];
   const r = await importSysex(all, { file: 'K2000 complete dump', device: 'kurzweil-k2000' });
   assert.ok(r.patches.some((p) => p.kind === 'program' && p.name === 'Demo Bass'), r.patches.map((p) => `${p.kind} ${p.name}`).join(', '));
-  client.dispose();
+  g.destroy();
 });
 
 test('K2000 Branch Library: sending back waits for each DACK, goes to the K2000\'s own SysEx ID, and leaves out its replies', () => {

@@ -92,11 +92,11 @@ export function mappingTable(shell, { list, save, params = null, deviceName = ''
     const rows = list();
     clear(el).append(
       rows.length ? h('div.table-wrap', h('table.list',
-        h('thead', h('tr', h('th', 'Controller'), h('th', 'Does'), resolve ? h('th', `On the ${deviceName}`) : null, h('th', ''))),
+        h('thead', h('tr', h('th', 'Controller'), h('th', 'Does'), resolve ? h('th.roomy', `On the ${deviceName}`) : null, h('th', ''))),
         h('tbody', rows.map((m) => h('tr',
           h('td', sourceText(shell, m)),
-          h('td', targetText(m.target, m.target?.type === 'param' ? params?.find((p) => p.object === m.target.object && p.key === m.target.param)?.full : null)),
-          resolve ? h('td.small', resolve(m)) : null,
+          h('td', targetText(m.target, m.target?.type === 'param' ? params?.find((p) => p.object === m.target.object && p.key === m.target.param)?.full : null), resolve ? h('div.brief.small.muted', resolve(m)) : null),
+          resolve ? h('td.small.roomy', resolve(m)) : null,
           h('td.row',
             h('button.btn.small', { onclick: async () => { const e = await editMapping(shell, m, { params, deviceName }); if (e) { save(list().map((x) => (x.id === m.id ? e : x))); draw(); } } }, 'Edit'),
             h('button.btn.small', { onclick: () => { save(list().filter((x) => x.id !== m.id)); draw(); } }, 'Delete'))))))) : h('div.small.muted', empty),

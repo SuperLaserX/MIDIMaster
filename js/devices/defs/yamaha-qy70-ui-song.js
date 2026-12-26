@@ -12,7 +12,7 @@ import * as Q from './yamaha-qy70-format.js';
 import { noteEdit } from './yamaha-qy70-seq.js';
 import * as W from './yamaha-qy70-work.js';
 import * as X from './yamaha-qy70-xg.js';
-import { addNew, current, itemsPage, mark, nothingOpen, openFiles, pageHead, refresh, saveMidi, setupBit, setupNumber, setupSelect, tabs, work } from './yamaha-qy70-ui.js';
+import { addNew, current, itemsPage, mark, nothingOpen, openFiles, pageHead, refresh, saveMidi, setupBit, setupNumber, setupSelect, tabs, work, PAGE_UNDO } from './yamaha-qy70-ui.js';
 
 const D = Q.SONG_FIELDS;
 export const PAN = Array.from({ length: 128 }, (_, v) => [v, X.panText(v)]);
@@ -31,7 +31,7 @@ export const songSoundsFor = (song) => (live) => {
 // ---- Measure tracks ------------------------------------------------------------------------------------------------
 /** Rows of controls with add and remove. rows: [{ cells, remove }]. */
 const entries = (title, note, columns, rows, add, more = null) => card(title, note ? h('p.small.muted', note) : null, more,
-  rows.length ? table([...columns, ''], rows.map((r) => [...r.cells, h('td.row.slot-btns', button('✕', r.remove, { title: 'Remove', 'aria-label': 'Remove' }))])) : h('p.small.muted', 'Nothing here yet.'), h('div.row', button('Add', add)));
+  rows.length ? table([...columns, ''], rows.map((r) => [...r.cells, h('td.row.slot-btns', button(['xmark'], r.remove, { title: 'Remove', 'aria-label': 'Remove' }))])) : h('p.small.muted', 'Nothing here yet.'), h('div.row', button('Add', add)));
 
 function patternTrack(g, song, redraw) {
   const w = work(g), items = W.readPatternTrack(song).items;
@@ -123,16 +123,16 @@ const mixer = (g, song) => card('Tracks', table(['Track', 'Voice', 'Mute', 'Note
 
 // ---- The page ------------------------------------------------------------------------------------------------------
 export function songPage(root, g) {
-  return itemsPage(root, g, (box, render) => {
+  return itemsPage(root, g, (box, render, undo) => {
     const song = current(g, 'songs');
     if (!song) { box.append(nothingOpen(g, 'songs', 'Song')); return null; }
     const w = work(g);
-    const head = pageHead(g, 'songs', { title: 'Song', name: text(8, Q.nameOf(song), (v) => { Q.setField(song.setup, D.name, 0, v); W.forget(song); mark(g, song); refresh(g); }, 'Song name'),
-      buttons: [button('New', () => addNew(g, 'songs')), button('MIDI file ⇧', () => openFiles(g, '.mid,.midi'), { title: 'Open a MIDI file as a new song' }), button('MIDI file ⇩', () => { const r = W.songToMidi(song); saveMidi(Q.nameOf(song), r.bytes, r.report); }, { title: 'Save as a MIDI file' })] });
+    const head = pageHead(g, 'songs', { title: 'Song', undo, name: text(8, Q.nameOf(song), (v) => { Q.setField(song.setup, D.name, 0, v); W.forget(song); mark(g, song); refresh(g); }, 'Song name'),
+      buttons: [button('New', () => addNew(g, 'songs')), button(['file-import', 'Open MIDI file'], () => openFiles(g, '.mid,.midi'), { title: 'Open a MIDI file as a new song' }), button(['file-export', 'Save MIDI file'], () => { const r = W.songToMidi(song); saveMidi(Q.nameOf(song), r.bytes, r.report); }, { title: 'Save as a MIDI file' })] });
     box.append(head.el, tabs(g, 'song', [['tracks', 'Tracks'], ['pattern', 'Pattern track'], ['chords', 'Chords'], ['tempo', 'Tempo and meter'], ['voices', 'Voices'], ['effects', 'Play effects'], ['mutes', 'Mutes']], render));
     const t = w.tabs.song;
     if (t === 'tracks') {
-      const pane = groovePane(g, song, grooveOf(g, { label: W.itemLabel(song), open: () => W.songPattern(song), keep: (p) => { W.keepSongPattern(song, p); mark(g, song); }, sounds: songSoundsFor(song), unit: UNIT }), w.grooves);
+      const pane = groovePane(g, song, grooveOf(g, { label: W.itemLabel(song), open: () => W.songPattern(song), keep: (p) => { W.keepSongPattern(song, p); mark(g, song); }, sounds: songSoundsFor(song), unit: UNIT, undo: PAGE_UNDO }), w.grooves);
       w.pane = pane;
       box.append(card(null, pane.el));
     } else if (t === 'pattern') box.append(patternTrack(g, song, render));
@@ -142,5 +142,5 @@ export function songPage(root, g) {
     else if (t === 'effects') box.append(playEffects(g, song, D, Array.from({ length: Q.TRACKS }, (_, i) => track(i))));
     else box.append(mixer(g, song));
     return { destroy() { const p = w.pane; w.pane = null; p?.destroy(); head.destroy(); } };
-  });
+  }, 'songs', 'song');
 }

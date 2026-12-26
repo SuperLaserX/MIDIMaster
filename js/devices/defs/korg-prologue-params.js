@@ -2,6 +2,7 @@
 // Places, ranges and texts come from its system program 2.10 (docs/devices/korg-prologue.md).
 
 import { list, range, plus, ct, noteName, OFF_ON, WAVES, FEET, TRACK, PITCH, SCALES, pitchEgCents, egPercent, near, lfoSync, setName } from './korg-logue-params.js';
+import { namedOptions, namedParam } from './korg-prologue-units.js';
 import { programList } from '../generic/program-list.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 
@@ -10,12 +11,13 @@ export const progLabel = (n) => String(n + 1).padStart(3, '0');
 const SW = { control: 'switch' };
 const u16 = (d, o) => d[o] | (d[o + 1] << 8), num = (t) => Number.parseFloat(String(t).replace(',', '.'));
 /** A typed number finds the nearest setting: f(v) is the number shown for v. */
-const nearIn = (lo, hi, f) => (t) => { const want = num(t); if (!Number.isFinite(want)) return null; let best = lo; for (let v = lo; v <= hi; v++) if (Math.abs(f(v) - want) < Math.abs(f(best) - want)) best = v; return best; };
+export const nearIn = (lo, hi, f) => (t) => { const want = num(t); if (!Number.isFinite(want)) return null; let best = lo; for (let v = lo; v <= hi; v++) if (Math.abs(f(v) - want) < Math.abs(f(best) - want)) best = v; return best; };
 
 // ---------------------------------------------------------------- what the display says
-const pct1 = (v) => `${((v * 100) / 1023).toFixed(1)}%`;
+export const pct1 = (v) => `${((v * 100) / 1023).toFixed(1)}%`;
 const TIMES = ['1/64', '1/48', '1/32', '1/24', '1/16', '1/12', '1/8', '1/6', '3/16', '1/4', '1/3', '3/8', '1/2', '3/4', '1'];
-const DOUBLING = 11, BPM_DELAYS = new Set([6, 7, 8, 9, 10]), USER_DELAY = 12, USER_REVERB = 10, USER_MOD = 5;
+const DOUBLING = 11, BPM_DELAYS = new Set([6, 7, 8, 9, 10]);
+export const USER_DELAY = 12, USER_REVERB = 10, USER_MOD = 5;
 export function delayTime(type, v) {
   const x = v / 1023;
   if (type >= USER_DELAY) return pct1(v);
@@ -30,15 +32,15 @@ export function dryWet(user, v) {
   if (x > 0.485 && x < 0.515) return 'Balanced';
   return x < 0.5 ? `Wet ${(x * 200).toFixed(1)}%` : `Dry ${Math.max(0, (1 - x) * 200).toFixed(1)}%`;
 }
-const hertz = (f) => (f < 1000 ? `${f.toFixed(1)} Hz` : f < 10000 ? `${Math.round(f)} Hz` : `${(f / 1000).toFixed(1)} kHz`);
-const noiseFreq = (v) => 10 + 20990 * (v / 1023) ** 3, noiseWidth = (v) => 110 + 770 * (v / 1023) ** 3;
-const VPM = list('Sin1', 'Sin2', 'Sin3', 'Sin4', 'Saw1', 'Saw2', 'Squ1', 'Squ2', 'Fat1', 'Fat2', 'Air1', 'Air2', 'Decay1', 'Decay2', 'Creep', 'Throat');
+export const hertz = (f) => (f < 1000 ? `${f.toFixed(1)} Hz` : f < 10000 ? `${Math.round(f)} Hz` : `${(f / 1000).toFixed(1)} kHz`);
+export const noiseFreq = (v) => 10 + 20990 * (v / 1023) ** 3, noiseWidth = (v) => 110 + 770 * (v / 1023) ** 3;
+export const VPM = list('Sin1', 'Sin2', 'Sin3', 'Sin4', 'Saw1', 'Saw2', 'Squ1', 'Squ2', 'Fat1', 'Fat2', 'Air1', 'Air2', 'Decay1', 'Decay2', 'Creep', 'Throat');
 /** For each VPM type the lowest and highest modulation depth, and the first and last of the ratios. */
 export const VPM_RANGE = [[0, 15, 3, 17], [0, 15, 3, 17], [0.25, 15, 5, 17], [0.25, 6, 7, 17], [0, 15, 3, 17], [0.25, 15, 3, 17], [0, 7, 3, 17], [0.25, 15, 4, 17], [2, 13, 0, 17], [0.25, 5, 2, 17], [0, 2, 0, 17], [0.25, 7, 3, 17], [0, 7, 3, 17], [0, 0.75, 11, 17], [4, 15, 2, 17], [1, 15, 3, 15]];
 const RATIOS = ['1:4', '1:2', '3:4', ...range(15, (i) => `${i + 1}:1`)];
 export const vpmDepth = (type, v) => { const [lo, hi] = VPM_RANGE[type] ?? VPM_RANGE[0]; return lo + ((hi - lo) * v) / 1023; };
 export const vpmRatio = (type, v) => { const [, , a, b] = VPM_RANGE[type] ?? VPM_RANGE[0]; return RATIOS[a + Math.round(((b - a) * v) / 1023)]; };
-const CHORDS = ['5th', 'sus2', 'm', 'Maj', 'sus4', 'm7', '7', '7sus4', 'Maj7', 'aug', 'dim', 'm7b5', 'mMaj7', 'Maj7b5'];
+export const CHORDS = ['5th', 'sus2', 'm', 'Maj', 'sus4', 'm7', '7', '7sus4', 'Maj7', 'aug', 'dim', 'm7b5', 'mMaj7', 'Maj7b5'];
 export const POLY = 0, MONO = 1, UNISON = 2, CHORD = 3;
 export const depthText = (mode, v) => [v < 256 ? 'Poly' : `Duo ${Math.trunc(((v - 256) * 4) / 3) + 1}`, `Sub ${v}`, `Detune ${unisonCents(v)} Ct`, CHORDS[(v * 14) >> 10]][mode] ?? String(v);
 export const unisonCents = (v) => (Math.trunc((v * 256) / 1023) * 0x3200) >> 16;
@@ -50,21 +52,21 @@ const WHEEL = TARGETS.slice(2), PEDAL = TARGETS.slice(0, 33);
 export const MOD_FX = [[1, 'Chorus'], [2, 'Ensemble'], [3, 'Phaser'], [4, 'Flanger'], [5, 'User']];
 const user = (n, from = 0) => range(n, (i) => [from + i, `User ${i + 1}`]);
 export const NOISE = 0, NOISES = list('High', 'Low', 'Peak', 'Decim'), PEAK = 2, DECIM = 3, ENGINE = { noise: 0, vpm: 1, user: 2 };
-const SUBTYPES = [
+export const SUBTYPES = [
   ['chorus', 1, 46, list('Stereo', 'Light', 'Deep', 'Triphase', 'Harmonic', 'Mono', 'Feedback', 'Vibrato')], ['ensemble', 2, 48, list('Stereo', 'Light', 'Mono')], ['phaser', 3, 49, list('Stereo', 'Fast', 'Orange', 'Small', 'Small Reso', 'Black', 'Formant', 'Twinkle')],
   ['flanger', 4, 47, list('Stereo', 'Light', 'Mono', 'High Sweep', 'Mid Sweep', 'Pan Sweep', 'Mono Sweep', 'Triphase')], ['usermod', USER_MOD, 50, user(16)],
 ];
-const DELAYS = [...list('Stereo', 'Mono', 'Ping Pong', 'Hipass', 'Tape', 'One Tap', 'Stereo BPM', 'Mono BPM', 'Ping BPM', 'Hipass BPM', 'Tape BPM', 'Doubling'), ...user(8, USER_DELAY)];
-const REVERBS = [...list('Hall', 'Smooth', 'Arena', 'Plate', 'Room', 'Early Ref', 'Space', 'Riser', 'Submarine', 'Horror'), ...user(8, USER_REVERB)];
+export const DELAYS = [...list('Stereo', 'Mono', 'Ping Pong', 'Hipass', 'Tape', 'One Tap', 'Stereo BPM', 'Mono BPM', 'Ping BPM', 'Hipass BPM', 'Tape BPM', 'Doubling'), ...user(8, USER_DELAY)];
+export const REVERBS = [...list('Hall', 'Smooth', 'Arena', 'Plate', 'Room', 'Early Ref', 'Space', 'Riser', 'Submarine', 'Horror'), ...user(8, USER_REVERB)];
 const WHO = list('Main+Sub', 'Main', 'Sub'), NOTE = (v) => `${plus(v)} Note`, CENT = (v) => `${plus(v)} Cent`;
-const levelText = (v) => { const x = (v - 102) / 5; return `${x > 0 ? '+' : ''}${x.toFixed(1)} dB`; };
-const USER_HELP = 'What it does depends on the oscillator loaded in the slot. Loading oscillators and effects is done with Korg\'s own Librarian.';
+export const levelText = (v) => { const x = (v - 102) / 5; return `${x > 0 ? '+' : ''}${x.toFixed(1)} dB`; };
+const USER_HELP = 'What it does depends on the oscillator in the slot: Read user units shows its name.';
 
 // ---------------------------------------------------------------- makers
-const knob = (key, label, group, offset, cc, x = {}) => ({ key, label, group, offset, size: 2, littleEndian: true, min: 0, max: 1023, control: 'knob', cc, ...x });
-const small = (key, label, group, offset, min, max, x = {}) => ({ key, label, group, offset, min, max, ...x });
-const pick = (key, label, group, offset, options, cc, x = {}) => ({ key, label, group, offset, options, cc, ...x });
-const when = (test, more) => ({ dynamic: (d) => ({ hidden: !test(d), ...(more?.(d) ?? {}) }) });
+export const knob = (key, label, group, offset, cc, x = {}) => ({ key, label, group, offset, size: 2, littleEndian: true, min: 0, max: 1023, control: 'knob', cc, ...x });
+export const small = (key, label, group, offset, min, max, x = {}) => ({ key, label, group, offset, min, max, ...x });
+export const pick = (key, label, group, offset, options, cc, x = {}) => ({ key, label, group, offset, options, cc, ...x });
+export const when = (test, more) => ({ dynamic: (d, ctx) => { const x = more?.(d, ctx) ?? {}; return { ...x, hidden: !test(d) || !!x.hidden }; } });
 
 // ---------------------------------------------------------------- common
 const modType = (d) => d[41], isDelay = (d) => d[62] !== 2, fxUser = (d) => (isDelay(d) ? d[68] >= USER_DELAY : d[67] >= USER_REVERB);
@@ -86,10 +88,10 @@ const ARP = [
 ];
 const FX = [
   pick('modon', 'Mod Effect', 'Mod Effect', 71, OFF_ON, 92, SW), pick('modtype', 'Type', 'Mod Effect', 41, MOD_FX, 88, { relayout: true }),
-  ...SUBTYPES.map(([key, type, offset, options]) => pick(key, 'Sub Type', 'Mod Effect', offset, options, 96, when((d) => modType(d) === type))),
+  ...SUBTYPES.map(([key, type, offset, options]) => pick(key, 'Sub Type', 'Mod Effect', offset, options, 96, when((d) => modType(d) === type, type === USER_MOD ? (_d, ctx) => namedOptions(options, 'mod', 0, ctx) : undefined))),
   knob('modspeed', 'Speed', 'Mod Effect', 42, 28, { format: pct1, parse: nearIn(0, 1023, (v) => (v * 100) / 1023) }), knob('moddepth', 'Depth', 'Mod Effect', 44, 29, { format: pct1, parse: nearIn(0, 1023, (v) => (v * 100) / 1023) }), pick('modroute', 'Works on', 'Mod Effect', 69, WHO),
   pick('dlrvon', 'Delay/Reverb', 'Delay/Reverb', 72, OFF_ON, 94, SW), pick('dlrv', 'Effect', 'Delay/Reverb', 62, [[1, 'Delay'], [2, 'Reverb']], 89, { relayout: true }),
-  pick('delay', 'Sub Type', 'Delay/Reverb', 68, DELAYS, 97, when(isDelay)), pick('reverb', 'Sub Type', 'Delay/Reverb', 67, REVERBS, 97, when((d) => !isDelay(d))),
+  pick('delay', 'Sub Type', 'Delay/Reverb', 68, DELAYS, 97, when(isDelay, (_d, ctx) => namedOptions(DELAYS, 'delay', USER_DELAY, ctx))), pick('reverb', 'Sub Type', 'Delay/Reverb', 67, REVERBS, 97, when((d) => !isDelay(d), (_d, ctx) => namedOptions(REVERBS, 'reverb', USER_REVERB, ctx))),
   knob('dlrvtime', 'Time', 'Delay/Reverb', 63, 30, { dynamic: (d) => ({ format: (v) => (isDelay(d) ? delayTime(d[68], v) : reverbTime(d[67], v)) }) }), knob('dlrvdepth', 'Depth', 'Delay/Reverb', 65, 31, { format: pct1, parse: nearIn(0, 1023, (v) => (v * 100) / 1023) }),
   { key: 'drywet', label: 'Dry/Wet', group: 'Delay/Reverb', offset: 57, size: 2, littleEndian: true, min: 1, max: 1025, control: 'knob', cc: 111, start: 1, dynamic: (d) => ({ label: fxUser(d) ? 'Shift Depth' : 'Dry/Wet', format: (v) => dryWet(fxUser(d), v) }), help: 'On the unit: SHIFT and the DEPTH knob.' }, pick('dlrvroute', 'Works on', 'Delay/Reverb', 70, WHO),
 ];
@@ -102,14 +104,14 @@ function timbre(t) {
     pick('v1wave', 'Wave', 'VCO 1', 90, WAVES, 50), pick('v1oct', 'Octave', 'VCO 1', 91, FEET, 48), knob('v1pitch', 'Pitch', 'VCO 1', 92, 34, PITCH), knob('v1shape', 'Shape', 'VCO 1', 94, 36),
     pick('v2wave', 'Wave', 'VCO 2', 99, WAVES, 51), pick('v2oct', 'Octave', 'VCO 2', 100, FEET, 49), knob('v2pitch', 'Pitch', 'VCO 2', 101, 35, PITCH), knob('v2shape', 'Shape', 'VCO 2', 103, 37),
     knob('pegint', 'Pitch EG Int', 'VCO 2', 97, 42, { format: (v) => ct(pitchEgCents(v)), parse: near(pitchEgCents), help: 'How far the EG moves the pitch. The middle of the knob is 0.' }), pick('pegtarget', 'Pitch EG Target', 'VCO 2', 96, list('VCO2', 'VCO1+2', 'All'), 81), pick('ring', 'Ring/Sync', 'VCO 2', 105, list('Ring', 'Off', 'Sync'), 80), knob('xmod', 'Cross Mod Depth', 'VCO 2', 106, 41),
-    pick('engine', 'Type', M, 109, list('Noise', 'VPM', 'User'), 53, { relayout: true }), pick('noise', 'Noise', M, 111, NOISES, 103, { relayout: true, ...on(0) }), pick('vpm', 'VPM', M, 112, VPM, 103, { relayout: true, ...on(1) }), pick('user', 'User Oscillator', M, 113, user(16), 103, { help: 'The slot of the oscillator.', ...on(2) }),
+    pick('engine', 'Type', M, 109, list('Noise', 'VPM', 'User'), 53, { relayout: true }), pick('noise', 'Noise', M, 111, NOISES, 103, { relayout: true, ...on(0) }), pick('vpm', 'VPM', M, 112, VPM, 103, { relayout: true, ...on(1) }), pick('user', 'User Oscillator', M, 113, user(16), 103, { relayout: true, help: 'The slot of the oscillator. Read user units shows the names.', ...on(2, (_d, ctx) => namedOptions(user(16), 'osc', 0, ctx)) }),
     pick('moct', 'Octave', M, 110, FEET, 52),
     knob('nshape', 'Shape', M, 114, 54, on(0, (d) => ({ label: ['Cutoff', 'Cutoff', 'Width', 'Rate'][noise(d)] ?? 'Shape', format: noise(d) === DECIM ? (v) => decimRate(v) : (v) => hertz((noise(d) === PEAK ? noiseWidth : noiseFreq)(v)) }))),
     knob('nshift', 'Key Track', M, 116, 104, { format: pct1, help: 'On the unit: SHIFT and the SHAPE knob.', ...when((d) => engine(d) === 0 && noise(d) === DECIM) }),
     knob('vshape', 'Mod Depth', M, 187, 54, on(1, (d) => ({ format: (v) => vpmDepth(vpm(d), v).toFixed(2) }))), knob('vshift', 'Ratio Offset', M, 189, 104, { help: 'On the unit: SHIFT and the SHAPE knob.', ...on(1, (d) => ({ format: (v) => vpmRatio(vpm(d), v) })) }),
     knob('ushape', 'Shape', M, 191, 54, { format: pct1, ...on(2) }), knob('ushift', 'Shift Shape', M, 193, 104, { format: pct1, help: 'On the unit: SHIFT and the SHAPE knob.', ...on(2) }),
     ...[['Feedback', 161], ['Noise Depth', 163], ['Shape Mod Int', 165], ['Mod Attack', 167], ['Mod Decay', 168], ['Mod Key Track', 171]].map(([l, o], i) => small(`vp${i}`, l, M, o, -100, 100, { bias: 100, control: 'knob', format: (v) => `${plus(v)}%`, ...on(1) })),
-    ...range(6, (i) => small(`up${i}`, `Param ${i + 1}`, M, 173 + 2 * i, 0, 200, { control: 'knob', help: USER_HELP, ...on(2) })),
+    ...range(6, (i) => small(`up${i}`, `Param ${i + 1}`, M, 173 + 2 * i, 0, 200, { control: 'knob', help: USER_HELP, ...on(2, (d, ctx) => namedParam(d[at + 113], i, ctx)) })),
     pick('mroute', 'Multi Routing', M, 108, list('Pre VCF', 'Post VCF')),
     knob('v1level', 'VCO 1 Level', 'Mixer', 118, 39), knob('v2level', 'VCO 2 Level', 'Mixer', 120, 40), knob('mlevel', 'Multi Level', 'Mixer', 122, 33),
     knob('cutoff', 'Cutoff', 'Filter', 124, 43), knob('resonance', 'Resonance', 'Filter', 126, 44), knob('egint', 'EG Int', 'Filter', 128, 45, { format: (v) => `${plus(egPercent(v))}%`, parse: near(egPercent), help: 'How far the EG moves the cutoff. The middle of the knob is 0.' }), pick('drive', 'Drive', 'Filter', 130, TRACK, 84), pick('lowcut', 'Low Cut', 'Filter', 131, OFF_ON, 82, SW), pick('keytrack', 'Keyboard Track', 'Filter', 132, TRACK, 83),
@@ -121,7 +123,7 @@ function timbre(t) {
   ];
   return rows.map((p) => ({ ...p, key: `${t ? 's' : 'm'}_${p.key}`, offset: G(p.offset), section: t ? 'sub' : 'main', timbre: t }));
 }
-const decimRate = (v) => { const f = Math.round(decimHertz(v)); return f < 10000 ? `${f} Hz` : `${(Math.round(f / 100) / 10).toFixed(1)} kHz`; };
+export const decimRate = (v) => { const f = Math.round(decimHertz(v)); return f < 10000 ? `${f} Hz` : `${(Math.round(f / 100) / 10).toFixed(1)} kHz`; };
 export const decimHertz = (v) => { const x = v / 1023; return 240 + 47760 * x * x; };
 
 export const TIMBRES = [timbre(0), timbre(1)];

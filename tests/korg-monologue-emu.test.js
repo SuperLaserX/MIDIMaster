@@ -2,6 +2,7 @@
 // Skips without the system file, the emulator or its Python module (all stay on this computer).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import def from '../js/devices/defs/korg-monologue.js';
 import { readParam, formatParam, paramRange } from '../js/core/model/memmap.js';
@@ -80,4 +81,9 @@ test('what the panel sends is followed', opt, async () => {
 test('MIDI IN takes everything; nothing goes out of MIDI OUT', opt, async () => {
   const d = P.initProgram('From DIN'), a = await u.op({ op: 'din', data: K.hex(program.sendAll.build(d, u.ctx)[0]) }); assert.equal(a.din, '');
   assert.equal(P.nameAt(await u.edit()), 'From DIN');
+});
+
+test('another maker, model or channel in the header is ignored', opt, async () => {
+  const d = Uint8Array.from(await program.fetch(u.api)), at = 4; d[at] = d[at] === 65 ? 66 : 65; // the name, after "PROG"
+  await ignoresOthers({ write: M.edit(u.ctx, d), request: M.editReq(u.ctx), send: (m) => u.tx(m) });
 });

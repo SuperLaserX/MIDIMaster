@@ -1,18 +1,16 @@
-// Jupiter-80 sounds <-> the shared synth model (js/core/mainlib/common.js). Within the unit the whole object travels in extra.data, so
-// Jupiter-80 -> Jupiter-80 is exact. The SuperNATURAL synth tone is the one of the INTEGRA-7 and the JD-XA and goes over their shared
+// Jupiter-80 and JUPITER-50 sounds <-> the shared synth model (js/core/mainlib/common.js). Within a unit the whole object travels in extra.data and is
+// exact. The two units have the same live sets and tones: those are exact from one to the other too, a registration with its tone buttons by name. The SuperNATURAL synth tone is the one of the INTEGRA-7 and the JD-XA and goes over their shared
 // translator. A live set is a performance of four layers on one channel, a registration one of its four parts.
 
 import { COMMON_MODEL, unit, fromUnit, bipolar, fromBipolar, emptyReport } from '../../core/mainlib/common.js';
 import { tidy, nearestName } from './translate-helpers.js';
 import { text, io, exact, extra as extraOf, snSynthTranslator } from './roland-sn-translate.js';
-import { INSTRUMENTS, WAVES } from './roland-jupiter80-fw.js';
 
-const DEV = 'roland-jupiter80', MODEL_NAME = 'Jupiter-80';
-
-export function jupiterTranslator(BUILT, { layerTone, partSound, INST, setModify, LAYERS }) {
+export function jupiterTranslator(BUILT, { U, layerTone, partSound, INST, setModify, LAYERS }) {
+  const { id: DEV, N: MODEL_NAME, FW: { INSTRUMENTS, WAVES }, likes } = U, all = [DEV, ...likes];
   const extra = (kind, d) => extraOf(`${DEV}-${kind}`, MODEL_NAME, d);
-  const same = (c, kind, base, what) => exact(c, `${DEV}-${kind}`, base, what);
-  const tone = snSynthTranslator(BUILT.tone, { dev: DEV, model: MODEL_NAME, families: [`${DEV}-tone`], what: 'SuperNATURAL synth tone', tag: 'jupiter80', waves: WAVES });
+  const same = (c, kind, base, what) => exact(c, all.map((x) => `${x}-${kind}`), base, what);
+  const tone = snSynthTranslator(BUILT.tone, { dev: DEV, model: MODEL_NAME, families: all.map((x) => `${x}-tone`), what: 'SuperNATURAL synth tone', tag: DEV.replace('roland-', ''), waves: WAVES });
   const nameOf = (b) => INST.get(b.join())?.[3] ?? '';
   const LEFT = 'the sounds of the parts are left to choose (another instrument\'s program numbers do not apply)';
   const put = (g, d, p, key, l, f = (x) => x) => { if (typeof p[key] === 'number') g.set(d, l, f(p[key])); };
@@ -33,8 +31,8 @@ export function jupiterTranslator(BUILT, { layerTone, partSound, INST, setModify
       }),
     }),
     fromCommon: (c, base) => {
-      const all = same(c, 'liveset', base, 'live set');
-      if (all) return all;
+      const whole = same(c, 'liveset', base, 'live set');
+      if (whole) return whole;
       const d = Uint8Array.from(base), r = emptyReport(), parts = (c.parts ?? []).filter(Boolean);
       if (c.tempo) LC.set(d, 'Live Set Tempo', Math.round(c.tempo));
       // one instrument (a patch): the first layer plays the acoustic tone with the nearest name
@@ -60,6 +58,9 @@ export function jupiterTranslator(BUILT, { layerTone, partSound, INST, setModify
   // ---------------------------------------------------------------- registration: Upper, Lower, Solo, Percussion
   const RC = io(BUILT.registration, 'common'), RP = ['pu', 'pl', 'ps', 'pp'].map((s) => io(BUILT.registration, s));
   const NAMES = ['Upper', 'Lower', 'Solo', 'Percussion'];
+  const BUTTONS = BUILT.registration.params.filter((p) => /^(Upper|Lower|Solo) (Rainbow Switch Number|Alternate Switch)$/.test(p.plain));
+  /** A registration of the other unit: it has other tone buttons (number 0 without ALTERNATE: the unit finds the button by the tone) and other voice reserves. */
+  const fromTwin = (d, base) => { for (const p of BUTTONS) d[p.offset] = 0; d.set(base.slice(20, 22), 20); return d; };
   const registration = {
     toCommon: (d) => ({
       model: COMMON_MODEL, kind: 'performance', name: text(d, 16), keyMode: RC.get(d, 'Split') ? 'split' : 'layer', tempo: RC.get(d, 'Registration Tempo'), extra: extra('registration', d),
@@ -69,8 +70,8 @@ export function jupiterTranslator(BUILT, { layerTone, partSound, INST, setModify
       }),
     }),
     fromCommon: (c, base) => {
-      const all = same(c, 'registration', base, 'registration');
-      if (all) return all;
+      const whole = same(c, 'registration', base, 'registration');
+      if (whole) return c.extra.family === `${DEV}-registration` ? whole : { ...whole, data: fromTwin(whole.data, base) };
       const d = Uint8Array.from(base), r = emptyReport(), parts = (c.parts ?? []).filter(Boolean);
       if (c.tempo) RC.set(d, 'Registration Tempo', Math.round(c.tempo));
       if (c.keyMode) { RC.set(d, 'Split', c.keyMode === 'split' ? 1 : 0); r.mapped.push('key mode'); }

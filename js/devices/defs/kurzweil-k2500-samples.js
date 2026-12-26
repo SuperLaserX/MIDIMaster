@@ -1,12 +1,12 @@
-// The Samples page of the K2500, K2600 and K2661: the unit's samples, WAV files in and out by Sample Dump, each part's root key,
+// The Samples page of the K2000, K2500, K2600 and K2661: the unit's samples, WAV files in and out by Sample Dump, each part's root key,
 // volume, loop and name, and new keymaps made of samples. Samples in ROM can only be listed: the unit does not send them.
 
 import { h, clear, toast, formDialog, confirmDialog, downloadBlob, pickFiles, safeFileName } from '../../core/ui/dom.js';
 import { sdsTransferSeconds, SDS_MAX_SAMPLES } from '../../core/midi/sds.js';
 import { parseWav, floatToInt16, mixToMono, writeWav, resampleLinear } from '../../core/wav.js';
 import { chooseSub } from '../../core/ui/mainlib.js';
-import { Soundblock } from '../kurzweil-k2000/model/soundblock.js';
-import { NAME_RULE } from '../kurzweil-k2000/protocol.js';
+import { Soundblock } from './kurzweil-k2000-soundblock.js';
+import { NAME_RULE } from './kurzweil-k2000-protocol.js';
 import { cleanName, nameHint } from '../generic/namefield.js';
 import { put32be } from '../../core/bits.js';
 import { RAM_FROM, freeId } from './kurzweil-k2500-unit.js';
@@ -21,7 +21,12 @@ const time = (s) => (s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math
 const looping = (hd) => hd.looped && hd.loopStart < hd.end;
 const RATES = [48000, 44100, 32000, 29400, 22050, 16000];
 
-export function samplesPage(root, K, params = {}, { def } = {}) {
+/**
+ * K: the unit's tools (kurzweil-k2500-unit.js); def: the unit's definition. What the K2000 has of its own: put(sds, {id, name, root,
+ * loop, replaces, parts: [{pcm, rate}]}, progress): sends a sample; stereo: what a file of two channels becomes; root(block, header,
+ * key): the bytes of another root key; patches(objects, refs): Head Library patches; keeps: the memory of a deleted sample is not free at once.
+ */
+export function samplesPage(root, K, params = {}, { def, put = null, stereo = 'Stereo', rootBytes = null, patches: ownPatches = null, keeps = null } = {}) {
   const { g, client, name: UNIT } = K, st = { items: [], id: params.id ?? null, block: null, inRam: false, picked: new Set(), gone: false }, tidy = (s) => cleanName(s, NAME_RULE);
   const list = h('div.table-wrap', { style: { maxHeight: 'calc(100vh - 290px)' } }), detail = h('div.col.grow', { style: { minWidth: '0' } }), info = h('span.small.muted');
   const filter = h('input', { type: 'text', placeholder: 'Filter', oninput: () => drawList() });
@@ -75,7 +80,7 @@ export function samplesPage(root, K, params = {}, { def } = {}) {
   const load = (at, bytes, key) => client.load(T.SAMPLE, st.block.id, at, bytes, { key: `sample:${st.block.id}:${key}` }).catch((err) => K.error(err, 'Sample'));
   function part(hd) {
     const b = st.block, a = hd.offset;
-    const key = h('select', { onchange: () => { hd.rootKey = Number(key.value); load(a, setRoot(b.data, a, hd.rootKey), `${a}r`); } }, KEYS.map((k) => h('option', { value: k.value }, k.label)));
+    const key = h('select', { onchange: () => { hd.rootKey = Number(key.value); load(a, rootBytes ? rootBytes(b, hd, hd.rootKey) : setRoot(b.data, a, hd.rootKey), `${a}r`); } }, KEYS.map((k) => h('option', { value: k.value }, k.label)));
     key.value = String(hd.rootKey);
     const vol = h('input', { type: 'number', step: 0.5, min: -64, max: 63.5, value: hd.volAdjust, onchange: () => { const v = Math.max(-64, Math.min(63.5, Number(vol.value) || 0)); vol.value = v; load(a + 2, b.setVolAdjust(hd, v).bytes, `${a}v`); } });
     const loop = h('select', { onchange: () => { hd.looped = loop.value === '1'; load(a + 1, b.setLooped(hd, hd.looped).bytes, `${a}l`); if (hd.looped && hd.loopStart >= hd.end) { from.value = 0; from.dispatchEvent(new Event('change')); } } }, h('option', { value: '1' }, 'On'), h('option', { value: '0' }, 'Off'));
@@ -88,7 +93,8 @@ export function samplesPage(root, K, params = {}, { def } = {}) {
     const sub = h('input', { type: 'text', value: hd.subName, maxlength: 31, placeholder: '(no name)', onchange: () => client.setSubsampleName(b.id, hd.index, sub.value) });
     return h('div.card', h('div.card-head', h('h2', `Part ${hd.index + 1}${b.stereo ? (hd.index % 2 ? ' (right)' : ' (left)') : ''}`), h('button.btn.small', { onclick: () => download([hd.index]) }, 'Save WAV')),
       h('div.params', ...[['Root key', key], ['Volume (dB)', vol], ['Loop', loop], ['Loop start', from], ['Name', sub]].map(([t, el]) => h('div.pfield', h('div.p-label', t), el))),
-      h('div.small.muted', `${hd.rate} Hz, ${hd.frames} samples (${hd.seconds.toFixed(3)} s)`));
+      h('div.small.muted', `${hd.rate} Hz, ${hd.frames} samples (${hd.seconds.toFixed(3)} s)`),
+      h('details.small', h('summary', 'In sample memory'), h('div.mono', `Start ${hd.start}, alternate start ${hd.altStart}, loop start ${hd.loopStart}, end ${hd.end}`), h('div.mono', `Highest pitch ${hd.maxPitch}ct, flags ${hd.flags.toString(16).toUpperCase().padStart(2, '0')}`)));
   }
 
   // ------------------------------------------------------------------ WAV files
@@ -117,28 +123,31 @@ export function samplesPage(root, K, params = {}, { def } = {}) {
       { key: 'id', label: 'Sample ID (200-999)', type: 'number', value: target ?? free ?? RAM_FROM, min: RAM_FROM, max: 999 },
       { key: 'name', label: 'Name', value: tidy(file.name.replace(/\.wav$/i, '')), maxlength: NAME_RULE.length },
       { key: 'root', label: 'Root key', type: 'select', value: '60', options: KEYS },
-      ...(two ? [{ key: 'chan', label: 'Channels', type: 'select', value: 'both', options: [{ value: 'both', label: 'Stereo' }, { value: 'mono', label: 'Mixed to mono' }, { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }] }] : []),
+      ...(two ? [{ key: 'chan', label: 'Channels', type: 'select', value: 'both', options: [{ value: 'both', label: stereo }, { value: 'mono', label: 'Mixed to mono' }, { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }] }] : []),
       { key: 'rate', label: 'Sample rate', type: 'select', value: String(wav.sampleRate), options: [...new Set([wav.sampleRate, ...RATES.filter((x) => x < wav.sampleRate)])].map((x) => ({ value: String(x), label: `${x} Hz, about ${time(sdsTransferSeconds(framesAt(x)))}${two ? ' a channel' : ''}` })) },
     ], 'Send');
     if (!r) return;
     const id = Math.round(r.id), rate = Number(r.rate), old = list0.find((i) => i.id === id && i.inRam);
-    if (!(id >= RAM_FROM && id <= 999)) { toast('Samples go to IDs 200 to 999.', 'warn'); return; }
-    if (old && !(await confirmDialog('Replace sample?', `Sample ${id} "${old.name}" is replaced.`, 'Replace', true))) return;
     const chans = !two || r.chan === 'mono' ? [mixToMono(wav.channels)] : r.chan === 'left' ? [wav.channels[0]] : r.chan === 'right' ? [wav.channels[1]] : wav.channels.slice(0, 2);
+    const ids = put ? chans.map((_, i) => id + i) : [id], over = list0.filter((i) => ids.includes(i.id) && i.inRam);
+    if (!(id >= RAM_FROM && ids.at(-1) <= 999)) { toast('Samples go to IDs 200 to 999.', 'warn'); return; }
+    if (over.length && !(await confirmDialog('Replace sample?', `${over.map((i) => `Sample ${i.id} "${i.name}"`).join(' and ')} ${over.length > 1 ? 'are' : 'is'} replaced.`, 'Replace', true))) return;
     const k = rate / wav.sampleRate, end = wav.loop ? Math.round(wav.loop.end * k) + 1 : Infinity; // what comes after a loop never plays
     const pcm = chans.map((c) => floatToInt16(resampleLinear(c, wav.sampleRate, rate))), n = Math.min(end, ...pcm.map((x) => x.length));
     if (n > SDS_MAX_SAMPLES) { toast('The file is too long for one sample.', 'warn'); return; }
     const mem = await K.memory();
-    if (mem && n * 2 * pcm.length > (mem.sampleFreeK + (old ? 1e6 : 0)) * 1024) { toast(`It needs ${Math.ceil(n * 2 * pcm.length / 1024)} KB; ${mem.sampleFreeK} KB of sample memory are free.`, 'warn', 7000); return; }
+    if (mem && n * 2 * pcm.length > (mem.sampleFreeK + (old && !keeps ? 1e6 : 0)) * 1024) { toast(`It needs ${Math.ceil(n * 2 * pcm.length / 1024)} KB; ${mem.sampleFreeK} KB of sample memory are free.`, 'warn', 7000); return; }
     const loop = wav.loop ? { loop: true, loopStart: Math.round(wav.loop.start * k), loopEnd: n - 1 } : null;
     try {
-      await K.sds(detail, (sds, progress) => putSample(K, sds, { id, name: tidy(r.name) || 'Sample', root: Number(r.root), loop, replaces: !!old, used: new Set(list0.map((i) => i.id)), ranges: pcm.map((x, i) => ({ lo: i * n, hi: i * n + n - 1, rate, headers: [0] })), pcm: (x) => pcm[x.lo / n].subarray(0, n) }, (f) => progress(f, `Sending ${file.name}: ${Math.round(f * 100)}%`)));
+      const say = (progress) => (f) => progress(f, `Sending ${file.name}: ${Math.round(f * 100)}%`);
+      if (put) await K.sds(detail, (sds, progress) => put(sds, { id, name: tidy(r.name) || 'Sample', root: Number(r.root), loop, rate, parts: pcm.map((x) => x.subarray(0, n)) }, say(progress)));
+      else await K.sds(detail, (sds, progress) => putSample(K, sds, { id, name: tidy(r.name) || 'Sample', root: Number(r.root), loop, replaces: !!old, used: new Set(list0.map((i) => i.id)), ranges: pcm.map((x, i) => ({ lo: i * n, hi: i * n + n - 1, rate, headers: [0] })), pcm: (x) => pcm[x.lo / n].subarray(0, n) }, say(progress)));
       toast(`Sample ${id} is in the unit`, 'good');
-    } finally { await refresh(id); }
+    } finally { K.refreshMemory?.(); await refresh(id); }
   });
 
   // ------------------------------------------------------------------ objects
-  const del = guard('Delete', async () => { const b = st.block; if (!ready() || !(await confirmDialog('Delete sample', `Delete sample ${b.id} "${b.name}"? Keymaps that use it go silent.`, 'Delete', true))) return; await client.deleteObject(T.SAMPLE, b.id); await refresh(null); });
+  const del = guard('Delete', async () => { const b = st.block; if (!ready() || !(await confirmDialog('Delete sample', `Delete sample ${b.id} "${b.name}"? Keymaps that use it go silent.${keeps ? ` ${keeps}` : ''}`, 'Delete', true))) return; await client.deleteObject(T.SAMPLE, b.id); K.refreshMemory?.(); await refresh(null); });
   const split = guard('Split', async () => {
     const b = st.block, r = ready() && await formDialog('Split sample', [{ key: 'first', label: 'First new ID', type: 'number', value: freeId(T.SAMPLE, st.items) ?? RAM_FROM, min: RAM_FROM, max: 999 }], 'Split', `Makes ${b.headers.length} samples, on free IDs from there on.`);
     if (!r) return;
@@ -177,7 +186,7 @@ export function samplesPage(root, K, params = {}, { def } = {}) {
       const got = parts.length ? await receive(b, parts) : [];
       refs.set(id, got.map((x, n) => { const hd = b.headers[parts[n]], f = sampleFile(x.samples, { rate: x.sampleRate, name: `${b.name}${parts.length > 1 ? ` ${parts[n] + 1}` : ''}`, soundblock: id, lo: hd.start, source: `${UNIT} sample ${id}`, loop: x.loop ? { start: x.loopStart, end: x.loopEnd } : null }); files.push(f.file); return f.ref; }));
     }
-    const patches = await libraryPatches(g.entry, def, describe(def, { objects, sampleOffset: 0, size: Infinity }), UNIT, async (it) => refs.get(it.id) ?? []);
+    const patches = ownPatches ? ownPatches(objects, refs) : await libraryPatches(g.entry, def, describe(def, { objects, sampleOffset: 0, size: Infinity }), UNIT, async (it) => refs.get(it.id) ?? []);
     await lib.addPatches(sub, patches, files);
     toast(`Added ${patches.length} sample${patches.length === 1 ? '' : 's'} to the Head Library`, 'good');
   });

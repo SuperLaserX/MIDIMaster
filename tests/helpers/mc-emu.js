@@ -3,8 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readParam } from '../../js/core/model/memmap.js';
-import { parseDt1, intToAddr, addrToInt } from '../../js/core/midi/roland.js';
+import { parseDt1, intToAddr, addrToInt, dt1 } from '../../js/core/midi/roland.js';
+import { headerCheck, NO_SUM } from './roland-header-check.js';
 import { fxTypes } from '../../js/devices/defs/roland-xv-map.js';
+import { rangesAsOnUnit } from './range-emu.js';
 
 let Unit = null, haveImage = () => false;
 try { ({ Unit, haveImage } = await import('../../tools/roland/fantom/unit.mjs')); } catch { /* the emulator is not in this copy */ }
@@ -63,6 +65,20 @@ export function mcEmu({ id, def, T, at }) {
     u.kind(2);
     n += ends(u, 'rhythm', (p) => ['common', `k${T.PADS[0]}`, `k${T.PADS.at(-1)}`].includes(p.section));
     assert.ok(n > 1700, String(n));
+  });
+
+  test('whole messages in the OS\'s own receiver: a wrong header is ignored; it does not look at the checksum, so the editor holds damaged messages back', opts, async () => {
+    const u = new Unit(id), m = dt1(T.MODEL, 0x10, [0x01, 0, 0, 0], [1]);
+    await headerCheck({ model: T.MODEL, obj: obj('patch'), send: (b) => u.receive(b), lax: NO_SUM, ctx });
+    m[m.length - 2] ^= 1; assert.match(def.skipOnSend(m), /damaged/); assert.deepEqual(def.tidySend([m], ctx), []);
+  });
+
+  test('the ends of a range moved past each other: the unit holds what the editor shows', opts, () => {
+    const u = new Unit(id);
+    assert.equal(rangesAsOnUnit(u, T, T.BUILT.patch, ctx), 8);
+    assert.ok(rangesAsOnUnit(u, T, T.BUILT.system, ctx) > 0);
+    u.kind(2);
+    assert.equal(rangesAsOnUnit(u, T, T.BUILT.rhythm, ctx), 64);
   });
 
   test('every effect type goes in with its first values and lowest and highest parameters', opts, () => {

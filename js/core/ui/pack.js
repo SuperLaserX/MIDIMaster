@@ -57,6 +57,7 @@ export function packCards(grid, memo) {
   // every card: all heights are read first, then all rows are set (one layout, not one per card)
   const pack = () => {
     if (!grid.isConnected || !grid.offsetWidth) return false;
+    if (grid.dataset.pack === '2' && [...grid.children].some((c) => c.classList?.contains('lone'))) grid.dataset.pack = '1'; // (a card over two columns would keep a second column in a page that has become narrow)
     frame();
     mark(); // first: a lone card that takes two columns has another height
     const cards = [...grid.children];

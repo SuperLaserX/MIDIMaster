@@ -213,6 +213,12 @@ test('settings and tables: nothing goes out before they were read; then whole', 
     assert.equal(where(), v);
     same(o.fromSyx(u8(o.toSyx(x, d.ctx))), x, key);
   }
+  d.st.global[0x0f] = 5; // a device number of its own: the standard dump has to carry it
+  const t = obj('system'), own = Uint8Array.from(d.st.tuning[0]), tune = t.init(); tune.set([60, 15, 61, 114, 62, 127, 0, 20], 120);
+  await t.actions.find((a) => a.label === 'Send as MIDI Tune').run({ ...d.api, data: tune });
+  same(d.st.midiTune.slice(120, 128), [60, 15, 61, 114, 63, 27, 0, 64], 'above 50 cents the next key, never below key 0');
+  same(d.st.midiTune.slice(0, 120), tune.slice(0, 120)); same(d.st.tuning[0], own, 'User 1 stays');
+  d.st.global[0x0f] = 0;
   const names = obj('global').nameField;
   assert.equal(names.length, 29);
   const g = d.ctx.data.global;

@@ -7,6 +7,8 @@ import { spawnSync } from 'node:child_process';
 import def from '../js/devices/defs/boss-sy300.js';
 import * as P from '../js/devices/defs/boss-sy300-params.js';
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
+import { parseDt1, addrToInt } from '../js/core/midi/roland.js';
+import { wrongHeaders } from './helpers/roland-header.js';
 
 const DIR = 're/boss/sy', TMP = 're/tmp/boss';
 const ready = ['sy300_M.bin', 'sy300_prm.json', 'emu.py'].every((f) => fs.existsSync(`${DIR}/${f}`)) && fs.existsSync('tools/boss/sy300_emu.py') && fs.existsSync(TMP);
@@ -19,7 +21,11 @@ function run(name, jobs) {
 }
 let seed = 7;
 const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed / 2 ** 32) * n); };
-const ctx = { deviceId: 0x10, names: {} };
+const ctx = { deviceId: 0x10, names: {} }, MODEL = def.sysex.model;
+/** The editor's own requests for an object, and the bytes of a block in the unit's answers to them. */
+const messages = (m) => (typeof m[0] === 'number' ? [m] : m).map((x) => Array.from(x));
+const requestsOf = (key) => messages(def.requests.find((q) => (key === 'patch' ? /patch/ : /System/).test(q.label)).bytes(ctx));
+const blockOf = (answers, b) => { const d = Array(b.size).fill(-1); for (const m of answers.flat()) { const p = parseDt1(Uint8Array.from(m), MODEL); assert.ok(p?.ok); p.data.forEach((v, i) => { const k = addrToInt(p.addr) + i - b.address; if (k >= 0 && k < b.size) d[k] = v; }); } return d; };
 const textOf = (p, v) => (p.options ? p.options.find(([x]) => x === v)?.[1] : p.format ? p.format(v) : String(v));
 
 test('every value reads as on the unit\'s display', { skip: !ready }, () => {
@@ -48,7 +54,7 @@ test('every value reads as on the unit\'s display', { skip: !ready }, () => {
 for (const [key, L, count] of [['patch', P.PATCH, 1500], ['system', P.SYSTEM, 800]]) {
   test(`${count} random edits of the ${key}: the unit's memory follows the editor`, { skip: !ready }, () => {
     const o = def.objects.find((x) => x.key === key), d = o.init(ctx), steps = [], want = [], what = [];
-    const read = L.parts.map((b) => [b.address, b.size]);
+    const read = requestsOf(key);
     let send = o.sendAll.build(d, ctx).map((m) => Array.from(m));
     const shown = (p) => !p.hidden && !p.dynamic?.(d, ctx)?.hidden;
     for (let k = 0; k < count; k++) {
@@ -64,8 +70,17 @@ for (const [key, L, count] of [['patch', P.PATCH, 1500], ['system', P.SYSTEM, 80
     }
     const got = run(key, { steps }).steps;
     const bad = [];
-    got.forEach((g, i) => L.parts.forEach((b) => g[b.address].forEach((v, k) => { if (v !== want[i][b.offset + k]) bad.push(`${i} ${what[i]} ${b.offset + k}: ${v} / ${want[i][b.offset + k]}`); })));
+    got.forEach((g, i) => L.parts.forEach((b) => blockOf(g, b).forEach((v, k) => { if (v !== want[i][b.offset + k]) bad.push(`${i} ${what[i]} ${b.offset + k}: ${v} / ${want[i][b.offset + k]}`); })));
     assert.deepEqual(bad.slice(0, 12), []);
     console.log(`${count} edits, ${got.length} times ${L.size} bytes read back`);
   });
 }
+
+test('whole messages at the unit\'s receiver: one with a wrong header or sum does nothing', { skip: !ready }, () => {
+  const o = def.objects.find((x) => x.key === 'patch'), d = o.init(ctx), p = o.params.find((x) => /level/i.test(x.label) && !x.hidden && !x.options), read = requestsOf('patch'), { min, max } = paramRange(p);
+  const all = o.sendAll.build(d, ctx).map((m) => Array.from(m)), was = readParam(d, p), v = was === max ? min : max; writeParam(d, p, v); const good = messages(p.send(v, ctx, d)); assert.equal(good.length, 1);
+  const wrong = wrongHeaders(good[0], MODEL).map(([w, m]) => [w, Array.from(m)]), asks = wrongHeaders(read[0], MODEL).map(([w, m]) => [w, Array.from(m)]);
+  const got = run('header', { steps: [{ send: all, read }, ...wrong.map(([, m]) => ({ send: [m], read })), { send: [], read: asks.map(([, m]) => m) }, { send: good, read }] }).steps;
+  const value = (g) => { const b = Uint8Array.from(P.PATCH.parts.flatMap((q) => blockOf(g, q))); return readParam(b, p); };
+  assert.equal(value(got[0]), was); wrong.forEach(([w], i) => assert.equal(value(got[i + 1]), was, w)); asks.forEach(([w], i) => assert.equal(got[7][i].length, 0, w)); assert.equal(value(got[8]), v);
+});

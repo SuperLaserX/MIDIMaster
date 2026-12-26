@@ -169,7 +169,7 @@ const def = {
     { name: 'PATCH MEMORY CH', value: 'the channel selected here', where: 'MIDI settings, 10 on the display', need: 'selecting patches from here.' },
     { name: 'Memory cartridge', value: 'an M-64C in the slot', where: 'PROTECT switch OFF for storing', required: true, need: 'everything this editor does.', more: 'COPY INTERNAL MEMORY TO CARTRIDGE and COPY CARTRIDGE TO INTERNAL MEMORY on the display bring sounds out and back.' },
   ],
-  recognise: (raw) => S.isOwn(raw) && (!!S.blockOf(raw) || !!S.storeOf(raw)), isOwn: S.isOwn, isRequest: (raw) => raw?.[2] === OP.RQD,
+  recognise: (raw) => S.isOwn(raw) && (!!S.blockOf(raw) || !!S.storeOf(raw)), isOwn: S.isOwn, isRequest: (raw) => S.isOwn(raw) && raw[2] === OP.RQD,
   completeDump: async (g) => {
     const image = await readCart(g);
     if (!image) return;

@@ -40,6 +40,7 @@ test('the messages: built, read, damaged', () => {
   const d = P.initPatch(), m = P.patchMessages(d, 63, 16); assert.deepEqual(m.map((x) => x.length), [138, 18]); assert.deepEqual(m[0].slice(0, 8), [0xf0, 0x41, 16, 0x54, 0x12, 1, 0x7e, 0]);
   assert.deepEqual(P.collect(m).patches.get(63), d); assert.equal(P.collect([m[1]]).patches.size, 0); for (const i of [5, 9, 60, 136]) { const bad = [...m[0]]; bad[i] ^= 1; assert.equal(P.parse(bad), null); }
   assert.ok(m.flat().every((x, i, a) => x < 128 || x === 0xf0 || x === 0xf7)); assert.ok(def.recognise(m[0])); assert.equal(def.describe(m[0]), 'Patch 284: INIT');
+  assert.deepEqual([m[0], P.systemMessages(P.initSystem(), 16)[0], ...[0, 234, 235].map((i) => P.songMessages(P.initSong(), 16)[i]), [0xc0, 1]].map(def.gapAfter), [25, 1500, 25, 25, 1500, 0]);
   const s = P.songMessages(P.initSong(), 16); assert.equal(s.length, 236); assert.deepEqual(P.collect(s).song, P.initSong()); assert.equal(P.collect(s.toSpliced(9, 1)).song, null); assert.equal(P.collect(s.slice(0, -1)).song, null);
   assert.deepEqual([0, 3, 4, 31, 32, 63].map(P.placeLabel), ['111', '114', '121', '184', '211', '284']);
 });

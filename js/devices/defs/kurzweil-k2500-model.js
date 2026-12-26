@@ -7,7 +7,7 @@
 // Programs, expanded: a head of 158h bytes, then F0h bytes a layer. Setups: 42h bytes, C2h a zone, and the KDFX block of C8h
 // bytes, here always behind eight zones. Keymaps: 28 bytes and eight tables, one a level. The rest is kept as it is.
 
-import { extId, intId, shortIds, validId } from '../kurzweil-k2000/model/types.js';
+import { extId, intId, shortIds, validId } from './kurzweil-k2000-types.js';
 
 export const HEAD = 24;
 export const T = { MASTER: 100, INTONATION: 103, VELOCITY: 104, PRESSURE: 105, QA: 111, SONG: 112, EFFECT: 113, PROGRAM: 132, KEYMAP: 133, SAMPLE: 134, OLDSETUP: 135, SETUP: 137, STUDIO: 140, PRESET: 141 };

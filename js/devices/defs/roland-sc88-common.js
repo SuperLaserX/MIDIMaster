@@ -32,6 +32,7 @@ import { GS_MODEL, BLOCK_OF_PART, partOfBlock, hexBytes, noteText, panText, part
 import { LCD_MODEL, TEXT_SIZE, REVERBS, CHORUSES, tuneText } from './roland-sc-common.js';
 import { insertionEffects, imageAt, patchOfSystem, patchOfEq, patchPartAddr, FX, PATCH, PATCH_FX, PATCH_PART, PATCH_PART_SIZE } from './roland-sc88pro-efx.js';
 import { sc88Translators } from './roland-sc88-translate.js';
+import { pictureAction, PICTURE_AT } from './roland-sc-picture.js';
 
 // ------------------------------------------------------------------ memory
 export const RAM_SIZE = 0x4060, PRO_RAM_SIZE = 0x6060, RAM_SIZE_4 = 0x8aa0, PART = 112, MORE = 32, MAP = 908, KIT = 0x590, TONE = 11;
@@ -1111,7 +1112,8 @@ export function soundCanvas88(cfg) {
       const r = await api.form('System mode', [{ key: 'mode', label: 'Mode', type: 'select', value: 0, options: MODES }], 'Change', 'Every part, drum map and effect goes back to its starting value.');
       if (r) { api.send(modeMessage(Number(r.mode), api.ctx)); again(api); }
     } }]),
-    ...(cfg.noDisplay ? [] : [{ label: 'Show a text', title: `Show up to ${TEXT_SIZE} characters on the ${name}'s display`, run: async (api) => { const r = await api.form('Show a text', [{ key: 'text', label: 'Text', type: 'text', value: '' }], 'Send', `Up to ${TEXT_SIZE} characters; more than 16 scroll. It goes away by itself.`); if (r?.text) api.send(textMessage(r.text, api.ctx)); } }]),
+    ...(cfg.noDisplay ? [] : [{ label: 'Show a text', title: `Show up to ${TEXT_SIZE} characters on the ${name}'s display`, run: async (api) => { const r = await api.form('Show a text', [{ key: 'text', label: 'Text', type: 'text', value: '' }], 'Send', `Up to ${TEXT_SIZE} characters; more than 16 scroll. It goes away by itself.`); if (r?.text) api.send(textMessage(r.text, api.ctx)); } },
+      pictureAction(name, (bytes, ctx) => dt1(LCD_MODEL, dev(ctx), PICTURE_AT, bytes))]),
   ];
   const patchNames = Array.from({ length: 16 }, () => null);
   const patchLabel = (i) => `${String(i + 1).padStart(2, '0')}${patchNames[i] ? ` ${patchNames[i]}` : ''}`;
@@ -1191,7 +1193,7 @@ export function soundCanvas88(cfg) {
       toCommon: TR.toneToCommon, fromCommon: TR.toneFromCommon,
     },
     {
-      key: 'gsUserKits', page: 'User drum sets', icon: '▥', label: 'User drum sets', size: 2 * KIT, init: defaults('gsUserKits'), params: USER, fetch: readUserKits, sendParam, cols: 4, kit: USER_KIT, namesFrom: ['gsParts'],
+      key: 'gsUserKits', page: 'User drum sets', icon: '◍', label: 'User drum sets', size: 2 * KIT, init: defaults('gsUserKits'), params: USER, fetch: readUserKits, sendParam, cols: 4, kit: USER_KIT, namesFrom: ['gsParts'],
       nameField: [0, 1].map((s) => box(`User ${s + 1}`, s * KIT + 0x580, 12, [0x21, s * 16, 0])),
       setName: (d, t) => box('', 0x580, 12, [0x21, 0, 0]).set(d, t), name: (d) => ascii(d.subarray(0x580, 0x58c)),
       note: `Changes go straight into the unit's memory.${cfg.forgets ? ' It forgets them when switched off, or with a GS reset.' : ''}`,

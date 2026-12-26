@@ -192,7 +192,7 @@ export function family(F) {
   /** A recording (floats) as a sample. loop: {start, end} (its last word) or null. */
   function fromFloats(f, rate, name, loop = null) {
     const words = Math.min(f.length, MAX_WORDS), d = initWave(words, name); put16(d, H.rate, clamp(rate, LOWEST, HIGHEST)); d[1] = rate > 25000 ? 1 : 0;
-    for (let i = 0; i < words; i++) put16(d, REC + 2 * i, clamp(f[i] * 32767, -32768, 32767));
+    for (let i = 0; i < words; i++) put16(d, REC + 2 * i, clamp(f[i] * 32768, -32768, 32767));
     if (loop && loop.end > loop.start) { d[19] = 0; setLoop(d, 0, { at: loop.end, len: loop.end - loop.start + 1, fine: 0, dwell: 9999 }); }
     return d;
   }

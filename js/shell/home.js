@@ -3,12 +3,18 @@
 import { h, clear, badge, shortNote, contextMenu } from '../core/ui/dom.js';
 import { missingPortHelp, rescanButton } from '../core/ui/ports.js';
 import { icon } from '../core/ui/icons.js';
-import { DEVICES, MIDI_LABEL } from '../devices/registry.js';
-import { isFullEditor, firmwareHold } from '../devices/levels.js';
-import { hardwareVerified, verifiedLine, VERIFIED_TAG } from '../devices/verified.js';
+import { emptyState } from '../core/ui/states.js';
+import { DEVICES, MIDI_LABEL, getDevice } from '../devices/registry.js';
 import { FAMILIES, deviceFamily } from '../devices/families.js';
-import { RESEARCHED, LEFT_OUT } from '../devices/researched.js';
-import { recentDevices, connectedDevices, continueTarget, pinnedDevices, setPinned, pageState, savePageState } from '../core/settings.js';
+import { deviceFinder } from './finddevice.js';
+import { goToRow, byLetter, partsOf } from './gotorow.js';
+import { recentDevices, connectedDevices, continueTarget, pinnedDevices, setPinned, pageState, savePageState, startCards, saveStartCards } from '../core/settings.js';
+
+/** The planned devices, the counts and what each editor is marked with (planned.js, with two large lists): loaded after the first paint. */
+let planned = null;
+export const TAG = 'Hardware verified'; // (verified.js VERIFIED_TAG)
+const isFullEditor = (d) => (planned ? planned.isFullEditor(d) : true), firmwareHold = (id) => planned?.firmwareHold(id) ?? null, hardwareVerified = (id) => planned?.hardwareVerified(id) ?? null; // (no mark until then)
+export const loadPlanned = async () => (planned ??= await import('./planned.js'));
 
 // how the port scan found a device (js/devices/identify.js)
 const HOW = {
@@ -17,59 +23,24 @@ const HOW = {
   maker: ['Identity reply: maker only', 'warn'], // scans saved before 2026-11-30
 };
 
-/**
- * Front page counts, always current (the registry, and js/devices/researched.js from the researched device list).
- * editors: app devices with an editor. planned: every other device MIDIMaster means to support: the researched MIDI
- * devices without an editor (those whose firmware is still wanted too) and the app's MIDI devices without an editor
- * that no researched device stands for; never the devices kept out of the list (no MIDI, only controllers, audio and
- * MIDI interfaces, mixers, sequencers, recorders, music computers) nor the catalog's unidentified firmware entries.
- * wanted: planned devices whose firmware is still wanted. midi / total: the app catalog (devices with MIDI, all).
- * verified: editors checked on a real unit (levels.js HARDWARE_VERIFIED, the "Hardware verified" tag).
- * The README (tools/readme_devices.mjs) lists the same planned devices through plannedDevices.
- */
-export function deviceCounts(list = DEVICES, researched = RESEARCHED, leftOut = LEFT_OUT) {
-  const hasEditor = (d) => !!d && !!(d.hasModule || d.hasDef);
-  const { fromList, fromApp } = plannedDevices(list, researched, leftOut);
-  return {
-    editors: list.filter(hasEditor).length,
-    verified: list.filter((d) => hasEditor(d) && hardwareVerified(d.id)).length,
-    planned: fromList.length + fromApp.length,
-    wanted: fromList.filter((r) => !r[3]).length,
-    researched: researched.length,
-    midi: list.filter((d) => d.openable).length,
-    total: list.length,
-  };
-}
-
-/**
- * The planned devices behind deviceCounts: fromList, the researched rows ([id, maker, model, firmware in the
- * collection (1/0), app catalog ids]) without an editor; fromApp, the app's MIDI devices without an editor that no
- * researched row stands for.
- */
-export function plannedDevices(list = DEVICES, researched = RESEARCHED, leftOut = LEFT_OUT) {
-  const hasEditor = (d) => !!d && !!(d.hasModule || d.hasDef);
-  const byId = new Map(list.map((d) => [d.id, d]));
-  const covered = new Set(researched.flatMap((r) => r[4] || []));
-  const skip = new Set(leftOut);
-  const fromList = researched.filter((r) => !(r[4] || []).some((id) => hasEditor(byId.get(id))));
-  const fromApp = list.filter((d) => d.openable && !hasEditor(d) && !covered.has(d.id) && !skip.has(d.id)
-    && d.maker !== 'Unknown' && !/unidentified/i.test(d.model));
-  return { fromList, fromApp };
-}
-
-/** "x devices with an editor. y devices planned." */
-export const countsText = (c = deviceCounts()) => `${c.editors} devices with an editor. ${c.planned} devices planned.`;
-
-/** The counts' tooltip: what "planned" covers. */
-export const countsTitle = (c = deviceCounts()) => `Planned: every other MIDI device researched for MIDIMaster, `
-  + `including ${c.wanted} whose firmware is still wanted (${c.editors + c.planned} devices in all). `
-  + 'Those in the device list open in the generic MIDI tools until their editor is built.';
-
 const TYPE_NAMES = {
   syn: 'Synthesizer', smp: 'Sampler', drm: 'Drum machine', fx: 'Effects', seq: 'Sequencer', ctl: 'Controller',
   if: 'MIDI interface', mix: 'Mixer', gtr: 'Guitar/bass', pno: 'Piano/organ', arr: 'Arranger', rec: 'Recorder',
   voc: 'Vocal', cpu: 'Computer/card', data: 'Sound data', oth: 'Other',
 };
+
+/** What the page needs to show Recent and My devices before the device list is here (js/shell/early.js). */
+export function keepStartCards(counts = null) {
+  const cards = {};
+  for (const id of [...pinnedDevices(), ...recentDevices()]) {
+    const d = getDevice(id);
+    if (d) cards[id] = { maker: d.maker, model: d.model, type: TYPE_NAMES[d.type] || d.type };
+  }
+  const was = startCards();
+  const now = { counts: counts || was.counts || '', cards };
+  if (JSON.stringify(was) !== JSON.stringify(now)) saveStartCards(now);
+}
+
 const STORE = 'homeFilter'; // the filters, kept between sessions (core/settings.js pageState)
 const SORT_STORE = 'midimaster.homeSort';
 const SCAN = 'Find my units'; // the port scan's button
@@ -82,8 +53,13 @@ const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensiti
 /**
  * Devices in the chosen order, as groups [{ label, devices }]: by type (devices/families.js: FM, analog, samplers,
  * effects...), by manufacturer (alphabetical), or by name (one group without a label, by model name).
+ * rank (a search, finddevice.js): the devices that fit the text best stand first, and so does their group.
  */
-export function groupDevices(list, sort = SORTS[0][0]) {
+export function groupDevices(list, sort = SORTS[0][0], rank = null) {
+  if (rank) {
+    const of = (d) => rank.get(d) || 0, best = (g) => Math.max(...g.devices.map(of));
+    return groupDevices(list, sort).map((g) => ({ ...g, devices: [...g.devices].sort((a, b) => of(b) - of(a)) })).sort((a, b) => best(b) - best(a)); // (sort keeps the order of equals)
+  }
   const byName = (a, b) => natural(a.model, b.model) || natural(a.maker, b.maker);
   if (sort === 'name') return list.length ? [{ label: '', devices: [...list].sort(byName) }] : [];
   const groups = new Map();
@@ -92,11 +68,19 @@ export function groupDevices(list, sort = SORTS[0][0]) {
     for (const d of list) add(d.maker, d);
     return [...groups].sort((a, b) => natural(a[0], b[0])).map(([label, devices]) => ({ label, devices: devices.sort(byName) }));
   }
-  for (const d of list) add(deviceFamily(d), d);
+  const family = (d) => { const f = deviceFamily(d); return d.family && f === 'synth' ? d.family : f; };
+  for (const d of list) add(family(d), d);
   return FAMILIES.filter((f) => groups.has(f.key)).map((f) => ({
     label: f.label, devices: groups.get(f.key).sort((a, b) => natural(a.maker, b.maker) || byName(a, b)),
   }));
 }
+
+/** What a device is found by. */
+export const searchItem = (d) => ({
+  label: d.model, names: [`${d.maker} ${d.model}`, d.also].filter(Boolean),
+  words: `${d.id} ${(d.cpu || []).join(' ')} ${TYPE_NAMES[d.type] || ''} ${FAMILIES.find((f) => f.key === deviceFamily(d))?.label ?? ''}`,
+});
+const findDevices = deviceFinder(searchItem);
 
 export function homeView(root, shell) {
   const saved = pageState(STORE);
@@ -109,30 +93,54 @@ export function homeView(root, shell) {
   if (!SORTS.some(([k]) => k === sort)) sort = SORTS[0][0];
 
   // devices without MIDI are not listed: there is nothing to edit over MIDI (the user, 2026-12-02, removed the setting)
-  const universe = DEVICES.filter((d) => d.openable);
-  const makers = [...new Set(universe.map((d) => d.maker))].sort((a, b) => a.localeCompare(b));
-  const types = [...new Set(universe.map((d) => d.type))].sort();
-  const STATUS = [['midi', 'All devices'], ['editors', 'Devices with an editor'], ['verified', VERIFIED_TAG]];
+  // the editors at once; the planned devices with the researched list, after the first paint (loadPlanned)
+  let listed = [], others = [], makers = [], types = [];
+  function readLists() {
+    ({ listed, others } = planned ? planned.listedDevices() : { listed: DEVICES.filter((d) => d.openable && d.hasDef), others: [] });
+    const universe = [...listed, ...others];
+    makers = [...new Set(universe.map((d) => d.maker))].sort((a, b) => a.localeCompare(b));
+    types = [...new Set(universe.map((d) => d.type))].sort();
+  }
+  readLists();
+  const STATUS = [['midi', 'All devices'], ['editors', 'Devices with an editor'], ['planned', 'Planned devices'], ['verified', TAG]];
   // a stored filter that is no longer a choice (a maker that left the list) is dropped: it would hide devices unseen
-  if (!makers.includes(st.maker)) st.maker = '';
-  if (!types.includes(st.type)) st.type = '';
+  const dropGone = () => {
+    if (!planned) return; // (it may be the maker of a planned device)
+    if (!makers.includes(st.maker)) st.maker = '';
+    if (!types.includes(st.type)) st.type = '';
+  };
+  dropGone();
   if (!STATUS.some(([v]) => v === st.status)) st.status = 'midi';
-  const q = h('input', { type: 'search', placeholder: 'Search devices (name, maker, CPU...)', 'aria-label': 'Search devices', value: st.q, oninput: () => { st.q = q.value; save(); render(); } });
-  const makerSel = h('select', { onchange: () => { st.maker = makerSel.value; save(); render(); } },
-    h('option', { value: '' }, 'All makers'), ...makers.map((m) => h('option', { value: m, selected: m === st.maker }, m)));
-  const typeSel = h('select', { onchange: () => { st.type = typeSel.value; save(); render(); } },
-    h('option', { value: '' }, 'All types'), ...types.map((t) => h('option', { value: t, selected: t === st.type }, TYPE_NAMES[t] || t)));
+  const q = h('input', { type: 'search', placeholder: 'Search devices (name, maker, CPU...)', 'aria-label': 'Search devices', value: st.q, oninput: () => { st.q = q.value; save(); render(); },
+    // Enter opens the device that fits best (named beside the count), Down goes to its card
+    onkeydown: (ev) => {
+      if (ev.isComposing || !['Enter', 'ArrowDown'].includes(ev.key)) return;
+      if (ev.key === 'Enter' ? first : grid.querySelector?.('.dev-card, .dev-row:not(.plain)')) ev.preventDefault();
+      if (ev.key === 'Enter') { if (first) shell.go(`#/d/${first.id}`); } else grid.querySelector?.('.dev-card, .dev-row:not(.plain)')?.focus();
+    } });
+  const goRow = goToRow(); // (gotorow.js)
+  let first = null; // the device Enter opens
+  let rank = null; // how well each device fits the text (finddevice.js), null without one
+  const makerSel = h('select', { 'aria-label': 'Maker', onchange: () => { st.maker = makerSel.value; save(); render(); } });
+  const typeSel = h('select', { 'aria-label': 'Type of device', onchange: () => { st.type = typeSel.value; save(); render(); } });
+  function fillFilters() {
+    clear(makerSel).append(h('option', { value: '' }, 'All makers'), ...makers.map((m) => h('option', { value: m, selected: m === st.maker }, m)));
+    clear(typeSel).append(h('option', { value: '' }, 'All types'), ...types.map((t) => h('option', { value: t, selected: t === st.type }, TYPE_NAMES[t] || t)));
+  }
+  fillFilters();
   const statusSel = h('select', { onchange: () => { st.status = statusSel.value; save(); render(); } },
     STATUS.map(([v, l]) => h('option', { value: v, selected: v === st.status }, l)));
   const sortSel = h('select', { 'aria-label': 'Sort devices', title: 'The order of the devices below', onchange: () => { sort = sortSel.value; try { localStorage.setItem(SORT_STORE, sort); } catch { /* ignore */ } render(); } },
     SORTS.map(([v, l]) => h('option', { value: v, selected: v === sort }, l)));
-  const count = h('span.small.muted');
+  const count = h('span.small.muted', { role: 'status' });
+  const enterHint = h('span.small.muted.enter-hint', { hidden: true });
   // a filter hides devices: said beside the count, with the way back
   const filtered = () => !!(st.q || st.maker || st.type || st.status !== 'midi');
   const clearFilters = () => { Object.assign(st, { q: '', maker: '', type: '', status: 'midi' }); q.value = ''; makerSel.value = ''; typeSel.value = ''; statusSel.value = 'midi'; save(); render(); };
   const mark = h('span.row.filter-mark', { hidden: true }, badge('Filtered', 'warn', { title: 'The search text or a list above hides devices.' }),
     h('button.btn.small', { title: 'Show every device again', onclick: clearFilters }, 'Clear filters'));
   const grid = h('div.dev-sections');
+  const waiting = h('div.boot-line', { role: 'status' }, h('span.spinner'), h('span', 'Loading the planned devices'));
 
   // the person's own picks (core/settings.js pinnedDevices): a star on each card, "My devices" above Recent
   let pins = new Set(pinnedDevices());
@@ -157,32 +165,38 @@ export function homeView(root, shell) {
   // an editor on hold until its firmware can be used (levels.js FIRMWARE_NEEDED): "Firmware Needed" / "Firmware Encrypted"
   const holdBadge = (d) => { const hold = firmwareHold(d.id); return hold ? badge(hold.tag, 'warn', { title: hold.line }) : null; };
   // checked on a real unit, by the author or by a user's passed device tests (levels.js HARDWARE_VERIFIED, devices/verified.js)
-  const verifiedBadge = (d) => (hardwareVerified(d.id) ? badge(VERIFIED_TAG, 'ram', { title: verifiedLine(d.id), appearance: 'accent' }) : null);
+  // (a green check after the name; its words are the tooltip and what a screen reader says)
+  const verifiedMark = (d) => (hardwareVerified(d.id) ? h('span.dev-verified', { title: `${TAG}. ${planned.verifiedLine(d.id)}` }, icon('circle-check', { label: TAG })) : null);
 
-  function card(d, tab = false) {
+  /** A device's card. tab: its star is a tab stop. bare: {maker, type}: the lines its group says already. */
+  function card(d, { tab = false, bare = {} } = {}) {
     // a full editor is the normal case and has no mark: the marks are for what differs (mapped only, generic MIDI,
     // no MIDI, firmware missing) and for a check on a real unit
     const badges = [
-      isFullEditor(d) ? null : d.hasModule || d.hasDef ? badge('Mapped', 'ram') : d.openable ? badge('Generic MIDI') : null,
-      verifiedBadge(d),
+      isFullEditor(d) || firmwareHold(d.id) ? null : d.hasDef ? badge('Mapped') : d.openable ? badge('Generic MIDI') : null,
       !['Y', 'R'].includes(d.midi) ? badge(MIDI_LABEL[d.midi] || d.midi, d.openable ? 'warn' : '') : d.midi === 'R' ? badge(MIDI_LABEL.R, 'warn') : null,
       holdBadge(d),
-    ];
+    ].filter(Boolean);
     return h('div.dev-pin-wrap', h('button.dev-card' + (d.openable ? '' : '.off'), {
       title: `${d.title}\n${TYPE_NAMES[d.type] || d.type}${d.cpu?.length ? `, CPU ${d.cpu[0]}` : ''}\n${d.archives.length} firmware file(s)`,
       onclick: () => { if (d.openable) shell.go(`#/d/${d.id}`); },
       oncontextmenu: d.openable ? pinMenu(d) : null,
     },
-    h('div.dev-maker', d.maker),
-    h('div.dev-model', d.model),
-    h('div.dev-type', TYPE_NAMES[d.type] || d.type),
-    h('div.row.dev-badges', ...badges)), d.openable ? star(d, tab) : null);
+    bare.maker ? null : h('div.dev-maker', d.maker),
+    h('div.dev-model', h('span', d.model), verifiedMark(d)),
+    bare.type ? null : h('div.dev-type', TYPE_NAMES[d.type] || d.type),
+    badges.length ? h('div.row.dev-badges', badges) : null), d.openable ? star(d, tab) : null);
   }
 
-  const available = (d) => d.hasModule || d.hasDef;
+  const available = (d) => d.hasDef;
 
-  function row(d) {
-    const tag = isFullEditor(d) ? null : d.hasModule || d.hasDef ? badge('Mapped', 'ram')
+  /** A planned device the app has no firmware entry for: a line to read, nothing to open. */
+  const plainRow = (d, bare = {}) => h('div.dev-row.plain', { title: `${d.title}\n${TYPE_NAMES[d.type] || d.type}\nPlanned: no editor yet.${d.wanted ? ' Its firmware is still wanted.' : ''}` },
+    h('span.dev-model', sort === 'type' ? d.title : d.model), sort === 'name' ? h('span.dev-type.by', d.maker) : null, bare.type ? null : h('span.dev-type', TYPE_NAMES[d.type] || d.type));
+
+  function row(d, bare = {}) {
+    if (!d.openable) return plainRow(d, bare);
+    const tag = isFullEditor(d) || (available(d) && firmwareHold(d.id)) ? null : d.hasDef ? badge('Mapped')
       : !['Y', 'R'].includes(d.midi) ? badge(MIDI_LABEL[d.midi] || d.midi, d.openable ? 'warn' : '') : null;
     const cls = d.openable ? (available(d) ? '' : '.pending') : '.off';
     return h('button.dev-row' + cls, {
@@ -191,54 +205,90 @@ ${TYPE_NAMES[d.type] || d.type}${d.cpu?.length ? `, CPU ${d.cpu[0]}` : ''}
 ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openable && !available(d) ? '\nNo editor yet: opens the generic MIDI tools.' : ''}`,
       onclick: () => { if (d.openable) shell.go(`#/d/${d.id}`); },
       oncontextmenu: d.openable ? pinMenu(d) : null,
-    }, h('span.dev-model', sort === 'type' ? d.title : d.model), sort === 'name' ? h('span.dev-type.by', d.maker) : null, h('span.dev-type', TYPE_NAMES[d.type] || d.type), tag,
-    verifiedBadge(d), holdBadge(d));
+    }, h('span.dev-model', h('span', sort === 'type' ? d.title : d.model), verifiedMark(d)), sort === 'name' ? h('span.dev-type.by', d.maker) : null, bare.type ? h('span.grow') : h('span.dev-type', TYPE_NAMES[d.type] || d.type), tag, holdBadge(d));
+  }
+
+  /** What the heading of a group says for its cards: the maker in that order; the type most of them have (a card of
+   *  another type names it). */
+  function saidBy(g) {
+    if (sort !== 'type') return () => ({ maker: sort === 'maker' });
+    const n = new Map();
+    for (const d of g.devices) n.set(d.type, (n.get(d.type) || 0) + 1);
+    const most = [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+    return (d) => ({ type: d.type === most });
   }
 
   /** Rows of devices, one card per group. */
-  const rowGroups = (list) => groupDevices(list, sort).map((g) => h('section.card.dev-group' + (sort === 'maker' ? '' : '.wide'),
+  const rowGroups = (list) => groupDevices(list, sort, rank).map((g) => h('section.card.dev-group' + (sort === 'maker' ? '' : '.wide'),
     g.label ? h('h2.dev-family-head', g.label, h('span.count', String(g.devices.length))) : null,
-    h('div.dev-list', g.devices.map(row))));
+    h('div.dev-list', ((bare) => g.devices.map((d) => row(d, bare(d))))(saidBy(g)))));
+
+  /** The links of the "Go to" row: the groups of the first section (types, or letters), then the other sections. */
+  function goTargets(sections) {
+    if (rank || !sections.length) return []; // (a search has its own order)
+    const [{ el, groups }] = sections, kids = partsOf(el, 'dev-family', 'dev-group');
+    const own = sort === 'type' ? groups.map((g, i) => ({ label: g.label.replace(/ \(.*\)$/, '').replace(/^(?!Other)(.*) synthesizers$/, '$1'), name: g.label, el: kids[i] }))
+      : sort === 'maker' ? byLetter(groups.map((g, i) => [g.label, kids[i]])).map((x) => ({ ...x, name: `Manufacturers: ${x.label}` }))
+      : ((els) => byLetter(groups.flatMap((g) => g.devices).map((d, i) => [d.model, els[i]])).map((x) => ({ ...x, name: `Names: ${x.label}` })))(partsOf(el, 'dev-pin-wrap', 'dev-row'));
+    return [...own, ...sections.slice(1).map((s) => ({ label: s.label, el: s.el }))];
+  }
 
   function render() {
-    const words = st.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = universe.filter((d) => {
+    const found = findDevices([...listed, ...others], st.q);
+    rank = found.rank;
+    const match = (d) => {
       if (st.status === 'editors' && !available(d)) return false;
+      if (st.status === 'planned' && !d.planned) return false;
       if (st.status === 'verified' && !hardwareVerified(d.id)) return false;
       if (st.maker && d.maker !== st.maker) return false;
       if (st.type && d.type !== st.type) return false;
-      const hay = `${d.maker} ${d.model} ${d.id} ${(d.cpu || []).join(' ')} ${TYPE_NAMES[d.type] || ''}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    });
-    count.textContent = `${list.length} of ${universe.length} devices`;
+      return !rank || rank.has(d);
+    };
+    const list = listed.filter(match), more = others.filter(match);
+    // the line counts what the sentence under the title counts; the rest is named only when a filter finds it
+    count.textContent = !planned ? '' : `${list.length} of ${listed.length} devices${more.length && filtered() ? `, ${more.length} with no editor planned` : ''}${found.near && list.length + more.length ? '. No exact match: these names are similar' : ''}`;
     mark.hidden = !filtered();
     // Available editors first, then everything else greyed out below them.
     const ready = list.filter(available);
     const rest = list.filter((d) => !available(d));
+    first = rank ? [groupDevices(ready, sort, rank), groupDevices(rest, sort, rank), groupDevices(more, sort, rank)].flat().flatMap((g) => g.devices).find((d) => d.openable) ?? null : null;
+    enterHint.hidden = !first;
+    if (first) clear(enterHint).append(h('kbd.key', 'Enter'), ` opens the ${first.title}`);
     clear(grid);
+    const sections = []; // [{label, el, groups}] as drawn, for the "Go to" row
+    const section = (label, groups, el) => { sections.push({ label, el, groups }); grid.append(el); };
     if (ready.length) {
-      grid.append(h('section.dev-section',
+      section('Available editors', groupDevices(ready, sort, rank), h('section.dev-section',
         h('h2.dev-section-head', 'Available editors', h('span.count', String(ready.length))),
-        ...groupDevices(ready, sort).map((g) => h('div.dev-family',
+        ...groupDevices(ready, sort, rank).map((g) => h('div.dev-family',
           g.label ? h('h3.dev-family-head', g.label, h('span.count', String(g.devices.length))) : null,
-          h('div.dev-grid', g.devices.map((d) => card(d)))))));
+          h('div.dev-grid', ((bare) => g.devices.map((d) => card(d, { bare: bare(d) })))(saidBy(g)))))));
     }
     if (rest.length) {
-      grid.append(h('section.dev-section.pending',
-        h('h2.dev-section-head', 'Not yet available', h('span.count', String(rest.length))),
-        h('div.dev-section-note', 'These devices have no editor yet. They open the generic MIDI tools: controllers, programs, a SysEx Branch Library and a SysEx console.'),
+      section('Planned', groupDevices(rest, sort, rank), h('section.dev-section.pending',
+        h('h2.dev-section-head', 'Planned', h('span.count', String(rest.length))),
+        h('div.dev-section-note', 'These devices have no editor yet. Those with a bright name open the generic MIDI tools: controllers, programs, a SysEx Branch Library and a SysEx console.'),
         h('div.dev-groups', rowGroups(rest))));
     }
-    if (!list.length) grid.append(h('div.empty', 'No device matches.'));
+    if (more.length) {
+      section('No editor planned', groupDevices(more, sort, rank), h('section.dev-section.pending',
+        h('h2.dev-section-head', 'No editor planned', h('span.count', String(more.length))),
+        h('div.dev-section-note', 'Controllers, interfaces, mixers, sequencers and recorders. They open the generic MIDI tools.'),
+        h('div.dev-groups', rowGroups(more))));
+    }
+    goRow.set(goTargets(sections));
+    if (!planned) grid.append(waiting);
+    else if (!list.length && !more.length) grid.append(emptyState({ icon: 'magnifying-glass', title: 'No device matches', text: 'Try fewer words, or another maker, type or status.', action: filtered() ? { label: 'Show all devices', run: clearFilters } : null }));
   }
 
   // ------------------------------------------------------------ recent and connected devices
   const pinBox = h('div');
   function renderPins() {
+    keepStartCards();
     const mine = [...pins].map((id) => DEVICES.find((d) => d.id === id && d.openable)).filter(Boolean);
     clear(pinBox).append(mine.length ? h('div.card.col',
       h('div.card-head-row', h('span.card-title', icon('star'), h('h2', 'My devices'))),
-      h('div.dev-grid', mine.map((d) => card(d, true)))) : '');
+      h('div.dev-grid', mine.map((d) => card(d, { tab: true })))) : '');
   }
   const recentBox = h('div');
   function renderRecent() {
@@ -259,6 +309,7 @@ ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openab
   const startBox = h('div');
   const firstRun = () => !recentDevices().length && !connectedDevices() && !scan.running;
   const scanButton = (cls = '.small') => h('button.btn.primary' + cls, { disabled: scan.running, title: 'Ask each MIDI port which unit is on it', dataset: { scan: '1' }, onclick: runScan }, SCAN);
+  const SCAN_TIP = 'Ask each MIDI port which unit is on it. Only read requests are sent. Do not scan while another program sends data to a unit.';
   const scanNote = () => h('div.small.muted', { title: 'Do not scan while another program sends data to a unit. Each output gets an identity request, then the read requests of the editors.' },
     `${SCAN} asks each listed MIDI port which unit is on it and shows the answers here. It sends only read requests.`);
   function renderStart() {
@@ -283,7 +334,7 @@ ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openab
     const [how, cls] = HOW[d.how] || [d.how, ''];
     const ports = `${d.output}${d.input && d.input !== d.output ? ` / ${d.input}` : ''}`;
     const alts = (d.alternatives || []).map((id) => DEVICES.find((x) => x.id === id)).filter(Boolean);
-    const noEditor = e && !(e.hasDef || e.hasModule);
+    const noEditor = e && !e.hasDef;
     return h('div.dev-card' + (e ? '' : '.off'), { title: `${d.detail || ''}
 Out: ${d.output}
 In: ${d.input || '(none found)'}${noEditor ? '\nNo editor yet: opens the generic MIDI tools.' : ''}`, onclick: () => { if (e) shell.openConnected(d); } },
@@ -302,6 +353,12 @@ In: ${d.input || '(none found)'}${noEditor ? '\nNo editor yet: opens the generic
     if (last?.busy?.length) notes.push(`In use by another program: ${last.busy.join(', ')}.`);
     renderStart();
     if (firstRun()) { clear(connBox); return; } // the Start card holds the scan button
+    if (!last && !scan.running) { // nothing asked yet: one line
+      const off = !shell.demo && !!shell.real && !shell.real.access;
+      clear(connBox).append(h('div.card.conn-line', h('span.card-title', icon('plug'), h('h2', 'Connected')), h('span.small.muted', off ? 'MIDI off' : 'Not looked for yet'), h('span.grow'),
+        h('button.btn.small', { title: SCAN_TIP, dataset: { scan: '1' }, onclick: runScan }, icon('magnifying-glass'), SCAN)));
+      return;
+    }
     clear(connBox).append(h('div.card.col',
       h('div.card-head-row', h('span.card-title', icon('plug'), h('h2', 'Connected')), h('span.grow'), scan.running ? h('span.spinner') : null, scan.running ? scan.progress : null,
         scanButton(),
@@ -319,20 +376,29 @@ In: ${d.input || '(none found)'}${noEditor ? '\nNo editor yet: opens the generic
     try { await shell.scanConnected((t) => { scan.progress.textContent = t; }); } catch (err) { shell.error(err, SCAN); } finally { scan.running = false; renderConnected(); }
   }
 
-  const stats = deviceCounts();
-
-  const stat = (n, label, title) => h('div.stat', { title }, h('b', String(n)), h('span', label));
+  const filters = h('div.row.dev-filters', h('div.search', icon('magnifying-glass'), q), makerSel, typeSel, statusSel, sortSel, count, enterHint, mark);
+  // the heading of a group stays under the filters while its cards scroll (css .dev-family-head)
+  const barWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { root.style.setProperty('--dev-filters-h', `${filters.offsetHeight}px`); root.style.setProperty('--dev-goto-h', `${goRow.el.offsetHeight}px`); }) : null;
+  barWatch?.observe(filters);
+  barWatch?.observe(goRow.el);
+  const sub = h('div.sub');
+  function renderCounts() {
+    if (!planned) { sub.textContent = startCards().counts || `${listed.length} devices with an editor.`; return; } // (as it was the last time)
+    const stats = planned.deviceCounts();
+    sub.textContent = planned.countsText(stats);
+    sub.title = planned.countsTitle(stats);
+    keepStartCards(sub.textContent);
+  }
+  renderCounts();
   root.append(h('div.home',
     h('header.hero',
-      h('div',
-        h('h1', 'Devices'),
-        h('div.sub', { title: countsTitle(stats) }, countsText(stats))),
-      h('div.hero-stats', stat(stats.editors, 'With an editor'), stat(stats.planned, 'Planned', countsTitle(stats)))),
+      h('h1', 'Devices'),
+      sub),
     // demo mode (?demo): said on the page, with the way out
     shell.demo ? h('div.notice.row.demo-note', h('span.grow', 'Demo mode: simulated units answer. No MIDI port is used.'),
       h('button.btn.small', { title: 'Go back to real MIDI ports', onclick: () => location.assign(`${location.pathname}#/`) }, 'Leave demo mode')) : null,
     h('div.home-top', startBox, pinBox, recentBox, connBox),
-    h('div.row.dev-filters', h('div.search', icon('magnifying-glass'), q), makerSel, typeSel, statusSel, sortSel, count, mark),
+    filters, goRow.el,
     grid));
   render();
   renderPins();
@@ -345,6 +411,18 @@ In: ${d.input || '(none found)'}${noEditor ? '\nNo editor yet: opens the generic
     const b = toScan ? root.querySelector?.('[data-scan]') : null;
     if (b) { b.scrollIntoView?.({ block: 'center' }); b.focus(); } else q.focus();
   }, 0);
+  // the planned devices: their list is large, so the page is drawn first
+  let gone = false;
+  if (!planned) {
+    const fetchThem = () => loadPlanned().then(() => {
+      if (gone || root.isConnected === false) return;
+      readLists(); dropGone(); fillFilters(); renderCounts(); render();
+    }).catch((err) => {
+      console.error(err);
+      if (!gone && root.isConnected !== false) clear(waiting).append(h('span', 'The list of planned devices did not load. Reload the page to try again.'));
+    });
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(fetchThem)); else setTimeout(fetchThem);
+  }
   const offs = [shell.on('recent', renderRecent), shell.on('connected', () => { if (!scan.running) renderConnected(); })];
-  return { destroy() { offs.forEach((off) => off?.()); } };
+  return { destroy() { gone = true; offs.forEach((off) => off?.()); goRow.destroy(); barWatch?.disconnect(); for (const x of ['--dev-filters-h', '--dev-goto-h']) root.style.removeProperty?.(x); } };
 }

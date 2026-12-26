@@ -15,10 +15,12 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
-import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest } from './dsi-common.js';
+import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest, pitchOf } from './dsi-common.js';
 import { LISTS, PROGRAM, NAME_DEFAULT, DESCRIPTOR, POLY, DEPENDENT, GLOBALS as GLOBAL_ROWS, KEPT } from './dsi-rev2-data.js';
 import { dsiCable, dsiParam } from './unit-setup-common.js';
 import { dsiTunings } from './dsi-mts-tuning.js';
+import { dsiLayers } from './dsi-layers.js';
+import { programToRev2, foreignProgram } from './dsi-import.js';
 
 export const ID = 0x2f;
 export const LAYER = 1024;
@@ -35,6 +37,9 @@ const SEQ_DEST_AT = 111, GATED_AT = 140, POLY_AT = 256, STEPS = 64, LANES = 6, B
 /** Program-level settings: the OS reads layer A's only (A/B Mode, Split Point; the edit layer the program load restores). */
 const A_ONLY = [230, 231, 232];
 const BANKS = [[0, 'U1'], [1, 'U2'], [2, 'U3'], [3, 'U4'], [4, 'F1'], [5, 'F2'], [6, 'F3'], [7, 'F4']];
+/** Panel controls (not in the manual; the play state 0x9D0ABCC4; nothing is stored): the edit layer 0 A, 1 B, 2 both,
+ *  and the note that transposes the poly sequence (60: as written). */
+export const EDIT_LAYER_NRPN = 4190, TRANSPOSE_NRPN = 4189;
 const progLabel = (b, i) => `${BANKS[b]?.[1] ?? b + 1} P${String(i).padStart(3, '0')}`;
 const ch = (ctx) => ctx?.channel ?? 0;
 
@@ -113,7 +118,7 @@ const HELP = {
   3: 'The panel stops at +50 (100); the Rev2 takes 101 by NRPN and shows it as 51.',
   [BPM_AT]: '30-250: the Rev2 makes a lower value 30 (and a program read with less than 30, 120).',
   [FORMAT_AT]: 'The program format. The Rev2 brings older programs (below 3) up to date when it loads them; the editor does the same.',
-  230: 'The layer the panel edits after loading the program: kept only with the global Save Edit B on. No NRPN: sent with the whole program.',
+  230: 'The layer the panel edits. A change here changes the panel (not in the manual). A program keeps it only with the global Save Edit B on. A + B needs A/B Mode on Stack or Split.',
   231: 'One setting for the whole program (layer A\'s).',
   232: 'One split point for the whole program (layer A\'s).',
   118: 'Its name and texts follow FX Type (Delay Time, Chorus Rate, Reverb Time...). With FX Sync on, a delay shows the FX Sync Rate here.',
@@ -151,6 +156,7 @@ function layerParams(layer) {
     if (HELP[p]) q.help = HELP[p];
     if (p >= 127 && p <= 129) q.help = HELP[126];
     if (p === FORMAT_AT) q.readOnly = true;
+    if (p === 230) q.send = (v, ctx) => nrpn(ch(ctx), EDIT_LAYER_NRPN, v);
     const dyn = dynamicFor(p, o);
     if (dyn) q.dynamic = dyn;
     out.push({ ...q, get: (d) => d[offset], set: (d, v) => { d[offset] = v; } });
@@ -326,10 +332,11 @@ const FAMILY = 'dsi-rev2';
 const PA = (p) => PARAMS.find((q) => q.offset === p);
 const u = (n, max) => Math.round((n / max) * 1000) / 1000;
 const WAVES = [null, 'saw', 'saw', 'triangle', 'pulse'];
+const TAKE = { init: initProgram, take: takeProgram, max: DESCRIPTOR.max };
 function toCommon(d) {
   const v = (p) => d[p];
-  const osc = [0, 1].filter((k) => v(4 + k)).map((k) => ({ wave: WAVES[v(4 + k)], level: k === 0 ? u(127 - v(14), 127) : u(v(14), 127), semitone: v(k) - 24, cents: v(2 + k) - 50 }));
-  if (v(15)) osc.push({ wave: 'square', level: u(v(15), 127), semitone: -12, cents: 0 });
+  const osc = [0, 1].filter((k) => v(4 + k)).map((k) => ({ wave: WAVES[v(4 + k)], level: k === 0 ? u(127 - v(14), 127) : u(v(14), 127), coarse: v(k) - 24, fine: v(2 + k) - 50 }));
+  if (v(15)) osc.push({ wave: 'square', level: u(v(15), 127), coarse: -12, fine: 0 });
   if (v(16)) osc.push({ wave: 'noise', level: u(v(16), 127) });
   const env = (o) => ({ attack: u(v(41 + o), 127), decay: u(v(44 + o), 127), sustain: u(v(47 + o), 127), release: u(v(50 + o), 127) });
   return {
@@ -343,6 +350,8 @@ function fromCommon(c, base) {
   const d = Uint8Array.from(base);
   const r = emptyReport();
   if (c.extra?.family === FAMILY && c.extra.program) { d.set(fromBase64(c.extra.program).subarray(0, PROGRAM_SIZE)); r.mapped.push('the whole program (same family)'); return { data: d, report: r }; }
+  const whole = c.extra?.program ? programToRev2(c.extra.family, fromBase64(c.extra.program), TAKE) : null; // Prophet '08, Mopho, Tetra
+  if (whole) { for (const k of ['mapped', 'approximated', 'dropped']) r[k].push(...whole[k]); return { data: whole.data, report: tidy(r) }; }
   const set = (p, x, what) => { const q = PA(p); if (!q || !Number.isFinite(x)) return; const max = q.options ? q.options.length - 1 : q.max; q.set(d, Math.max(q.min ?? 0, Math.min(max, Math.round(x)))); if (what) r.mapped.push(what); };
   if (c.name) setName(d, c.name);
   const oscs = (c.osc || []).filter((o) => o && o.on !== false && o.wave !== 'noise').slice(0, 2);
@@ -350,8 +359,9 @@ function fromCommon(c, base) {
     const o = oscs[k];
     if (!o) { set(4 + k, 0); return; }
     set(4 + k, { saw: 1, triangle: 3, pulse: 4, square: 4 }[o.wave] ?? 1, `oscillator ${k + 1}`);
-    if (o.semitone != null) set(k, 24 + o.semitone);
-    if (o.cents != null) set(2 + k, 50 + o.cents);
+    const p = pitchOf(o);
+    if (p.coarse != null) set(k, 24 + p.coarse);
+    if (p.fine != null) set(2 + k, 50 + p.fine);
   });
   if (oscs.length === 2) set(14, 64, 'oscillator mix'); else if (oscs.length === 1) set(14, 0);
   const noise = (c.osc || []).find((o) => o?.wave === 'noise');
@@ -425,6 +435,50 @@ const TUNINGS = dsiTunings({ unit: 'Prophet Rev2', family: 'dsi-rev2-tuning',
   select: 'To play in equal temperament again, set Alt. Tunings to 1 on the Global page.',
   restore: 'The maker offers a file with the 16 original tunings.' });
 
+/** The layers' words, as the OS copies them (0x9D0CBF70: all but the program's own settings 230-234). */
+const ARP_AT = 136, SEQ_TYPE_AT = 139, MODE_AT = 231;
+// The sequence only, as the panel does it (0x9D0CC0BC copy, 0x9D0CC268 swap): BPM and Time Sig, Seq Type, and what belongs to the
+// type: 0 the gated sequencer (its destinations, mode and steps), 1 the poly sequence. A swap with a gated sequencer takes
+// the poly sequences along. The panel does not swap two different types; here both kinds change places then.
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const SEQ_CLOCK = [130, 131, SEQ_TYPE_AT], SEQ_GATED = [...range(111, 114), 138, ...range(140, 203)], SEQ_POLY = range(256, 1023);
+const seqWords = (...types) => [...SEQ_CLOCK, ...(types.includes(0) ? SEQ_GATED : []), ...(types.some((t) => t !== 0) ? SEQ_POLY : [])];
+const layerSequence = {
+  copy(d, from) {
+    const next = Uint8Array.from(d);
+    for (const w of seqWords(d[LAYER * from + SEQ_TYPE_AT])) next[LAYER * (1 - from) + w] = d[LAYER * from + w];
+    return next;
+  },
+  swap(d) {
+    const next = Uint8Array.from(d);
+    for (const w of seqWords(1, d[SEQ_TYPE_AT], d[LAYER + SEQ_TYPE_AT])) [next[w], next[LAYER + w]] = [d[LAYER + w], d[w]];
+    return next;
+  },
+};
+export const LAYERS = dsiLayers({ size: LAYER, sequence: layerSequence, keep: (w) => w >= 230 && w <= 234, unit: 'Prophet Rev2', banks: BANKS, count: 128, place: progLabel });
+/** The layers that sound: both in Stack and Split, else the panel's. */
+const heard = (d) => (d[MODE_AT] ? [0, 1] : [d[230] === 1 ? 1 : 0]);
+/** Start or stop the poly sequence of the layers that sound: NRPN 164, layer B 2212 (nothing is stored). A layer on Gated
+ *  has none: the Rev2 leaves its message out. */
+export const seqPlay = (on, d, ctx) => heard(d).filter((l) => d[LAYER * l + SEQ_TYPE_AT] === 1).flatMap((l) => nrpn(ch(ctx), 2048 * l + 164, on ? 1 : 0));
+const SEQ_ACTIONS = [
+  { label: 'Play sequence', title: 'Starts the poly sequence (Seq Type must be Poly). The Rev2 turns its arpeggiator off',
+    run(api) {
+      const d = Uint8Array.from(api.data), out = seqPlay(true, d, api.ctx);
+      if (!out.length) { api.toast('Set Seq Type to Poly first.', 'warn'); return; }
+      api.send(out);
+      const arp = heard(d).filter((l) => d[LAYER * l + SEQ_TYPE_AT] === 1 && d[LAYER * l + ARP_AT]);
+      if (arp.length) { for (const l of arp) d[LAYER * l + ARP_AT] = 0; api.setData(d); } // (as the OS: 0x9D0A7778)
+    } },
+  { label: 'Stop sequence', title: 'Stops the poly sequence', run: (api) => api.send(seqPlay(false, api.data, api.ctx)) },
+  { label: 'Transpose sequence', title: 'Shifts the poly sequence while it plays. Nothing is stored',
+    async run(api) {
+      const r = await api.form('Transpose sequence', [{ key: 'by', label: 'Half steps', type: 'select', value: '0',
+        options: Array.from({ length: 49 }, (_, i) => 24 - i).map((v) => ({ value: String(v), label: v > 0 ? `+${v}` : v ? String(v) : '0 (as written)' })) }], 'Send', 'Not in the manual: found in the OS. A key can change it again.');
+      if (r) api.send(nrpn(ch(api.ctx), TRANSPOSE_NRPN, 60 + Number(r.by)));
+    } },
+];
+
 export default {
   simulate,
   unitSetup: [dsiCable('MIDI Sysex Cable', 'MIDI or USB, the port in use', 'GLOBAL'), dsiParam('MIDI Param Rcv', 'NRPN', 'GLOBAL')],
@@ -459,8 +513,17 @@ export default {
       request: () => requestEdit(), match: isEdit, decode: (raw) => decodeProgram(raw).data,
       sendParam: (p, v, data, ctx) => (p.nrpn == null || p.readOnly ? null : nrpn(ch(ctx), p.nrpn, p.bitByte != null ? data[p.bitByte] : v)),
       sendAll: { label: 'Send to the edit buffer', build: (data, ctx) => [editFrame(data), ...tailNrpns(data, ctx)] },
+      actions: [...SEQ_ACTIONS, ...LAYERS.actions],
       toSyx: (data) => editFrame(data),
-      fromSyx: (msgs) => { for (const m of msgs) if (isProgram(m) || isEdit(m)) return decodeProgram(m).data; return null; },
+      // (also a Prophet '08, Mopho or Tetra program)
+      fromSyx: (msgs) => {
+        for (const m of msgs) {
+          if (isProgram(m) || isEdit(m)) return decodeProgram(m).data;
+          const f = foreignProgram(m);
+          if (f) return programToRev2(f.family, f.data, TAKE).data;
+        }
+        return null;
+      },
       groupInfo: {
         'Gated Sequencer': gatedGrid('', 0), 'Gated Sequencer (B)': gatedGrid(' (B)', 1),
         'Poly Seq Notes': polyGrid('n', '', 0), 'Poly Seq Velocities': polyGrid('v', '', 0),

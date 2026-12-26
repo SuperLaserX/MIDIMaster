@@ -15,7 +15,7 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { programList } from '../generic/program-list.js';
-import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest } from './dsi-common.js';
+import { DSI, packMS, unpackMS, nrpn, dsiIdentity, isIdentityRequest, pitchOf } from './dsi-common.js';
 import { LISTS, PROGRAM, STEP, NAME_DEFAULT, DESCRIPTOR, LIMITS, MUTE, GLOBALS as GLOBAL_ROWS, HOTKEYS } from './dsi-pro2-data.js';
 import { dsiSysex, dsiCable, dsiParam, dsiControl } from './unit-setup-common.js';
 import { dsiTunings } from './dsi-mts-tuning.js';
@@ -256,7 +256,7 @@ function toCommon(d) {
   const v = (label, group) => BY(label, group)?.get(d) ?? 0;
   const osc = [1, 2, 3, 4].map((n) => ({ n, shape: v('Shape', `Oscillator ${n}`), level: v('Level', `Oscillator ${n}`) })).filter((o) => o.shape && o.level)
     .map((o) => ({ wave: [null, 'saw', 'saw', 'pulse', 'triangle', 'sine'][o.shape] || (o.shape >= 30 ? 'noise' : 'wavetable'), level: u(o.level, 127),
-      semitone: v('Pitch', `Oscillator ${o.n}`) - 24, cents: v('Fine Tune', `Oscillator ${o.n}`) - 50 }));
+      coarse: v('Pitch', `Oscillator ${o.n}`) - 24, fine: v('Fine Tune', `Oscillator ${o.n}`) - 50 }));
   const env = (g) => ({ attack: u(v('Attack', g), 127), decay: u(v('Decay', g), 127), sustain: u(v('Sustain', g), 127), release: u(v('Release', g), 127) });
   return {
     model: COMMON_MODEL, kind: 'patch', name: fullName(d),
@@ -278,8 +278,9 @@ function fromCommon(c, base) {
     if (!o) { set('Level', `Oscillator ${n}`, 0); return; }
     set('Shape', `Oscillator ${n}`, { saw: 1, pulse: 3, square: 3, triangle: 4, sine: 5 }[o.wave] ?? 1, `oscillator ${n}`);
     set('Level', `Oscillator ${n}`, (o.level ?? 1) * 127);
-    if (o.semitone != null) set('Pitch', `Oscillator ${n}`, 24 + o.semitone);
-    if (o.cents != null) set('Fine Tune', `Oscillator ${n}`, 50 + o.cents);
+    const p = pitchOf(o);
+    if (p.coarse != null) set('Pitch', `Oscillator ${n}`, 24 + p.coarse);
+    if (p.fine != null) set('Fine Tune', `Oscillator ${n}`, 50 + p.fine);
   });
   const f = c.filter || {};
   set('Frequency', 'Filter 1', (f.cutoff ?? 1) * 164, 'cutoff'); set('Resonance', 'Filter 1', (f.resonance ?? 0) * 127, 'resonance');

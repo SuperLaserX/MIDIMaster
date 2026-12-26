@@ -8,7 +8,7 @@ import k2661 from '../js/devices/defs/kurzweil-k2661.js';
 import * as M from '../js/devices/defs/kurzweil-k2500-model.js';
 import { slotId, slotOf, slotsIn, readDisk } from '../js/devices/defs/kurzweil-k2500-def.js';
 import { view } from '../js/devices/defs/kurzweil-k2500-params.js';
-import { build, parse, MSG } from '../js/devices/kurzweil-k2000/protocol.js';
+import { build, parse, MSG } from '../js/devices/defs/kurzweil-k2000-protocol.js';
 
 const flat = (x) => (Array.isArray(x) && Array.isArray(x[0]) || ArrayBuffer.isView(x?.[0]) ? x : x?.length ? [x] : []);
 

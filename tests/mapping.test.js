@@ -114,7 +114,7 @@ test('the map dialog: where each setting goes now, re-pointed by name, saved', a
     const done = mapDialog({ obj, patch: p, fromModel: 'JP-8080', toModel: 'SYSTEM-8', mapping: [{ path: 'mix.ring', to: null }] });
     await settle(2);
     const dlg = document.body.findAll((e) => e.tagName === 'WA-DIALOG').pop();
-    const row = (label) => dlg.findAll((e) => e.tagName === 'TR').find((tr) => tr.childNodes[0]?.textContent === label);
+    const row = (label) => dlg.findAll((e) => e.tagName === 'TR').find((tr) => tr.childNodes[0]?.childNodes[0]?.textContent === label);
     assert.equal(row('Filter cutoff').childNodes[2].textContent, 'Panel: Filter: FILTER CUTOFF', 'where the translator puts it (section, card, setting)');
     const input = (label) => row(label).findAll((e) => e.tagName === 'INPUT')[0];
     assert.equal(input('Mix ring').value, 'Not used', 'the map in use');

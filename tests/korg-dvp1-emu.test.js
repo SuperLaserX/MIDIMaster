@@ -2,6 +2,7 @@
 // Skips without the image (it stays on this computer). The same at three speeds of the signal processors: node tools/korg/dvp1/check.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import def from '../js/devices/defs/korg-dvp1.js';
 import * as P from '../js/devices/defs/korg-dvp1-params.js';
@@ -182,4 +183,9 @@ test('the simulator answers as the unit', opt, () => {
     [M.request({ channel: 3 }), 'other channel'], [[0xf0, 0x42, 0x30, 9, 0x40, 1, 2, 3, 0xf7], 'short dump'], [M.request(c), 'request']]) both(m, what);
   assert.deepEqual(u.program(12), d); assert.deepEqual(s.programs[12], d);
   u.writeSwitch(false); s.protect = true; both(M.write(c, 13), 'refused'); assert.deepEqual(u.program(13), Uint8Array.from(s.programs[13]));
+});
+
+test('another maker, model or channel in the header is ignored', opt, async () => {
+  const u = new K.Unit(), d = Uint8Array.from(ask(u)); writeParam(d, PARAMS[0], valuesOf(PARAMS[0]).find((v) => v !== readParam(d, PARAMS[0])));
+  await ignoresOthers({ write: M.dump(c, d), request: M.request(c), send: (m) => u.answer(m, 200) });
 });

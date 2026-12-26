@@ -2,7 +2,8 @@
 // its way when a pause counted from its start is over.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEF_IDS, loadDef } from '../js/devices/registry.js';
+import { testByDefs } from './helpers/bydefs.js';
+import { loadDef } from '../js/devices/registry.js';
 import { waitAfter, countsCable } from '../js/devices/generic/pacing.js';
 
 test('the time on the cable is added to the unit\'s pause', () => {
@@ -13,7 +14,7 @@ test('the time on the cable is added to the unit\'s pause', () => {
   assert.equal(waitAfter('kawai-r100', 260, b, 3125), 260, 'counts the cable itself');
 });
 
-test('a definition that counts the cable time itself is on the list, and only registered ones are', async () => {
+testByDefs(import.meta.url, 'a definition that counts the cable time itself is on the list, and only registered ones are', async (t, DEF_IDS) => {
   const bad = [];
   for (const id of DEF_IDS) {
     const def = await loadDef(id);

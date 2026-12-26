@@ -3,6 +3,7 @@
 // object, what a new one starts as, the parts its edit buffers take and how its programs and setups are shown.
 
 import { toast } from '../../core/ui/dom.js';
+import { storeWatched } from '../generic/answers.js';
 
 const range = (a, n) => Array.from({ length: n }, (_, i) => a + i);
 const same = (a, b) => { if (!a || !b || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
@@ -18,11 +19,13 @@ export const noCurve = Object.fromEntries(NO_CURVE.map((g) => [g, { envelope: fa
  */
 export function vastDef({ UNIT, MODEL_ID, unitId, coverage, unitSetup, M, X, KINDS, RAW, SETUP = 'setup', USER = 8, FULL = {}, own, extra = {} }) {
 const REPLY = extra.reply ?? [7, 0, MODEL_ID]; // maker and family in an identity reply
-const { HEAD, NAME, T, P, S, C, G, REST, IO, LIVE, SIZE, nameOf, setName, idOf, label, put16, s16, u16, layersOf, layerAt, isKb3, zonesOf, zoneAt, boxesOf, boxAt, readObject, objectForm, infoBytes, setInfo, slotId, slotOf, build, parse, parseSegment, isOwn, commandOf, ioOf } = M;
+const { HEAD, NAME, T, P, S, C, G, REST, IO, LIVE, SIZE, nameOf, setName, idOf, label, put16, s16, u16, layersOf, layerAt, isKb3, zonesOf, zoneAt, boxesOf, boxAt, readObject, objectForm, infoBytes, setInfo, FIRST = 0, slotId, slotOf, build, parse, parseSegment, isOwn, commandOf, ioOf } = M;
 const { view, FACTORY, OWN, nameFor, choicesOf, unitsOf, startEffect, modAt, clearMod, shownLayer, shownZone, shownBox, channelAt } = X;
 const COUNT = 128, DEV = 3 + (M.MODEL.length - 1); // where the device ID stands
 const Setup = SETUP[0].toUpperCase() + SETUP.slice(1);
 const keyOf = (type) => Object.keys(KINDS).find((k) => KINDS[k].type === type) ?? null;
+/** The first of the unit's own numbers of a type. */
+const firstOf = (type) => extra.first?.[type] ?? slotId(USER, 1 - FIRST);
 const typeText = (type) => KINDS[keyOf(type)]?.label ?? RAW[type]?.[0] ?? `Object of type ${type}`;
 
 // ------------------------------------------------------------------ what a new one starts as: the unit's structure, our own values
@@ -167,8 +170,8 @@ async function fetchId(api, key, id) {
 }
 
 // ------------------------------------------------------------------ the memory: 128 numbers a bank; the unit's own ones from 1025
-const HAS_FACTORY = {}, factoryBanks = (type) => (HAS_FACTORY[type] ??= new Set([...(FACTORY[type]?.keys() ?? [])].map((id) => Math.floor(id / COUNT))));
-const bankName = (b, type = T.PROGRAM) => `${b * COUNT}-${b * COUNT + 127}${b === 32 && type === T.PROGRAM ? ', General MIDI' : b < USER || factoryBanks(type).has(b) ? ', factory' : ''}`;
+const HAS_FACTORY = {}, factoryBanks = (type) => (HAS_FACTORY[type] ??= new Set([...(FACTORY[type]?.keys() ?? [])].map((id) => slotOf(id)[0])));
+const bankName = (b, type = T.PROGRAM) => extra.bankName?.(b, type) ?? `${slotId(b, 0)}-${slotId(b, 127)}${b === 32 && type === T.PROGRAM ? ', General MIDI' : b < USER || factoryBanks(type).has(b) ? ', factory' : ''}`;
 const banksOf = FULL.banks;
 const slots = (key) => {
   const { type, label: one, many } = KINDS[key], liveKey = key === 'program' || key === 'setup';
@@ -178,11 +181,11 @@ const slots = (key) => {
     fetch: (api, bank, i) => fetchId(api, key, slotId(bank, i)),
     ...(key === 'program' ? { recall: (bank, i, ctx) => choose(slotId(bank, i), ctx) } : {}),
     store: (bank, i, ctx, d) => { const id = slotId(bank, i); if (liveKey) setLive(key, id, d); (OWN[type] ??= new Map()).set(id, nameOf(d)); return [...storeMsgs(type, id, d, ctx), ...(key === 'program' ? choose(id, ctx) : [])]; },
-    storeQuestion: (bank, i, ctx) => { const id = slotId(bank, i), n = nameFor(type, id, ctx), rom = FACTORY[type]?.has(id); return `Store as ${one} ${id}? ${n ? `This ${rom ? 'covers' : 'replaces'} "${n}"${rom ? '; deleting it on the unit brings the factory\'s own back' : ''}.` : 'The place is free.'}`; },
+    storeQuestion: (bank, i, ctx) => { const id = slotId(bank, i), n = nameFor(type, id, ctx), rom = FACTORY[type]?.has(id); return `Store as ${one} ${id}? ${n ? `This ${rom ? 'covers' : 'replaces'} "${n}"${rom ? extra.restores ?? '; deleting it on the unit brings the factory\'s own back' : ''}.` : 'The place is free.'}${extra.storeNote?.(type, id) ?? ''}`; },
     note: { program: 'Edit reads the program and plays it. Changes are heard at once and kept when you store them.', setup: `Edit reads the ${SETUP} into the unit's edit buffer: play it in ${Setup} mode. Changes are kept when you store them.`, chain: `Programs and ${SETUP}s select a chain by its number. Select the program again to hear a changed one.` }[key] ?? 'Kept when you store it.',
   };
 };
-const receive = (raw) => { const m = isOwn(raw) ? parse(raw) : null; if (m?.code === IO.NACK) toast(`The ${UNIT} refused what was sent: ${refusal(m.error)}.`, 'warn', 8000); return null; };
+const receive = (raw) => { const m = isOwn(raw) ? parse(raw) : null; if (m?.code === IO.NACK && !storeWatched()) toast(`The ${UNIT} refused what was sent: ${refusal(m.error)}.`, 'warn', 8000); return null; };
 const badge = (key) => (g) => {
   const d = g.objectData?.[key], L = live[key];
   if (!d) return null;
@@ -199,10 +202,10 @@ const common = (key) => {
       match: isMaster, decode: (raw) => masterFrom([raw]), toSyx: masterSegments, fromSyx: masterFrom,
       sendAll: { label: 'Send', title: 'All global, MIDI and channel settings, over the unit\'s own', question: () => `Replace the ${UNIT}\'s global, MIDI and channel settings?`, build: (d, ctx) => { const out = wholeMsgs('master', d, ctx); setLive('master', 0, d); return out; } },
     } : {
-      match: (raw) => decode(raw)?.key === key, decode: (raw) => decode(raw).data, toSyx: (d, ctx) => objectMsgs(type, idOf(d) || slotId(USER, 1), d, ctx), fromSyx: (msgs) => objectsOf(msgs).find((x) => x.key === key)?.data ?? null,
+      match: (raw) => decode(raw)?.key === key, decode: (raw) => decode(raw).data, toSyx: (d, ctx) => objectMsgs(type, idOf(d) || firstOf(type), d, ctx), fromSyx: (msgs) => objectsOf(msgs).find((x) => x.key === key)?.data ?? null,
       slots: slots(key), name: nameOf, setName, nameField: { ...NAME, get: nameOf, set: setName, ...(liveKey ? { send: sendName(key) } : {}) },
     }),
-    ...(key === 'program' || key === 'setup' ? { sendAll: { label: 'Send', title: `Into the unit's edit buffer: ${key === 'program' ? 'heard at once on the channel set here' : `heard in ${Setup} mode`}. Nothing is stored.`, build: (d, ctx) => { const out = wholeMsgs(key, d, ctx); setLive(key, idOf(d), d); return out; } } } : {}),
+    ...(key === 'program' || key === 'setup' ? { sendAll: { label: 'Send', memory: false, title: `Into the unit's edit buffer: ${key === 'program' ? 'heard at once on the channel set here' : `heard in ${Setup} mode`}. Nothing is stored.`, build: (d, ctx) => { const out = wholeMsgs(key, d, ctx); setLive(key, idOf(d), d); return out; } } } : {}),
   };
 };
 const initAction = (key, make = NEW[key], text = 'Init') => ({ label: text, title: `A new ${text === 'Init' ? KINDS[key].label.toLowerCase() : 'KB3 organ program'} into the editor`, run: async (api) => { Object.assign(view, { layer: 0, zone: 0, box: 0 }); api.setData(make()); } });
@@ -223,6 +226,11 @@ const listActions = (key, k) => [
     d.copyWithin(k.at(s), k.at(s + 1), k.at(n)); d.fill(0, k.at(n - 1), k.at(n)); k.put(d, n - 1); k.set(Math.min(s, n - 2)); k.gone?.(d, s, n); apply(api, key, d);
   } },
 ];
+/** The layers over the keyboard (../generic/keyranges.js): one layer is shown at a time. */
+const layerZones = {
+  low: 'lokey', high: 'hikey', vel: ['lovel', 'hivel'], show: 'layer@layer', count: (d) => (isKb3(d) ? 0 : layersOf(d)), name: (n) => `Layer ${n + 1}`,
+  at: (n, fn) => { const was = view.layer; view.layer = n; try { return fn(); } finally { view.layer = was; } },
+};
 const layerActionsFor = (hooks = {}) => listActions('program', { word: 'layer', count: layersOf, max: P.LAYERS, at: layerAt, size: P.LAYER, put: (d, n) => { d[HEAD + P.COUNT] = n; }, show: shownLayer, set: (n) => { view.layer = n; }, no: (d) => (isKb3(d) ? 'A KB3 program has one layer.' : null), ...hooks });
 const zoneActionsFor = (hooks = {}) => listActions('setup', { word: 'zone', count: zonesOf, max: S.ZONES, at: zoneAt, size: S.ZONE, put: (d, n) => { d[HEAD + S.COUNT] = n; }, show: shownZone, set: (n) => { view.zone = n; }, added: (d, n) => { d[zoneAt(n) + 3] = n + 1; }, ...hooks });
 const boxActions = listActions('chain', { word: 'box', count: boxesOf, max: C.BOX_COUNT, at: boxAt, size: C.BOX, put: (d, n) => put16(d, HEAD + C.COUNT, n), show: shownBox, set: (n) => { view.box = n; }, gone: (d, s) => { for (const k of range(0, C.MOD_COUNT)) { const b = s16(d, modAt(k)); if (b === s) clearMod(d, k); else if (b > s) put16(d, modAt(k), b - 1); } } });
@@ -263,16 +271,17 @@ function bankSteps(type, many, bank, more = {}) {
   });
   return [...listing, ...fetching];
 }
-const OPTIONAL = { more: { group: `Banks from ${FULL.more?.[0] * COUNT} on`, optional: true }, changed: { group: `Changed factory programs and ${SETUP}s`, optional: true }, others: { group: `Other objects from ${FULL.others?.[0] * COUNT} on`, optional: true } };
-/** FULL: {own: [first bank, how many], more: the same, for programs and setups; changed: how many banks from 0 the factory's fill;
+const OPTIONAL = { more: { group: `Banks from ${slotId(FULL.more?.[0], 0)} on`, optional: true }, changed: { group: `Changed factory programs and ${SETUP}s`, optional: true }, others: { group: `Other objects from ${slotId(FULL.others?.[0], 0)} on`, optional: true } };
+/** FULL: {own: [first bank, how many], more: the same, for programs and setups; changed: how many banks from 0 the factory's fill (own and changed
+ *  can be {type: ...} where the two differ);
  *  others: more banks of every other type}. */
 const fullDump = () => [
-  ...[T.PROGRAM, T.SETUP].flatMap((t) => range(...FULL.own).flatMap((b) => bankSteps(t, KINDS[keyOf(t)].many, b))),
+  ...[T.PROGRAM, T.SETUP].flatMap((t) => range(...(FULL.own[t] ?? FULL.own)).flatMap((b) => bankSteps(t, KINDS[keyOf(t)].many, b))),
   ...Object.keys(KINDS).filter((k) => !['program', 'setup', 'master'].includes(k)).flatMap((k) => bankSteps(KINDS[k].type, KINDS[k].many, USER)),
   ...Object.entries(RAW).flatMap(([t, [, many]]) => bankSteps(Number(t), many, USER)),
   { label: KINDS.master.label, entry: KINDS.master.label, bytes: (ctx) => G.SIZES.map((_, seg) => build.segment(dev(ctx), LIVE.MASTER, 0, seg, 0, 0)), accept: isMaster, expect: G.SIZES.length, timeout: 5000, seconds: 1 },
   ...(FULL.more ? [T.PROGRAM, T.SETUP].flatMap((t) => range(...FULL.more).flatMap((b) => bankSteps(t, KINDS[keyOf(t)].many, b, OPTIONAL.more))) : []),
-  ...[T.PROGRAM, T.SETUP].flatMap((t) => range(0, FULL.changed).flatMap((b) => bankSteps(t, KINDS[keyOf(t)].many, b, OPTIONAL.changed))),
+  ...[T.PROGRAM, T.SETUP].flatMap((t) => range(0, FULL.changed[t] ?? FULL.changed).flatMap((b) => bankSteps(t, KINDS[keyOf(t)].many, b, OPTIONAL.changed))),
   ...(FULL.others ? [...Object.keys(KINDS).filter((k) => !['program', 'setup', 'master'].includes(k)).map((k) => [KINDS[k].type, KINDS[k].many]), ...Object.entries(RAW).map(([t, [, many]]) => [Number(t), many])].flatMap(([t, many]) => range(...FULL.others).flatMap((b) => bankSteps(t, many, b, OPTIONAL.others))) : []),
 ];
 
@@ -281,7 +290,7 @@ const fullDump = () => [
 const plainPart = (d, at, len, name = false) => (len ? { read: () => [d.subarray(at, at + len), name ? padName(d) : null], write: (m) => { d.set(m.data.subarray(0, len), at); if (name) label(d, m.name.trim(), idOf(d)); } } : null);
 function simulator() {
   const st = { id: 0, mem: new Map(), open: null, bank: 0, program: { id: 1, d: NEW.program() }, setup: NEW.setup(), master: NEW.master(), nrpn: {} }, NACK = (n) => Uint8Array.from([0xf0, 7, ...M.MODEL, st.id, 0x5a, IO.NACK, n, 0xf7]);
-  for (const [type, i, name, d] of O.demos()) st.mem.set(`${type}:${slotId(USER, i)}`, { type, id: slotId(USER, i), name, data: form(type, d) });
+  for (const [type, i, name, d] of O.demos()) st.mem.set(`${type}:${firstOf(type) + i - 1}`, { type, id: firstOf(type) + i - 1, name, data: form(type, d) });
   const get = (type, id) => { const o = st.mem.get(`${type}:${id}`), name = FACTORY[type]?.get(id), key = keyOf(type); return o ? { ...o, user: true } : name !== undefined && key && key !== 'master' ? { type, id, name, user: false, data: form(type, NEW[key]()) } : null; };
   const info = (o) => build.info(st.id, o.type, o.id, o.data.length, o.user, o.name), ack = (type, id) => Uint8Array.from(build.ask(st.id, IO.DACK, type, id));
   const masterPart = (m) => (G.SIZES[m.seg] ? { read: () => [st.master.subarray(HEAD + G.AT[m.seg], HEAD + G.AT[m.seg] + G.SIZES[m.seg]), null], write: ({ data }) => { const keep = st.master.slice(); st.master.set(data.subarray(0, G.SIZES[m.seg]), HEAD + G.AT[m.seg]); if (m.seg === 3) for (const c of range(0, 16)) st.master.set(keep.subarray(channelAt(c) + 3, channelAt(c) + 5), channelAt(c) + 3); } } : null);
@@ -337,7 +346,7 @@ const withDev = (b, id) => { const out = Uint8Array.from(b); out[DEV] = id; retu
 const NOTES = {
   shift: 'A step moves the arpeggiator\'s note by this many semitones. Rest: no note.', velpattern: 'A step makes the arpeggiator\'s note louder or softer. Rest: no note.',
 };
-const tools = { UNIT, range, same, dev, chan, small, NEW, newChain, form, padName, ask, askSegment, setLive, isLive, label, readFrom, learnNames, common, page, initAction, playing, envelope, listActions, layerActionsFor, zoneActionsFor, plainPart, masterSegments, channelMsgs, masterSegment, readMaster };
+const tools = { UNIT, firstOf, apply, range, same, dev, chan, small, NEW, newChain, form, padName, ask, askSegment, setLive, isLive, label, readFrom, learnNames, common, page, initAction, playing, envelope, listActions, layerActionsFor, zoneActionsFor, plainPart, masterSegments, channelMsgs, masterSegment, readMaster };
 const O = own(tools);
 Object.assign(NEW, O.inits);
 const patterns = (key, icon, shift) => page(key, icon, X.patternParams(shift), { groupInfo: { Pattern: { note: NOTES[key], steps: { end: 'length' } } } });
@@ -346,8 +355,8 @@ const envs = { AMPENV: { envelope: envelope('AMPENV') }, ENV2: { envelope: envel
 const def = {
   coverage, unitId, unitSetup,
   sysex: { manufacturer: [0x07], deviceIdDefault: 127 },
-  identity: { family: REPLY.slice(1), ...(extra.identity ? { model: extra.identity.slice(0, 2) } : {}) },
-  describeIdentity: (raw) => (raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && REPLY.every((v, i) => raw[5 + i] === v) ? `${UNIT} (OS ${String.fromCharCode(...raw.slice(10, 14))})` : null),
+  identity: { family: REPLY.slice(1), model: IDENTITY.slice(0, 2) },
+  describeIdentity: (raw) => (raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && [...REPLY, ...IDENTITY.slice(0, 2)].every((v, i) => raw[5 + i] === v) ? `${UNIT} (OS ${String.fromCharCode(...raw.slice(10, 14))})` : null),
   minGap: 10, gapAfter: (b) => ({ [IO.LOAD]: 40, [IO.SAVE]: 300 }[ioOf(b)] ?? 0), // a SAVE writes flash
   speedTest: { read: { probe: { label: 'Object request', bytes: (ctx) => build.ask(dev(ctx), IO.DIR, T.PROGRAM, 1), match: (raw) => ioOf(raw) === IO.INFO } } },
   recognise: (raw) => { if (isMaster(raw)) return true; if (!isLoad(raw)) return false; const m = parse(raw); return !!m?.ok && (!!RAW[m.type] || !!decode(raw)); },
@@ -386,7 +395,7 @@ const def = {
   fullDump: fullDump(),
   requests: [{ label: 'Global and MIDI settings', bytes: (ctx) => G.SIZES.map((_, seg) => build.segment(dev(ctx), LIVE.MASTER, 0, seg, 0, 0)) }],
   objects: [
-    { ...common('program'), page: 'Program', icon: '◆', params: X.programParams(), actions: [playing(O.readPlaying, 'The program on the channel set here, with what was edited on the unit'), ...layerActionsFor(O.layerHooks), initAction('program'), initAction('program', O.newKb3, 'Init KB3'), ...(O.programPage.more ?? [])], note: 'Edit a program below, or send this one: from then on the unit plays every change.', ...O.programPage, groupInfo: { ...noCurve, Drawbars: { wide: true }, ...envs, ...O.programPage.groupInfo } },
+    { ...common('program'), page: 'Program', icon: '◆', params: X.programParams(), zones: layerZones, actions: [playing(O.readPlaying, 'The program on the channel set here, with what was edited on the unit'), ...layerActionsFor(O.layerHooks), initAction('program'), initAction('program', O.newKb3, 'Init KB3'), ...(O.programPage.more ?? [])], note: 'Edit a program below, or send this one: from then on the unit plays every change.', ...O.programPage, groupInfo: { ...noCurve, Drawbars: { wide: true }, ...envs, ...O.programPage.groupInfo } },
     {
       ...common('setup'), page: Setup, icon: '▤', params: X.setupParams(), actions: [playing(O.readSetupPlaying, `The ${SETUP} in use, with what was edited on the unit`), ...zoneActionsFor(O.zoneHooks), initAction('setup')], groupInfo: noCurve,
       note: `Heard in ${Setup} mode. Edit a ${SETUP} below, or send this one: from then on the unit plays every change.`, ...O.setupPage,
@@ -399,11 +408,11 @@ const def = {
     { ...common('chain'), page: 'Effects chains', icon: '✶', params: X.chainParams(), namesFrom: ['chain', 'preset'], sections: [{ key: 'boxes', label: 'Effects' }, { key: 'mods', label: 'Modulation' }, { key: 'ctl', label: 'FXLFO, FXASR, FXFUN' }], groupInfo: noCurve, actions: [...boxActions, usePreset, initAction('chain')], note: `Up to 16 effects one after another. Programs and ${SETUP}s select a chain by its number.`, ...O.fx.chain },
     page('preset', '✷', X.presetParams(), { note: 'One effect with its values, to put into chains.', ...O.fx.preset }),
     patterns('shift', '▦', true), patterns('velpattern', '▥', false), ...(O.more ?? []),
-    page('qa', '☰', X.qaParams(), { namesFrom: ['program', 'setup', 'qa'], note: 'What the ten number buttons select in Quick Access mode.' }),
-    page('velocity', '↗', X.mapParams()), page('pressure', '↗', X.mapParams()), page('intonation', '♯', X.intonationParams(), { note: 'How far each note of the scale is from equal temperament.' }),
+    ...(KINDS.qa ? [page('qa', '☰', X.qaParams(), { namesFrom: ['program', 'setup', 'qa'], note: 'What the ten number buttons select in Quick Access mode.' })] : []),
+    page('velocity', '↗', X.mapParams()), ...(KINDS.pressure ? [page('pressure', '↗', X.mapParams())] : []), ...(KINDS.intonation ? [page('intonation', '♯', X.intonationParams(), { note: 'How far each note of the scale is from equal temperament.' })] : []),
     {
       ...common('master'), page: 'Global and MIDI', icon: '⚙', params: X.masterParams(), namesFrom: ['program', 'setup', 'chain'], groupInfo: noCurve,
-      fetch: async (api) => { for (const t of [T.VELOCITY, T.PRESSURE, T.INTONATION]) await learnNames(api, t); const d = await readMaster(api); setLive('master', 0, d); return d; },
+      fetch: async (api) => { for (const t of [T.VELOCITY, T.PRESSURE, T.INTONATION].filter(keyOf)) await learnNames(api, t); const d = await readMaster(api); setLive('master', 0, d); return d; },
       multi: { page: 'Channels', label: 'Channels', count: 16, on: (c, d) => !d[channelAt(c) + 2], section: (n) => `c${n + 1}`, partLabel: (n) => `Channel ${n + 1}`, columns: [{ label: 'On', params: ['Enable'], role: 'on' }, { label: 'Program', params: ['Program'], role: 'patch' }, { label: 'Volume', params: ['Volume'] }, { label: 'Pan', params: ['Pan'] }], note: 'What the unit plays on each MIDI channel in Program mode.' },
       note: 'Read these first: from then on the unit takes every change at once.', ...O.masterPage,
     },

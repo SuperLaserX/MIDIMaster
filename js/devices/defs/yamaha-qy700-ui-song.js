@@ -9,6 +9,7 @@ import * as W from './yamaha-qy700-work.js';
 import * as X from './yamaha-qy700-xg.js';
 import { chordPlace, chordIndex, chordBeats } from './yamaha-qy700-smf.js';
 import { work, mark, refresh, current, addNew, filesPage, pageHead, nothingOpen, tabs, card, button, field, select, number, text, check, table, setupNumber, setupBit, putByte, voicePick, saveMidi, openFiles, lines } from './yamaha-qy700-ui.js';
+import { PAGE_UNDO } from './yamaha-item-undo.js';
 import { grooveOf, groovePane, playEffects, drumTables, userTemplate, thru, ROOTS, TYPES, METERS } from './yamaha-qy700-ui-tracks.js';
 
 const D = S.SONG_FIELDS;
@@ -27,7 +28,7 @@ export const songSoundsFor = (song) => (live) => {
 // ---- Measure tracks ------------------------------------------------------------------------------------------------
 /** A list of entries, each a row of controls, with add and remove. rows: [{ cells, remove }]. */
 const entries = (title, note, columns, rows, add) => card(title, note ? h('p.small.muted', note) : null,
-  rows.length ? table([...columns, ''], rows.map((r) => [...r.cells, h('td.row.slot-btns', button('✕', r.remove, { title: 'Remove', 'aria-label': 'Remove' }))])) : h('p.small.muted', 'Nothing here yet.'), h('div.row', button('Add', add)));
+  rows.length ? table([...columns, ''], rows.map((r) => [...r.cells, h('td.row.slot-btns', button(['xmark'], r.remove, { title: 'Remove', 'aria-label': 'Remove' }))])) : h('p.small.muted', 'Nothing here yet.'), h('div.row', button('Add', add)));
 
 function patternTrack(g, song, redraw) {
   const w = work(g), items = W.readPatternTrack(song).items;
@@ -118,16 +119,15 @@ function voices(g, song, redraw) {
 
 // ---- The page ------------------------------------------------------------------------------------------------------
 export function songPage(root, g) {
-  return filesPage(root, g, (box, render) => {
+  return filesPage(root, g, (box, render, undo) => {
     const song = current(g, 'songs');
     if (!song) { box.append(nothingOpen(g, 'songs', 'Song')); return null; }
     const w = work(g);
-    const head = pageHead(g, 'songs', { title: 'Song', name: text(12, W.nameOf('songs', song), (v) => { S.setField(song.setup, D.name, 0, v); W.forget(song); mark(g, song); refresh(g); }, 'Song name'),
-      buttons: [button('New', () => addNew(g, 'songs')), button('MIDI file ⇧', () => openFiles(g, '.mid,.midi,.esq'), { title: 'Open a MIDI file as a new song' }), button('MIDI file ⇩', () => { const r = W.songToMidi(song); saveMidi(g, W.nameOf('songs', song), r.bytes, r.report); }, { title: 'Save as a MIDI file, as the QY700 writes it' })] });
+    const head = pageHead(g, 'songs', { title: 'Song', undo, name: text(12, W.nameOf('songs', song), (v) => { S.setField(song.setup, D.name, 0, v); W.forget(song); mark(g, song); refresh(g); }, 'Song name'),
+      buttons: [button('New', () => addNew(g, 'songs')), button(['file-import', 'Open MIDI file'], () => openFiles(g, '.mid,.midi,.esq'), { title: 'Open a MIDI file as a new song' }), button(['file-export', 'Save MIDI file'], () => { const r = W.songToMidi(song); saveMidi(g, W.nameOf('songs', song), r.bytes, r.report); }, { title: 'Save as a MIDI file, as the QY700 writes it' })] });
     box.append(head.el, tabs(g, 'song', [['tracks', 'Tracks'], ['outputs', 'Names and outputs'], ['effects', 'Play effects'], ['drums', 'Drum tables'], ['pattern', 'Pattern track'], ['chords', 'Chords'], ['tempo', 'Tempo and meter'], ['voices', 'Voices']], render));
-    let pane = null;
     const t = w.tabs.song;
-    if (t === 'tracks') { pane = groovePane(g, song, grooveOf(g, { label: W.itemLabel('songs', song), open: () => W.songPattern(song), keep: (p) => { W.keepSongPattern(song, p); mark(g, song); }, sounds: songSoundsFor(song) })); box.append(card(null, pane.el)); }
+    if (t === 'tracks') { const pane = w.pane = groovePane(g, song, grooveOf(g, { label: W.itemLabel('songs', song), open: () => W.songPattern(song), keep: (p) => { W.keepSongPattern(song, p); mark(g, song); }, sounds: songSoundsFor(song), undo: PAGE_UNDO })); box.append(card(null, pane.el)); }
     else if (t === 'outputs') box.append(...outputs(g, song));
     else if (t === 'effects') box.append(h('p.small.muted', 'The QY700 applies these as it plays; the notes stay as recorded.'), ...playEffects(g, song, D, trackNames(song), false));
     else if (t === 'drums') box.append(drumTables(g, song, D, render), userTemplate(g, song, D, render));
@@ -135,6 +135,6 @@ export function songPage(root, g) {
     else if (t === 'chords') box.append(chordTrack(g, song, render));
     else if (t === 'tempo') box.append(...tempoMeter(g, song, render));
     else box.append(voices(g, song, render));
-    return { destroy() { pane?.destroy(); head.destroy?.(); } };
-  });
+    return { destroy() { const p = w.pane; w.pane = null; p?.destroy(); head.destroy?.(); } };
+  }, 'songs', 'song');
 }

@@ -46,7 +46,7 @@ export function songPage(root, g) {
   const render = () => keepScroll(box, () => {
     clear(box);
     const { file, song } = state, any = state.pick.some((i) => i >= 0), measures = file ? S.measuresOf(songNow()) : 0, lost = file ? tooMany() : null;
-    box.append(h('div.obj-top', h('div.row', h('h2', 'Song'), button('MIDI file ⇧', open, { title: 'Open a MIDI file' }),
+    box.append(h('div.obj-top', h('div.row', h('h1', 'Song'), button(['file-import', 'Open MIDI file'], open, { title: 'Open a MIDI file' }),
       file ? [h('button.btn.small.primary', { disabled: !g.connected || busy || !any, onclick: send, title: 'Into the empty song the QY300 shows' }, 'Send to QY300'), button('Save .syx', save, { disabled: !any, title: 'The same messages as a file' })] : null),
     shortNote('A MIDI file as a song: up to four tracks, one tempo, time signatures and chords. The QY300 takes it only into an empty song.')));
     if (!file) { box.append(h('div.empty', 'No MIDI file is open. ', h('button.btn.small.primary', { onclick: open }, 'Open a MIDI file'))); return; }

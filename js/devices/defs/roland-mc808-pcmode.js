@@ -97,7 +97,7 @@ export function pcMode(io) {
           while (kept.length < all.length) {
             if (io2.signal.aborted) throw new Error('Stopped.');
             io2.progress(kept.length, all.length, all[kept.length].label);
-            try { kept.push({ w: all[kept.length], d: await io.fetchAt(api, all[kept.length]) }); } catch (err) { return { failed: err?.message || String(err) }; }
+            try { kept.push({ w: all[kept.length], d: await io.fetchAt(api, all[kept.length]) }); } catch (err) { if (err?.cancelled) throw err; return { failed: err?.message || String(err) }; }
           }
           if (io2.signal.aborted) throw new Error('Stopped.');
           return { failed: '' };

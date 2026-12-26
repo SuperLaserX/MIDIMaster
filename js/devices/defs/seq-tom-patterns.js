@@ -8,7 +8,7 @@ import { writeSmf, smfNotes, smfTempo, isSmf } from '../../core/midi/smf.js';
 import { padLabelEl } from './drum-pads.js';
 import * as D from './seq-tom-data.js';
 import { soundLabel, patternSummary } from './seq-tom.js';
-import { memoryOf, setMemory, memoryButtons, noteDefaults, pp2 } from './seq-tom-ui.js';
+import { memoryOf, setMemory, memoryButtons, memoryUndo, noteDefaults, pp2 } from './seq-tom-ui.js';
 
 const CW = 16, RH = 18, LABEL_W = 120;
 const st = { n: 0, res: 5, sel: null };
@@ -20,6 +20,7 @@ export const volumeOfVelocity = (v) => Math.min(7, (v >> 4) + 1);
 const onOff = [[0, 'Off'], [1, 'On']];
 
 export function patternsPage(root, g) {
+  const U = memoryUndo(g, 'patterns', st);
   const pattern = () => D.parseMemory(memoryOf(g)).patterns[st.n];
   /** The pattern as an editable model: its settings and its notes. */
   const model = (p = pattern()) => ({ beats: p.beats, beatNote: p.beatNote, measures: p.measures, improv: p.improv, stack: p.stack, events: p.events.map((e) => ({ ...e })) });
@@ -230,7 +231,7 @@ export function patternsPage(root, g) {
         h('label.row', h('span.muted', 'Pattern'), sel(st.n, Array.from({ length: D.COUNT }, (_, k) => [k, `${pp2(k)} (${patternSummary(parsed.patterns[k])})`]), (v) => { st.n = Number(v); st.sel = null; render(); })),
         h('label.row', { title: 'The grid\'s step (the TOM\'s Error Correct values; it is a panel setting, not kept with the pattern)' }, h('span.muted', 'Grid'),
           sel(st.res, D.ERROR_CORRECT.map((t, i) => [i, `1-${t}`]), (v) => { st.res = Number(v); render(); })),
-        ...memoryButtons(g, render)),
+        U.el, ...memoryButtons(g, render)),
       shortNote(`Pattern ${pp2(st.n)} of the TOM's memory: ${patternSummary(p)}. Changes stay here until you send (the TOM takes all patterns and songs at once). MIDI files: 24 ticks a quarter note, channel 10, the sounds on the keys the TOM sends (36 Bass, 40 Snare ...).`),
       settings(m, p),
       grid(m),
@@ -244,7 +245,7 @@ export function patternsPage(root, g) {
         h('button.btn', { onclick: importMidi, title: 'Notes on the TOM\'s keys (35-60) replace this pattern\'s notes, their velocity giving the volume' }, 'Import MIDI file')));
   }
 
-  const off = g.on?.('object', (key) => { if (key === 'memory' || key === 'mix') render(); });
+  const off = g.on?.('object', (key) => { if (key === 'memory') U.changed(); if (key === 'memory' || key === 'mix') render(); });
   render();
-  return { destroy() { off?.(); } };
+  return { destroy() { off?.(); U.destroy(); } };
 }

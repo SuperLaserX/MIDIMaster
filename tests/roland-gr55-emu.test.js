@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { parseDt1, addrToInt, intToAddr, rq1 } from '../js/core/midi/roland.js';
 import def, { _test as T, MODEL } from '../js/devices/defs/roland-gr55.js';
+import { wrongHeaders } from './helpers/roland-header.js';
 
 const tool = new URL('../tools/roland/gr/gr55.mjs', import.meta.url);
 const M = existsSync(tool) ? await import(tool) : null;
@@ -166,4 +167,12 @@ test('GR-55: the selections load the patches they name; a stored patch and a set
     assert.equal(await s.stored(three.api, 0, 200, mine), true, 'the memory itself');
     three.send(s.recall(0, 200, three.api.ctx)); same('patch', await o.fetch(three.api), mine, 'the stored patch after two power cycles');
   } finally { T.unit.mode = 0; }
+});
+
+test('GR-55: whole messages with a wrong header: no answer, nothing changed', { skip }, () => {
+  const { raw, ctx } = power(), o = obj('patch'), p = o.params.find((x) => x.max >= 100 && width(x) === 1 && !x.dynamic && !x.options), d = o.init(); writeParam(d, p, 41); const write = list(p.send(41, ctx, d))[0], at = Array.from(write).slice(7, 11), get = rq1(MODEL, 0x10, at, 1);
+  const now = () => { const r = raw(get, 4e6); assert.equal(r.length, 1); return parseDt1(Uint8Array.from(r[0]), MODEL).data[0]; }, was = now();
+  for (const [what, m] of wrongHeaders(get, MODEL)) if (what !== 'a wrong checksum') assert.deepEqual(raw(m, 4e6), [], `a request with ${what}`);
+  for (const [what, m] of wrongHeaders(write, MODEL)) { raw(m, 4e6); if (what !== 'a wrong checksum') assert.equal(now(), was, `a write with ${what}`); }
+  assert.equal(now(), 41, 'its OS does not look at the sum'); writeParam(d, p, 42); raw(list(p.send(42, ctx, d))[0], 4e6); assert.equal(now(), 42); assert.notEqual(was, 41);
 });

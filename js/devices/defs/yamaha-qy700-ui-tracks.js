@@ -5,7 +5,7 @@ import { h } from '../../core/ui/dom.js';
 import { view as grooveView } from '../generic/views/groove-pattern.js';
 import { loadObject } from '../generic/objects.js';
 import { barTicks } from '../generic/groove/model.js';
-import { ctlOfMessage, ctlLabel } from '../kurzweil-k2000/model/songgroove.js';
+import { ctlOfMessage, ctlLabel } from './kurzweil-k2000-songgroove.js';
 import * as F from './yamaha-qy700-files.js';
 import * as S from './yamaha-qy700-setup.js';
 import * as W from './yamaha-qy700-work.js';
@@ -65,11 +65,12 @@ function lanesOf(p, part) {
   for (const e of p?.events ?? []) if (e.part === part?.key && e.ctl !== undefined && !['prog', 'poly', 'param', 'sysex', 'code', 0, 32].includes(e.ctl)) used.add(e.ctl);
   return [...used].sort((a, b) => (typeof a === 'string') - (typeof b === 'string') || (a > b ? 1 : -1)).map((k) => ({ key: k, label: ctlLabel(k), min: 0, max: k === 'bend' ? 16383 : 127 }));
 }
-/** def.groove for one song or phrase. unit: the tables and texts of another unit with the same tracks (the QY70); preview: its own playback. */
-export function grooveOf(g, { label, open, keep, sounds = null, maxBars = 999, unit = {} }) {
+/** def.groove for one song or phrase. unit: the tables and texts of another unit with the same tracks (the QY70); preview: its own playback;
+ *  undo: the page around it has the undo (generic/views/groove-pattern.js patterns.undo). */
+export function grooveOf(g, { label, open, keep, sounds = null, maxBars = 999, unit = {}, undo }) {
   return { groove: {
     ppq: F.PPQ,
-    patterns: { label: 'Events', banks: [['x', label]], count: 1, slotLabel: () => label, embedded: true, window: { bars: 8 }, open, keep: (_api, _bank, _i, p) => keep(p), writable: () => true,
+    patterns: { label: 'Events', banks: [['x', label]], count: 1, slotLabel: () => label, embedded: true, undo, window: { bars: 8 }, open, keep: (_api, _bank, _i, p) => keep(p), writable: () => true,
       lengths: (p) => { const n = Math.ceil(p.length / barTicks(p)); return Array.from({ length: Math.min(maxBars, Math.max(64, n + 32)) }, (_, i) => [i + 1, `${i + 1} measure${i ? 's' : ''}`]); } },
     kits: (kit) => (unit.kitMap ?? W.kitMap)(kit),
     transport: { tempo: { min: 25, max: 300 }, unit: false, clock: 'none', note: unit.note ?? `${PLAYS} Tracks to parts 17-32 and to MIDI OUT are silent here; play effects and patterns play only on the QY700.` },
@@ -87,7 +88,7 @@ export function groovePane(g, key, gr, kept = work(g).grooves) {
   if (st.pattern) { st.pattern.pattern = null; st.pattern.kits = {}; }
   g.grooveState = st;
   const v = grooveView(el, g, gr);
-  return { el, destroy() { v?.destroy?.(); if (g.grooveState === st) g.grooveState = before; } };
+  return { el, reopen: () => v?.reopen?.(), get recording() { return !!v?.recording; }, destroy() { v?.destroy?.(); if (g.grooveState === st) g.grooveState = before; } };
 }
 
 // ---- Play effects -------------------------------------------------------------------------------------------------

@@ -92,9 +92,25 @@ export async function requestObject(g, bytes, match, decode) {
 }
 
 /** The `api` handed to definition callbacks. */
+/**
+ * True when the device can be talked to. When it cannot, the person is told once ("Select the MIDI ports on the
+ * Connect page first.": the shell adds the button "Open Connect" to such a message) and the answer is false:
+ *   if (!needsConnection(g)) return;
+ * both: the action needs replies, so both ports. what: what was tried ("Samples"), put before the sentence.
+ * A demo device counts as connected. Definitions use this in place of a message of their own.
+ */
+export function needsConnection(g, { both = false, what = '' } = {}) {
+  const demo = !!g?.demo;
+  if ((demo || !!g?.connected) && (!both || demo || (!!g?.transport?.input && !!g?.transport?.output))) return true;
+  const say = `Select ${both ? 'both MIDI ports' : 'the MIDI ports'} on the Connect page first.`;
+  toast(what ? `${what}: ${say[0].toLowerCase()}${say.slice(1)}` : say, 'warn');
+  return false;
+}
+
 export function objectApi(g, obj, extra = {}) {
   return {
     g, obj,
+    needsConnection: (opts) => needsConnection(g, opts),
     get ctx() { return g.ctx; },
     get data() { return g.objectData[obj.key] || obj.init(); },
     send: (out, key) => sendOut(g, out, key),

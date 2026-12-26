@@ -149,7 +149,7 @@ export function sampleWav({ NAME, ask, count, free, put }) {
     for (let first = true; ; first = false) {
       if (!await api.confirm('Set the sample', `${first ? '' : `The ${NAME} did not answer. `}On the unit, open the MIX page again. Then select Continue: the name, the tuning and the loops are set.`, 'Continue')) { api.toast(`The sample is on the ${NAME} as "NEW ...", without its name and settings.`, 'warn', 10000); return; }
       let now = null; const n = there.n;
-      try { now = await count(api); } catch { continue; }
+      try { now = await count(api); } catch (err) { if (err?.cancelled) throw err; continue; }
       const is = now === n + 1 ? await ask(api, n).catch(() => null) : null;
       if (!is || sampleLength(is) !== words || !/^ ?NEW /.test(sampleName.get(is))) throw new Error(`The new sample was not found on the ${NAME}. Look for "NEW ..." in its list of samples. No settings were changed.`);
       d.set(is.subarray(0, 2), 0); await api.g.client.send(put(d));

@@ -15,6 +15,7 @@
 // The page keeps its state (open folder, copy list, edits) while other pages are shown.
 
 import { h, clear, toast, dialog, confirmDialog, formDialog, keepScroll, pickFiles, downloadBlob, shortNote } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
 import { chooseSub, subLabel } from '../ui/mainlib.js';
 import { importFiles } from '../mainlib/importers.js';
 import { AUDIO_FILE, probe, readAudio, wavBytes, formatText, timeText } from './file.js';
@@ -157,8 +158,8 @@ function view(root, g, P, st) {
       const q = low(find.value.trim()); const all = rows.filter((r) => !q || low(`${r.name} ${r.model ?? ''} ${r.subName ?? ''}`).includes(q)); const shown = all.slice(0, 1000); const ids = shown.map(key);
       count.textContent = `${picked.size} ticked${all.length > shown.length ? `; the first ${shown.length} of ${all.length} shown` : ''}`;
       const flip = (r, on, ev) => { tickRange(picked, ids, key(r), on, last, ev.shiftKey); last = key(r); draw(); };
-      clear(box).append(h('div.table-wrap.ml-table', h('table.list', h('thead', h('tr', h('th', h('input', { type: 'checkbox', title: 'Tick all shown', checked: !!ids.length && ids.every((i) => picked.has(i)), onchange: (ev) => { for (const i of ids) { if (ev.target.checked) picked.add(i); else picked.delete(i); } draw(); } })), h('th', 'Name'), h('th', 'Samples'), h('th', 'Device'), h('th', 'Sub-library'))),
-        h('tbody', shown.map((r) => { const cb = h('input', { type: 'checkbox', checked: picked.has(key(r)), 'aria-label': `Tick ${r.name}`, onclick: (ev) => { ev.stopPropagation(); flip(r, cb.checked, ev); } }); return h('tr', { onclick: (ev) => flip(r, !picked.has(key(r)), ev) }, h('td', cb), h('td', r.name), h('td.mono', String(r.samples)), h('td.small', r.model || ''), h('td.small', r.subName || '')); })))));
+      clear(box).append(h('div.table-wrap.ml-table', h('table.list', h('thead', h('tr', h('th', h('input', { type: 'checkbox', title: 'Tick all shown', checked: !!ids.length && ids.every((i) => picked.has(i)), onchange: (ev) => { for (const i of ids) { if (ev.target.checked) picked.add(i); else picked.delete(i); } draw(); } })), h('th', 'Name'), h('th', 'Samples'), h('th.roomy', 'Device'), h('th.roomy', 'Sub-library'))),
+        h('tbody', shown.map((r) => { const cb = h('input', { type: 'checkbox', checked: picked.has(key(r)), 'aria-label': `Tick ${r.name}`, onclick: (ev) => { ev.stopPropagation(); flip(r, cb.checked, ev); } }); return h('tr', { onclick: (ev) => flip(r, !picked.has(key(r)), ev) }, h('td', cb), h('td', r.name, h('div.brief.small.muted', [r.model, r.subName].filter(Boolean).join(', '))), h('td.mono', String(r.samples)), h('td.small.roomy', r.model || ''), h('td.small.roomy', r.subName || '')); })))));
     });
     draw();
     if (!(await dialog('Samples of the Head Library', h('div.col.wide', h('div.row', find, count), box), [{ label: 'Cancel', value: false }, { label: 'To the copy list', value: true, primary: true }], { wide: true })) || !picked.size) return;
@@ -358,11 +359,11 @@ function view(root, g, P, st) {
     planBox.append(h('div.card.wide.col',
       h('div.row', h('b', 'Copy list'), h('span.small.muted', `${ready.length} of ${st.plan.length} ticked`), h('span.grow'), usage(sums, kindUses(st.opts.kind))),
       h('div.row.smp-fields', optionFields(st.opts, renderPlan), canWrite() ? h('label.field', 'Into the folder', into) : null, P.replace && canWrite() ? h('label.row', { title: `The old file goes into the folder "${backup}" first` }, h('input', { type: 'checkbox', checked: !!st.opts.over, onchange: (ev) => { st.opts.over = ev.target.checked; renderPlan(); } }), 'Replace files of the same name') : null),
-      h('div.table-wrap.smp-plan', h('table.list', h('thead', h('tr', h('th', h('input', { type: 'checkbox', checked: all, title: 'Tick all', onchange: (ev) => { for (const r of st.plan) r.on = ev.target.checked; renderPlan(); } })), h('th', 'File'), h('th', 'Length'), h('th', 'Now'), h('th', 'Becomes'), h('th', { title: P.name.help }, `Name on the ${M}`), h('th'))),
+      h('div.table-wrap.smp-plan', h('table.list.stacked', h('thead', h('tr', h('th', h('input', { type: 'checkbox', checked: all, title: 'Tick all', onchange: (ev) => { for (const r of st.plan) r.on = ev.target.checked; renderPlan(); } })), h('th', 'File'), h('th.roomy', 'Length'), h('th.roomy', 'Now'), h('th.roomy', 'Becomes'), h('th', { title: P.name.help }, `Name on the ${M}`), h('th'))),
         h('tbody', st.plan.map((r) => {
           const i = planInfo(r); const t = planTarget(r); const { name, problem } = nm.get(r);
           const cb = h('input', { type: 'checkbox', checked: r.on, 'aria-label': `Tick ${r.source}`, onclick: (ev) => tick(r, cb.checked, ev) });
-          return h('tr' + (st.sel?.row === r ? '.sel' : ''), h('td', cb), h('td.smp-name', r.source, i.edited ? h('span.small.c-info', ' edited') : null), h('td.mono.small', timeText(i.frames / i.rate)), h('td.small', formatText(i)), h('td.small', C && t.same ? 'the same sound' : targetText(i, t)),
+          return h('tr' + (st.sel?.row === r ? '.sel' : ''), h('td', cb), h('td.smp-name.fill', r.source, i.edited ? h('span.small.c-info', ' edited') : null, h('div.brief.small.muted', `${timeText(i.frames / i.rate)}, ${formatText(i)}; becomes ${C && t.same ? 'the same sound' : targetText(i, t)}`)), h('td.mono.small.roomy', timeText(i.frames / i.rate)), h('td.small.roomy', formatText(i)), h('td.small.roomy', C && t.same ? 'the same sound' : targetText(i, t)),
             h('td', h('input.smp-file', { type: 'text', value: name, maxlength: P.name.length, 'aria-label': `Name for ${r.source}`, onchange: (ev) => { const v = [...typedName(ev.target.value)].filter((c) => P.name.chars(c.charCodeAt(0))).join('').trim(); r.typed = v || null; renderPlan(); } }), problem ? h('div.small.c-warn', problem) : over() && fileOf(name, st.opts.into) ? replaces(r, fileOf(name, st.opts.into)) : null),
             h('td', h('span.row.smp-tight', h('button.btn.small', { title: 'Waveform and edits; the file it came from is not changed', disabled: busy, onclick: guard(() => select({ row: r }), 'Open the sample') }, 'Edit'), h('button.btn.small', { title: 'Out of the list', 'aria-label': `Take ${r.source} out of the list`, onclick: () => { st.plan = st.plan.filter((x) => x !== r); st.eds.delete(r); if (st.sel?.row === r) st.sel = null; refresh(); } }, '×'))));
         })))),
@@ -406,14 +407,14 @@ function view(root, g, P, st) {
       h('div.smp-panes',
         h('div.col', h('div.table-wrap.ml-table.smp-folders', h('table.list', h('tbody', folderRow(null, 'All folders', st.files.filter((f) => !inBackup(f.path)).length), folderRow('', rootName(), count('')), st.folders.map((d) => folderRow(d, h('span', { style: { display: 'block', paddingLeft: `${d.split('/').length * 0.8}em` } }, nameOf(d)), count(d)))))),
           own ? h('div.row', h('button.btn.small', { disabled: busy, onclick: guard(newFolder, 'New folder') }, 'New folder...'), removable ? h('button.btn.small.danger', { disabled: busy, onclick: guard(() => removeFolder(st.dir), 'Delete the folder') }, 'Delete folder...') : null) : null),
-        h('div.table-wrap.ml-table.smp-files', h('table.list', h('thead', h('tr', h('th', h('input', { type: 'checkbox', title: 'Tick all shown', checked: !!audio.length && audio.every((p) => st.ticked.has(p)), onchange: (ev) => { for (const p of audio) { if (ev.target.checked) st.ticked.add(p); else st.ticked.delete(p); } renderList(); } })), h('th'), h('th', 'File'), h('th', 'Length'), h('th', 'Format'), h('th', 'Works for'))),
+        h('div.table-wrap.ml-table.smp-files', h('table.list', h('thead', h('tr', h('th', h('input', { type: 'checkbox', title: 'Tick all shown', checked: !!audio.length && audio.every((p) => st.ticked.has(p)), onchange: (ev) => { for (const p of audio) { if (ev.target.checked) st.ticked.add(p); else st.ticked.delete(p); } renderList(); } })), h('th'), h('th', 'File'), h('th.roomy', 'Length'), h('th.roomy', 'Format'), h('th', 'Works for'))),
           h('tbody', shown.map((f) => {
             const i = infoOf(f); const kind = kindOf(f); const isAudio = kind === 'audio'; const fine = isAudio && i && !i.problem; const can = fine || (kind === 'bank' && i?.bank);
             const cb = isAudio ? h('input', { type: 'checkbox', checked: st.ticked.has(f.path), 'aria-label': `Tick ${f.name}`, onclick: (ev) => { ev.stopPropagation(); flip(f, cb.checked, ev); } }) : null;
             return h('tr' + (st.sel?.path === f.path ? '.sel' : ''), { onclick: guard(async (ev) => { if (ev.shiftKey && isAudio) flip(f, true, ev); else if (can) await select({ path: f.path, bank: kind === 'bank' }); }, 'Open the sample') },
-              h('td', cb), h('td', fine ? h('button.btn.small', { 'aria-label': `Play ${f.name}`, title: 'Play / stop', onclick: guard(async (ev) => { ev.stopPropagation(); if (Play.playing(f.path)) { Play.stop(); return; } await Play.play(readAudio(await st.folder.read(f.path)), { key: f.path }); }, 'Play') }, '▶') : null),
-              h('td.smp-name', f.name, st.eds.get(f.path)?.edited ? h('span.small.c-info', ' edited') : null, st.dir === null && f.dir ? h('div.small.muted', f.dir) : null),
-              h('td.mono.small', fine ? timeText(i.frames / i.rate) : ''), h('td.small', fine ? formatText(i) : ''), h('td', mark(f)));
+              h('td', cb), h('td', fine ? h('button.btn.small', { 'aria-label': `Play ${f.name}`, title: 'Play / stop', onclick: guard(async (ev) => { ev.stopPropagation(); if (Play.playing(f.path)) { Play.stop(); return; } await Play.play(readAudio(await st.folder.read(f.path)), { key: f.path }); }, 'Play') }, icon('play')) : null),
+              h('td.smp-name', f.name, st.eds.get(f.path)?.edited ? h('span.small.c-info', ' edited') : null, st.dir === null && f.dir ? h('div.small.muted', f.dir) : null, fine ? h('div.brief.small.muted', `${timeText(i.frames / i.rate)}, ${formatText(i)}`) : null),
+              h('td.mono.small.roomy', fine ? timeText(i.frames / i.rate) : ''), h('td.small.roomy', fine ? formatText(i) : ''), h('td', mark(f)));
           })), shown.length ? null : h('tbody', h('tr', h('td', { colSpan: 6 }, h('span.muted', q ? 'Nothing found.' : 'No files here.'))))))));
   }
   function renderList() { keepScroll(listBox, drawList); }

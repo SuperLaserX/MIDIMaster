@@ -5,8 +5,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { testByDefs } from './helpers/bydefs.js';
 
-import { DEF_IDS, loadDef, getDevice } from '../js/devices/registry.js';
+import { loadDef, getDevice } from '../js/devices/registry.js';
 import { DeviceClient } from '../js/core/midi/device-client.js';
 import { Emitter } from '../js/core/emitter.js';
 import { parseDt1, addrToInt, dt1Chunks, intToAddr } from '../js/core/midi/roland.js';
@@ -59,7 +60,7 @@ test('speed test plans: each editor its method, the edit buffer first', async ()
   }
 });
 
-test('def.speedTest: every declaration names what the definition has', async () => {
+testByDefs(import.meta.url, 'def.speedTest: every declaration names what the definition has', async (t, DEF_IDS) => {
   const redundant = [];
   for (const id of DEF_IDS) {
     const def = await loadDef(id);

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeParam } from '../js/core/model/memmap.js';
 import { parseDt1, addrToInt, intToAddr, rq1 } from '../js/core/midi/roland.js';
+import { headerCheck } from './helpers/roland-header-check.js';
 import def from '../js/devices/defs/roland-sh32.js';
 import * as fw from '../js/devices/defs/roland-sh32-fw.js';
 
@@ -26,6 +27,8 @@ function boot() {
   unit = {
     m,
     send(raw) { const p = parseDt1(Uint8Array.from(raw), T.MODEL); assert.ok(p?.ok); m.w32(PARAMS, addrToInt(p.addr)); m.w32(PARAMS + 4, DATA); m.w32(PARAMS + 8, p.data.length); m.put(DATA, Uint8Array.from(p.data)); m.call(OS.write, [WRITER, PARAMS, 0x10], 3e6); },
+    /** One message as it comes in at MIDI IN; then the timer that goes on with a request. */
+    whole(raw) { out = []; m.w8(0x105d1e8, 0x10); m.w32(DATA, raw.length); m.put(DATA + 4, Uint8Array.from(raw)); m.call(0xdfc4f8, [0x1028078, DATA], 4e7); for (let n = 0; n < 50 && (m.call(0xe03ee6, [0x10280b8], 4e7) | 0) > 0; n++); return out; },
     ask(raw) { out = []; m.w32(PARAMS, addrToInt(Array.from(raw.slice(6, 10)))); m.w32(PARAMS + 4, addrToInt(Array.from(raw.slice(10, 14)))); m.call(OS.read, [READER, PARAMS, 0x10], 4e7); return out; },
   };
   return unit;
@@ -98,4 +101,9 @@ test('the sounds of patch mode and of the parts, the performance and the system 
   Object.assign(T.target, target);
   for (const key of ['performance', 'system', 'arp', 'beat', 'chord']) for (const style of ['patch', 'perform']) { T.target.style = style; for (const [a, n] of sizes(obj(key))) assert.equal(u.ask(rq1(T.MODEL, 0x10, intToAddr(a), n)).reduce((s, x) => s + parseDt1(x, T.MODEL).data.length, 0), n, `${key} ${style}`); }
   Object.assign(T.target, target);
+});
+
+test('a whole message with a wrong header changes nothing and gets no answer (the OS does not look at the sum)', opts, async () => {
+  const u = boot();
+  for (const key of ['performance']) await headerCheck({ model: T.MODEL, obj: obj(key), send: u.whole, ctx, lax: ['a request with a wrong checksum', 'a write with a wrong checksum'] });
 });

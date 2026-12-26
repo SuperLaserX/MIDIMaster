@@ -4,7 +4,7 @@
 //   0F 02 00 00      the settings of that sample, 215 bytes
 //   DT1 0F 01 20 00  1 plays it, 0 stops it
 //   DT1 0F 01 11 ... 0F 01 17  processing; the unit sends its progress (0F 01 10 00), then the number of the result (0F 01 00 00) or an error (0F 01 10 01)
-// The audio itself does not go over MIDI. Changes are in the unit's sample memory: they are gone at power off until the samples are written on the unit.
+// The audio: roland-sample-audio.js, which makes the page of this one. Changes are in the unit's sample memory: they are gone at power off until the samples are written on the unit.
 
 import { dt1, rq1, parseDt1, addrToInt, intToAddr } from '../../core/midi/roland.js';
 import { byteName, charRange } from '../generic/namefield.js';
@@ -56,8 +56,8 @@ const PROCESS = {
 const ERRORS = { 1: 'the sample is too short', 11: 'there is no such sample' }; // the unit's own checks before it starts
 const clampField = (x, v) => Math.min(x.max, Math.max(x.min, Number.isFinite(v) ? v : x.value));
 
-/** io: { N, MODEL, read(api, address, size, opts) } */
-export function sampleObject({ N, MODEL, read }) {
+/** io: { N, MODEL, read(api, address, size, opts), list: the number of its list of samples (namesPage), cards: false: it has no memory card } */
+export function sampleObject({ N, MODEL, read, list = 7, cards = true }) {
   const say = (ctx, at, data) => dt1(MODEL, ctx.deviceId, at, data);
   const isAt = (raw, at) => { const p = raw && parseDt1(Uint8Array.from(raw), MODEL); return p?.ok && p.addr.every((b, i) => b === at[i]) ? p.data : null; };
   const params = DEF.map(([label, group, offset, bytes, min, max, def, more = {}]) => ({
@@ -76,7 +76,7 @@ export function sampleObject({ N, MODEL, read }) {
   async function scanBank(api, bank, onName, stop) {
     const b = SAMPLE_BANKS[bank], first = Math.floor(b.from / PAGE), last = Math.floor((b.from + b.n - 1) / PAGE);
     const names = range(b.n, () => '');
-    for (let p = first; p <= last && !stop?.(); p++) for (const { number, name } of await namesPage(api, MODEL, b.page + p)) if (number > b.from && number <= b.from + b.n) names[number - b.from - 1] = name;
+    for (let p = first; p <= last && !stop?.(); p++) for (const { number, name } of await namesPage(api, MODEL, b.page + p, list)) if (number > b.from && number <= b.from + b.n) names[number - b.from - 1] = name;
     if (!stop?.()) names.forEach((n, i) => onName(i, n));
   }
 
@@ -145,7 +145,7 @@ export function sampleObject({ N, MODEL, read }) {
       if (at < 0 || at + p.data.length > SAMPLE_SIZE) return null;
       const d = Uint8Array.from(data); d.set(p.data, at); return d;
     },
-    note: `The settings of the sample selected in the list. They count at once and are gone at power off, until you write the samples on the ${N}. The audio does not go over MIDI: use the USB drive.`,
+    note: `The settings of the sample selected in the list. They count at once and are gone at power off, until you write the samples on the ${N}.`,
     actions: [
       { label: 'Play', title: 'The unit plays the sample', run: (api) => { api.send([say(api.ctx, PLAY, [1])]); } },
       { label: 'Stop', title: 'Stops the sample', run: (api) => { api.send([say(api.ctx, PLAY, [0])]); } },
@@ -154,7 +154,7 @@ export function sampleObject({ N, MODEL, read }) {
       { label: 'Sample memory', title: 'How much sample memory is free', run: memory },
     ],
     slots: {
-      label: 'Samples', banks: () => SAMPLE_BANKS.map((b, i) => [i, b.label]), count: (b) => SAMPLE_BANKS[b].n, slotLabel, name: nameOf,
+      label: 'Samples', banks: () => SAMPLE_BANKS.map((b, i) => [i, b.label]).filter(([i]) => cards || SAMPLE_BANKS[i].bank !== 3), count: (b) => SAMPLE_BANKS[b].n, slotLabel, name: nameOf,
       recall: (bank, i, ctx) => [selectMsg(ctx, SAMPLE_BANKS[bank].bank, numberOf(bank, i)), say(ctx, PLAY, [1])],
       fetch: async (api, bank, i) => { api.send([selectMsg(api.ctx, SAMPLE_BANKS[bank].bank, numberOf(bank, i))]); return settings(api); },
       scanBank, namesOnOpen: () => true, writable: () => false,
@@ -165,7 +165,8 @@ export function sampleObject({ N, MODEL, read }) {
 }
 
 /** Samples of the simulated unit. */
-export function simulatedSamples({ MODEL, init }) {
+export function simulatedSamples({ MODEL, init, list: which = 7 }) {
+  const NAMES = [0x0f, 0, which, 2];
   const list = new Map([[1, 'Demo Loop'], [2, 'Demo Kick'], [60, 'Demo Voice'], [130, 'Demo Pad']].map(([n, name]) => { const d = init(); d.set(Array.from(name.padEnd(16), (c) => c.charCodeAt(0))); d.set([0, 0, 2, 88, 63], 26); d.set([0, 0, 2, 88, 63], 31); return [n, d]; }));
   const sel = { bank: 0, number: 0 }, state = { list, sel, playing: false, jobs: [] };
   const here = () => (sel.bank === 2 ? list.get(sel.number) : null);

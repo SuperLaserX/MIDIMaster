@@ -144,6 +144,16 @@ export const M = {
   pickSound: (dev, i, n) => [M.partParam(dev, i, 1, n >> 7), M.partParam(dev, i, 0, n & 127)],
   global: (dev, d) => frame(dev, 0x06, Array.from(d.slice(0, GLOBAL))),
   tuning: (dev, t, d) => frame(dev, 0x05, [t, ...d]),
+  /** The table "MIDI Tune", which only the standard tuning dump reaches (4115E). dev: the unit's own number, 7F is not "all" here.
+   *  Its 100 steps a key are cents: the rest above 50 becomes the next key's. */
+  midiTune: (dev, d) => {
+    const b = [0xf0, 0x7e, dev, 0x08, 0x01, 0x00, ...Array.from('Editor'.padEnd(16), (c) => c.charCodeAt(0))];
+    for (let k = 0; k < 128; k++) {
+      const cents = Math.max(0, 100 * d[2 * k] + d[2 * k + 1] - 64), key = Math.min(127, Math.floor(cents / 100)), f = Math.min(16383, Math.ceil(((cents - 100 * key) * 16384) / 100));
+      b.push(key, f >> 7, f & 127);
+    }
+    return [...b, b.slice(1).reduce((s, x) => s ^ x, 0) & 127, 0xf7];
+  },
   velocity: (dev, t, d) => frame(dev, 0x04, [t, ...d]),
   /** The maps always go to device 7F: that tells them from the broken ones the Wave sends (wholeMap). */
   soundMap: (words) => frame(0x7f, 0x07, Array.from(words).flatMap(word)),

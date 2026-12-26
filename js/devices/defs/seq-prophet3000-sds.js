@@ -101,7 +101,7 @@ export function packetWords(raw, bits = 16) {
   return out;
 }
 /** Float samples (-1..1) to 16-bit offset-binary words, and back. */
-export const toWords = (f32) => Uint16Array.from(f32, (x) => Math.max(0, Math.min(65535, Math.round((Math.max(-1, Math.min(1, x)) + 1) * 32767.5))));
+export const toWords = (f32) => Uint16Array.from(f32, (x) => Math.max(0, Math.min(65535, Math.round((Math.max(-1, Math.min(1, x)) + 1) * 32768))));
 export const fromWords = (words) => Float32Array.from(words, (w) => (w - 32768) / 32768);
 /** About how long a transfer takes: 127 bytes a packet at 3125 bytes a second. */
 export const sdsSeconds = (n) => Math.ceil(n / WORDS_PER_PACKET) * 0.041 + 4;

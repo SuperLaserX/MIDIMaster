@@ -156,7 +156,7 @@ function toCommon(d) {
   return {
     model: COMMON_MODEL, kind: 'patch', name: nameOf(d).trim(),
     voice: { mode: g('unisonDetune') ? 'unison' : 'poly', portamento: { on: g('glide') > 0, time: u(g('glide'), 99) } },
-    osc: OSC.map((o, i) => ({ wave: waveKind(g(`wave${o}`)), wavetable: g(`wave${o}`), coarse: g(`coarse${o}`), fine: u(g(`fine${o}`), 99), level: lv[i] })),
+    osc: OSC.map((o, i) => ({ wave: waveKind(g(`wave${o}`)), wavetable: g(`wave${o}`), coarse: g(`coarse${o}`), fine: g(`fine${o}`), level: lv[i] })),
     filter: { type: 'lpf', slope: 24, cutoff: u(g('cutoff'), 99), resonance: u(g('resonance'), 99), envDepth: u(g('filEnvAmt'), 99), env: env('fil') },
     amp: { level: u(g('volume'), 99), env: env('amp') },
     lfo: [0, 1].map((i) => ({ wave: ['triangle', 'square', 'saw', 'ramp', 'random'][g(`lfo${i + 1}Shape`)], rate: u(g(`lfo${i + 1}Rate`), 99), depth: u(g(`amount${i}`), 99) })),
@@ -170,13 +170,19 @@ function fromCommon(c, base) {
   if (c.extra?.family === FAMILY && c.extra.program) { d.set(fromBase64(c.extra.program).subarray(0, PROGRAM_SIZE)); r.mapped.push('the whole program (same family)'); return { data: d, report: r }; }
   const set = (k, v01, what, max = 99) => { if (!Number.isFinite(v01)) return; BY_KEY.get(k).set(d, Math.max(0, Math.min(max, Math.round(v01 * max)))); if (what) r.mapped.push(what); };
   const oscs = (c.osc || []).filter((o) => o && o.on !== false).slice(0, 4);
+  let low = false;
   oscs.forEach((o, i) => {
     const w = o.wave === 'noise' ? 127 : /saw/.test(o.wave) ? 33 : /square|pulse/.test(o.wave) ? 34 : Number.isInteger(o.wavetable) && c.extra?.family === FAMILY ? o.wavetable : 32;
     BY_KEY.get(`wave${OSC[i]}`).set(d, w);
-    if (Number.isFinite(o.coarse)) BY_KEY.get(`coarse${OSC[i]}`).set(d, Math.max(0, Math.min(24, Math.round(o.coarse))));
+    if (Number.isFinite(o.coarse)) {
+      BY_KEY.get(`coarse${OSC[i]}`).set(d, Math.max(0, Math.min(24, Math.round(o.coarse))));
+      if (o.coarse < 0) low = true;
+    }
+    if (Number.isFinite(o.fine)) BY_KEY.get(`fine${OSC[i]}`).set(d, Math.max(0, Math.min(99, Math.round(o.fine))));
     r.mapped.push(`oscillator ${OSC[i]}`);
   });
   if (oscs.length && oscs.some((o) => o.wave !== 'sine' && o.wave !== 'saw' && o.wave !== 'square' && o.wave !== 'pulse' && o.wave !== 'noise')) r.approximated.push('waves without a ROM match -> the sine');
+  if (low) r.approximated.push('pitch below the key (the unit starts at the key\'s own pitch)');
   if ((c.osc || []).length > 4) r.dropped.push(`oscillators 5-${c.osc.length}`);
   const f = c.filter || {};
   set('cutoff', f.cutoff, 'cutoff'); set('resonance', f.resonance, 'resonance');

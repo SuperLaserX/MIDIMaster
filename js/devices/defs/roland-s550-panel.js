@@ -19,7 +19,7 @@ export function panelPage({ model, devOf }) {
     const at = h('div', 'Page of the unit: not read yet.'), box = h('div.col'); let busy = false;
     const run = (f) => async () => { if (busy) return; busy = true; try { const m = await f(); clear(at).append(`Page of the unit: ${MODES[m] ?? 'unknown'}`); } catch (e) { g.error(e, 'Panel'); } finally { busy = false; } };
     for (const [name, keys] of GROUPS) box.append(h('div.row', h('span.muted', { style: 'min-width:5em' }, name), ...keys.map((k) => h('button.btn', { type: 'button', title: `Press ${k[3] ?? k[0]} on the unit`, 'aria-label': k[3] ?? k[0], onclick: run(() => press(g, k)) }, k[0]))));
-    root.append(h('div.card.col', h('div.card-title', h('h2', 'Panel'), h('button.btn', { type: 'button', title: 'Ask which pages the unit shows', onclick: run(() => mode(g)) }, 'Read')), at, box,
+    root.append(h('div.card.col', h('div.row', h('button.btn', { type: 'button', title: 'Ask which pages the unit shows', onclick: run(() => mode(g)) }, 'Read')), at, box,
       shortNote(`These buttons press the keys of the ${model}. Look at its own screen for the result.`), shortNote('This is not in the manual. Command and Execute are left out, because they start disk work and deletes. The disk pages can only be used on the unit.')));
   }
   return { key: 'panel', label: 'Panel', icon: '▦', view, press, mode };

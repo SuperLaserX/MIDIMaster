@@ -3,12 +3,15 @@
 // memory left. The pages change the memory here and send it when asked; nothing goes to the unit before that.
 import { h, toast, confirmDialog } from '../../core/ui/dom.js';
 import { sendOut, loadObject, objectApi } from '../generic/objects.js';
+import { bankUndo } from './seq-memory-undo.js';
 import * as D from './seq-drumtraks-data.js';
 
 export const memObject = (g) => g.def.objects.find((o) => o.key === 'memory');
 export const memoryOf = (g) => g.objectData.memory || (g.objectData.memory = D.emptyMemory());
 /** Store a changed memory (the 'object' event redraws the pages). */
 export const setMemory = (g, mem) => g.setObjectData('memory', mem);
+/** Undo and Redo of a page (kind: 'patterns' or 'songs'; st.n: the one shown). */
+export const memoryUndo = (g, kind, st) => bankUndo(g, kind, st, { get: () => memoryOf(g), set: (m) => setMemory(g, m), parse: D.parseMemory });
 export const pp2 = (n) => String(n).padStart(2, '0');
 
 export async function getMemory(g) {

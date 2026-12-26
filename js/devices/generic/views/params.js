@@ -7,6 +7,7 @@
 
 import { h, clear } from '../../../core/ui/dom.js';
 import { knob, selectField } from '../../../core/ui/controls.js';
+import { showControl } from '../../../core/ui/found.js';
 
 export function paramsView(root, g) {
   const def = g.def;
@@ -34,7 +35,9 @@ export function paramsView(root, g) {
     } catch (err) { g.error(err, p.label); }
   }
 
-  function control(p) {
+  const controls = new Map(); // key -> its control (the search goes to it)
+  const control = (p) => { const el = makeControl(p); controls.set(p.key, el); return el; };
+  function makeControl(p) {
     const value = values.get(p.key);
     const onChange = (v) => { values.set(p.key, v); send(p, v); };
     if (p.options) return selectField({ label: p.label, value, options: p.options.map(([v, l]) => ({ value: v, label: l })), onChange });
@@ -47,5 +50,5 @@ export function paramsView(root, g) {
     h('h1', 'Parameters'),
     h('div.sub', def.paramsNote || `Every change is sent to the ${g.entry.model} as you make it.`),
     body);
-  return null;
+  return { focusParam: (key) => showControl(controls.get(key)) };
 }

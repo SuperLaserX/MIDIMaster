@@ -13,10 +13,12 @@
 //                           beat() -> beat | null, loop, onLoop(on), on, onSource(on) },
 //                  loopBeats() -> quarter notes in one pass of the pattern (or song) | null, barBeats() -> quarter
 //                  notes in a bar (default: beats, 4), onHalt() (Stop pressed, or the editor's playback ended),
-//                  unit: false (with local: only the editor plays; no "Plays" choice) })
+//                  unit: false (with local: only the editor plays; no "Plays" choice),
+//                  record: { button (an element: the third of the group), armed(), start(), recording(), stop() } | null:
+//                  while armed, Play runs record.start(); Stop ends a recording too (groove-record.js) })
 //   clockLabel (default "Clock from the editor") and local's labels are the device's own words for its choices.
 //   The bar's element has setDisabled(text | null): Play is off with that text as its tooltip (e.g. "Connect the unit
-//   first"), or on again. el.play(kind, extra) -> Promise: Play from code (a recording: extra = { delay } for
+//   first"), or on again. el.sync(): the buttons as they are now (the recording armed or not). el.play(kind, extra) -> Promise: Play from code (a recording: extra = { delay } for
 //   local.start(kind, extra)); it resolves once the editor's playback started (or the unit's Start went).
 //
 // The position shows bar : beat within the pattern: it starts again at 1 : 1 each time the pattern loops (the
@@ -31,6 +33,7 @@
 // playing and the clock) and destroy().
 
 import { h } from './dom.js';
+import { icon } from './icons.js';
 
 export const CLOCK = 0xf8, START = 0xfa, CONT = 0xfb, STOP = 0xfc;
 
@@ -70,7 +73,7 @@ export function transportBar(opts) {
   const taps = [];
   const sched = clockScheduler({ now, send: (b, at) => opts.send?.(b, at), bpm: tempo });
   const posEl = h('span.tr-pos.mono', '–');
-  const tempoIn = h('input.tr-tempo', { type: 'number', min: opts.min ?? 20, max: opts.max ?? 300, step: opts.step ?? 1, value: tempo, title: 'Tempo (BPM)' });
+  const tempoIn = h('input.tr-tempo', { type: 'number', min: opts.min ?? 20, max: opts.max ?? 300, step: opts.step ?? 1, value: tempo, title: 'Tempo (BPM)', 'aria-label': 'Tempo (BPM)' });
   const setTempo = (b, tell = true) => {
     const v = Math.max(opts.min ?? 20, Math.min(opts.max ?? 300, Math.round(b / (opts.step ?? 1)) * (opts.step ?? 1)));
     tempo = v; tempoIn.value = String(v); sched.setTempo(v);
@@ -143,9 +146,11 @@ export function transportBar(opts) {
     if (was) opts.onHalt?.();
   }
   const only = local && opts.unit === false, PLAY = only ? 'Play what is edited here' : 'Start the unit from the top'; // only the editor plays
-  const playBtn = h('button.btn.small', { title: PLAY, onclick: () => run('start') }, '▶ Play');
-  const stopBtn = h('button.btn.small', { title: only ? 'Stop' : 'Stop the unit', onclick: () => halt() }, '■ Stop');
-  const contBtn = opts.cont ? h('button.btn.small', { title: 'Continue from where it stopped', onclick: () => run('cont') }, '⏯ Continue') : null;
+  const record = opts.record || null;
+  // the words are in the page for a screen reader; the title shows them to the pointer
+  const playBtn = h('button.icon-btn.tr-btn', { type: 'button', title: PLAY, onclick: () => { if (record?.armed?.()) record.start(); else run('start'); } }, icon('play'), h('span.sr-word', 'Play'));
+  const stopBtn = h('button.icon-btn.tr-btn', { type: 'button', title: only ? 'Stop' : 'Stop the unit', onclick: () => { if (!playing && record?.recording?.()) record.stop(); else halt(); } }, icon('stop'), h('span.sr-word', 'Stop'));
+  const contBtn = opts.cont ? h('button.btn.small', { title: 'Continue from where it stopped', onclick: () => run('cont') }, 'Continue') : null;
   const tapBtn = h('button.btn.small.ghost', {
     title: 'Tap the tempo',
     onclick: () => {
@@ -167,17 +172,25 @@ export function transportBar(opts) {
     onchange: () => { if (playing) halt(); editorPlays = sourceSel.value === 'editor'; local.onSource?.(editorPlays); sync(); },
   }, h('option', { value: 'editor', title: local.labelTitle || '' }, local.label || 'Editor plays'), h('option', { value: 'unit', title: local.unitTitle || '' }, local.unitLabel || 'Unit plays')) : null;
   if (sourceSel) sourceSel.value = editorPlays ? 'editor' : 'unit';
-  const el = h('div.transport.row', sourceSel, playBtn, stopBtn, contBtn, loopBox, h('span.small.muted', 'Tempo'), tempoIn, tapBtn, posEl, clockBox);
+  const el = h('div.transport.row', sourceSel, h('div.tr-group', { role: 'group', 'aria-label': 'Transport' }, playBtn, stopBtn, record?.button || null), contBtn, posEl,
+    h('span.num-in', { style: '--unit-w: 3ch' }, tempoIn, h('span.num-unit', { 'aria-hidden': 'true' }, 'BPM')), tapBtn, loopBox, clockBox);
   function sync() {
-    playBtn.classList.toggle('on', playing);
-    for (const b of [playBtn, contBtn].filter(Boolean)) { b.disabled = !!opts.disabled; if (opts.disabled) b.title = opts.disabled; }
+    const going = playing || !!record?.recording?.();
+    playBtn.classList.toggle('playing', going);
+    playBtn.setAttribute('aria-pressed', String(going));
+    // a recording with the unit's own sequencer needs no unit: the notes come from a MIDI input, on a silent clock
+    const armed = !!record?.armed?.(), off = !!opts.disabled && !(armed && !(editorPlays && local));
+    playBtn.disabled = off;
+    playBtn.title = off ? opts.disabled : armed ? 'Record: the count-in, then what a MIDI input plays goes into the pattern' : PLAY;
+    if (contBtn) { contBtn.disabled = !!opts.disabled; if (opts.disabled) contBtn.title = opts.disabled; }
     if (contBtn) contBtn.hidden = editorPlays && !!local;
     if (loopBox) loopBox.hidden = !editorPlays;
     if (clockBox) clockBox.hidden = editorPlays && !!local;
   }
   el.setTempo = (b) => setTempo(b, false);
   /** Why Play is off now (a text), or null: e.g. the unit connected after the bar was made. */
-  el.setDisabled = (why) => { opts.disabled = why || null; if (!why) { playBtn.title = PLAY; if (contBtn) contBtn.title = 'Continue from where it stopped'; } sync(); };
+  el.setDisabled = (why) => { opts.disabled = why || null; if (!why && contBtn) contBtn.title = 'Continue from where it stopped'; sync(); };
+  el.sync = sync;
   el.stop = halt;
   el.play = (kind = 'start', extra) => run(kind, extra);
   el.playing = () => playing;

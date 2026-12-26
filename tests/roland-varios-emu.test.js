@@ -14,6 +14,7 @@ import three from '../js/devices/defs/roland-varios303.js';
 import { MODEL, NOT_READ, slotNo } from '../js/devices/defs/roland-varios.js';
 import { parseDt1, rq1, dt1, addrToInt, intToAddr } from '../js/core/midi/roland.js';
 import { paramRange, writeParam } from '../js/core/model/memmap.js';
+import { headerCheck } from './helpers/roland-header-check.js';
 
 const TOOL = new URL('../tools/roland/varios/unit.mjs', import.meta.url);
 const tool = fs.existsSync(TOOL) ? await import(TOOL.href) : {};
@@ -210,4 +211,10 @@ test('VariOS: the editors show values as the programs do', { skip }, () => {
     for (let v = 0; v <= 105; v++) assert.equal(parseInt(by.get('dlyTime').format(v), 10), 2 * Number(u.show(DELAY[k], v)));
     assert.ok(n > 1000, `${n} texts`);
   }
+});
+
+// both programs take a message for any Device ID and with any sum: they only see that each byte is below 80
+test('VariOS: a whole message for another model or maker changes nothing and gets no answer', { skip }, async () => {
+  const lax = ['a request with another device ID', 'a write with another device ID', 'a request with a wrong checksum', 'a write with a wrong checksum'];
+  for (const [k, def] of KINDS) await headerCheck({ model: MODEL, obj: def.objects[1], ctx: { ...ctx, data: {} }, lax, send: (m) => unit(k).send(Uint8Array.from(m)) });
 });

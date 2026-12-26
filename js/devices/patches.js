@@ -138,14 +138,19 @@ export function sharedKindOf(obj) {
 
 /** How (if at all) `patch` can be loaded into object `obj` of device `entry`: 'native' | 'translate' | null. */
 export function loadMode(entry, def, obj, patch) {
-  const kinds = kindsOf(obj);
-  if (!kinds.includes(patch.kind)) {
+  return modeFor(entry, def, { kinds: kindsOf(obj), common: !!obj.fromCommon, native: !!obj.fromNative, get as() { return sharedKindOf(obj); } }, patch);
+}
+/** The same from what is known of an object: {kinds, common: it has fromCommon, native: fromNative, as: its shared kind}
+ *  (deviceindex.js has that of every editor's objects). */
+export function modeFor(entry, def, obj, patch) {
+  if (!obj.kinds.includes(patch.kind)) {
     const as = sharedKind(patch.common); // another word for the same thing: a "sound", a "preset", a "tone"
-    return as && patch.device.id !== entry.id && sharedKindOf(obj) === as ? 'translate' : null;
+    return as && patch.device.id !== entry.id && obj.as === as ? 'translate' : null;
   }
   const native = patch.device.id === entry.id || (def.deviceIds || []).includes(patch.device.id);
-  if (native && patch.native?.bytes) return 'native';
-  if (patch.common && obj.fromCommon) return 'translate';
+  // obj.fromNative(patch) -> {data, dropped: [texts]} | null: patches that keep the unit's own objects, not the editor's data
+  if (native && (patch.native?.bytes || (patch.native && obj.native))) return 'native';
+  if (patch.common && obj.common) return 'translate';
   return null;
 }
 
@@ -158,6 +163,10 @@ export function loadMode(entry, def, obj, patch) {
  */
 export function objectFromPatch(entry, def, obj, patch, opts = {}) {
   const mode = loadMode(entry, def, obj, patch);
+  if (mode === 'native' && !patch.native.bytes) {
+    const r = obj.fromNative(patch);
+    return r && { data: r.data, mode, report: { mapped: ['all settings (native data)'], approximated: [], dropped: r.dropped || [], same: [] }, choices: [] };
+  }
   if (mode === 'native') {
     const raw = fromBase64(patch.native.bytes);
     // obj.anyLength: its data has no fixed length (the 3rd Wave's programs), so it is taken whole

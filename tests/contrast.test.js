@@ -93,5 +93,6 @@ test('focus ring: 2 px in the accent, 2 px away, for fields and for the applicat
   for (const t of ['dark', 'light']) assert.match(THEMES[t]['--wa-color-focus'], /^var\(--accent, /, `${t}: the ring is the accent as drawn (3:1 by rule), not a transparent mix`);
   const own = app.match(/:where\(([^)]*)\):focus-visible \{ outline: 2px solid var\(--accent\); outline-offset: 2px; \}/);
   assert.ok(own, 'one shared rule');
-  for (const sel of ['.knob', '.dg-cell', '.pg-cell', '.trrec-step', '.dev-card', '.env-pt', '.pkey']) assert.ok(own[1].split(',').map((x) => x.trim()).includes(sel), `${sel} shows the focus`);
+  for (const sel of ['.knob', '.dg-cell', '.pg-cell', '.trrec-step', '.dev-card', '.pkey']) assert.ok(own[1].split(',').map((x) => x.trim()).includes(sel), `${sel} shows the focus`);   // the points of a graph show it on their round handle
+  assert.match(app, /\.env-h:focus-visible \.env-hit \{ stroke: var\(--accent\); \}/);
 });

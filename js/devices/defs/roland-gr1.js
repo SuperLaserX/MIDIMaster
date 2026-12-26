@@ -84,14 +84,14 @@ const patch = {
 
 // ------------------------------------------------------------------ the system and the song
 const system = {
-  key: 'system', page: 'System', icon: '⚙', label: 'System', size: P.SYSTEM_SIZE, init: P.initSystem, params: P.SYSTEM_PARAMS, cols: 3, layout: P.SYSTEM_LAYOUT.map((group) => ({ group })),
+  key: 'system', page: 'System', icon: '⚙', label: 'System', mainlib: false, size: P.SYSTEM_SIZE, init: P.initSystem, params: P.SYSTEM_PARAMS, cols: 3, layout: P.SYSTEM_LAYOUT.map((group) => ({ group })),
   fetchOnOpen: false, readNeedsButton: 'start the dump on the unit', note: 'Get from device uses the dump of all patches: the system comes with it.',
   fetch: async (api) => (await dumped(api, 'patches', (c) => !!c.system, (c) => !!c.system)).system,
   sendParam: () => [], sendAll: { label: 'Send (writes the system)', memory: true, question: () => `Replace the system settings on the unit? ${asksRecv}`, build: (d, ctx) => P.systemMessages(d, dev(ctx)) },
   toSyx: (d, ctx) => P.systemMessages(d, dev(ctx)), fromSyx: (msgs) => P.collect(msgs).system,
 };
 const song = {
-  key: 'song', page: 'Recorder', icon: '●', label: 'Song', size: P.SONG_SIZE, init: P.initSong, params: P.SONG_PARAMS, cols: 3, layout: P.SONG_LAYOUT.map((group) => ({ group })),
+  key: 'song', page: 'Recorder', icon: '●', label: 'Song', mainlib: false, size: P.SONG_SIZE, init: P.initSong, params: P.SONG_PARAMS, cols: 3, layout: P.SONG_LAYOUT.map((group) => ({ group })),
   fetchOnOpen: false, readNeedsButton: 'start the song dump on the unit', note: 'The settings of the song. Its recorded notes stay as they are and go back with it.',
   fetch: async (api) => (await dumped(api, 'song', (c) => !!c.song, (c) => !!c.song)).song,
   sendParam: () => [],
@@ -120,11 +120,11 @@ const inWords = (c) => [c.patches.size ? many([...c.patches.keys()]) : null, c.s
 export default {
   coverage: 'Edits, stores and selects the 64 patches; edits the system and the settings of the recorder song. The unit sends data only when you start a dump on its panel, and takes data only while it shows RECV. Checked with its own OS in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], deviceIdDefault: P.DEVICE }, identity: false, controllers: false, minGap: 20,
-  gapAfter: (b) => (b[0] === 0xf0 ? 25 : 0),
+  gapAfter: (b) => (P.isLast(b) ? 1500 : b[0] === 0xf0 ? 25 : 0),
   unitSetup: [
     { name: 'BLK DUMP', value: 'RECV', where: 'EDIT [SYSTEM], PARAMETER [NEXT] x 3, [ENTER/YES], PARAMETER [PREVIOUS].', need: 'each send and store.', required: true, more: 'On this page the unit does not follow Program Change. Press [EXIT/NO] to play.' },
-    { name: 'DEVICE', value: '17, or the number set here', where: 'EDIT [SYSTEM], BLK DUMP page.', need: 'each send and store.', required: true },
-    { name: 'BASIC', value: 'The MIDI channel selected here', where: 'EDIT [SYSTEM], MIDI page.', need: 'patch selection.', required: true },
+    { name: 'DEVICE', value: '17 (SysEx device ID 16 here)', where: 'EDIT [SYSTEM], BLK DUMP page.', need: 'each send and store.', required: true },
+    { name: 'BASIC', value: 'The MIDI channel selected here', where: 'EDIT [SYSTEM], MIDI page.', need: 'patch selection and notes.', required: true, more: 'The factory setting is 11.' },
   ],
   status: (g) => { follow(g); return []; },
   isOwn: P.isOwn, isRequest: () => false, recognise: (raw) => !!P.parse(raw),

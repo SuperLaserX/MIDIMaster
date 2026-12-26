@@ -7,7 +7,7 @@ const { def, _test } = fantom({
   id: 'roland-fantom-s', name: 'Fantom-S', sysex: [0x00, 0x6b], fw,
   identity: [0x6b, 0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00], answers: (b) => b[0] === 0x6b && b[1] === 1 && b[2] <= 1 && b[3] === 0, // b[2]: 1 = S88
   autoSave: true, waveBanks: ['1'], presetNotes: { F: 'S88 only' },
-  refused: 'Its Librarian page is probably not open. On the Fantom-S, press MENU, choose Librarian and press ENTER. Then store again.',
+  groupKit: true, refused: 'Its Librarian page is probably not open. On the Fantom-S, press MENU, choose Librarian and press ENTER. Then store again.',
   unitSetup: [
     { name: 'Receive Exclusive', value: 'ON', where: 'MENU: System, MIDI', need: 'everything this editor reads and sends.', required: true },
     { name: 'Device ID', value: '17', where: 'MENU: System, MIDI', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },

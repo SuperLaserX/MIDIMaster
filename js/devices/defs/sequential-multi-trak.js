@@ -14,7 +14,7 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
-import { voicesObject } from './sequential-six-trak.js';
+import { voicesObject, trakPitch, trakPitchFrom } from './sequential-six-trak.js';
 import { assignTracks } from './sequential-trak-sequences.js';
 import { parseMultiTrak, buildMultiTrak, usedBytes, tickMsOf as clockMs, DATA, END, DEFAULT_SPEED } from './sequential-multi-trak-sequences.js';
 import { stacksObject } from './sequential-multi-trak-stacks.js';
@@ -110,10 +110,10 @@ const u = (n, max) => Math.round((n / max) * 1000) / 1000;
 function toCommon(d) {
   const g = (n) => BY_KEY.get(`p${n}`).get(d);
   const env = (a, dec, s, r) => ({ attack: u(g(a), 31), decay: u(g(dec), 31), sustain: u(g(s), 15), release: u(g(r), 31) });
-  const osc = [];
-  if (g(3)) osc.push({ wave: 'saw', level: 1 });
-  if (g(4)) osc.push({ wave: 'triangle', level: 1 });
-  if (g(5)) osc.push({ wave: 'pulse', pulseWidth: u(g(6), 63), level: 1 });
+  const osc = [], pitch = trakPitch(g(0), g(1));
+  if (g(3)) osc.push({ wave: 'saw', ...pitch, level: 1 });
+  if (g(4)) osc.push({ wave: 'triangle', ...pitch, level: 1 });
+  if (g(5)) osc.push({ wave: 'pulse', ...pitch, pulseWidth: u(g(6), 63), level: 1 });
   if (g(9) > 0) osc.push({ wave: 'noise', level: u(g(9), 31) }); // A9: 0 is no noise (the FAQ's basic patch)
   return {
     model: COMMON_MODEL, kind: 'patch',
@@ -140,6 +140,7 @@ function fromCommon(c, base) {
   if (pulse?.pulseWidth != null) set(6, pulse.pulseWidth, 'pulse width');
   const noise = oscs.find((o) => o.wave === 'noise');
   set(9, noise ? noise.level ?? 1 : 0, noise ? 'noise' : null);
+  trakPitchFrom(oscs, r)?.forEach((v, n) => BY_KEY.get(`p${n}`).set(d, v));
   const f = c.filter || {};
   if (f.type && f.type !== 'lpf') r.approximated.push(`${f.type} filter -> the low-pass`);
   set(20, f.cutoff, 'cutoff'); set(21, f.resonance, 'resonance');

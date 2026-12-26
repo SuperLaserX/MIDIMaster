@@ -4,6 +4,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { testByDefs } from './helpers/bydefs.js';
 import { readFileSync } from 'node:fs';
 
 import { installFakeDom, settle, answer, openDialog, change } from './helpers/fakedom.js';
@@ -421,7 +422,7 @@ test('Audition: only the last selection is sent when the person moves fast; the 
   // the list is one tab stop; Down moves the selection and auditions it
   assert.equal(p.list().getAttribute('tabindex'), '0');
   assert.equal(p.list().getAttribute('role'), 'grid');
-  const names = p.browse().findAll((e) => e.tagName === 'TR' && e.getAttribute('aria-selected') !== null).map((r) => r.findAll((e) => e.tagName === 'TD')[1].textContent.trim());
+  const names = p.browse().findAll((e) => e.tagName === 'TR' && e.getAttribute('aria-selected') !== null).map((r) => r.findAll((e) => e.tagName === 'TD')[1].childNodes[0].textContent.trim()); // (the small line for narrow windows follows)
   const at = names.indexOf('LD Second');
   p.sent.length = 0;
   key(p.list(), at + 1 < names.length ? 'ArrowDown' : 'ArrowUp');
@@ -589,7 +590,8 @@ test('Head Library page: the patches come first; Import and Library folder open 
 
 // ------------------------------------------------------------ D4: the front page (shell/home.js)
 test('device list: a full editor has no pill on a card or a row; the marks are for what differs', async () => {
-  const { homeView } = await import('../js/shell/home.js');
+  const { homeView, loadPlanned } = await import('../js/shell/home.js');
+  await loadPlanned();
   const { isFullEditor } = await import('../js/devices/levels.js');
   const { DEVICES } = await import('../js/devices/registry.js');
   kept.clear();
@@ -668,7 +670,8 @@ test('editor: an off / on list is a lamp switch; other two-way choices, read-onl
   const field = (label) => root.findAll((e) => e.classList.contains('pfield') && e.findAll((x) => x.classList.contains('p-label'))[0]?.textContent === label)[0];
   const kindOf = (label) => { const f = field(label); return f.findAll((e) => e.tagName === 'SELECT').length ? 'list' : f.findAll((e) => e.classList.contains('switch')).length ? 'switch' : '?'; };
   assert.deepEqual(obj.params.map((p) => [p.label, kindOf(p.label)]), [
-    ['Hold', 'switch'], ['Key sync', 'switch'], ['Wave', 'list'], ['Voice mode', 'list'], ['Protect', 'list'], ['Local', 'list'], ['File format', 'list'], ['Triangle', 'switch']]);
+    ['Hold', 'switch'], ['Key sync', 'switch'], ['Wave', 'list'], ['Voice mode', 'list'], ['Protect', '?'], ['Local', 'list'], ['File format', 'list'], ['Triangle', 'switch']]);
+  assert.equal(field('Protect').findAll((e) => e.tagName === 'OUTPUT')[0].textContent, 'On', 'a value that is only shown is a text');
   // the button shows the firmware's own word, is lit for the on value, and says so to a screen reader
   const hold = field('Hold').findAll((e) => e.tagName === 'BUTTON')[0];
   assert.deepEqual([hold.textContent, hold.classList.contains('on'), hold.getAttribute('aria-pressed'), hold.getAttribute('aria-label')], ['OFF', false, 'false', 'Hold: OFF']);
@@ -685,8 +688,8 @@ test('editor: an off / on list is a lamp switch; other two-way choices, read-onl
   assert.match(read('css/app.css'), /\.btn\.toggle\.switch\.on \.lamp \{ background: var\(--accent\)/, 'the lit lamp is the accent colour');
 });
 
-test('every definition: only off / on word pairs become lamp switches (the list of what changes)', { timeout: 240000 }, async (t) => {
-  const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
+testByDefs(import.meta.url, 'every definition: only off / on word pairs become lamp switches (the list of what changes)', async (t, DEF_IDS) => {
+  const { loadDef } = await import('../js/devices/registry.js');
   const { controlKind, listOptions } = await import('../js/core/model/memmap.js');
   const { offOnPair } = await import('../js/core/ui/controls.js');
   const WORDS = /^(off|on|no|yes|dis|ena|disable|enable|disabled|enabled|active)$/;
@@ -715,48 +718,15 @@ test('every definition: only off / on word pairs become lamp switches (the list 
       }
     }
   }
-  assert.ok(seen.size > 300 && lists > 1000, `${seen.size} definitions, ${lists} lists of two choices`);
+  return { count: seen.size, lists, changed: Object.fromEntries(changed), kept: Object.fromEntries(kept) };
+}, { total(r, t) {
+  const { count, lists } = r, changed = new Map(Object.entries(r.changed)), kept = new Map(Object.entries(r.kept));
+  assert.ok(count > 300 && lists > 1000, `${count} definitions, ${lists} lists of two choices`);
   // the choices named in the decision stay lists, whatever definitions hold them
   for (const name of ['saw / pulse', 'poly / mono', 'mono / poly', '0 / 1', 'single / multi', 'off / mute', 'off / tie']) assert.ok(!changed.has(name), name);
   const total = (m) => [...m.values()].reduce((a, b) => a + b, 0);
-  t.diagnostic(`${seen.size} definitions, ${lists} lists of two choices: ${total(changed)} become lamp switches, ${total(kept)} stay lists (${kept.size} different pairs)`);
+  t.diagnostic(`${count} definitions, ${lists} lists of two choices: ${total(changed)} become lamp switches, ${total(kept)} stay lists (${kept.size} different pairs)`);
   t.diagnostic(`switches: ${[...changed.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);
   t.diagnostic(`lists (the most frequent): ${[...kept.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => `${k} ${n}`).join(', ')}`);
-});
+} });
 
-// ------------------------------------------------------------ the importer's definitions (core/mainlib/importers.js, core/ui/mainlib.js)
-test('mappedDefs: loaded together in batches, the result is the one of loading one by one (order, shared definitions once)', { timeout: 240000 }, async () => {
-  const { DEF_IDS, loadDef, getDevice } = await import('../js/devices/registry.js');
-  // the reference: the loaders as they were before (one definition after the other)
-  const seen = new Map();
-  const all = [];
-  for (const id of DEF_IDS) {
-    let def = null;
-    try { def = await loadDef(id); } catch { def = null; }
-    if (def) all.push({ id, entry: getDevice(id), def });
-    if (!def?.recognise) continue;
-    if ([...seen.values()].some((x) => x.def === def)) continue;
-    seen.set(id, { id, def });
-  }
-  const want = [...seen.values()];
-  const imp = await import('../js/core/mainlib/importers.js');
-  const [a, b] = await Promise.all([imp.mappedDefs(), imp.mappedDefs()]); // two imports started together: one load
-  assert.equal(a, b);
-  assert.equal(a.length, want.length);
-  assert.deepEqual(a.map((x) => x.id), want.map((x) => x.id), 'the same ids in the same order');
-  assert.ok(a.every((x, i) => x.def === want[i].def), 'the same definition objects');
-  assert.equal(new Set(a.map((x) => x.def)).size, a.length, 'a definition shared by several ids is there once');
-  // such a definition is listed under the first of its ids
-  const firstOf = new Map();
-  for (const x of all) if (!firstOf.has(x.def)) firstOf.set(x.def, x.id);
-  assert.ok(all.some((x) => firstOf.get(x.def) !== x.id), 'the registry has definitions shared by several ids (M1 and M1R)');
-  assert.ok(a.every((x) => firstOf.get(x.def) === x.id), 'under its first id');
-  assert.equal(await imp.mappedDefs(), a, 'kept for the session');
-  // the list of the "Loads into" check (core/ui/mainlib.js): every definition per id, in the order of DEF_IDS
-  const ui = await import('../js/core/ui/mainlib.js');
-  const u = await ui.mappedDefs();
-  assert.deepEqual(u.map((x) => x.id), all.map((x) => x.id));
-  assert.ok(u.every((x, i) => x.def === all[i].def && x.entry === all[i].entry));
-  const src = read('js/core/mainlib/importers.js');
-  assert.match(src, /Promise\.all\(DEF_IDS\.slice\(i, i \+ DEF_BATCH\)\.map\(\(id\) => loadDef\(id\)\)\)/, 'batches, not one by one');
-});

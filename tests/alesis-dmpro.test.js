@@ -86,6 +86,13 @@ test('DM Pro: slots, presets and unstored changes on the demo unit', async () =>
   T.unit.pad = 0;
 });
 
+test('DM Pro: the panel follows the note chosen on the Drum page', async () => {
+  const drum = def.objects.find((o) => o.key === 'drum'), sent = [], was = T.unit.pad;
+  T.unit.pad = 20;
+  await drum.fetch({ request: async () => T.initDrum(), send: (m) => sent.push(m) });
+  T.unit.pad = was;
+  assert.deepEqual(sent, [[0xf0, 0, 0, 0x0e, 0x19, 0x18, 53, 0xf7]]);
+});
 test('DM Pro: values of a trigger setup go to that setup', () => {
   const d = T.initSetup(), sim = def.simulate(); T.last.setup = null; T.last.at = -Infinity;
   const m = P(SETUP, 's3.t1.xtalk').send(-10, {}, d);

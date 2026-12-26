@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addrToInt, intToAddr, rq1, dt1 } from '../js/core/midi/roland.js';
 import def, { _test as T, MODEL } from '../js/devices/defs/roland-integra7.js';
+import { headerCheck, NO_SUM } from './helpers/roland-header-check.js';
 import { skip, obj, list, hex, give, same, on } from './helpers/integra7-emu.js';
 
 test('INTEGRA-7: the tracked parameter and wave files are what the generator reads from the OS', { skip: skip || (!existsSync(new URL('../re/roland/sn/integra7_menus.json', import.meta.url)) && 'no kept menu names') }, () => {
@@ -83,4 +84,10 @@ test('INTEGRA-7: what plays now, read, changed and sent back message by message,
   assert.deepEqual(after.map((m) => hex(addrToInt(m.slice(7, 11)))), now.map((m) => hex(addrToInt(m.slice(7, 11)))));
   for (const [i, m] of now.entries()) if (addrToInt(m.slice(7, 11)) !== T.SETUP) assert.deepEqual(after[i], m, hex(addrToInt(m.slice(7, 11))));
   assert.ok(ask(T.STUDIO, 12, 6e6).length);
+});
+
+test('INTEGRA-7: whole messages with a wrong header are ignored; its OS does not look at the checksum, so the editor holds damaged messages back', { skip }, async () => {
+  const x = on(), m = dt1(MODEL, 0x10, [0x01, 0, 0, 0], [1]);
+  await headerCheck({ model: MODEL, obj: obj('studio'), send: (b) => x.raw(b, 2e7), lax: NO_SUM, ctx: { deviceId: 0x10, data: {}, loaded: new Set(), names: {}, settings: {} } });
+  m[m.length - 2] ^= 1; assert.match(def.skipOnSend(m), /damaged/);
 });

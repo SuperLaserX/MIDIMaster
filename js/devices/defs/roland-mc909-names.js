@@ -14,10 +14,10 @@ const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 const num4 = (n) => String(n).padStart(4, '0');
 
 const dataAt = (MODEL, raw, to) => { const p = raw && parseDt1(Uint8Array.from(raw), MODEL); return p?.ok && p.addr.every((b, i) => b === to[i]) ? p.data : null; };
-/** [{number, name}] of the samples of one page. */
-export async function namesPage(api, MODEL, page) {
-  const got = [], take = (raw) => { const d = dataAt(MODEL, raw, NAMES); return d?.length >= 22 ? d : null; };
-  await api.g.client.request(Uint8Array.from(rq1(MODEL, api.ctx.deviceId, NAMES, addrToInt([0, page >> 7, page & 127, 1]))), {
+/** [{number, name}] of the samples of one page. list: the unit's number for the list of samples (7; the Fantom-G has its multisamples there, and the samples under 8). */
+export async function namesPage(api, MODEL, page, list = 7) {
+  const from = NAMES.with(2, list), got = [], take = (raw) => { const d = dataAt(MODEL, raw, from); return d?.length >= 22 ? d : null; };
+  await api.g.client.request(Uint8Array.from(rq1(MODEL, api.ctx.deviceId, from, addrToInt([0, page >> 7, page & 127, 1]))), {
     collect: (_m, raw) => { const d = take(raw); if (!d || !d.some((b) => b)) return false; got.push(d); return true; },
     match: (_m, raw) => { const d = take(raw); return !!d && !d.some((b) => b); }, timeout: 3000, quiet: 1500, resolveOnQuiet: true,
   });

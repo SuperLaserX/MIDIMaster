@@ -2,6 +2,7 @@
 // Skips without the update file, the emulator or its Python module (all stay on this computer).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import def from '../js/devices/defs/korg-kingkorg.js';
 import { M } from '../js/devices/defs/korg-king-codec.js';
@@ -52,4 +53,9 @@ test('global settings: taken, but for what the unit keeps of its own', opt, asyn
   const rnd = K.dice(21), own = await global.fetch(u.api), d = Uint8Array.from(own); for (const p of global.params) { const v = K.pick(p, d, rnd); if (v !== null) writeShown(d, p, v, u.ctx); }
   d[13] ^= 1; d[14] = 1; await u.send(global.sendAll.build(d, u.ctx)); const want = Uint8Array.from(d); want[13] ^= 1; want[14] = 0;
   assert.deepEqual(K.differ((await u.data()).global, want), []); assert.ok(parse(M.global(0, d)).good);
+});
+
+test('another maker, model or channel in the header is ignored', opt, async () => {
+  const d = Uint8Array.from(await program.fetch(u.api)), at = d.findIndex((v) => v > 32 && v < 126); d[at] += 1;
+  await ignoresOthers({ write: M.edit(u.ctx, d), request: M.editReq(u.ctx), send: (m) => u.tx(m) });
 });

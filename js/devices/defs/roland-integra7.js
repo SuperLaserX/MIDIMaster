@@ -10,18 +10,19 @@
 //     block: what was edited in the tone is lost. A changed setting of a part therefore goes out by itself, without them;
 //   - the same three bytes of the setup block load a studio set, and a changed sound mode loads it again: held back from whole
 //     sends and files, sent when chosen on the page only;
-//   - the stored sounds answer requests. A DT1 there changes the OS's copy and no flash write follows: this editor never sends one;
-//   - 0F 00 10 10 with 1 writes the whole user memory to the flash: never built, held back in files;
+//   - the stored sounds answer requests. A DT1 there changes the OS's copy in RAM; 0F 00 10 10 with 1 then writes what changed to the
+//     flash. Power off in that time can lose every stored sound: only STORE sends them, after its question; held back in files;
 //   - a new effect type or a new instrument does not bring its first values: the editor sends them.
 
 import { readText, writeParam } from '../../core/model/memmap.js';
-import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1 } from '../../core/midi/roland.js';
+import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1, isDamaged, DAMAGED } from '../../core/midi/roland.js';
 import { byteName, charRange, paramChanges } from '../generic/namefield.js';
 import { snBlocks, withNow, lookOf, NAME_HELP } from './roland-sn-blocks.js';
 import { SRX_WAVES } from './roland-srx-waves.js';
 import { GM2_PATCHES, GM2_RHYTHM } from './roland-xv-fw.js';
 import * as FW from './roland-integra7-fw.js';
 import { integraTranslator } from './roland-integra7-translate.js';
+import { userStore } from './roland-user-store.js';
 
 const N = 'INTEGRA-7';
 export const MODEL = [0x00, 0x00, 0x64];
@@ -365,7 +366,7 @@ const defaults = (built) => {
 // ------------------------------------------------------------------ envelopes and steps
 const adsrOf = (pre) => (ps) => {
   const k = ['Attack Time', 'Decay Time', 'Sustain Level', 'Release Time'].map((l) => ps.find((p) => p.label === `${pre}${l}`)?.key);
-  return k.some((x) => !x) ? false : { attack: k[0], decay: k[1], sustain: k[2], release: k[3] };
+  return k.some((x) => !x) ? false : { keys: { attack: k[0], decay: k[1], sustain: k[2], release: k[3] } };
 };
 const SYNTH_ENV = { Filter: { envelope: adsrOf('Env ') }, Amplifier: { envelope: adsrOf('Env ') } };
 const stages = (levels, extra = {}) => (ps) => {
@@ -422,9 +423,11 @@ const addressOf = (m) => addrToInt(Array.from(m.slice(CMD + 1, CMD + 5)));
 function skipOnSend(m) {
   const raw = Uint8Array.from(m);
   if (!isMine(raw)) return null;
+  if (isDamaged(raw, MODEL)) return DAMAGED;
   const a = addressOf(raw);
   if (raw[CMD] === 0x12) {
-    if (isUserAddress(a)) return `a stored sound: the editor writes to what plays now only. Load it into the editor, send it and store it on the ${N}`;
+    if (a === SAVE_AT) return `a command that makes the ${N} write its user memory`;
+    if (isUserAddress(a) && !STORE.fits(a, parseDt1(raw, MODEL).data.length)) return 'a stored sound address this editor does not know';
     if (!place(a)) return `an address this editor does not write to`;
   }
   if (raw[CMD] === 0x11 && !place(a) && ![LIST_SETS, LIST_TONES, SLOTS_AT].includes(a)) return `a request outside the memory this editor knows`;
@@ -507,7 +510,25 @@ async function findPart(api, kind) {
     ? `Part ${t.part + 1} plays ${now ? `a ${now.b.fixed ? `${now.b.label.replace(/ .*/, '')} sound, which cannot be edited` : WORD[now.kind]}` : 'nothing'}. Choose another part, or an ${WORD[kind]} in the list of sounds.`.replace(/an (PCM|SN d)/, 'a $1').replace(/a (SN)/, 'an $1')
     : `No part of the studio set plays an ${WORD[kind]}. Choose one for a part on the MIDI channels page, or in the list of sounds.`.replace('an PCM', 'a PCM'));
 }
-const KEEP = `To keep it, store it on the ${N}: the editor writes to what plays now, never into the unit's memory.`;
+const KEEP = `To keep it, store it on the ${N}, or use Store in the list of stored sounds: it asks first and tells the risk.`;
+/** The blocks of a stored sound; starts: where a message may be cut, not inside a value. */
+const blocksOf = Object.fromEntries(['studio', ...KINDS].map((kind) => [kind, BUILT[kind].parts.map((p) => {
+  const inside = new Set(FW.BLOCKS[p.fw].flatMap(([o, n]) => range(Math.max(0, n - 1), (i) => o + 1 + i)));
+  return { at: p.address - BUILT[kind].parts[0].address, size: p.size, from: p.offset, starts: new Set(range(p.size, (i) => i).filter((i) => !inside.has(i))) };
+})]));
+// The save: a DT1 to a stored sound changes the OS's copy in RAM; this command makes the OS write the parts of its user memory that changed (128 KB each) in place.
+// Longest time (S29GL128N): 16 parts and one of the system x 3.5 s to clear them, 1,002,480 words x 1.024 ms = 1087 s. The OS starts 40 ms after the command and answers nothing until it is over
+const SAVE_AT = A('0F 00 10 10');
+const STORE = userStore({
+  N, MODEL, isUser: isUserAddress, place, blocks: (kind) => blocksOf[kind], nameLength: (kind) => NAME_LENGTH[kind], nameOf: (kind, d) => nameOf(kind)(d), writeS: 1140, calmS: 30, startMs: 1000,
+  more: `The manual does not name this function. It was read from the unit's own OS 1.21 and checked in an emulator, not on a real ${N}. The time was not measured on a unit: it is the longest one from the data sheets of such flash memories, and one sound takes a small part of it. The editor can read only the working memory of the unit, so only a restart proves that the sound is kept.`,
+  risk: `The ${N} then writes the changed parts of its user memory again. This can take up to 19 minutes. If the power fails in that time, all stored studio sets, tones and drum kits can be lost.`,
+  safe: `The safe way: send the sound to what plays now, then store it on the ${N}.`,
+  backup: '"Back up all" reads all stored studio sets, tones and drum kits into the Branch Library first: 10 minutes or more over a MIDI cable.',
+  isBackup: (s) => /^Stored /.test(s.entry),
+  note: (all) => (all.some((w) => w.object === 'studio') && all.every((w) => w.object === 'studio') ? 'Only the studio set itself is stored. Edited tones of its parts need their own places.' : ''),
+  mode: { save: (ctx) => dt1(MODEL, ctx.deviceId, intToAddr(SAVE_AT), [1]) },
+});
 const slotsOf = (kind, label) => ({
   label,
   banks: (ctx) => BANKS[kind].map((b, i) => [i, b.label]).filter(([i]) => offered(BANKS[kind][i], ctx)),
@@ -524,7 +545,9 @@ const slotsOf = (kind, label) => ({
     return fetchParts(api, BUILT[kind]);
   },
   scanBank: (api, bank, onName, stop) => scanNames(api, kind, bank, onName, stop),
-  writable: () => false,
+  writable: (bank) => BANKS[kind][bank]?.user !== undefined,
+  store: (bank, i, ctx, d) => STORE.slotMsgs(writeParts(BUILT[kind], d, ctx.deviceId, userAt(kind, BANKS[kind][bank].user + i))),
+  storeQuestion: (bank, i) => `Store in ${WORD[kind]} ${slotNumber(BANKS[kind][bank], i)}? The next question tells the risk.`,
   autoNames: BANKS[kind].map((b, i) => [b, i]).filter(([b]) => b.user !== undefined).map(([, i]) => i),
   note: (bank) => (BANKS[kind][bank]?.fixed ? 'Play selects the sound. These sounds cannot be edited.'
     : `Play selects the ${kind === 'studio' ? 'studio set' : 'sound for the part chosen above'}; Edit also reads it. ${KEEP}`),
@@ -580,7 +603,7 @@ function simulate() {
   };
   function write(a, data) {
     const mode = system[0];
-    if (a === A('0F 00 10 10') && data[0] === 1) { saves++; return; }
+    if (a === SAVE_AT && data[0] === 1) { saves++; return; }
     const hits = [];
     for (const [at, p, d, user] of blocks(a, a + data.length)) {
       const from = Math.max(0, a - at), to = Math.min(p.size, a + data.length - at), whole = cut(p, from, to);
@@ -701,7 +724,7 @@ const drumParams = new Map(DRUMS.params.filter((p) => p.block === 'dnote').map((
 const drumOf = (d, k) => { const v = drumParams.get(`n${k}|Inst Number`).read(d); return v ? FW.DRUMS[v - 1] ?? `Instrument ${v}` : 'OFF'; };
 
 const def = {
-  coverage: `Edits what the ${N} plays now: the studio set with its 16 parts, chorus, reverb, Motional Surround and EQ, the tone of each part (SuperNATURAL acoustic, SuperNATURAL synth, SuperNATURAL drum kit, PCM synth, PCM drum kit) and the system settings. Reads all stored sounds for a backup. Storing a sound is done on the unit. GM2 sounds play only: the unit does not let you edit them. Checked with its own OS 1.21 in an emulator, not on hardware.`,
+  coverage: `Edits what the ${N} plays now: the studio set with its 16 parts, chorus, reverb, Motional Surround and EQ, the tone of each part (SuperNATURAL acoustic, SuperNATURAL synth, SuperNATURAL drum kit, PCM synth, PCM drum kit) and the system settings. Reads all stored sounds for a backup. Stores a studio set, tone or drum kit in the user memory, with a warning: the unit rewrites the changed parts of its user memory for it. GM2 sounds play only: the unit does not let you edit them. Checked with its own OS 1.21 in an emulator, not on hardware.`,
   unitSetup: [
     // names and values from the OS (its system settings); where they lie in the menus is not known here
     { name: 'Device ID', value: '17', where: 'System settings of the unit', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },
@@ -719,7 +742,7 @@ const def = {
     return PART.some((x) => a < x.address + TONE_BYTES + 3 && end > x.address + TONE_BYTES) ? 200 : 0;
   },
   speedTest: { target: { object: 'studio', label: 'Studio set' } },
-  describe, simulate, libraryItems, skipOnSend,
+  describe, simulate, libraryItems, skipOnSend, beforeWrite: STORE.beforeWrite, afterSend: STORE.afterSend,
   tidySend: (msgs) => msgs.filter((m) => !skipOnSend(m)).flatMap(withoutSelects),
   identity: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x41 && raw[6] === 0x64 && raw[7] === 0x02,
   recognise: (raw) => !!parseDt1(raw, MODEL)?.ok,
@@ -745,20 +768,20 @@ const def = {
         note: `The 16 parts of the studio set. The bank gives a part its kind of tone. ${KEEP}`,
       },
       note: `The studio set that plays now: its parts and effects. The tones of the parts have their own pages. Sending the whole studio set loads each part's tone again: tone edits that are not stored are lost. ${KEEP}`,
-      slots: slotsOf('studio', 'Studio sets'),
+      slots: slotsOf('studio', 'Studio sets'), actions: [STORE.putBack],
     },
     {
       key: 'acoustic', page: 'SN acoustic', icon: '♫', label: 'SN acoustic tone', ...tone('acoustic', 'acoustic'), sections: [{ key: 'common', label: 'Tone' }, { key: 'mfx', label: 'MFX' }],
       nameField: nameFieldOf(AC, 16), layout: last(cardOrder(AC, ['Tone', 'Instrument', 'Offsets', 'Phrase'])),
       note: `Edits the SuperNATURAL acoustic tone of a part, heard at once: an instrument with its own settings, and an effect. ${KEEP}`,
-      slots: slotsOf('acoustic', 'SN acoustic tones'),
+      slots: slotsOf('acoustic', 'SN acoustic tones'), actions: [STORE.putBack],
     },
     {
       key: 'synth', page: 'SN synth', icon: '◆', label: 'SN synth tone', ...tone('synth', 'synth'),
       sections: [{ key: 'common', label: 'Common' }, ...range(3, (n) => ({ key: `t${n}`, label: `Partial ${n + 1}` })), { key: 'mfx', label: 'MFX' }],
       nameField: nameFieldOf(BUILT.synth, 12), groupInfo: SYNTH_ENV, layout: last(cardOrder(BUILT.synth, ['Tone', 'Partials', 'Voice', 'Modify', 'Oscillator', 'Filter', 'Amplifier', 'LFO', 'Modulation LFO'])),
       note: `Edits the SuperNATURAL synth tone of a part, heard at once: three partials, each an oscillator, filter, amplifier and two LFOs, and an effect. ${KEEP}`,
-      slots: slotsOf('synth', 'SN synth tones'),
+      slots: slotsOf('synth', 'SN synth tones'), actions: [STORE.putBack],
     },
     {
       key: 'drums', page: 'SN drum kit', icon: '◎', label: 'SN drum kit', ...tone('drums', 'drums'),
@@ -772,14 +795,14 @@ const def = {
         channel: (_map, g) => { const s = g?.ctx?.data?.studio, n = target.drums.part; return s && g.ctx.loaded?.has('studio') ? s[PART[n].offset] : n; },
       },
       note: `Edits the SuperNATURAL drum kit of a part, heard at once: an instrument on each note from 27 to 88, six compressors and EQs, and an effect. ${KEEP}`,
-      slots: slotsOf('drums', 'SN drum kits'),
+      slots: slotsOf('drums', 'SN drum kits'), actions: [STORE.putBack],
     },
     {
       key: 'pcm', page: 'PCM synth', icon: '◇', label: 'PCM synth tone', ...tone('pcm', 'pcm'),
       sections: [{ key: 'common', label: 'Common' }, { key: 'pmt', label: 'Partial mix' }, ...range(4, (n) => ({ key: `t${n}`, label: `Partial ${n + 1}` })), { key: 'mfx', label: 'MFX' }],
       nameField: nameFieldOf(BUILT.pcm, 12), groupInfo: PCM_INFO, layout: last(cardOrder(BUILT.pcm, PCM_CARDS)),
       note: `Edits the PCM synth tone of a part, heard at once: four partials, each with its waves, pitch, filter, amplifier and two LFOs, and an effect. ${KEEP}`,
-      slots: slotsOf('pcm', 'PCM synth tones'),
+      slots: slotsOf('pcm', 'PCM synth tones'), actions: [STORE.putBack],
     },
     {
       key: 'pcmkit', page: 'PCM drum kit', icon: '▤', label: 'PCM drum kit', ...tone('pcmkit', 'pcmkit'),
@@ -790,7 +813,7 @@ const def = {
         return { ...byteName({ at: part.offset, length: 12 }), chars: charRange(32, 126), help: NAME_HELP, label: 'Key name', section: `k${k}`, card: 'Name', keys, send: (d, ctx, before) => paramChanges(BUILT.pcmkit, keys, d, ctx, before) };
       })],
       note: `Edits the PCM drum kit of a part, heard at once, one key at a time, with up to four waves on each key from 21 to 108. ${KEEP}`,
-      slots: slotsOf('pcmkit', 'PCM drum kits'),
+      slots: slotsOf('pcmkit', 'PCM drum kits'), actions: [STORE.putBack],
     },
     {
       key: 'system', page: 'System', icon: '⚙', label: 'System', mainlib: false, ...syx('system'), cols: 3, namesFrom: ['studio'],
@@ -805,6 +828,6 @@ const def = {
 export default def;
 export const _test = {
   BUILT, BANKS, KINDS, PART, STORED, REL, LENGTH, HELD, TONE_BYTES, SETUP, SYSTEM, STUDIO, TONES, INST, INST_AT, DRUM_LIST, defaults, place, target, playing, toneAt, partAt, userAt, soundOf, editable, presetOf,
-  selectMsgs, skipOnSend, withoutSelects, isUserAddress, setPick, scaleNotes, modifyFirst, modifyShape, listRequest, askNames, readExpansions, unread, addressOf, OVER, CMD,
+  STORE, SAVE_AT, blocksOf, selectMsgs, skipOnSend, withoutSelects, isUserAddress, setPick, scaleNotes, modifyFirst, modifyShape, listRequest, askNames, readExpansions, unread, addressOf, OVER, CMD,
   reset: () => { for (const k of KINDS) target[k] = { part: 0, chosen: false }; playing.fill(null); },
 };

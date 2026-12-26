@@ -1,5 +1,5 @@
 // Roland TR-09 (operating system 1.07): the knobs as controllers, patterns and tracks as backup files. docs/devices/roland-tr09.md.
-import { table, controlObject, wholeTranslator, fileObject, filesOf, airDef, transport, linesOf, partsOf, line, put, get, limit, upTo, list, onOff, signed, lane, switchLane, windowField, nowOf } from './roland-air-control.js';
+import { table, controlObject, wholeTranslator, fileObject, filesOf, airDef, transport, tempoActions, linesOf, partsOf, line, put, get, limit, upTo, list, onOff, signed, lane, switchLane, windowField, nowOf } from './roland-air-control.js';
 
 const UNIT = 'TR-09', MAIN = 'Unit', PLAY = 'Pattern', GRID = 'Steps', TRACKS = 'Track', BARLIST = 'Bars', STEPS = 32, BARS = 1000, PART = 32;
 /** The instruments: [key in a file, name on the panel, controllers {name: number}, dynamic (weak, strong, flam) or not]. */
@@ -74,7 +74,7 @@ const PAGE = { kit: 'Knobs', pattern: 'Pattern', track: 'Track' };
 const fileNote = 'Backup files only: the unit has no message for its patterns and tracks. Put a saved file into the folder RESTORE of the unit in disk mode.';
 const pages = [
   controlObject(UNIT, KIT, {
-    key: 'kit', page: PAGE.kit, icon: '◆', label: 'Knobs', groupInfo: { 'BASS DRUM': { envelope: false } }, layout: [MAIN, ...PARTS.map(([, name]) => name)].map((group) => ({ group })), actions: transport(UNIT),
+    key: 'kit', page: PAGE.kit, icon: '◆', label: 'Knobs', groupInfo: { 'BASS DRUM': { envelope: false } }, layout: [MAIN, ...PARTS.map(([, name]) => name)].map((group) => ({ group })), actions: [...transport(UNIT), ...tempoActions(UNIT)],
     note: 'The knobs of the unit move this page too. The unit cannot send the positions it has now.',
     generator: { exclude: [MAIN], parts: PARTS.map(([k, name]) => ({ key: k, label: name, groups: [name] })) }, ...wholeTranslator('roland-tr09', 'kit', () => KIT.init(), 'TR-09 kit'),
   }),
@@ -84,8 +84,8 @@ const pages = [
 const NOTES = 'Notes: 36 bass drum, 38 snare drum, 43 low tom, 47 mid tom, 50 hi tom, 37 rim shot, 39 hand clap, 42 closed hi-hat, 46 open hi-hat, 49 crash cymbal, 51 ride cymbal.';
 
 export default airDef({
-  unit: UNIT, pages, extra: { 123: 'All notes off' },
-  coverage: 'Plays all 38 controllers of the knobs, both ways. Opens and saves patterns and tracks as backup files. Controllers and files are checked with its own OS 1.07 in an emulator. Not checked on hardware.',
+  unit: UNIT, tempo: true, pages, extra: { 123: 'All notes off' },
+  coverage: 'Plays all 38 controllers of the knobs, both ways. Reads and sets the tempo over USB. Opens and saves patterns and tracks as backup files. Controllers and files are checked with its own OS 1.07 in an emulator. Not checked on hardware.',
   ports: { input: /TR-?09/i, output: /TR-?09/i },
   unitSetup: [{ name: 'CH', value: 'the channel chosen here', where: 'the setup menu of the unit, "CH"', need: 'notes and controllers in both directions.', more: 'The menu also has "SYnC". It must follow this connection for Play and Stop.' }],
   files: filesOf(UNIT, KINDS, (k) => PAGE[k]),

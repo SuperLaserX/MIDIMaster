@@ -34,6 +34,8 @@ export const msg = {
   /** One parameter; pad 0-63, sound 0-3; the value as eight bits. */
   edit: (mode, [f, p], v, pad = 0, sound = 0) => [...HDR, 0x10, (mode << 4) | (f & 15), ((f >> 4) << 6) | (sound << 4) | p, (pad << 1) | ((v >> 7) & 1), v & 0x7f, 0xf7],
 };
+/** Not in the manual: the unit's panel goes to this note where its page has one; no value changes. The number is the MIDI note, 33-96; the OS ignores others. */
+const show = (pad) => [...HDR, 0x18, P.FIRST_NOTE + pad, 0xf7];
 const isDump = (raw, op, n = null) => isUnit(raw) && raw[5] === op && raw.length === LENGTH[op] && (n === null || raw[6] === n);
 const isAnyDump = (raw) => isUnit(raw) && LENGTH[raw[5]] === raw.length;
 const kitOf = (d) => d.subarray(0, KIT_SIZE), effectOf = (d) => d.subarray(KIT_SIZE, KIT_DATA);
@@ -348,7 +350,7 @@ function describe(raw) {
   if (REQ[op]) return `${who}request: ${REQ[op]}`;
   if (op === 0x10 && raw.length === 11) return `${who}${['global', 'kit', 'drum', 'effect', 'trigger'][n >> 4] ?? '?'} parameter ${(n & 15) | ((raw[7] >> 6) << 4)}.${raw[7] & 15} = ${((((raw[8] & 1) << 7) | raw[9]) << 24) >> 24}`;
   if (op >= 0x11 && op <= 0x15) return `${who}flash card message`;
-  if (op === 0x18) return `${who}show note ${n}`;
+  if (op === 0x18) return `${who}panel goes to note ${P.noteText(n)}`;
   return `${who}message ${op.toString(16)}`;
 }
 function libraryItems(msgs) {
@@ -425,7 +427,7 @@ const def = {
     {
       key: 'drum', page: 'Drum', icon: '◆', label: 'Drum', size: DRUM_SIZE, autoLoad: true, namesFrom: ['drum', 'kit'],
       init: initDrum,
-      fetch: (api) => read(api, 0x03, unit.pad, 0x02),
+      fetch: async (api) => { const pad = unit.pad, d = await read(api, 0x03, pad, 0x02); api.send?.(show(pad)); return d; },
       params: DRUM_PARAMS, cols: 3,
       sections: [1, 2, 3, 4].map((s) => ({ key: `s${s}`, label: `Sound ${s}` })),
       layout: ['Sound', 'Pitch', 'Filter', 'Amp', 'Modulation', 'Pitch envelope', 'Filter envelope', 'Amp envelope'].map((group) => ({ group })),
@@ -439,7 +441,7 @@ const def = {
       category: T.drumCategory,
       patchKinds: ['program'],
       toCommon: T.drumToCommon, fromCommon: T.drumFromCommon,
-      note: 'Changes go to the edit buffer of the selected note. Store keeps the drum in the User group; to use it, select USR and its number on the Kit page. A User drum plays in every kit that has its number.',
+      note: 'Changes go to the edit buffer of the selected note, and the unit\'s panel goes to that note too (not in the manual). Store keeps the drum in the User group; to use it, select USR and its number on the Kit page. A User drum plays in every kit that has its number.',
       sendAll: { label: 'Send to edit buffer', title: 'Sends the drum to the selected note; it is not stored', build: (d) => msg.dump(0x02, unit.pad, d) },
       toSyx: (d) => msg.dump(0x02, 0, d),
       fromSyx: (msgs) => { const m = msgs.find((x) => isDump(x, 0x00) || isDump(x, 0x02)); return m ? body(m) : null; },

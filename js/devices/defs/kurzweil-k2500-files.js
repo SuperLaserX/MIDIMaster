@@ -9,12 +9,12 @@
 //   (K2500 1A6BF4A, K2600 9F19A, K2661 as the K2600). So a sample that is replaced is deleted before the new audio is sent, never after.
 // - a WRITE does not check the pointers.
 
-import { Soundblock } from '../kurzweil-k2000/model/soundblock.js';
-import { programKeymaps, keymapSamples, closure } from '../kurzweil-k2000/disk/importer.js';
-import { Program, TAG } from '../kurzweil-k2000/model/program.js';
-import { readAudio } from '../kurzweil-k2000/disk/krz.js';
-import { joinPatches, nativeObjects } from '../kurzweil-k2000/disk/join.js';
-import { build } from '../kurzweil-k2000/protocol.js';
+import { Soundblock } from './kurzweil-k2000-soundblock.js';
+import { programKeymaps, keymapSamples, closure } from './kurzweil-k2000-importer.js';
+import { Program, TAG } from './kurzweil-k2000-program.js';
+import { readAudio } from './kurzweil-k2000-krz.js';
+import { joinPatches, nativeObjects } from './kurzweil-k2000-join.js';
+import { build } from './kurzweil-k2000-protocol.js';
 import { sdsTransferSeconds, SDS_MAX_SAMPLES } from '../../core/midi/sds.js';
 import { put32be, s32be, sleep } from '../../core/bits.js';
 import { toBase64, fromBase64, newId, makePatch } from '../../core/mainlib/format.js';

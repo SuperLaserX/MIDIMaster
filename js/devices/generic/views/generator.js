@@ -26,7 +26,9 @@
 import { beforeWrite } from '../beforewrite.js';
 import { h, clear, toast, formDialog, confirmDialog, dialog, downloadBlob, pickFiles, safeFileName, shortNote } from '../../../core/ui/dom.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
+import { isDamagedRoland } from '../../../core/midi/roland.js';
 import { sendOut, objectApi, asList } from '../objects.js';
+import { sendStore } from '../answers.js';
 import { generatorOf, genesOf, rng, brood, child, morph4, morphName, withName, patchMaker, padParams, withPad, sendMode, changeMessages, optionsOf } from '../generator.js';
 
 // ------------------------------------------------------------ playInto: results into a memory slot, backed up first
@@ -238,7 +240,7 @@ export function generatorView(root, g, params, obj) {
     options: optionsOf(obj),
   };
   const body = h('div.col.gen');
-  root.append(body);
+  root.append(h('div.row.obj-head', h('h1', cfg.page || 'Generator', h('span.obj-name', `  ${obj.label}`))), body);
   let timer = null;
   const offs = [];
   // generator.playInto: the slot results go into, what it held (kept first) and, while a result is there, the choice
@@ -371,7 +373,7 @@ export function generatorView(root, g, params, obj) {
   async function readItems(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (cfg.file?.read) return cfg.file.read(bytes, file.name);
-    const msgs = sysexMessages(bytes);
+    const msgs = sysexMessages(bytes).filter((m) => !isDamagedRoland(m));
     const items = (g.def?.libraryItems?.(msgs) || []).filter((it) => it.object === obj.key && it.data)
       .map((it) => ({ data: Uint8Array.from(it.data), name: it.name ?? nameOf(it.data), label: it.label }));
     if (items.length) return items;
@@ -410,7 +412,8 @@ export function generatorView(root, g, params, obj) {
     const q = slots.storeQuestion?.(bank, i, g.ctx, d);
     if (q && !(await confirmDialog('Store', q, 'Store', true))) return;
     if (g.def?.beforeWrite && !(await beforeWrite(g, obj, asList(slots.store(bank, i, g.ctx, d))))) return;
-    sendOut(g, slots.store(bank, i, g.ctx, d), `${obj.key}:store`);
+    const out = asList(slots.store(bank, i, g.ctx, d));
+    if (!(await sendStore(g, out, () => sendOut(g, out, `${obj.key}:store`), slotText(bank, i)))) return;
     g.setSlotName?.(obj.key, bank, i, slots.name?.(d) ?? nameOf(d));
     toast(`Stored in ${slotText(bank, i)}`, 'good');
     // a Store into the slot the Generator played into settles it: what was stored stays there
@@ -432,7 +435,7 @@ export function generatorView(root, g, params, obj) {
       const was = (st.pick[key] ??= { bank: String(readBanks()[0][0]), slot: '0' });
       const bankSel = h('select', { 'aria-label': 'Bank' }, readBanks().map(([v, l]) => h('option', { value: String(v), selected: String(v) === was.bank }, l)));
       const slotSel = h('select', { 'aria-label': 'Slot', onchange: () => { was.slot = slotSel.value; } });
-      const fill = () => { clear(slotSel).append(...Array.from({ length: countOf(bankOf()) }, (_, i) => h('option', { value: String(i), selected: String(i) === was.slot }, slotText(bankOf(), i)))); };
+      const fill = () => { clear(slotSel).append(...Array.from({ length: countOf(bankOf()) }, (_, i) => (slots.cannotRead?.(bankOf(), i, g.ctx) ? null : h('option', { value: String(i), selected: String(i) === was.slot }, slotText(bankOf(), i)))).filter(Boolean)); };
       const bankOf = () => readBanks().find(([v]) => String(v) === bankSel.value)?.[0] ?? readBanks()[0][0];
       bankSel.addEventListener('change', () => { was.bank = bankSel.value; was.slot = '0'; fill(); });
       fill();

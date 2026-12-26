@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import def, { _test } from '../js/devices/defs/roland-spds.js';
 import * as M from '../js/devices/defs/roland-spds-model.js';
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
+import { wrongHeaders } from './helpers/roland-header.js';
 
 const tool = new URL('../tools/roland/td/spds.mjs', import.meta.url);
 const S = existsSync(fileURLToPath(tool)) ? await import(tool) : null, skip = !S || !existsSync(fileURLToPath(S.IMAGE)) ? 'no SPD-S firmware here' : false;
@@ -37,6 +38,13 @@ test('it answers the editor\'s requests', { skip }, () => {
   const u = unit();
   for (const [key, id] of [['setup', 0x60], ['patches', 0x61]]) { u.events = []; u.receive(M.request(key, 0x10)); assert.ok(u.events.some((e) => e.includes(id)), `${key}: ${u.events.map((e) => [...e].join(' '))}`); }
   u.events = []; u.receive(M.request('setup', 0x11)); assert.equal(u.events.length, 0, 'another Device ID');
+});
+
+test('whole messages with a wrong header: no answer, nothing stored', { skip }, () => {
+  const u = unit(), model = def.sysex.model, ask = M.request('setup', 0x10), d = M.firstSetup(); d[8] = 3; const was = setupIn(u), msgs = M.messages('setup', d, 0x10);
+  for (const [what, m] of wrongHeaders(ask, model)) { u.events = []; u.receive(m); assert.ok(!u.events.some((e) => e.includes(0x60)), `a request with ${what}`); }
+  for (let k = 0; k < 6; k++) { let what; for (const m of msgs) { const [name, bad] = wrongHeaders(m, model)[k]; what = name; u.receive(bad); } assert.deepEqual(setupIn(u), was, `a dump with ${what}`); }
+  for (const m of msgs) u.receive(m); assert.notDeepEqual(setupIn(u), was);
 });
 
 test('it stores one patch from the editor and moves nothing else', { skip }, () => {

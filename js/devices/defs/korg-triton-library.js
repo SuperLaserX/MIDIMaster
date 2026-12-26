@@ -10,6 +10,7 @@ import { nameOf } from './korg-microx-objects.js';
 import { pcgFor } from './korg-triton-pcg.js';
 import { isKarmaKge, readKge, writeKge } from './korg-karma-files.js';
 import { geNumber, userGes } from './korg-karma-params.js';
+import { songSmf } from './korg-karma-smf.js';
 
 /** The Branch Library side and the files of a model. */
 export const libraryFor = perModel((MODEL) => {
@@ -246,7 +247,7 @@ export const libraryFor = perModel((MODEL) => {
       try {
         const r = await api.g.client.request(bytes, { match: (_x, raw) => wait.answer(raw), timeout: wait.timeout });
         if (!wait.ok(r.raw ?? r)) refused++;
-      } catch { refused++; }
+      } catch (err) { if (err?.cancelled) throw err; refused++; }
       progress?.(i + 1, list.length);
     };
     for (let i = 0; i < list.length;) {
@@ -401,6 +402,14 @@ export const libraryFor = perModel((MODEL) => {
           api.g.nav?.('multi');
         },
       },
+      ...(K ? [{
+        label: 'Save as MIDI file...', title: `One of its ${W.many} as a MIDI file`,
+        run: async (api, e) => {
+          const res = S.readSng(e.bytes);
+          if (!res) { api.toast(`Not a ${WHO} SNG.`, 'warn'); return; }
+          await saveSmf(api, res.image, res.multis);
+        },
+      }] : []),
       {
         label: `Send to the ${WHO}...`, title: `Its ${LISTS} in place of the ${WHO}'s (the whole ${W.memory})`, needs: 'reply',
         run: async (api, e) => {
@@ -500,6 +509,28 @@ export const libraryFor = perModel((MODEL) => {
       download(S.writeSng(image), `${WHO}.SNG`);
     },
   };
+  /** One of an image's songs as a MIDI file (the KARMA: korg-karma-smf.js). */
+  async function saveSmf(api, image, multis) {
+    if (!multis.length) { api.toast(`There are no ${W.many}.`, 'warn'); return; }
+    const cur = S.currentSong(image);
+    const f = await api.form(`Save a ${W.one} as a MIDI file`, [{ key: 'n', label: W.One, type: 'select', value: String((multis.find(([n]) => n === cur) || multis[0])[0]), options: multis.map(([n, name]) => ({ value: String(n), label: `${pad(n)} ${name}`.trim() })) }], 'Save',
+      'The notes the KARMA function played into a track are in it as notes. Parts that play a pattern, and program changes, are left out.');
+    if (!f) return;
+    const [n, name] = multis.find(([k]) => k === Number(f.n));
+    const res = songSmf(image, n, name);
+    if (!res?.notes) { api.toast(`${W.One} ${pad(n)} has no recorded notes${res?.patterns ? ' (only patterns)' : ''}.`, 'warn'); return; }
+    download(res.bytes, `${name.replace(/[\\/:*?"<>|]/g, '_') || `${WHO} ${W.one} ${pad(n)}`}.mid`);
+    api.toast(`${W.One} ${pad(n)} saved: ${plural(res.notes, 'note')} in ${plural(res.tracks, 'track')}${res.patterns ? `. Left out: ${plural(res.patterns, 'pattern part')}` : ''}.`, 'good', 6000);
+  }
+  /** Song page: "Save as MIDI file...": the song memory read now, one of its songs as a MIDI file. */
+  const SAVE_SMF_ACTION = {
+    label: 'Save as MIDI file...', title: `Read the ${WHO}'s ${LISTS} and save one ${W.one}'s tracks as a MIDI file`, needs: 'reply',
+    run: async (api) => {
+      const image = await serial(async () => { api.g.setBusy?.(1, `Reading the ${WHO}'s ${W.many}`); try { return await readSeqNow(api); } finally { api.g.setBusy?.(0); } })();
+      hooks.seqSent?.(image);
+      await saveSmf(api, image, S.multiNames(image));
+    },
+  };
   const PCG_CHOICES = [
     { value: 'int', label: `${!MODEL.exb ? 'All banks' : EXB_NAMED ? 'Internal banks' : 'Banks A-F'}, drum kits${ARPS ? ', patterns' : ''}, global` }, ...(MODEL.exb ? [{ value: 'all', label: EXB_NAMED ? 'The same with the EXB banks' : 'Everything (with banks H-N)' }] : []),
     ...ALL_BANKS.map((b) => ({ value: `p${b}`, label: progBank(b) })), ...COMBI_BANKS.map((b) => ({ value: `c${b}`, label: combiBank(b) })),
@@ -536,7 +567,7 @@ export const libraryFor = perModel((MODEL) => {
   const _test = { PCG_FILE, SNG_FILE, KGE_FILE, expected, replyTimeout, sendSng };
   return {
     itemLabel, itemMessage, tidy, tidySeq, allParts, dumpItems, libraryItems, complete, splitAll, rewriteOnSend, skipOnSend, awaitOnSend,
-    sendInTurn, REQUEST_LIST, FULL_DUMP, hooks, pcgMessages, FILES, readFile, SAVE_SNG_ACTION, readForPcg, SAVE_PCG_ACTION, SAVE_KGE_ACTION,
+    sendInTurn, REQUEST_LIST, FULL_DUMP, hooks, pcgMessages, FILES, readFile, SAVE_SNG_ACTION, SAVE_SMF_ACTION, readForPcg, SAVE_PCG_ACTION, SAVE_KGE_ACTION,
     _test,
   };
 });

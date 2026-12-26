@@ -6,8 +6,8 @@ import * as fw from './roland-fantom-xa-fw.js';
 const { def, _test } = fantom({
   id: 'roland-fantom-xa', name: 'Fantom-Xa', sysex: [0x00, 0x6b], fw,
   identity: [0x6b, 0x01, 0x02, 0x01, 0x04, 0x03, 0x00, 0x00], answers: (b) => b[0] === 0x6b && b[1] === 1 && b[2] === 2 && b[3] === 1,
-  autoSave: true, waveBanks: ['1', '2 (not in the manual)'],
-  refused: 'Its Librarian page is probably not open. On the Fantom-Xa, press MENU, choose Utility, press ENTER, then F5 (Librarian). Then store again.',
+  autoSave: true, waveBanks: ['1'],
+  groupKit: true, refused: 'Its Librarian page is probably not open. On the Fantom-Xa, press MENU, choose Utility, press ENTER, then F5 (Librarian). Then store again.',
   unitSetup: [
     { name: 'Receive Exclusive', value: 'ON', where: 'MENU: 1. System, F3 (MIDI), F3 (RX)', need: 'everything this editor reads and sends.', required: true },
     { name: 'Device ID', value: '17', where: 'MENU: 1. System, F3 (MIDI), F1 (GENERL)', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },

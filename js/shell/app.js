@@ -11,18 +11,34 @@ import { applyTheme } from '../core/theme.js';
 import { h, clear, toast, toastRule, confirmDialog } from '../core/ui/dom.js';
 import { mountKeyboard } from '../core/ui/keyboard.js';
 import { controlReadout } from '../core/ui/readout.js';
+import { longLists } from '../core/ui/longlist.js';
 import { icon as iconEl } from '../core/ui/icons.js';
 import { Emitter } from '../core/emitter.js';
 import { library, openDb } from '../core/library.js';
 import { MainLibrary, KvStore } from '../core/mainlib/store.js';
-import { getDevice, loadModule } from '../devices/registry.js';
-import { homeView } from './home.js';
-import { settingsView } from './settings-view.js';
+import { getDevice, loadModule, loadDef } from '../devices/registry.js';
+import { homeView, keepStartCards } from './home.js';
 import { monitorView } from './monitor.js';
-import { mainLibraryView } from './mainlibrary.js';
 import { mountMessages } from './messages.js';
+import { openSearch } from './search.js';
+import { navGroups } from './navgroups.js';
+import { paletteOpen } from '../core/ui/palette.js';
 
-const LEGACY = { connect: 'intro', program: 'program', library: 'library', samples: 'samples', keymaps: 'keymaps', import: 'import', discover: 'program', remote: 'program' };
+/** The pages of KEdit2000, the program this editor began as: its bookmarks still open them (the definition's oldPages). */
+const KEDIT_PAGES = new Set(['connect', 'program', 'library', 'samples', 'keymaps', 'import', 'discover', 'remote']);
+
+/** A page whose files load when it is asked for, or after the start: its view function, or a promise of it. */
+function later(load) {
+  let view = null, coming = null;
+  return () => view || (coming ??= load().then((v) => (view = v), (err) => { coming = null; throw err; }));
+}
+// the Head Library brings a quarter of the application's files, so the front page does not wait for it
+const SHELL_PAGES = {
+  home: () => homeView,
+  monitor: () => monitorView,
+  settings: later(() => import('./settings-view.js').then((m) => m.settingsView)),
+  library: later(() => import('./mainlibrary.js').then((m) => m.mainLibraryView)),
+};
 
 export class Shell extends Emitter {
   constructor() {
@@ -140,6 +156,7 @@ export class Shell extends Emitter {
     };
     this.keyboard = mountKeyboard(this.el.keyboard, this.keyboardApp(), this.settings.value.keyboard);
     controlReadout(this.el.view); // the control under the pointer, named whole in one line at the lower edge of the page
+    longLists(UX.listSearch); // long lists open with a search line
     this.applyKeyboardVisibility();
     this.settings.on('change', (v, patch) => { applyTheme(v); this.applyKeyboardVisibility(); if (patch?.inputs) this.inputs.reopen(); this.emit('settings', v); });
     this.watchMidi();
@@ -191,6 +208,9 @@ export class Shell extends Emitter {
     }
     this.route();
     if (!this.demo) this.startMidi();
+    // the files of the other pages come while nothing else is to be done
+    const rest = () => { for (const key of ['settings', 'library']) Promise.resolve(SHELL_PAGES[key]()).catch(() => { /* asked for again when the page is opened */ }); };
+    setTimeout(() => { if (typeof requestIdleCallback === 'function') requestIdleCallback(rest, { timeout: 4000 }); else rest(); }, 1500);
   }
 
   /**
@@ -224,6 +244,16 @@ export class Shell extends Emitter {
     if (bell && panel) this.messages = mountMessages(this, { bell, panel, count: document.getElementById('bell-count') });
     document.getElementById('skip-link')?.addEventListener('click', () => this.focusPage());
     navToggle?.addEventListener('click', () => this.toggleNav());
+    // the search over everything (core/ui/palette.js): the button, and Ctrl+K / Cmd+K anywhere but over a dialog
+    const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
+    const find = document.getElementById('btn-search');
+    if (find && UX.searchKey) find.title = `Search pages, settings, actions and devices (${mac ? 'Cmd' : 'Ctrl'}+${UX.searchKey.toUpperCase()})`;
+    find?.addEventListener('click', () => openSearch(this));
+    window.addEventListener('keydown', (ev) => {
+      if (!UX.searchKey || !(mac ? ev.metaKey : ev.ctrlKey) || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== UX.searchKey) return;
+      ev.preventDefault(); // (not the browser's own search)
+      if (!ev.repeat && !document.querySelector('wa-dialog[open], dialog[open]')) openSearch(this);
+    });
     navScrim?.addEventListener('click', () => this.toggleNav(false));
     window.addEventListener('keydown', (ev) => {
       // F6: from the sidebar to the page and back
@@ -294,10 +324,13 @@ export class Shell extends Emitter {
     const send = (b, at) => shell.send(b, at);
     return {
       client: { noteOn: (ch, n, v) => send([0x90 | ch, n, v]), noteOff: (ch, n) => send([0x80 | ch, n, 0]), sendNow: (b) => send(b), sendAt: send },
+      played: (b) => shell.emit('audition', b),
       get connected() { return !!shell.transport.output; },
       get transport() { return shell.transport; },
       // no device open (core/ux.js keyboardWithoutDevice, decision D9): the keyboard is hidden, so its keys play nothing
       keyboardSettings: () => (shell.keyboardOff() ? { ...shell.settings.value.keyboard, computerKeys: false } : shell.settings.value.keyboard),
+      get collapsed() { return shell.settings.get('keyboard.collapsed') ?? null; },
+      set collapsed(v) { shell.settings.update({ keyboard: { collapsed: v } }); },
       error: (e, c, o) => shell.error(e, c, o),
     };
   }
@@ -307,6 +340,7 @@ export class Shell extends Emitter {
 
   applyKeyboardVisibility() {
     this.el.keyboard.hidden = !this.settings.get('keyboard.show') || this.keyboardOff() || !!(this.device && this.device.instance.keyboard === false);
+    this.keyboard?.layout();
     this.dockHeight?.();
   }
 
@@ -404,6 +438,7 @@ export class Shell extends Emitter {
   deviceJob() { return this.device?.instance?.context?.job || null; }
 
   async route() {
+    paletteOpen()?.close(); // (Back in the browser while the search is open)
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
     // Settings, the Head Library and the monitor keep the device open; anything else closes it, which
     // stops a running dump: ask first (what arrived so far is kept)
@@ -437,7 +472,7 @@ export class Shell extends Emitter {
     if (parts[0] === 'library') return this.showShellPage('library'); // keeps an open device, like Settings
     if (parts[0] === 'monitor') return this.device ? this.showDevicePage('monitor') : this.showShellPage('monitor');
     if (parts[0] === 'd' && parts[1]) return this.openDevice(parts[1], parts[2]);
-    if (LEGACY[parts[0]]) return this.openDevice('kurzweil-k2000', LEGACY[parts[0]]); // old KEdit2000 bookmarks
+    if (KEDIT_PAGES.has(parts[0])) return this.openDevice('kurzweil-k2000', parts[0]);
     this.closeDevice();
     return this.showShellPage('home');
   }
@@ -449,8 +484,19 @@ export class Shell extends Emitter {
     this.onShellPage = true; // a device may have a page of the same key ('settings')
     const main = clear(this.el.view);
     main.scrollTop = 0;
-    const fn = { home: homeView, settings: settingsView, monitor: monitorView, library: mainLibraryView }[name] || homeView;
-    try { this.view = fn(main, this) || null; } catch (err) { this.view = null; main.append(h('div.notice.bad', `Failed to open: ${err.message}`)); console.error(err); }
+    const draw = (fn) => { try { this.view = fn(main, this) || null; } catch (err) { this.view = null; main.append(h('div.notice.bad', `Failed to open: ${err.message}`)); console.error(err); } };
+    const page = (SHELL_PAGES[name] || SHELL_PAGES.home)();
+    if (typeof page.then !== 'function') draw(page);
+    else {
+      this.view = null;
+      const wait = h('div.boot-line', { role: 'status' }, h('span.spinner'), h('span', 'Loading the page'));
+      main.append(wait);
+      const here = () => wait.parentNode === main; // (another page was opened in the meantime: it took the line away)
+      page.then((fn) => { if (here()) { clear(main); draw(fn); } }, (err) => {
+        console.error(err);
+        if (here()) clear(main).append(h('div.notice.bad', 'The files of this page did not load. Reload the page to try again.'));
+      });
+    }
     this.renderNav();
     this.renderTop();
   }
@@ -464,9 +510,10 @@ export class Shell extends Emitter {
     if (!entry.openable) { toast(`${entry.title} has no MIDI, so there is nothing to edit.`, 'warn'); this.go('#/'); return; }
     let module;
     let instance;
-    const host = this.makeHost(entry);
+    let host;
     try {
       module = await loadModule(id);
+      host = this.makeHost(entry, await loadDef(id));
       instance = await module.create(host);
     } catch (err) {
       // a module the editor needs did not load: the page holds older files than the server now has (reload), or the
@@ -482,6 +529,7 @@ export class Shell extends Emitter {
     }
     this.device = { entry: { ...entry, title: module.title || entry.title }, module, instance, host, page: null, docks: [] };
     rememberDevice(id);
+    keepStartCards();
     this.applyKeyboardVisibility();
     this.keyboard.setChannel(host.device.value.channel ?? 0);
     this.mountDocks();
@@ -490,6 +538,14 @@ export class Shell extends Emitter {
     // else Connect; showDevicePage falls back to Connect when that page is no longer there
     const resume = resumePage(host.device.value, { demo: this.demo, resume: UX.resumeLastPage });
     this.showDevicePage(page || resume || instance.pages[0].key, params);
+  }
+
+  /** Close the open device and open it again on `page`: a setting changed that changes its pages (def.variant). */
+  async reopenDevice(page) {
+    const id = this.device?.entry.id;
+    if (!id) return;
+    this.closeDevice();
+    await this.openDevice(id, page);
   }
 
   closeDevice() {
@@ -514,6 +570,7 @@ export class Shell extends Emitter {
   showDevicePage(key, params = {}) {
     if (!this.device) return;
     const { instance, entry } = this.device;
+    key = instance.oldPages?.[key] ?? key; // a bookmark or a kept page of an earlier editor
     if (this.navOpen) this.toggleNav(false);
     this.view?.destroy?.();
     const main = clear(this.el.view);
@@ -546,9 +603,10 @@ export class Shell extends Emitter {
     this.renderTop();
   }
 
-  makeHost(entry) {
+  /** `def`: the definition of the device; its defaultChannel (0-15) is the channel until the user chooses one. */
+  makeHost(entry, def = null) {
     const shell = this;
-    const dev = this.settings.device(entry.id, { input: '', output: '', channel: 0, deviceId: entry.defaultDeviceId ?? null });
+    const dev = this.settings.device(entry.id, { input: '', output: '', channel: (def?.defaultChannel ?? 0) & 15, deviceId: entry.defaultDeviceId ?? null });
     const words = `${entry.maker} ${entry.model}`.split(/[^A-Za-z0-9]+/).filter((w) => w.length > 2);
     const hint = words.length ? new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'i') : null;
     return {
@@ -567,6 +625,7 @@ export class Shell extends Emitter {
       /** Replace the MIDI transport for this module (demo mode). */
       useTransport(t) { shell.transport = t; shell.renderTop(); },
       nav: (page, params) => shell.showDevicePage(page, params),
+      reopen: (page) => shell.reopenDevice(page),
       error: (err, ctx, opts) => shell.error(err, ctx, opts),
       setStatus(nodes) { clear(shell.el.status).append(...[].concat(nodes || [])); },
       setOnline(v) { shell.online = v; shell.renderTop(); },
@@ -588,12 +647,12 @@ export class Shell extends Emitter {
         if (shell.transport !== shell.real) { shell.transport.open?.(); shell.renderTop(); return { input: shell.transport.input, output: shell.transport.output }; }
         await this.ensureMidi();
         const m = shell.settings.value.midi;
-        const r = shell.real.autoSelect({ input: names.input ?? dev.value.input, output: names.output ?? dev.value.output, defaultInput: m.defaultInput, defaultOutput: m.defaultOutput, hint, prefer: names.prefer });
-        dev.update({ input: r.input?.name || '', output: r.output?.name || '' });
+        const r = shell.real.autoSelect({ input: names.input ?? dev.value.input, output: names.output ?? dev.value.output, defaultInput: m.defaultInput, defaultOutput: m.defaultOutput, hint, prefer: names.prefer, outputOnly: names.outputOnly });
+        dev.update(names.outputOnly ? { output: r.output?.name || '' } : { input: r.input?.name || '', output: r.output?.name || '' });
         shell.renderTop();
         return r;
       },
-      rememberPorts({ input, output }) { dev.update({ input, output }); shell.renderTop(); },
+      rememberPorts({ input, output }) { dev.update(input === undefined ? { output } : { input, output }); shell.renderTop(); },
       setChannel(ch) { dev.update({ channel: ch }); shell.keyboard.setChannel(ch); },
     };
   }
@@ -622,6 +681,7 @@ export class Shell extends Emitter {
   renderNav() {
     const nav = clear(this.el.nav);
     const item = (label, icon, active, onclick, extra = {}) => h('button' + (active ? '.active' : ''), { onclick, 'aria-current': active ? 'page' : undefined, ...extra }, h('span.nav-ico', iconEl(icon)), h('span.nav-label', label));
+    if (this.device && UX.navGroups) { this.renderDeviceNav(nav, item); return; }
     if (this.device) {
       const { entry, instance } = this.device;
       nav.append(
@@ -660,7 +720,63 @@ export class Shell extends Emitter {
     }
   }
 
+  /** The sidebar of an open device: Connect with the state of the connection, then the pages in groups (navgroups.js). */
+  renderDeviceNav(nav, item) {
+    const { entry, instance, docks } = this.device;
+    const [first] = instance.pages;
+    const page = (p) => item(p.label, p.icon || '•', !this.onShellPage && this.page === p.key, () => this.showDevicePage(p.key), { dataset: { page: p.key } });
+    const connect = page(first);
+    this.navDot = connect.appendChild(h('span.dot.nav-dot'));
+    this.renderNavDot();
+    nav.append(item('All devices', '‹', false, () => this.go('#/'), { class: 'nav-back' }),
+      h('div.nav-device', h('div.nav-maker', entry.maker), h('div.nav-model', entry.model)), connect);
+    const more = {
+      library: [item('Head Library', '❖', this.onShellPage && this.page === 'library', () => this.go('#/library'))],
+      tools: [...docks.map((d) => item(d.spec.label, d.spec.icon || '▣', d.api.isOpen, () => d.api.toggle(), { title: `Show or hide the ${d.spec.label} beside any page` })),
+        item('MIDI Monitor', '≡', this.page === 'monitor', () => this.showDevicePage('monitor'))],
+    };
+    for (const g of navGroups(instance.pages)) {
+      const items = [...g.pages.map(page), ...(more[g.key] || [])];
+      const id = `nav-${g.key}`;
+      let head = h('div.nav-head', { id }, g.label), shown = items;
+      if (g.key === 'tools') { // it folds to its name; the page that is shown stays in view
+        const folded = !!this.settings?.get('nav.toolsFolded');
+        if (folded) shown = items.filter((x) => x.classList.contains('active'));
+        head = h('button.nav-head.nav-fold', { id, type: 'button', 'aria-expanded': String(!folded), title: folded ? 'Show the tools' : 'Hide the tools',
+          onclick: () => { this.settings.update({ nav: { toolsFolded: !folded } }); this.renderNav(); this.el.nav.querySelector?.('.nav-fold')?.focus?.(); } }, h('span', g.label), iconEl('chevron-down'));
+      }
+      nav.append(head, h('div.nav-group', { role: 'group', 'aria-labelledby': id }, shown));
+    }
+    nav.append(h('div.nav-sep'), item('Settings', '⚙', this.onShellPage && this.page === 'settings', () => this.go('#/settings')));
+  }
+
+  /** The open device sends no MIDI back (def.sendOnly). */
+  get sendOnly() { return !!this.device?.instance?.context?.def?.sendOnly; }
+
+  /** The state of the connection, as the top bar shows it: [the dot's class, what it says]. */
+  connState() {
+    const t = this.transport;
+    if (!t.access && t === this.real) return ['off', 'MIDI is off'];
+    if (!t.output && !t.input) return ['none', 'no MIDI port'];
+    if (t.link === 'lost') return ['wait', 'reconnecting'];
+    if (t.link === 'missing') return ['none', 'not connected'];
+    if (this.sendOnly) return ['half', 'sends only: the unit gives no answer'];
+    return this.online ? ['on', 'the unit answers'] : [t.output ? 'half' : 'none', 'no answer yet'];
+  }
+  renderNavDot() {
+    const el = this.navDot;
+    if (!el) return;
+    const [cls, text] = this.connState();
+    if (el.dataset.state === cls) return;
+    el.dataset.state = cls;
+    el.className = `dot nav-dot ${cls}`;
+    el.setAttribute('role', 'img');
+    el.setAttribute('aria-label', text);
+    el.title = `${text[0].toUpperCase()}${text.slice(1)}.`;
+  }
+
   renderTop() {
+    this.renderNavDot();
     const conn = clear(this.el.conn);
     const t = this.transport;
     clear(this.el.crumb).append(this.device ? [h('span.crumb-sep', '/'), h('b', this.device.entry.title)] : '');
@@ -674,7 +790,7 @@ export class Shell extends Emitter {
       // one name when the input and the output have the same one; else the input, an arrow, the output
       const inName = t.input?.name || '', outName = t.output?.name || '';
       const state = t.link === 'lost' ? ' (reconnecting)' : t.link === 'missing' ? ' (not connected)' : '';
-      const ports = inName && inName === outName ? [h('span', `${inName}${state}`)]
+      const ports = this.sendOnly && !inName ? [h('span', `${outName}${state}`)] : inName && inName === outName ? [h('span', `${inName}${state}`)]
         : [h('span', inName || '-'), iconEl('arrow-right', { label: 'to' }), h('span', `${outName || '-'}${state}`)];
       conn.append(h('span.dot' + (t.link === 'lost' ? '.wait' : t.link === 'missing' ? '.none' : this.online ? '.on' : t.output ? '.half' : '.none')),
         this.demo && t !== this.real ? h('span.badge.live', 'DEMO') : null, h('span.conn-ports', ports));

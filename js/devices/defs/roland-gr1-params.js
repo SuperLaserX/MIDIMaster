@@ -28,6 +28,9 @@ export const patchMessages = (d, n, dev) => { const c = legalPatch(d), at = AT_P
 export const systemMessages = (d, dev) => [dt1(0, legalSystem(d), dev)];
 export const songMessages = (d, dev) => { const c = legalSong(d); return upTo(SONG_SIZE / 64).map((i) => dt1(AT_SONG + 64 * i, c.slice(64 * i, 64 * i + 64), dev)); };
 
+/** The system, or the end of the song: the display then shows COMPLETE for almost a second, and the unit ignores what comes meanwhile. */
+export const isLast = (raw) => isOwn(raw) && ((raw[5] << 14) | (raw[6] << 7) | raw[7]) >> 1 === (raw.length === HEAD + 2 + 2 * SYSTEM_SIZE ? 0 : AT_SONG + SONG_SIZE - 64);
+
 /** Puts messages together: add(raw) returns 'patch', 'system', 'song' when one is whole, 'part' while one is not, null for other messages. */
 export class Collector {
   constructor() { this.patches = new Map(); this.half = new Map(); this.system = null; this.song = null; this.building = null; this.next = 0; this.count = 0; }
@@ -148,7 +151,7 @@ export const SYSTEM_PARAMS = [
   { key: 'channel', label: 'Basic channel', group: S.midi, ...choice(10, [...upTo(11).map((i) => String(i + 1)), 'Off']), help: 'Mono mode uses this channel and the five after it' },
   { key: 'midiMode', label: 'Mode', group: S.midi, ...choice(11, ['Mono', 'Poly']) }, { key: 'bend', label: 'Bend range', group: S.midi, ...byte(12, 0, 24), help: 'Of what MIDI OUT sends' }, { key: 'local', label: 'Local', group: S.midi, ...onOff(13) },
   { key: 'octave', label: 'Octave shift', group: S.midi, ...choice(9, ['Normal', 'Down']) }, { key: 'device', label: 'Device ID', group: S.midi, ...choice(14, upTo(32).map((i) => String(i + 1))) },
-  { key: 'dump', label: 'Bulk dump of', group: S.midi, ...choice(29, ['All patches', ...upTo(PATCHES).map(placeLabel)]), help: 'The choice on the BLK DUMP page' },
+  { key: 'dump', label: 'Bulk dump of', group: S.midi, ...choice(29, ['All patches', ...upTo(PATCHES).map(placeLabel)]), control: 'list', help: 'The choice on the BLK DUMP page' },
   { key: 'expression', label: 'Expression pedal', group: S.pedals, ...choice(15, PEDAL) }, { key: 'playReset', label: 'Play / stop: back to the start', group: S.pedals, ...onOff(24) },
   { key: 'fatType', label: 'FAT / MOD type', group: S.pedals, ...choice(25, ['FAT', 'MOD']) }, { key: 'fatLatch', label: 'FAT / MOD latch', group: S.pedals, ...onOff(26) },
   { key: 'holdType', label: 'Hold type', group: S.pedals, ...choice(27, ['1', '2', '3']) }, { key: 'holdLatch', label: 'Hold latch', group: S.pedals, ...onOff(28) },

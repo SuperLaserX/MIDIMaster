@@ -4,6 +4,8 @@
 // the unit there and sends the object whole; later ones go alone. The unit does not tell when its panel leaves the mode: it refuses
 // the next change (24 02), which is then sent again the same way.
 
+import { korgRefusal } from './korg-refusal.js';
+import { storeWatched } from '../generic/answers.js';
 import { toast } from '../../core/ui/dom.js';
 import { changedAt } from '../generic/namefield.js';
 import * as X from './korg-trinity-codec.js';
@@ -74,6 +76,7 @@ export function trinityDef({ name, unitSetup, coverage, pages = P.TR, translate 
   };
   /** A refusal: of a change, because the unit is in another mode now: there again, with the whole object; of a store: said. */
   function refused(kind, m, d, ctx) {
+    if (storeWatched()) { if (m.fn === FN.error) unit.mode = null; return; } // a Store: the page says it, nothing goes again
     if (m.fn === FN.writeError || (m.fn === FN.error && !m.body[0])) { if (kind === 'program') toast(`Not stored: ${X.REFUSED[0]}.`, 'warn', 6000); return; }
     if (m.fn !== FN.error || m.body[0] !== 2 || unit.last?.kind !== kind || now() - unit.last.at > 3000 || !unit.api) return;
     unit.last = null; unit.mode = null;
@@ -198,7 +201,7 @@ export function trinityDef({ name, unitSetup, coverage, pages = P.TR, translate 
     receive: (raw, d, ctx) => {
       const m = X.parse(raw);
       if (m?.fn === FN.kitParam && m.kit === unit.kit) { const p = kitParam(m.key, m.item); if (!p) return null; const out = Uint8Array.from(d); writeParam(out, p, m.value); return out; }
-      if (m?.fn === FN.error && m.body[0] === 2 && unit.last?.kind === 'kit' && now() - unit.last.at < 3000 && unit.api) { unit.last = null; unit.mode = null; unit.api.send(M.kit(ch(ctx), unit.kit, d)); }
+      if (m?.fn === FN.error && !storeWatched() && m.body[0] === 2 && unit.last?.kind === 'kit' && now() - unit.last.at < 3000 && unit.api) { unit.last = null; unit.mode = null; unit.api.send(M.kit(ch(ctx), unit.kit, d)); }
       return null;
     },
     slots: {
@@ -294,6 +297,7 @@ export function trinityDef({ name, unitSetup, coverage, pages = P.TR, translate 
     sysex: { manufacturer: [0x42], model: X.FAMILY_ID, deviceIdDefault: 0 },
     unitName: name,
     describe: (raw) => { const m = X.parse(raw); return m ? `${name} ${TEXT[m.fn]?.(m) ?? 'message'}` : null; },
+    refusal: korgRefusal((raw) => X.parse(raw)?.fn, { [FN.error]: (raw) => X.REFUSED[X.parse(raw).body[0]] ?? `error ${X.parse(raw).body[0]}`, [FN.writeError]: X.REFUSED[0] }),
     recognise: isMsg, isOwn: isMsg, isRequest: (raw) => { const m = X.parse(raw); return !!m && m.fn in REPLY; },
     identity: (raw) => X.identity(raw)?.member === (pages.V.trinity ? 0 : 0x20),
     libraryItems,

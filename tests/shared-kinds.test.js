@@ -2,15 +2,19 @@
 // js/core/mainlib/format.js sharedKind / rowKind, js/devices/patches.js loadMode, js/devices/generic/sendto.js fitFor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEF_IDS, loadDef, getDevice } from '../js/devices/registry.js';
+import { testByDefs } from './helpers/bydefs.js';
+import { loadDef, getDevice } from '../js/devices/registry.js';
 import { patchFromObject, objectFromPatch, sharedKindOf } from '../js/devices/patches.js';
 import { indexRow, rowKind } from '../js/core/mainlib/format.js';
 
 globalThis.document ??= { createElement: () => ({ style: {}, classList: { add() {}, remove() {}, toggle() {} }, append() {}, setAttribute() {}, addEventListener() {} }), addEventListener() {}, querySelector: () => null };
 const { fitFor } = await import('../js/devices/generic/sendto.js');
 
+// the units every check uses; the rest is loaded part by part
+const KITS = ['roland-jv2080', 'roland-jv1080', 'roland-jv1010']; // with rhythm kits, the first also with sounds
 const defs = new Map();
-for (const id of DEF_IDS) if (getDevice(id)) defs.set(id, await loadDef(id));
+for (const id of ['waldorf-blofeld', 'roland-jp8080', 'roland-alphajuno1', 'korg-ms2000', 'yamaha-tg33', 'yamaha-dx7', 'sequential-prophet-6', ...KITS]) defs.set(id, await loadDef(id));
+const loaded = async (ids) => { const list = ids.filter((id) => getDevice(id)); for (const id of list) defs.set(id, await loadDef(id)); return list; };
 const G = (id) => ({ entry: getDevice(id), def: defs.get(id) });
 const holds = (id, as) => (defs.get(id).objects || []).find((o) => sharedKindOf(o) === as);
 const patchOf = (id, as) => { const o = holds(id, as); return patchFromObject(getDevice(id), defs.get(id), o, o.init(), { name: 'Test' }); };
@@ -27,11 +31,12 @@ test('a sound of one maker loads into a sound of another, whatever each calls it
   }
 });
 
-test('every sound and kit object takes a foreign one without failing', () => {
+testByDefs(import.meta.url, 'every sound and kit object takes a foreign one without failing', async (t, ids) => {
+  const list = await loaded(ids);
   const bad = [];
-  for (const [as, from] of [['sound', ['waldorf-blofeld', 'roland-jp8080', 'yamaha-dx7']], ['rhythm', [...defs.keys()].filter((id) => holds(id, 'rhythm')).slice(0, 3)]]) {
+  for (const [as, from] of [['sound', ['waldorf-blofeld', 'roland-jp8080', 'yamaha-dx7']], ['rhythm', KITS]]) {
     const src = from.map((id) => patchOf(id, as));
-    for (const id of defs.keys()) for (const p of src) {
+    for (const id of list) for (const p of src) {
       const obj = holds(id, as);
       if (!obj || p.device.id === id) continue;
       try { if (!objectFromPatch(G(id).entry, G(id).def, obj, p)?.data) bad.push(`${id} ${obj.key} from ${p.device.id}: nothing`); } catch (e) { bad.push(`${id} ${obj.key} from ${p.device.id}: ${e.message}`); }
@@ -40,10 +45,11 @@ test('every sound and kit object takes a foreign one without failing', () => {
   assert.deepEqual(bad, []);
 });
 
-test('every sound goes into other makers\' units without failing; oscillators and LFOs are lists', () => {
+testByDefs(import.meta.url, 'every sound goes into other makers\' units without failing; oscillators and LFOs are lists', async (t, ids) => {
+  const list = await loaded(ids);
   const bad = [];
   const into = ['roland-jp8080', 'waldorf-blofeld', 'korg-ms2000', 'yamaha-dx7', 'sequential-prophet-6'];
-  for (const id of defs.keys()) {
+  for (const id of list) {
     if (!holds(id, 'sound')) continue;
     const p = patchOf(id, 'sound');
     for (const k of ['osc', 'lfo']) if (p.common[k] != null && !Array.isArray(p.common[k])) bad.push(`${id}: ${k} is not a list`);
@@ -56,7 +62,7 @@ test('every sound goes into other makers\' units without failing; oscillators an
 });
 
 test('sounds do not go into kits, and rows kept before `as` are judged by their kind', () => {
-  const kit = [...defs.keys()].find((id) => holds(id, 'rhythm') && holds(id, 'sound'));
+  const kit = KITS[0];
   assert.equal(sharedKindOf(fitFor(G(kit), { ...indexRow(patchOf('waldorf-blofeld', 'sound')), device: 'x' }).obj), 'sound');
   const old = { kind: 'sound', device: 'waldorf-blofeld', hasCommon: true, native: true };
   assert.equal(rowKind(old), 'sound');

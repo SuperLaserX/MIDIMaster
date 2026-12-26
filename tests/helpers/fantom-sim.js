@@ -49,7 +49,7 @@ export function fantomSim({ id, model, def, T, names, refused, mfx = 79, banks }
     const [patch, rhythm, perf] = ['patch', 'rhythm', 'performance'].map((k) => obj(k));
     const at = (k, l) => T.BANKS[k].findIndex((b) => b.label === l);
     assert.equal(patch.name(await patch.slots.fetch(api('patch'), at('patch', L.a), 1)).trim(), names.patchA2);
-    assert.equal(patch.name(await patch.slots.fetch(api('patch'), at('patch', L.user), 127)).trim(), 'Patch 256');
+    assert.equal(patch.name(await patch.slots.fetch(api('patch'), at('patch', L.user), 127)).trim(), `Patch ${T.USER.patch[2]}`);
     assert.equal(rhythm.name(await rhythm.slots.fetch(api('rhythm'), at('rhythm', L.gm), 8)).trim(), L.gmKit);
     assert.equal(perf.name(await perf.slots.fetch(api('performance'), at('performance', L.perf), 0)).trim(), names.performance1);
     if (L.card) await assert.rejects(patch.slots.fetch(api('patch'), at('patch', L.card), 0), /did not load CARD/);
@@ -106,8 +106,8 @@ export function fantomSim({ id, model, def, T, names, refused, mfx = 79, banks }
   });
 
   if (T.autoSave) test('a store is its writes alone, because the unit saves by itself; no command ever goes out', () => {
-    const o = obj('patch'), d = o.init(), m = o.slots.store(1, 5, ctx, d);
-    assert.equal(addr(m[0]), T.userAddress('patch', 133));
+    const o = obj('patch'), d = o.init(), two = T.BANKS.patch[1].user ? 1 : 0, m = o.slots.store(two, 5, ctx, d);
+    assert.equal(addr(m[0]), T.userAddress('patch', 128 * two + 5));
     const danger = Uint8Array.from([0xf0, 0x41, 0x10, ...T.MODEL, 0x12, 0x0f, 0, 0x10, 0, 1, 0x60, 0xf7]);
     assert.deepEqual(def.tidySend([danger, ...m], ctx), m);
     assert.ok(m.every((x) => addr(x) >> 21 !== 0x0f));
@@ -116,6 +116,8 @@ export function fantomSim({ id, model, def, T, names, refused, mfx = 79, banks }
     assert.equal(/saves it by itself\. Open its Librarian page first/.test(o.slots.note(0)), page);
     assert.match(o.slots.note(0), /saves it by itself\./);
     assert.equal(!!obj('system').actions, !page);
+    // the unit writes its flash right after the store: the question says to keep it on
+    for (const x of def.objects) if (x.slots?.store && x.key !== 'multi') assert.equal(/Keep the .+ switched on/.test(x.slots.storeQuestion?.(0, 0, ctx, d) ?? ''), !page, x.key);
   });
   else test('storing opens the memories, writes, saves once and closes them; other commands never go out', () => {
     const { store } = obj('patch').slots;
@@ -171,7 +173,7 @@ export function fantomSim({ id, model, def, T, names, refused, mfx = 79, banks }
       const sim = Object.assign(def.simulate(), { refuse });
       const { g, errors } = await connected({ ...quick(), simulate: () => sim });
       const { objectApi } = await import('../../js/devices/generic/objects.js');
-      for (const [k, bank, i] of [['patch', 1, 5], ['performance', 0, 63], ['rhythm', 0, 2], ['arp', 0, 127], ['pattern', 0, 9], ['chord', 0, 3], ['group', 0, 31]].filter(([k]) => T.USER[k])) {
+      for (const [k, bank, i] of [['patch', T.BANKS.patch[1].user ? 1 : 0, 5], ['performance', 0, 63], ['rhythm', 0, 2], ['arp', 0, 127], ['pattern', 0, 9], ['chord', 0, 3], ['group', 0, 31]].filter(([k]) => T.USER[k])) {
         const o = obj(k), d = o.init(), told = [], before = [...sim.mem.values()], saves = sim.saves();
         if (o.setName) o.setName(d, `Stored ${k}`);
         const api = Object.assign(objectApi(g, o), { toast: (t) => told.push(t) });
@@ -197,8 +199,9 @@ export function fantomSim({ id, model, def, T, names, refused, mfx = 79, banks }
         const told = [], saves = sim.saves(), before = [...sim.mem.values()];
         const api = Object.assign(objectApi(g, obj('system')), { toast: (t) => told.push(t) });
         assert.equal(await obj('system').actions[0].run(api), !refuse);
-        await api.g.client.idle?.();
-        await new Promise((r) => setTimeout(r, 50));
+        await g.client.drain();
+        if (!refuse) assert.match(told.at(-1), / saved its memories\.$/); // said when the unit answers after the save
+        assert.equal(sim.pcMode(), 0);
         assert.equal(sim.saves(), refuse ? 0 : saves + 1);
         assert.deepEqual([...sim.mem.values()], before);
       }

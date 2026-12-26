@@ -14,6 +14,7 @@
 // What the modules keep of the unit (its mode, the kit / pattern / set in the editor, the Performance Editor's values)
 // is one for both models: one microX or X50 is edited at a time.
 
+import { korgRefusal } from './korg-refusal.js';
 import * as X from './korg-microx-data.js';
 import { sizeOf, programLabel, gmDrumKit, kitOptions, arpOptions, arpLabel, specText, EFFECT_BLOCKS } from './korg-microx-params.js';
 import * as M from './korg-microx-midi.js';
@@ -792,6 +793,8 @@ export function buildKorgX(model) {
     minGap: 2,
     unitName: who,
     describe: M.describeFor(model),
+    neverSend: M.neverFor(model), skipOnSend: M.neverFor(model),
+    refusal: korgRefusal((raw) => (M.isMxOf(model)(raw) ? raw[4] : -1)),
     identity: M.identityFor(model),
     describeIdentity: M.describeIdentityFor(model),
     prefer: M.preferFor(model),

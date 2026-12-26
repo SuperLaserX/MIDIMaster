@@ -146,6 +146,42 @@ test('DSI translators: the whole program in the same family; a voice through the
   }
 });
 
+test('Tetra takes Mopho and Prophet \'08 programs as its OS does, and keeps the Slew destination', () => {
+  const prog = objOf(tetra, 'program');
+  const get = (d, k) => T.PARAMS.find((p) => p.key === k).get(d);
+  const fill = (def) => { const o = def.objects[0], d = o.init(); o.params.forEach((p, i) => { const v = p.options ? p.options.map(([x]) => x) : [p.min ?? 0, p.max]; p.set(d, v[i % v.length]); }); return d; };
+  for (const [def, U] of [[mopho, M], [p08, P]]) {
+    const s = fill(def);
+    U.setName(s, 'From another');
+    const { data: d, report } = prog.fromCommon(def.objects[0].toCommon(s), prog.init());
+    assert.equal(T.nameOf(d), 'From another');
+    assert.deepEqual(report.mapped, ['the whole program']);
+    assert.deepEqual(prog.fromSyx([U.editFrame(s)]), d);
+    const fixed = def === mopho ? ['extIn', 'mod1Src', 'mod2Src', 'mod3Src', 'mod4Src', 'seqTrigger', 'pushMode', 'assign1', 'assign2', 'assign3', 'assign4'] : [];
+    for (const p of def.objects[0].params) if (!fixed.includes(p.key)) assert.equal(get(d, p.key), p.get(s), p.key);
+  }
+  // Mopho: the audio input level is the feedback volume; a value the Tetra does not have is 0; the knobs keep their parameter
+  const m = M.initProgram(), set = (k, v) => M.PARAMS.find((p) => p.key === k).set(m, v), byte = (mod, k) => mod.PARAMS.find((p) => p.key === k).offset;
+  set('extIn', 70); set('mod1Src', 22); set('assign1', byte(M, 'env3Att')); set('cutoff', 88);
+  const d = T.mophoToTetra(m);
+  assert.deepEqual(['fbVol', 'mod1Src', 'assign1', 'cutoff', 'cutoffB', 'unison'].map((k) => get(d, k)), [70, 0, byte(T, 'env3Att'), 88, 88, 0]);
+  const q = T.p08ToTetra(P.initProgram());
+  assert.deepEqual(['sub1', 'fbVol', 'pushNote', 'assign1', 'assign4'].map((k) => get(q, k)), [0, 0, 60, 5, 23]);
+  // Slew is 47 on the Mopho, 44 on the Prophet '08, 48 here (the OS copies the number); the other tracks have none
+  set('seq2Dest', 47); set('seq4Dest', 47); set('seq1Dest', 46);
+  assert.deepEqual(['seq1Dest', 'seq2Dest', 'seq4Dest', 'seq2DestB', 'seq4DestB'].map((k) => get(T.mophoToTetra(m), k)), [46, 48, 48, 48, 48]);
+  const s = P.initProgram(), setP = (k, v) => P.PARAMS.find((p) => p.key === k).set(s, v);
+  setP('seq2Dest', 44); setP('seq4DestB', 44); setP('seq4Dest', 43);
+  assert.deepEqual(['seq2Dest', 'seq4Dest', 'seq2DestB', 'seq4DestB'].map((k) => get(T.p08ToTetra(s), k)), [48, 43, get(q, 'seq2DestB'), 48]);
+});
+
+test('DSI voices and the Prophet Rev2 give a sound the same pitch in the common model', async () => {
+  const rev2 = (await import('../js/devices/defs/dsi-rev2.js')).default.objects[0];
+  const o = p08.objects[0], c = o.toCommon(o.init());
+  assert.deepEqual(c.osc.map((x) => x.coarse), [0, 0]);
+  assert.deepEqual(rev2.fromCommon({ ...c, extra: undefined }, rev2.init()).data.slice(0, 2), Uint8Array.of(24, 24));
+});
+
 test('DSI editors against the Tetra Main OS 1.5 tables (when re/ has it)', { skip: !fs.existsSync(DEFAULT_OS) && 'no Tetra OS in re/' }, async () => {
   const { ok, res } = await checkDsiTables(fs.readFileSync(DEFAULT_OS));
   assert.ok(ok, res.fails.join('\n'));

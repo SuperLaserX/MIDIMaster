@@ -18,6 +18,7 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
+import { pitchFields, semisOf } from './dsi-common.js';
 import { programList } from '../generic/program-list.js';
 import { parseTrak, buildTrak, assignTracks, SPEEDS, bpmOf, tickMsOf, MEMORY_BYTES, TICKS_A_BEAT, MAX_LAYOUT, memoryBytes, ringBytes } from './sequential-trak-sequences.js';
 
@@ -41,7 +42,7 @@ export function setField(d, f, v) {
 // the 36 parameters in the unit's numbering: [number, place (field number, or [flag field, mask]), panel text, help]
 // (the table at 0x387E: < 0x80 a field, 0x8x / 0xCx a flag in field 25 / 26, 0xF0 the keyboard amount)
 const P = [
-  [0, 0, 'OSC Frequency', 'Oscillator coarse frequency, 0-48 semitones (the unit stops at 48).'], [1, 1, 'OSC Fine', 'Oscillator fine tune.'],
+  [0, 0, 'OSC Frequency', 'Oscillator coarse frequency, 0-48 semitones (the unit stops at 48).'], [1, 1, 'OSC Fine', 'Oscillator fine tune, upwards only: 3.125 cents a step, 0 is in tune.'],
   [2, 2, 'Glide Rate', 'Glide (portamento) rate.'], [3, [26, 0x02], 'OSC LFO Mod', 'The LFO moves the pitch.'],
   [4, 3, 'OSC Env Amount', 'How much the oscillator envelope moves the pitch.'], [5, [25, 0x08], 'OSC Env Invert', 'Inverts the oscillator envelope.'],
   [6, 4, 'OSC Env Attack', ''], [7, 5, 'OSC Env Decay', ''], [8, 6, 'OSC Env Sustain', ''], [9, 7, 'OSC Env Release', ''],
@@ -115,7 +116,7 @@ export function liveMessage(p, v, ctx, now = Date.now(), needsEnable = true) {
 export function initProgram() {
   const d = new Uint8Array(PROGRAM_SIZE);
   const set = (n, v) => BY_KEY.get(`p${n}`).set(d, v);
-  for (const [n, v] of [[0, 24], [1, 15], [10, 1], [13, 32], [15, 8], [18, 0], [19, 64], [21, 0], [25, 15], [32, 15], [33, 4], [34, 15], [28, 2]]) set(n, v);
+  for (const [n, v] of [[0, 24], [1, 0], [10, 1], [13, 32], [15, 8], [18, 0], [19, 64], [21, 0], [25, 15], [32, 15], [33, 4], [34, 15], [28, 2]]) set(n, v);
   return d;
 }
 
@@ -196,13 +197,32 @@ function simulate(model = MODELS.sixtrak) {
 // ------------------------------------------------------------------ translator (family "sequential-six-trak")
 const FAMILY = 'sequential-six-trak';
 const u = (n, max) => Math.round((n / max) * 1000) / 1000;
+// The pitch (Six-Trak, MAX, Multi-Trak): at frequency 24 a key plays its own pitch; fine adds 8/256 half step a step
+// (docs/devices/sequential-six-trak.md, "Pitch in the common model").
+const KEY_AT = 24, FINE_STEPS = 32;
+/** The common pitch of the one oscillator from its frequency and fine values. */
+export const trakPitch = (freq, fine) => pitchFields(Math.min(48, freq) - KEY_AT + fine / FINE_STEPS);
+/** [frequency, fine] for a common sound's oscillators, with the report; null when it has none that sounds a note. */
+export function trakPitchFrom(oscs, r) {
+  const notes = oscs.filter((o) => o.wave !== 'noise');
+  if (!notes.length) return null;
+  const semis = semisOf(notes[0]) ?? 0;
+  let steps = Math.round((KEY_AT + semis) * FINE_STEPS);
+  const top = 48 * FINE_STEPS + FINE_STEPS - 1, octave = 12 * FINE_STEPS;
+  if (steps < 0 || steps > top) r.approximated.push('pitch moved by octaves (two octaves around the key)');
+  while (steps < 0) steps += octave;
+  while (steps > top) steps -= octave;
+  if (notes.some((o) => Math.abs((semisOf(o) ?? 0) - semis) > 0.02)) r.dropped.push('the pitch of the other oscillators (one oscillator)');
+  r.mapped.push('pitch');
+  return [Math.floor(steps / FINE_STEPS), steps % FINE_STEPS];
+}
 function toCommon(d) {
   const g = (n) => BY_KEY.get(`p${n}`).get(d);
   const env = (a, dec, s, r) => ({ attack: u(g(a), 15), decay: u(g(dec), 15), sustain: u(g(s), 15), release: u(g(r), 15) });
-  const osc = [];
-  if (g(10)) osc.push({ wave: 'saw', level: 1 });
-  if (g(11)) osc.push({ wave: 'triangle', level: 1 });
-  if (g(12)) osc.push({ wave: 'pulse', pulseWidth: u(g(13), 63), level: 1 });
+  const osc = [], pitch = trakPitch(g(0), g(1));
+  if (g(10)) osc.push({ wave: 'saw', ...pitch, level: 1 });
+  if (g(11)) osc.push({ wave: 'triangle', ...pitch, level: 1 });
+  if (g(12)) osc.push({ wave: 'pulse', ...pitch, pulseWidth: u(g(13), 63), level: 1 });
   if (g(18) > 0) osc.push({ wave: 'noise', level: u(g(18), 31) }); // 0 is no noise (the Multi-Trak's A9, the same parameter: its basic patch has 0)
   return {
     model: COMMON_MODEL, kind: 'patch',
@@ -230,7 +250,7 @@ function fromCommon(c, base) {
   if (pulse?.pulseWidth != null) set(13, pulse.pulseWidth, 'pulse width');
   const noise = oscs.find((o) => o.wave === 'noise');
   set(18, noise ? noise.level ?? 1 : 0, noise ? 'noise' : null);
-  if (oscs.filter((o) => o.wave !== 'noise').some((o) => o.coarse)) r.dropped.push('oscillator transpose per oscillator (one oscillator)');
+  trakPitchFrom(oscs, r)?.forEach((v, n) => BY_KEY.get(`p${n}`).set(d, v));
   const f = c.filter || {};
   if (f.type && f.type !== 'lpf') r.approximated.push(`${f.type} filter -> the low-pass`);
   set(19, f.cutoff, 'cutoff'); set(20, f.resonance, 'resonance');

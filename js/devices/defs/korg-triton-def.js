@@ -10,6 +10,7 @@
 // -library (Branch Library, files), -seq (the sequencer memory, .SNG), -pcg (PCG), -sim (the simulator), -translate (the
 // Head Library's shared model). Each builds its part for the model.
 
+import { korgRefusal } from './korg-refusal.js';
 import { midiFor } from './korg-triton-midi.js';
 import { objectsFor } from './korg-triton-objects.js';
 import { commandsFor } from './korg-triton-commands.js';
@@ -635,7 +636,7 @@ export function buildKorgTriton(model, { setup, coverage }) {
       await learnGes(api, 'multi', rec);
       return rec;
     }),
-    sections: [...partTabs('multi').slice(0, 1), ...(songs ? [{ key: 'Song', label: 'Song' }] : []), ...O.COMMON_SECTIONS, ...O.partSections('multi'), ...(model.audioTracks ? [{ key: 'Audio tracks', label: 'Audio tracks' }] : []), { key: 'Patterns', label: 'Patterns' }, { key: 'RPPR', label: 'RPPR' }],
+    sections: [...partTabs('multi').slice(0, 1), ...(songs ? [{ key: 'Song', label: 'Song' }] : []), ...O.COMMON_SECTIONS, ...O.partSections('multi'), ...(model.audioTracks ? [{ key: 'Audio tracks', label: 'Audio tracks' }] : []), { key: 'Patterns', label: 'Patterns', rows: { match: /^Pattern U/, title: 'Patterns', head: 'No.' } }, { key: 'RPPR', label: 'RPPR', rows: { match: /^RPPR /, title: 'Keys', head: 'Key' } }],
     groupInfo: FX_INFO, multi: O.multiPage('multi', model), namesFrom: ['program', 'mossprogram', K ? 'userge' : 'arppattern'],
     sendParam: (() => {
       const live = liveSend('multi');
@@ -671,7 +672,7 @@ export function buildKorgTriton(model, { setup, coverage }) {
       return image ? S.multiRecord(image, S.currentSong(image)) : null;
     },
     toCommon: (d) => TR.multiToCommon(d), fromCommon: (c, base) => TR.multiFromCommon(c, base),
-    actions: [initAction('multi', () => SIM.initMulti(), `an initial ${W.one}`), ...commands('multi'), L.SAVE_SNG_ACTION],
+    actions: [initAction('multi', () => SIM.initMulti(), `an initial ${W.one}`), ...commands('multi'), L.SAVE_SNG_ACTION, ...(model.karma ? [L.SAVE_SMF_ACTION] : [])],
     slots: multiSlots,
   };
   // the TRITON's cue lists (SEQ P2.1): 20 lists of up to 100 steps (song, repeats, Load FX), in the sequencer memory
@@ -684,7 +685,7 @@ export function buildKorgTriton(model, { setup, coverage }) {
     target: { label: 'Cue list', options: () => list(S.CUES, (k) => [k, `C${pad(k, 2)}${seq.image ? `: ${O.nameOf(S.cueList(seq.image, k))}` : ''}`]), value: () => O.cueState.list, set: (v) => { O.cueState.list = Number(v); } },
     fetch: M.serial(async (api) => S.cueList(await readSeqNow(api), O.cueState.list)),
     params: O.cueParams(songNameOf), name: O.nameOf, cols: 4,
-    sections: [{ key: 'Cue list', label: 'Cue list' }, { key: 'Steps', label: 'Steps' }],
+    sections: [{ key: 'Cue list', label: 'Cue list' }, { key: 'Steps', label: 'Steps', rows: { match: /^Step \d/, title: 'Steps', head: 'Step' } }],
     sendParam: (_p, _v, data, ctx) => cueChange(data, ctx),
     receive: receive('cuelist'),
     nameField: O.nameBox(0, 'Name', cueChange),
@@ -822,6 +823,8 @@ export function buildKorgTriton(model, { setup, coverage }) {
     minGap: 2,
     unitName: who,
     describe: M.describeFor(model),
+    neverSend: M.never, skipOnSend: M.never,
+    refusal: korgRefusal((raw) => M.fn(raw), { 0x22: M.refusalText, 0x24: M.refusalText }),
     identity: M.identityFor(model),
     describeIdentity: M.describeIdentityFor(model),
     ports: { input: model.port, output: model.port },

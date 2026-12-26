@@ -642,7 +642,7 @@ const def = {
         { label: 'Find the MIDI channel', title: 'Ask the LXP-1 on each channel and use the one it answers on', run: async (api) => {
           for (let ch = 0; ch < 16; ch++) {
             let d = null;
-            try { d = await askSetup(api, ch); } catch { d = null; }
+            try { d = await askSetup(api, ch); } catch (err) { if (err?.cancelled) throw err; d = null; }
             if (!d) continue;
             setChannel(api, ch);
             api.setData(d);
@@ -657,7 +657,7 @@ const def = {
           if (!r) return;
           const ch = Math.max(1, Math.min(16, Number(r.ch) || 1)) - 1;
           let d = null;
-          try { d = await askSetup(api, ch); } catch { d = null; }
+          try { d = await askSetup(api, ch); } catch (err) { if (err?.cancelled) throw err; d = null; }
           if (!d) { api.toast?.('The LXP-1 did not answer: was its button held?', 'warn'); return; }
           setChannel(api, ch);
           api.setData(d);

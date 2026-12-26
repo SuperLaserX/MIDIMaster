@@ -106,6 +106,17 @@ test('the unit\'s sliders move the editor\'s', async () => {
   await new Promise((r) => { setTimeout(r, 100); });
 });
 
+test('microtuning: one key of the tuning that plays', async () => {
+  const { sim, api, send, idle } = demo(); const t = obj('tuning'); const act = t.actions.find((a) => a.label === 'Tune one key...');
+  const before = Uint8Array.from(sim.state.tuning); let data = t.init(); const sent = [];
+  const page = { ...api, data, setData: (d) => { data = d; }, send: (m) => { sent.push(m); return send(m); } };
+  await act.run({ ...page, form: async () => ({ key: '60', note: '61', cents: '-50' }) }); await idle();
+  same(sent[0], [0xf0, 0x7f, 0, 8, 2, 0, 1, 60, 60, 64, 0, 0xf7]);
+  before.set([60, 64, 0], 17 + 180); same(sim.state.tuning, before); same(data.subarray(197, 200), [60, 64, 0]);
+  await act.run({ ...page, form: async () => ({ key: '0', note: '', cents: '-20' }) }); same(sent[1].slice(7, 11), [0, 0, 0, 0]);
+  await act.run({ ...page, form: async () => null }); assert.equal(sent.length, 2);
+});
+
 test('microtuning: sent whole, saved tunings read, the last eight keys left out', async () => {
   const { sim, api, send, ctx, idle } = demo(); const t = obj('tuning');
   assert.equal(t.params.length, 120); const d = t.init(); const p = t.params[60]; writeParam(d, p, readParam(d, p) + 4096);

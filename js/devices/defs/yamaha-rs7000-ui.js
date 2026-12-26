@@ -24,6 +24,7 @@ export const {
   openFiles, openBytes, addNew, saveMidi, newDisk, addToDisk, diskPage, voicePick,
 } = diskUi({
   id: 'yamaha-rs7000', name: 'RS7000', key: 'rs7000Work', W, S, X,
+  pages: { song: 'Song', style: 'Pattern', phrases: 'Phrases', chain: 'Pattern chain', setup: 'Setup' },
   kinds: {
     songs: { word: 'song', title: 'Songs', ext: 'R2S', page: 'song', holds: (x, count) => `${count(W.usedTracks(x), 'track')}, ${count(W.songMeasures(x), 'measure')}` },
     styles: { word: 'style', title: 'Styles', ext: 'R2P', page: 'pattern', holds: (x, count) => `${count(W.LETTERS.filter((_, s) => W.sectionUsed(x, s)).length, 'section')}, ${count(x.phrases.filter((t) => t.length).length, 'user phrase')}` },
@@ -66,10 +67,12 @@ function masterCards(g, b, set, redraw) {
     card('Master EQ', table(['Band', 'Gain (dB)', 'Frequency', 'Q'], S.MASTER_EQ.map((e) => [e.name, num(e.gain, 64, -24, 24, `${e.name} gain`), select(e.freqs, b[e.freq + 1], (v) => { b[e.freq + 1] = v; set(); }, { 'aria-label': `${e.name} frequency` }), num(e.q, 0, 0.1, 12, `${e.name} Q`, 0.1)])))];
 }
 export function setupPage(root, g) {
-  return filesPage(root, g, (box, render) => {
-    const w = work(g), mine = !w.ws.settings, b = (w.ws.settings ??= S.newSettings()), saved = savedBadge(g, 'settings');
-    if (mine) w.fresh = true;
-    box.append(h('div.obj-top', h('div.row', h('h2', 'Setup'), saved.el, REAL_DISK()),
+  const fresh = () => { const w = work(g); if (!w.ws.settings) { w.ws.settings = S.newSettings(); w.fresh = true; } };
+  fresh();
+  return filesPage(root, g, (box, render, undo) => {
+    fresh();
+    const w = work(g), b = w.ws.settings, saved = savedBadge(g, 'settings');
+    box.append(h('div.obj-top', h('div.row', h('h1', 'Setup'), saved.el, undo, REAL_DISK()),
       shortNote('The Utility settings of a .R2A file, not live. Loading a .R2A on the unit replaces its Utility settings, songs, styles, chains and samples. Memory Protect is not in the file.'),
       w.fresh ? h('p.small.muted', 'No .R2A is open: these are the settings as delivered.') : null),
     tabs(g, 'setup', [...S.UTILITY.map((p) => [p.page, p.page]), ['master', 'Master']], render));
@@ -80,5 +83,5 @@ export function setupPage(root, g) {
       box.append(card(null, table(['', 'IN', 'OUT'], S.FILTER_NAMES.map((name, i) => [name, utilityControl(b, page.items[i], set), utilityControl(b, page.items[n + i], set)]))));
     } else box.append(card(null, h('div.params', page.items.map((it) => field(it[1], utilityControl(b, it, set))))));
     return { destroy: saved.destroy };
-  });
+  }, 'settings', 'setup');
 }

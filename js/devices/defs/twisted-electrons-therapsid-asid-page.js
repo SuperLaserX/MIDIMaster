@@ -3,6 +3,7 @@
 // panel's remix buttons done in the page. The playback belongs to the device, not the page: it goes on while other
 // pages are open and stops when the device closes or on panic.
 import { h, clear, toast, pickFiles, shortNote } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { knob } from '../../core/ui/controls.js';
 import { parseSid, createPlayer, isNtsc } from './sid-player.js';
 import * as A from './twisted-electrons-therapsid-asid.js';
@@ -168,8 +169,8 @@ export function asidView(root, g) {
       item ? h('div.small.muted', tuneInfo(item.tune)) : null,
       chips > 2 ? h('div.small.muted', 'Made for 3 SIDs: the unit has 2, so one is left out (Plays on picks which).') : null,
       h('div.transport.row',
-        h('button.btn.small' + (st ? '.on' : ''), { disabled: !!why, title: why || 'Play the song from its start', onclick: () => play(g, s) }, '▶ Play'),
-        h('button.btn.small', { disabled: !st, title: 'Stop (the unit silences its voices and stays in ASID mode)', onclick: () => stop(g, s) }, '■ Stop'),
+        h('button.btn.small' + (st ? '.on' : ''), { disabled: !!why, title: why || 'Play the song from its start', onclick: () => play(g, s) }, icon('play'), 'Play'),
+        h('button.btn.small', { disabled: !st, title: 'Stop (the unit silences its voices and stays in ASID mode)', onclick: () => stop(g, s) }, icon('stop'), 'Stop'),
         h('span.small.muted', 'Plays on'), routeSel,
         timeEl, rateEl,
         st && s.player ? h('span.small.muted', `${s.player.mode}, ${s.player.rate.toFixed(1)} Hz`) : null),

@@ -180,7 +180,7 @@ export function proteusDevice(M) {
     const v = body(await reply(api, CMD.askVersion, [], (raw) => isProteus(raw, CMD.version)));
     if (M.number && v[0] !== M.number) throw new Error(`Another unit answered: ${UNITS[v[0]] ?? `number ${v[0]}`}`);
     let l = null;
-    try { l = readLayout(await reply(api, CMD.askLayout, [], (raw) => isProteus(raw, CMD.layout), 1500), await reply(api, CMD.askInstruments, [], (raw) => isProteus(raw, CMD.instruments), 6000)); } catch { /* 2.00 and 2.03 do not know the question */ }
+    try { l = readLayout(await reply(api, CMD.askLayout, [], (raw) => isProteus(raw, CMD.layout), 1500), await reply(api, CMD.askInstruments, [], (raw) => isProteus(raw, CMD.instruments), 6000)); } catch (err) { if (err?.cancelled) throw err; /* 2.00 and 2.03 do not know the question */ }
     if (!l?.presets || !l.list.length) l = { ...M.layout, presets: v[0] ? 384 : 192, plain: true };
     known = l; api.g.host?.device?.update?.({ proteusLayout: l }); api.g.emit?.('names', 'preset');
     if (!l.plain) await names(api);

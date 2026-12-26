@@ -36,7 +36,7 @@ export function setPartVoice(x, p, msb, lsb, pgm) {
 }
 
 const WORK = remixWork({ name: 'RM1x', F, S, X, empty, partVoice, ownVoice: (style, t) => get(style.setup, YF.ownVoice) & (1 << t), PHRASE_KINDS, presetPhrases, PRESETS, stylePrefix: 'U', noStyleName: '********', phrasePlace: F.PHRASE_HEAD });
-export const { newWork, MAX, find, freeNo, put, remove, nameOf, itemLabel, setName, renumber, diskName, kitMap, forget, readMeterTrack, readTempoTrack, songPattern, keepSongPattern, songMeasures, usedTracks, tempoList, setTempos, setMeters, readChain, chainMeters, setChain, setChainMeters, presetStyleLabel, kindCode, cellAt, setCell, cellText, sectionLength, copySection, sectionUsed, phraseUses, phraseTrack, userPhrase, setPhrase, newPhrase, phraseVoice, phrasePattern, phraseFromPattern, songToMidi, songFromMidi, phraseToMidi, phraseFromMidi } = WORK;
+export const { newWork, MAX, find, freeNo, put, remove, nameOf, itemLabel, setName, renumber, diskName, kitMap, forget, snapshot, putBack, readMeterTrack, readTempoTrack, songPattern, keepSongPattern, songMeasures, usedTracks, tempoList, setTempos, setMeters, readChain, chainMeters, setChain, setChainMeters, presetStyleLabel, kindCode, cellAt, setCell, cellText, sectionLength, copySection, sectionUsed, phraseUses, phraseTrack, userPhrase, setPhrase, newPhrase, phraseVoice, phrasePattern, phraseFromPattern, songToMidi, songFromMidi, phraseToMidi, phraseFromMidi } = WORK;
 export { empty };
 
 // ---- Files --------------------------------------------------------------------------------------------------------

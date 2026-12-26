@@ -97,6 +97,21 @@ test('EOS: library items, questions, requests; nothing that erases', () => {
   assert.match(def.describeIdentity(u8([0xf0, 0x7e, 0, 6, 2, 0x18, 1, 4, 8, 5, 0x34, 0x2e, 0x30, 0x30, 0xf7])), /E6400 Ultra/);
 });
 
+test('EOS: Copy preset reads both places, asks before it replaces one, and Put back undoes it', async () => {
+  const x = device(), act = (l) => preset.actions.find((a) => a.label === l), asked = [], said = []; let form = null, yes = false;
+  const A = rich(), B = P.initPreset('Other'); x.sim.state.presets.set(5, A); x.sim.state.presets.set(130, B); x.sim.state.presets.delete(7); unit.undo = null;
+  const api = { g: x.g, ctx, form: async () => form, confirm: async (t) => { asked.push(t); return yes; }, toast: (t) => said.push(t) }, copies = () => x.sent.filter((m) => m[5] === D.CMD.copy).length;
+  const copy = async (from, to) => { form = { from: String(from), to: String(to) }; await act('Copy preset').run(api); };
+  await act('Copy preset').run(api); assert.equal(x.sent.length, 0, 'Cancel');
+  await copy(5, 131); eq(x.sim.state.presets.get(131), A); assert.deepEqual([asked.length, unit.undo], [0, null]);
+  await copy(5, 130); eq(x.sim.state.presets.get(130), B); assert.deepEqual([asked.length, copies()], [1, 1]);
+  yes = true; live.n = 130; live.d = B; await copy(5, 130); eq(x.sim.state.presets.get(130), A); eq(x.g.objectData.preset, A); assert.ok(act('Put back').available());
+  await act('Put back').run(api); eq(x.sim.state.presets.get(130), B); eq(x.g.objectData.preset, B); assert.ok(!act('Put back').available());
+  await copy(7, 130); await copy(5, 5); eq(x.sim.state.presets.get(130), B); assert.equal(copies(), 2); assert.match(said.at(-2), /no preset P007/);
+  // a copy that does not arrive: what was there stays
+  const handle = x.sim.handle; x.sim.handle = (b) => (b[5] === D.CMD.copy ? [] : handle(b)); await copy(5, 130); eq(x.sim.state.presets.get(130), B); assert.match(said.at(-1), /failed; nothing changed/);
+});
+
 test('EOS: translators', () => {
   const d = rich(), c = preset.toCommon(d); eq(preset.fromCommon(c, P.initPreset()).data, d, 'to itself without loss');
   delete c.extra; const r = preset.fromCommon(JSON.parse(JSON.stringify(c)), P.initPreset()); assert.ok(P.isPreset(r.data)); assert.equal(P.nameOf(r.data), 'Rich');

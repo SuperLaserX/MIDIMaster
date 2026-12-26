@@ -48,9 +48,9 @@ const page = (view) => (root, g) => {
   C.follow(g); if (!ready.has(g)) { ready.add(g); if (g.demo && !C.driveOf(g)) demoDrive().then((d) => { if (!C.driveOf(g)) C.setDrive(g, d); }).catch((err) => g.error(err, 'The demo memory')); }
   return view(root, g);
 };
-const simulate = () => { const st = { kit: 0, notes: [] }; return { state: st, handle(b) {
+const simulate = () => { const st = { kit: 0, bank: 0, notes: [] }; return { state: st, handle(b) {
   if (b[0] === 0xf0) return b[1] === 0x7e && b[3] === 6 && b[4] === 1 ? [[0xf0, 0x7e, 0x10, 6, 2, 0x41, M.family, 2, 0, 0, 0, 0, 0, 0, 0xf7]] : [];
-  const s = b[0] & 0xf0; if (s === 0xc0) st.kit = b[1]; if (s === 0x90 && b[2]) st.notes.push(b[1]); return [];
+  const s = b[0] & 0xf0; if (s === 0xb0 && !b[1]) st.bank = b[2]; if (s === 0xc0 && st.bank < 2) st.kit = Math.min(199, 128 * st.bank + b[1]); if (s === 0x90 && b[2]) st.notes.push(b[1]); return [];
 } }; };
 
 // ---------------------------------------------------------------- pages
@@ -99,7 +99,7 @@ const def = {
     patches, actions: [{ label: 'Open', title: 'On the Kit page: the kit, or the first one of a backup', run: async (api, e) => { const [x] = patches(Uint8Array.from(e.bytes)); api.g.setObjectData('kit', x.data); api.toast(`${x.name} is on the Kit page.`, 'good', 2500); } }],
   }],
   objects: [kit, setup],
-  midiNotes: ['Kits, setup and user instruments: files on a USB memory (USB MEMORY menu).', 'Notes play the pads that stand on them. Program changes 1 to 128 select the kits.', 'No SysEx but the identity request.'],
+  midiNotes: ['Kits, setup and user instruments: files on a USB memory (USB MEMORY menu).', 'Notes play the pads that stand on them. Program changes select the kits: with bank select MSB 0 kits 1 to 128, with 1 kits 129 to 200.', 'No SysEx but the identity request.'],
 };
 export default def;
 export const _test = { KIT: P.KIT, SETUP: P.SETUP, demoKit, demoDrive, demoFiles, saveKit, saveSetup, saveFile, openFile, simulate };

@@ -6,6 +6,8 @@
 //   with Memory Protect on the unit says nothing to a store: the editor reads back what it stored;
 //   a program change loads a program in play mode only: an opened program is also sent into the edit buffer.
 
+import { korgRefusal } from './korg-refusal.js';
+import { storeWatched } from '../generic/answers.js';
 import { toast } from '../../core/ui/dom.js';
 import { formatParam, writeParam } from '../../core/model/memmap.js';
 import * as C from './korg-prophecy-codec.js';
@@ -86,7 +88,7 @@ function select(b, i, ctx) {
 }
 const sendProgram = (d, ctx) => [M.edit(ch(ctx), d)];
 const banks = C.BANKS.map((t, b) => [b, `Bank ${t}`]);
-const refused = (m) => { if (m?.fn === FN.writeError) toast(`The ${NAME} could not store it.`, 'warn', 6000); };
+const refused = (m) => { if (m?.fn === FN.writeError && !storeWatched()) toast(`The ${NAME} could not store it.`, 'warn', 6000); };
 const firstOf = (key, size) => (msgs) => { for (const r of msgs) { const m = C.parse(r); if (!m?.good) continue; const d = key === 'global' ? m.global : (m[key] ?? m[`${key}s`]?.[0]?.d); if (d?.length === size) return Uint8Array.from(d); } return null; };
 const LETTERS = 'Letters, digits, spaces and punctuation';
 
@@ -274,7 +276,7 @@ export default {
   gapAfter: (b) => { const m = C.parse(b); return !m ? 0 : m.fn === FN.store ? 350 : m.fn === FN.global || m.fn === FN.all || (m.group === GLOBAL && (m.no === 170 || m.no === 171)) ? 500 : m.fn === FN.pattern ? 120 : DUMPS.has(m.fn) ? 250 : 0; },
   parse: hear, simulate,
   sysex: { manufacturer: [0x42], model: C.MODEL_ID, deviceIdDefault: 0 },
-  unitName: NAME, describe, recognise: isMsg, isOwn: isMsg, isRequest: (raw) => REQUESTS.has(C.parse(raw)?.fn), identity: C.identity, libraryItems,
+  unitName: NAME, describe, refusal: korgRefusal((raw) => C.parse(raw)?.fn), recognise: isMsg, isOwn: isMsg, isRequest: (raw) => REQUESTS.has(C.parse(raw)?.fn), identity: C.identity, libraryItems,
   awaitOnSend: (b) => {
     const fn = C.parse(b)?.fn;
     if (!DUMPS.has(fn) && fn !== FN.store) return null;

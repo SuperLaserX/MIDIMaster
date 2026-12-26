@@ -2,17 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { encodeBitstream, decodeBitstream, encodeNibbles, decodeNibbles, enc7, dec7, checksum } from '../js/core/bits.js';
-import { build, parse, MSG, decodeScreenText } from '../js/devices/kurzweil-k2000/protocol.js';
-import { K2Client } from '../js/devices/kurzweil-k2000/client.js';
+import { build, parse, MSG, decodeScreenText } from '../js/devices/defs/kurzweil-k2000-protocol.js';
+import { K2Client } from '../js/devices/defs/kurzweil-k2000-client.js';
 import { SampleDump } from '../js/core/midi/sds.js';
-import { sdsRequestNumber } from '../js/devices/kurzweil-k2000/sds-ids.js';
-import { seedDemo } from '../js/devices/kurzweil-k2000/demo.js';
-import { Program, TAG } from '../js/devices/kurzweil-k2000/model/program.js';
-import { ProgramMap, pageEntries, formatParam, readAt, writeAt, GROUPS, MASTER_DEFAULT_BYTES } from '../js/devices/kurzweil-k2000/model/fwmodel.js';
-import { Keymap } from '../js/devices/kurzweil-k2000/model/keymap.js';
-import { Soundblock } from '../js/devices/kurzweil-k2000/model/soundblock.js';
-import { fmt } from '../js/devices/kurzweil-k2000/model/tables.js';
-import { MockK2000 } from '../js/devices/kurzweil-k2000/mock.js';
+import { sdsRequestNumber } from '../js/devices/defs/kurzweil-k2000-sds-ids.js';
+import { seedDemo } from '../js/devices/defs/kurzweil-k2000-demo.js';
+import { Program, TAG } from '../js/devices/defs/kurzweil-k2000-program.js';
+import { ProgramMap, pageEntries, formatParam, readAt, writeAt, GROUPS, MASTER_DEFAULT_BYTES } from '../js/devices/defs/kurzweil-k2000-fwmodel.js';
+import { Keymap } from '../js/devices/defs/kurzweil-k2000-keymap.js';
+import { Soundblock } from '../js/devices/defs/kurzweil-k2000-soundblock.js';
+import { fmt } from '../js/devices/defs/kurzweil-k2000-tables.js';
+import { MockK2000 } from '../js/devices/defs/kurzweil-k2000-mock.js';
 
 const fast = { minGap: 1, timeout: 400 };
 
@@ -256,7 +256,7 @@ test('soundblock parser reads headers and sub-sample names', () => {
 });
 
 test('master table: firmware MIDI settings read and live LOAD against the mock K2000', async () => {
-  const { pageEntries: pe, modePage, masterOffset } = await import('../js/devices/kurzweil-k2000/model/fwmodel.js');
+  const { pageEntries: pe, modePage, masterOffset } = await import('../js/devices/defs/kurzweil-k2000-fwmodel.js');
   const k2 = new MockK2000();
   k2.put(100, 16, 'Master', MASTER_DEFAULT_BYTES);
   const c = new K2Client(k2, fast);

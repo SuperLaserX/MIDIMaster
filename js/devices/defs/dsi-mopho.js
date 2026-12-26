@@ -14,7 +14,7 @@ import { tidy, hashBytes } from './translate-helpers.js';
 import {
   DSI, packMS, unpackMS, nrpn, voiceCatalogue, programParams, SECTION_OF, stepGrid, globalParams, globalsFromNibbles, globalsToNibbles,
   MOD_DESTS_BASE, MOD_SOURCES_BASE, SEQ_TRIGGERS, named, cents, nameAt, setNameAt, OFF_ON, TRANSPOSE, CHANNELS, PARAM_SEND, PARAM_RECEIVE,
-  dsiIdentity, isIdentityRequest,
+  dsiIdentity, isIdentityRequest, pitchOf,
 } from './dsi-common.js';
 import { dsiSysex, dsiParam } from './unit-setup-common.js';
 
@@ -99,7 +99,7 @@ export function voiceToCommon(g, name, extra, mode = 'mono') {
   const osc = [];
   for (const n of [1, 2]) {
     const s = g(`osc${n}Shape`);
-    if (s) osc.push({ wave: wave(s), level: u(n === 1 ? 127 - g('oscMix') : g('oscMix'), 127), semitone: g(`osc${n}Freq`) - 48, cents: g(`osc${n}Fine`) - 50, ...(s >= 4 ? { pulseWidth: u(s - 4, 99) } : {}) });
+    if (s) osc.push({ wave: wave(s), level: u(n === 1 ? 127 - g('oscMix') : g('oscMix'), 127), coarse: g(`osc${n}Freq`) - 24, fine: g(`osc${n}Fine`) - 50, ...(s >= 4 ? { pulseWidth: u(s - 4, 99) } : {}) });
   }
   if (g('noise')) osc.push({ wave: 'noise', level: u(g('noise'), 127) });
   const env = (p) => ({ attack: u(g(`${p}Att`), 127), decay: u(g(`${p}Dec`), 127), sustain: u(g(`${p}Sus`), 127), release: u(g(`${p}Rel`), 127) });
@@ -120,8 +120,9 @@ export function voiceFromCommon(c, set, r, voices = 1) {
     const o = oscs[i];
     if (!o) { set(`osc${n}Shape`, 0); return; }
     set(`osc${n}Shape`, o.wave === 'pulse' || o.wave === 'square' ? 4 + Math.round((o.pulseWidth ?? 0.5) * 99) : o.wave === 'triangle' || o.wave === 'sine' ? 2 : 1, `oscillator ${n}`);
-    if (o.semitone != null) set(`osc${n}Freq`, 48 + o.semitone);
-    if (o.cents != null) set(`osc${n}Fine`, 50 + o.cents);
+    const p = pitchOf(o);
+    if (p.coarse != null) set(`osc${n}Freq`, 24 + p.coarse);
+    if (p.fine != null) set(`osc${n}Fine`, 50 + p.fine);
   });
   if ((c.osc || []).filter((o) => o?.wave !== 'noise').length > 2) r.dropped.push('oscillators beyond two');
   const noise = (c.osc || []).find((o) => o?.wave === 'noise');

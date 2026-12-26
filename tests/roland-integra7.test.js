@@ -248,7 +248,7 @@ test('the memory lists: select, edit, names, what plays only', async () => {
       await s.scanBank(api, bank, (i, name) => { names[i] = name; });
       if (b.fixed && !b.known) continue;
       assert.equal(names.filter(Boolean).length, n, `${kind} ${b.label}`);
-      assert.equal(s.writable(bank), false); assert.equal(s.store, undefined);
+      assert.equal(s.writable(bank), b.user !== undefined);
       if (b.fixed) { await assert.rejects(s.fetch(api, bank, 0), /play only/); continue; }
       const d = await s.fetch(api, bank, n - 1);
       assert.equal(obj(kind).name(d).trimEnd(), names[n - 1].slice(0, kind === 'studio' || kind === 'acoustic' || kind === 'drums' ? 16 : 12), `${kind} ${b.label}`);
@@ -303,8 +303,8 @@ test('files: sounds back from their messages, stored sounds named, dangerous mes
   assert.deepEqual(items.map((i) => `${i.label}|${i.object}|${i.name.trim()}|${i.msgs.length}`), ['Studio set|studio|INIT STUDIO|53', 'SN acoustic tone|acoustic|INIT TONE|2', 'SN synth tone|synth|INIT TONE|6', 'SN drum kit|drums|INIT KIT|65', 'PCM synth tone|pcm|INIT TONE|8', 'PCM drum kit|pcmkit|INIT KIT|92']
     .flatMap((x) => (/PCM drum/.test(x) ? ['012'] : ['012', '064']).map((n) => `Stored ${x.replace('|', ` ${n}|`)}`)));
   for (const i of items) assert.equal(obj(i.object).fromSyx(i.msgs).length, obj(i.object).size, i.label);
-  for (const m of dump) assert.match(def.skipOnSend(m), /stored sound/);
-  assert.deepEqual(def.tidySend(dump.map((m) => Array.from(m))), []);
+  for (const m of dump) assert.equal(def.skipOnSend(m), null); // they go through the store, which asks first (the -store test)
+  assert.equal(def.tidySend(dump.map((m) => Array.from(m))).length, dump.length);
   // the dump: what plays now, then the 1184 stored sounds bank by bank
   assert.deepEqual([...new Set(def.fullDump.map((s) => s.entry))], ['What plays now', 'Stored Studio sets 1-64', 'Stored SN acoustic tones 1-128', 'Stored SN acoustic tones 129-256', 'Stored SN synth tones 1-128', 'Stored SN synth tones 129-256', 'Stored SN synth tones 257-384',
     'Stored SN synth tones 385-512', 'Stored SN drum kits 1-64', 'Stored PCM synth tones 1-128', 'Stored PCM synth tones 129-256', 'Stored PCM drum kits 1-32']);
@@ -314,7 +314,7 @@ test('files: sounds back from their messages, stored sounds named, dangerous mes
   assert.equal(now.length, 2 + 53 + 12 * 2 + 6 + 8 + 65 + 92);
   const safe = def.tidySend(now);
   assert.deepEqual([safe.length, addrOf(safe[0]), safe[0].length - 13], [now.length, T.SETUP + 7, 49]);
-  for (const [a, re] of [['0F 00 10 10', /does not write/], ['0F 00 04 02', /does not write/], ['10 00 00 00', /does not write/], ['20 00 00 00', /does not write/], ['2F 00 00 00', /stored/], ['19 04 00 00', /does not write/], ['19 13 00 00', /does not write/], ['43 70 00 00', /stored/], ['6E 40 00 00', /does not write/]]) assert.match(def.skipOnSend(DT(A(a), [1])), re, a);
+  for (const [a, re] of [['0F 00 10 10', /user memory/], ['0F 00 04 02', /does not write/], ['10 00 00 00', /does not write/], ['20 00 00 00', /does not write/], ['19 04 00 00', /does not write/], ['19 13 00 00', /does not write/], ['6E 40 00 00', /does not write/]]) assert.match(def.skipOnSend(DT(A(a), [1])), re, a);
   for (const a of ['10 00 00 00', '20 00 00 00', '0F 00 10 10', '44 00 00 00']) assert.match(def.skipOnSend(rq1(MODEL, 0x10, intToAddr(A(a)), 64)), /outside/, a);
   for (const a of ['0F 00 03 02', '0F 00 04 02', '0F 00 00 10', '6E 3F 00 00']) assert.equal(def.skipOnSend(rq1(MODEL, 0x10, intToAddr(A(a)), 64)), null, a);
   assert.match(def.describe(Uint8Array.from(now.find((m) => m.length - 13 === 50))), /^INTEGRA-7 DT1 [0-9A-F ]{11} \(50 bytes\): Part 11: PCM drum kit$/);

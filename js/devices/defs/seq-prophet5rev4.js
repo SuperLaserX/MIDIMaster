@@ -26,12 +26,13 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
-import { DSI, packMS, unpackMS, nrpn, isIdentityRequest } from './dsi-common.js';
+import { DSI, packMS, unpackMS, nrpn, isIdentityRequest, pitchOf } from './dsi-common.js';
 import { programList } from '../generic/program-list.js';
 import { LISTS, NOTES, PROGRAM, KEPT, NAME_DEFAULT_BYTES, GLOBALS as GLOBAL_ROWS } from './seq-prophet5rev4-data.js';
 import { TUNING_SIZE, TUNING_SLOTS, TUNING_PARAMS, TUNING_LAYOUT, TUNING_PRESETS, tuningInit, isTuning, decodeTuning, tuningName, setTuningName,
   tuningMessages, tuningItem, tuningToCommon, tuningFromCommon } from './seq-prophet5rev4-tuning.js';
 import { dsiCable, dsiParam, dsiControl } from './unit-setup-common.js';
+import { toRev4 } from './seq-prophet5-convert.js';
 
 // a tuning is sent twice: the OS reads its last byte from the copy before (seq-prophet5rev4-tuning.js)
 const TWICE = { twice: true };
@@ -216,8 +217,8 @@ const semi = (v) => (Math.min(v, 96) >> 1) - 24; // the frequency knob in semito
 function toCommon(d) {
   const env = (a, dc, s, r) => ({ attack: u(d[a], 127), decay: u(d[dc], 127), sustain: u(d[s], 127), release: u(d[r], 127) });
   const osc = [];
-  if (d[14]) osc.push({ wave: d[3] ? 'saw' : d[4] ? 'pulse' : 'saw', level: u(d[14], 127), semitone: semi(d[0]), cents: 0 });
-  if (d[15]) osc.push({ wave: d[5] ? 'saw' : d[6] ? 'triangle' : d[7] ? 'pulse' : 'saw', level: u(d[15], 127), semitone: semi(d[1]), cents: Math.round((d[2] / 127) * 90) });
+  if (d[14]) osc.push({ wave: d[3] ? 'saw' : d[4] ? 'pulse' : 'saw', level: u(d[14], 127), coarse: semi(d[0]), fine: 0 });
+  if (d[15]) osc.push({ wave: d[5] ? 'saw' : d[6] ? 'triangle' : d[7] ? 'pulse' : 'saw', level: u(d[15], 127), coarse: semi(d[1]), fine: Math.round((d[2] / 127) * 90) });
   if (d[16]) osc.push({ wave: 'noise', level: u(d[16], 127) });
   return {
     model: COMMON_MODEL, kind: 'patch', name: nameOf(d),
@@ -233,6 +234,10 @@ function fromCommon(c, base) {
   const d = Uint8Array.from(base);
   const r = emptyReport();
   if (c.extra?.family === FAMILY && c.extra.program) { d.set(fromBase64(c.extra.program).subarray(0, PROGRAM_SIZE)); r.mapped.push('the whole program (same family)'); return { data: d, report: r }; }
+  if (c.extra?.family === 'sequential-prophet-5' && c.extra.program) { // as the Rev4's own importer does it
+    d.set(toRev4(fromBase64(c.extra.program), initProgram())); if (c.name) setName(d, c.name);
+    r.mapped.push('the whole program, value for value'); return { data: d, report: r };
+  }
   const set = (p, x, what) => { if (!Number.isFinite(x)) return; d[p] = Math.max(0, Math.min(RANGE.get(p).max, Math.round(x))); if (what) r.mapped.push(what); };
   if (c.name) setName(d, c.name);
   const oscs = (c.osc || []).filter((o) => o && o.on !== false && o.wave !== 'noise').slice(0, 2);
@@ -247,8 +252,9 @@ function fromCommon(c, base) {
     else set(saw, 1);
     r.mapped.push(`oscillator ${i + 1}`);
     set(lv, (o.level ?? 1) * 127);
-    if (o.semitone != null) set(f, Math.max(0, Math.min(48, 24 + o.semitone)) * 2);
-    if (i && o.cents != null && o.cents > 0) set(2, (o.cents / 90) * 127);
+    const p = pitchOf(o);
+    if (p.coarse != null) set(f, Math.max(0, Math.min(48, 24 + p.coarse)) * 2);
+    if (i && p.fine > 0) set(2, (p.fine / 90) * 127);
   });
   const noise = (c.osc || []).find((o) => o?.wave === 'noise');
   set(16, noise ? (noise.level ?? 1) * 127 : 0, noise ? 'noise' : null);

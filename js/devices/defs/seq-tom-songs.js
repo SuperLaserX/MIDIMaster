@@ -4,11 +4,12 @@
 // "U4."); what the song plays (the OS's own stepping: songPlan); Copy/Append to and Erase Song as the unit does them,
 // Song Select to the unit, and the song as a MIDI file.
 import { h, clear, toast, downloadBlob, shortNote, confirmDialog, formDialog } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { sendOut } from '../generic/objects.js';
 import { writeSmf } from '../../core/midi/smf.js';
 import * as D from './seq-tom-data.js';
 import { patternSummary, songSummary } from './seq-tom.js';
-import { memoryOf, setMemory, memoryButtons, pp2 } from './seq-tom-ui.js';
+import { memoryOf, setMemory, memoryButtons, memoryUndo, pp2 } from './seq-tom-ui.js';
 
 const st = { n: 0 };
 const KINDS = [['pattern', 'Pattern Number'], ['subsong', 'Sub Song Number'], ['repeat', 'Start Repeat'], ['endRepeat', 'End Repeat/Number'], ['tempo', 'Tempo Change'], ['volume', 'Volume Change']];
@@ -36,6 +37,7 @@ export function songEvents(parsed, n, startTempo = D.POWER_ON_TEMPO) {
 }
 
 export function songsPage(root, g) {
+  const U = memoryUndo(g, 'songs', st);
   const parsed = () => D.parseMemory(memoryOf(g));
   const model = (s) => ({ empty: s.empty, tempo: s.tempo, tempoOn: s.tempoOn, human: s.human, steps: s.steps.map((x) => ({ ...x })) });
   function commit(m) {
@@ -91,7 +93,7 @@ export function songsPage(root, g) {
   }
 
   function stepRow(m, i, step, p, playedAt) {
-    const btn = (t, title, f, dis = false) => h('button.btn.small', { title, disabled: dis, onclick: () => edit(f) }, t);
+    const btn = (t, title, f, dis = false) => h('button.btn.small', { title, 'aria-label': typeof t === 'string' ? undefined : title, disabled: dis, onclick: () => edit(f) }, t);
     const bad = step.kind === 'subsong' && p.songs[step.n].empty ? `song ${pp2(step.n)} is empty: the TOM would go astray` : step.kind === 'pattern' && p.patterns[step.n].empty ? `pattern ${pp2(step.n)} is empty: the song stops here` : '';
     return h('tr',
       h('td.mono', pp2(i)),
@@ -102,8 +104,8 @@ export function songsPage(root, g) {
       h('td', h('div.row', { style: 'gap:4px; flex-wrap:nowrap' },
         btn('Insert', 'A new step before this one (Build Song inserts at the step shown)', (x) => { x.steps.splice(i, 0, { kind: 'pattern', n: 0 }); }),
         btn('Delete', 'Delete (Song 9): take this step out', (x) => { x.steps.splice(i, 1); }),
-        btn('↑', 'Move up', (x) => { [x.steps[i - 1], x.steps[i]] = [x.steps[i], x.steps[i - 1]]; }, i === 0),
-        btn('↓', 'Move down', (x) => { [x.steps[i + 1], x.steps[i]] = [x.steps[i], x.steps[i + 1]]; }, i === m.steps.length - 1))));
+        btn(icon('arrow-up'), 'Move up', (x) => { [x.steps[i - 1], x.steps[i]] = [x.steps[i], x.steps[i - 1]]; }, i === 0),
+        btn(icon('arrow-down'), 'Move down', (x) => { [x.steps[i + 1], x.steps[i]] = [x.steps[i], x.steps[i + 1]]; }, i === m.steps.length - 1))));
   }
 
   function render() {
@@ -117,7 +119,7 @@ export function songsPage(root, g) {
       h('div.row.obj-head', { style: 'flex-wrap:wrap; gap:8px' },
         h('h1.grow', 'Songs'),
         h('label.row', h('span.muted', 'Song'), sel(st.n, Array.from({ length: D.COUNT }, (_, k) => [k, `${pp2(k)} (${songSummary(p.songs[k])})`]), (v) => { st.n = Number(v); render(); })),
-        ...memoryButtons(g, render)),
+        U.el, ...memoryButtons(g, render)),
       shortNote(`Song ${pp2(st.n)} of the TOM's memory: ${songSummary(s)}. Changes stay here until you send. A song plays its steps and starts again; an empty pattern stops it.`),
       h('div.card', h('div.row', { style: 'flex-wrap:wrap; gap:12px' },
         h('label.field', { title: 'Initial Tempo (Song 10): 0 switches it on and off ("  0F"); on, the song starts at this tempo, off at the panel\'s' }, 'Initial tempo',
@@ -138,7 +140,7 @@ export function songsPage(root, g) {
         h('button.btn', { onclick: selectOnUnit, title: 'Song Select: the TOM selects this song number (send the songs first if they changed here)' }, 'Select on the TOM')));
   }
 
-  const off = g.on?.('object', (key) => { if (key === 'memory') render(); });
+  const off = g.on?.('object', (key) => { if (key === 'memory') U.changed(); if (key === 'memory') render(); });
   render();
-  return { destroy() { off?.(); } };
+  return { destroy() { off?.(); U.destroy(); } };
 }

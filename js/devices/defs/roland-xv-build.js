@@ -24,6 +24,21 @@ export const ENVELOPES = {
 };
 
 /**
+ * The Fantom generation, MC-909 and MC-808: the two ends of a tone's or a wave's range do not cross, the OS moves the other one along (a beam's
+ * range may be reversed). By a slip its check leaves out tone 4 where only that tone is written, so there both ends are sent.
+ */
+export function rangeEnds({ params, rebase }, sysex) {
+  for (const low of params) {
+    const which = /^(Tone|Wave) (\d) .*range lower$/i.exec(low.label);
+    if (!which) continue;
+    const high = params.find((p) => p.offset === low.offset + 1);
+    low.after = (d) => { if (d[low.offset] > d[high.offset]) d[high.offset] = d[low.offset]; };
+    high.after = (d) => { if (d[high.offset] < d[low.offset]) d[low.offset] = d[high.offset]; };
+    if (/^Tone 4/i.test(which[0])) low.send = high.send = (_v, ctx, d) => dt1(sysex, ctx.deviceId, intToAddr(rebase(low.address)), [d[low.offset], d[high.offset]]);
+  }
+}
+
+/**
  * sysex: the model ID bytes; model: the unit's key in roland-xv-map.js; caps: what its wave lists offer (waveParams).
  * bankOptions(kinds, now, ctx) and programOptions(kinds, msb, lsb, now, ctx): the lists of a sound picker.
  */
@@ -52,6 +67,13 @@ export function xvBlocks({ sysex, model, caps, bankOptions, programOptions }) {
         if (q.dynamic) p.dynamic = (d, ctx) => q.dynamic(d, ctx, p);
         const n = p.nibbles || 1;
         p.send = (_v, ctx, d) => dt1(sysex, ctx.deviceId, intToAddr(rebase(p.address)), Array.from(d.slice(p.offset, p.offset + n)));
+        if (p.wave === 'type') {
+          // under a group ID of the type before it the unit finds no wave: a new type goes out with its own first ID, the 4 nibbles behind it
+          const first = (v) => { const id = caps.wave?.firstId?.(v) ?? caps.rom?.id ?? 1; return [12, 8, 4, 0].map((k) => (id >> k) & 15); };
+          p.after = (d, v) => { d.set(first(v), p.offset + 1); return null; };
+          // (sent before p.after: the ID in d is still the old type's, but for `from`, one sound to another)
+          p.send = (v, ctx, d, from) => dt1(sysex, ctx.deviceId, intToAddr(rebase(p.address)), [d[p.offset], ...(from ? d.slice(p.offset + 1, p.offset + 5) : first(v))]);
+        }
         if (p.fx) {
           // chosen on the page: the type's first values; from one sound to another (from): the sound's own
           const f = fxShape(model, p.fx);

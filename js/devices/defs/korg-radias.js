@@ -6,6 +6,8 @@
 //   a store writes the place itself (4C, 52): the write requests (11, 02) only work in the mode they belong to;
 //   formant motions and templates have no messages for one setting; templates travel only as a set of 128.
 
+import { korgRefusal } from './korg-refusal.js';
+import { storeWatched } from '../generic/answers.js';
 import { h, toast } from '../../core/ui/dom.js';
 import { formatParam } from '../../core/model/memmap.js';
 import { changedAt } from '../generic/namefield.js';
@@ -66,7 +68,7 @@ const reread = (key) => { if (unit.api) later(key, async () => unit.api.g.setObj
 
 // ------------------------------------------------------------------ what programs and drum kits share
 const REFUSED = { [FN.error]: 'did not take it', [FN.writeError]: 'did not store it' };
-function refused(m) { if (REFUSED[m?.fn]) toast(`The ${NAME} ${REFUSED[m.fn]}. Is Memory Protect off (Global, P02)?`, 'warn', 6000); }
+function refused(m) { if (REFUSED[m?.fn] && !storeWatched()) toast(`The ${NAME} ${REFUSED[m.fn]}. Is Memory Protect off (Global, P02)?`, 'warn', 6000); }
 const nameSend = (kit, at, id) => (d, ctx, was) => changedAt(d, was, at, 12).map((i) => (kit ? M.kitChange : M.change)(ch(ctx), id, i, d[at + i]));
 /** The messages of one change. A new wave gives Control 1 and 2 another function, and the unit takes back what they had there last. */
 const changes = (key) => (p, v, d, ctx) => {
@@ -331,7 +333,7 @@ export default {
   gapAfter: (b) => { const m = C.parse(b); return !m ? 0 : m.fn === FN.template || m.fn === FN.global ? 500 : DUMPS.has(m.fn) || WRITES.has(m.fn) ? 150 : m.fn === FN.setMode ? 200 : m.fn === FN.change && FX_TYPE.has(`${m.id}/${m.sub}`) ? 200 : 0; },
   simulate,
   sysex: { manufacturer: [0x42], model: [C.ID], deviceIdDefault: 0 },
-  unitName: NAME, describe: (raw) => { const m = C.parse(raw); return m ? `${NAME} ${describeOf(m)}` : null; }, recognise: isMsg, isOwn: isMsg, isRequest: (raw) => C.REQUESTS.has(C.parse(raw)?.fn),
+  unitName: NAME, describe: (raw) => { const m = C.parse(raw); return m ? `${NAME} ${describeOf(m)}` : null; }, refusal: korgRefusal((raw) => C.parse(raw)?.fn, { [FN.error]: 'data load error; look at Memory Protect (Global, P02)', [FN.writeError]: 'write error; look at Memory Protect (Global, P02)' }), recognise: isMsg, isOwn: isMsg, isRequest: (raw) => C.REQUESTS.has(C.parse(raw)?.fn),
   identity: C.identity, describeIdentity: (raw) => (C.identity(raw) ? `Korg ${NAME} (OS ${raw[11]}.${two(raw[10] === 0 ? 0 : raw[10])})` : null), libraryItems,
   rewriteOnSend: (x, ctx) => { const m = C.parse(x); if (!m || m.ch === ch(ctx)) return null; const y = Uint8Array.from(x); y[2] = 0x30 | ch(ctx); return [y]; },
   skipOnSend: (x) => { const m = C.parse(x); return !m ? null : C.ANSWERS.has(m.fn) ? `answers of the ${NAME} (not data it takes)` : C.REQUESTS.has(m.fn) ? `requests (they ask the ${NAME} for data)` : DUMPS.has(m.fn) && !m.good ? 'incomplete dumps' : null; },

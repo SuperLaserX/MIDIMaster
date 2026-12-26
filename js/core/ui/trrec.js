@@ -15,6 +15,7 @@
 //   el.select(key), el.setPos(step | null) (the step that plays), el.refresh(), el.page(), el.destroy()
 
 import { h, clear } from './dom.js';
+import { icon } from './icons.js';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i'];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -40,9 +41,9 @@ export function trRec(opts) {
   const velRow = h('div.trrec-vels');
   el.append(
     h('div.row.trrec-head',
-      h('button.btn.small.ghost', { title: 'The instrument above (Up)', onclick: () => move(-1) }, '▲'),
+      h('button.btn.small.ghost', { title: 'The instrument above (Up)', 'aria-label': 'The instrument above', onclick: () => move(-1) }, icon('arrow-up')),
       instSel,
-      h('button.btn.small.ghost', { title: 'The instrument below (Down)', onclick: () => move(1) }, '▼'),
+      h('button.btn.small.ghost', { title: 'The instrument below (Down)', 'aria-label': 'The instrument below', onclick: () => move(1) }, icon('arrow-down')),
       h('span.small.muted', 'Velocity'), velIn,
       pages > 1 ? pageBox : null),
     stepRow, velRow);

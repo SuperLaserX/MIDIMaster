@@ -26,7 +26,7 @@ const { def, _test } = mcUnit({
     { name: 'Tx Edit Data', value: 'ON', where: 'SYSTEM, then hold SHIFT and press pad 3 (TX MIDI)', need: 'following what you change on the unit.', more: 'Set Tx Patch Edit to QUICK to follow the faders too.' },
     { name: 'Sync Mode', value: 'REMOTE', where: 'SYSTEM, then hold SHIFT and press pad 2 (SEQUENCER)', need: 'Start and Stop from the editor.', when: 'the editor starts the unit', more: 'With SLAVE the unit also needs the clock from the editor.' },
   ],
-  coverage: 'Edits patches, rhythm sets, the 16 parts with their effects, arpeggios, chords and the system settings, stores to the user memories, and has a page for the settings of samples. Patterns, songs and the audio of samples do not go over MIDI. Storing and the sample page use functions that are not in the manual. Checked with routines of its own OS 1.03 in an emulator, not on hardware.',
+  coverage: 'Edits patches, rhythm sets, the 16 parts with their effects, arpeggios, chords and the system settings, stores to the user memories, and has a page for samples: their settings, and Save as WAV. Patterns and songs do not go over MIDI. Storing and the sample page use functions that are not in the manual. Checked with routines of its own OS 1.03 in an emulator, not on hardware.',
 });
 
 export default def;

@@ -3,6 +3,7 @@
 // korg-triton-classic-data.js) with the value texts its pages show, and how each change is sent. docs/devices/
 // korg-triton-rack.md, korg-triton.md, korg-triton-studio.md, korg-triton-extreme.md.
 
+import { storeWatched } from '../generic/answers.js';
 import { fromRows, specText, specOptions, choicesOf, coded, COMBI_STATUS, writeField, noteName } from './korg-microx-params.js';
 import { egInfo, spareParams, cueParams as cueListParams, nameBox, nameOf, arpGrid, TONES_NOTE, FIXED_NOTE_NOTE } from './korg-microx-objects.js';
 import { banksFor, perModel, TRITON_RACK, pad } from './korg-triton-model.js';
@@ -223,6 +224,7 @@ export const objectsFor = perModel((MODEL) => {
   const noteSent = (object, retry) => { unit.last = { object, at: now(), retry }; };
   /** A refusal soon after a change (the unit left the mode on its panel): the object goes again whole, once. */
   function afterRefusal(object, raw) {
+    if (storeWatched()) { if (raw?.[4] === 0x24) unit.mode = null; return; } // a Store: the page says it, nothing goes again
     const l = unit.last;
     if (raw?.[4] !== 0x24 || l?.object !== object || now() - l.at > 3000 || !unit.api) return;
     unit.last = null;

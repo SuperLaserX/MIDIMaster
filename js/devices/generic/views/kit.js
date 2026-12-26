@@ -25,7 +25,8 @@
 //   status(mapKey, g) -> { text, title } | null   a line in the card's head: which named kit the map holds (row 56e)
 //   keepOrder: true                      (opt-in) the rows in the map's order (the unit's panel order: BD, SD, LT ...)
 //                                        instead of by note
-//   places: true                         (opt-in) the rows are the unit's pads by place, not MIDI notes: no Note column (TD-20)
+//   places: true                         (opt-in) the rows are the unit's pads by place, not MIDI notes: no Note column (TD-20);
+//                                        a text is the title of their column ('Voice') instead of Pad
 //   octave: -2                           (opt-in) the number of note 0's octave, for a unit that calls it C-2 (default -1)
 //   section: key                         (opt-in) the table is the tab of that section of the object (obj.sections);
 //                                        the other sections show their cards as usual (the TR-8S: Instruments, Kit,
@@ -114,14 +115,15 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
     const nameEl = ch != null
       ? h('button.kit-name', { type: 'button', title: `${title}. Click to play it (Play notes on).`, onclick: () => play(note) }, name || '—')
       : h('span.kit-name', { title }, name || '—');
-    tr.append(...(k.places ? [] : [h('td.mono.kit-note', { title }, String(note), h('span.muted', ` ${nameOf(note)}`))]), h('td', nameEl),
+    tr.append(...(k.places ? [] : [h('td.mono.kit-note', { title }, String(note), h('span.muted', ` ${nameOf(note)}`))]), h('td.kit-inst', nameEl),
       ...columns.map((col) => { const p = paramOf(col, note); return h(`td${col.dims ? '.kit-dims' : ''}`, p ? cell(p, tr, col) : ''); }));
     return tr;
   });
 
+  // (the note and the instrument stay in view while the settings scroll sideways: css .kit-inst)
   const wrap = h('div.table-wrap.kit-wrap', { onscroll: () => { s.scroll = wrap.scrollTop; } },
     h('table.list.kit-table',
-      h('thead', h('tr', k.places ? null : h('th', 'Note'), h('th', k.places ? 'Pad' : 'Instrument'), columns.map((c) => h('th', { title: plainIcons(c.help) || c.label }, c.label)))),
+      h('thead', h('tr', k.places ? null : h('th.kit-note', 'Note'), h('th.kit-inst', typeof k.places === 'string' ? k.places : k.places ? 'Pad' : 'Instrument'), columns.map((c) => h('th', { title: plainIcons(c.help) || c.label }, c.label)))),
       h('tbody', rows)));
   setTimeout(() => { if (s.scroll) wrap.scrollTop = s.scroll; }, 0);
 
@@ -135,9 +137,9 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
     k.places ? null : h('label.small', { title: 'Show the notes this kit leaves empty too (every note 0-127)' }, h('input', { type: 'checkbox', checked: s.all, onchange: (e) => { s.all = !!e.target.checked; s.scroll = 0; redraw(); } }), ' Show all notes'));
   let status = null;
   try { status = k.status?.(cur.key, g) ?? null; } catch { status = null; }
-  const head = h('div.card-head', h('h2', k.label || 'Drum kit', cur.kit ? h('span.muted', { title: cur.kit.title || '' }, `  ${cur.kit.label}`) : null),
+  const head = h('div.card-head', h('h2', k.label || 'Drum kit', cur.kit && cur.kit.label !== k.label ? h('span.muted', { title: cur.kit.title || '' }, `  ${cur.kit.label}`) : null),
     status ? h('span.badge.kit-status', { title: status.title || '' }, status.text) : null,
-    h('span.small.muted', { title: cur.title || '' }, cur.label));
+    cur.label === k.label ? null : h('span.small.muted', { title: cur.title || '' }, cur.label));
   return h('div.card.wide.kit-card', head,
     note ? h('div.notice.kit-note', note) : null,
     cur.warning ? h('div.notice.warn', cur.warning) : null,

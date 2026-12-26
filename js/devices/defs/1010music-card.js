@@ -133,7 +133,7 @@ export function cardPage(root, g, opts) {
   const open = (n) => guard('Open the preset', async () => { await openPreset(g, n, opts); toast(`${n} is on the ${opts.page} page.`, 'good', 2500); render(); });
   function render() {
     const c = cardOf(g); clear(top); clear(body);
-    top.append(h('h2', 'Card'),
+    top.append(h('h1', 'Card'),
       h('button.btn.small.primary', { title: `The ${opts.unit}'s SD card in a card reader, or a copy of it on this computer`, onclick: guard('Open the card', async () => { if (await chooseCard(g, opts)) render(); }) }, c ? 'Open another card...' : 'Open the card...'),
       h('button.btn.small', { disabled: !c?.before, title: 'The preset the last Save to card replaced', onclick: guard('Put back', async () => { const n = await putBack(g); if (n) toast(`${n} is as it was before.`, 'good', 3000); render(); }) }, 'Put back'),
       shortNote(`Presets are ${opts.single ? `${opts.single.ext} files` : 'folders'} on the card: the ${opts.unit} sends and takes none over MIDI. Put its card into this computer and open it here. Put it back when you are done and load the preset again on the ${opts.unit}.`));

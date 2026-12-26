@@ -38,11 +38,18 @@ export class DeviceClient extends Emitter {
   get dev() { return this.s.deviceId; }
   setSettings(patch) { Object.assign(this.s, patch); }
 
-  /** Stop listening and reject everything still queued. */
+  /**
+   * Stop listening. Everything still queued is rejected (cancelled), and so is the request that waits for its reply:
+   * nothing hears the reply any more (cutOff: it did go out). A request made later, by a read of several steps that
+   * still runs, goes nowhere and is rejected the same way.
+   */
   dispose() {
     this._off?.();
+    this.closed = true;
     this.cancelAll('closed');
+    this.current?.cut?.();
   }
+  _cutError() { return Object.assign(this.makeError(`The ${this.deviceName} was closed in the editor before it answered. Make sure that the unit has the change.`), { cancelled: true, cutOff: true }); }
 
   /** Error type thrown by this client; device modules may return a subclass. */
   makeError(message, reply) { return new DeviceError(message, reply); }
@@ -77,12 +84,16 @@ export class DeviceClient extends Emitter {
    * client.gapAfterFn(bytes) -> ms: the device's own pause after any message it is sent (set by the
    *                         generic module from def.gapAfter plus the time on the cable, pacing.js); the longer
    *                         of the two applies. Both count from the start of the message
+   * client.refusal(raw) -> text | null: a reply in which the unit says no (def.refusal). A request that ends without
+   *                         its reply then fails with that text, not with "No reply" (err.refused); no wait changes
    * While `hold` is set (a text: why), requests that wait for a reply are refused with it; messages
    * sent without one still go out (a complete dump sets it: another request would cut it short).
    * With an output but no input port (transport.input null), requests that wait for a reply are refused at once:
    * nothing could hear the reply (a Matrix-1000 test report, 2026-12-03: every read "no reply", input "").
    */
   request(bytes, opts = {}) {
+    // (after a moment: a caller that tries again at once must not hold up the page)
+    if (this.closed && !opts.noReply) return new Promise((_, reject) => { setTimeout(() => reject(this._cutError()), 250)?.unref?.(); });
     if (this.hold && !opts.noReply) return Promise.reject(this.makeError(this.hold));
     if (!opts.noReply && !this.canHear) return Promise.reject(this.makeError(noInputText(this.deviceName)));
     return new Promise((resolve, reject) => {
@@ -193,6 +204,7 @@ export class DeviceClient extends Emitter {
     return new Promise((resolve, reject) => {
       const base = item.opts.timeout ?? this.s.timeout;
       let timer = null;
+      item.cut = () => { clearTimeout(timer); item.waiter = null; reject(this._cutError()); };
       const arm = (ms) => {
         clearTimeout(timer);
         timer = setTimeout(() => {
@@ -201,7 +213,9 @@ export class DeviceClient extends Emitter {
             resolve({ messages: item.collected, partial: true });
           } else {
             this.stats.timeouts++;
-            reject(this.makeError(`No reply from the ${this.deviceName} within ${Math.round(ms)} ms`));
+            reject(item.refused
+              ? Object.assign(this.makeError(`The ${this.deviceName} refused the request: ${item.refused}.`), { refused: item.refused })
+              : this.makeError(`No reply from the ${this.deviceName} within ${Math.round(ms)} ms`));
           }
         }, ms);
       };
@@ -235,6 +249,7 @@ export class DeviceClient extends Emitter {
     try { msg = this.parse(raw); } catch (err) { msg = { name: 'PARSE_ERROR', error: err.message, raw }; }
     const cur = this.current;
     if (cur && cur.waiter && msg && cur.waiter(msg, raw)) return;
+    if (cur?.waiter && this.refusal) { try { cur.refused = this.refusal(raw) || cur.refused; } catch { /* not a refusal */ } }
     if (msg) this.emit('unsolicited', msg, raw);
   }
 

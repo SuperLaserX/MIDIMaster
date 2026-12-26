@@ -667,3 +667,19 @@ test('control grid: a control that says lineStart starts a line of its card; the
   assert.ok(starts.length >= 3 && starts.every((l) => /Ctrl [123] dest 1$/.test(l)), starts.slice(0, 6).join(', '));
   assert.ok(jv.objects.flatMap((o) => o.params || []).filter((p) => /Ctrl [123] dest [234]$/.test(p.label)).every((p) => p.keepNext && !p.lineStart));
 });
+
+test('busy line: progress that an object reports itself while the device connects goes away when the read ends', async () => {
+  const { GenericContext } = await import('../js/devices/generic/module.js');
+  const shown = [];
+  const obj = { key: 'perf', label: 'performance', autoLoad: true, init: () => new Uint8Array(1), fetch: async (api) => { for (let i = 1; i <= 3; i++) api.g.setBusy(1, `Reading the performance ${i}/3`); return new Uint8Array(1); } };
+  const g = Object.assign(Object.create(GenericContext.prototype), {
+    def: { objects: [obj] }, host: { setBusy: (n, text) => shown.push(n ? text ?? true : null), error: (e) => { throw e; } }, job: null, askedReads: 0,
+    loadedKeys: new Set(), loading: new Set(), can: () => true, cannot: null, stoppedSince: () => false, setObjectData() {}, reportNameChanges() {}, emit() {},
+  });
+  Object.defineProperty(g, 'connected', { value: true });
+  Object.defineProperty(g, 'ctx', { value: {} });
+  await g.loadStandard();
+  assert.ok(shown.includes('Reading the performance 3/3'), 'the progress shows');
+  assert.equal(shown.at(-1), null, 'and goes away');
+  assert.equal(g.opBusy, null);
+});

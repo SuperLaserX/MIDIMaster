@@ -477,7 +477,7 @@ async function readMode(api) {
     const m = await api.request(msg.modeRequest(api.ctx), (r) => fn(r) === 0x42, (r) => r[5]);
     unit.mode = m;
     return m;
-  } catch { return null; }
+  } catch (err) { if (err?.cancelled) throw err; return null; }
 }
 
 /** Request a dump; `want` is the reply function code. The timeout allows for the reply's size. */

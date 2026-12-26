@@ -84,7 +84,9 @@ const isLa = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x41 && raw[3] === MODEL[0
 /** cfg: see roland-mt32.js, roland-cm32l.js, roland-d110.js, roland-d10.js, roland-gr50.js. cfg.extend: what a unit has beyond the
  *  others. cfg.places: the names of the temporary tones where they are not those of eight parts (GR-50); the unit then has its own
  *  parts and system (ext.objects) and loads tones itself (ext.selectTone, ext.toneChanged). cfg.rhythmFirst: tone group 2 is r, 3 is i.
- *  cfg.power: the unit never sends (MT-100); what it holds at power on: {tune, parts: [[tone, pan]], rhythm: [[key, sound, pan]]}.
+ *  cfg.power: the unit never sends (MT-100); what it holds at power on: {tune, parts: [[tone, pan]], rhythm: [[key, sound, pan]]},
+ *  and where they differ (RA-50): parts with [tone, pan, level, bender range], system (reverb and reserves), rhythmLevel, emptyKey (the four bytes of a key without a sound); program(channel, set):
+ *  what else a program change sets (set(part, offset, value)).
  *  Everything the editor sends is followed in a copy of the unit's memory (`simulator`), and the pages read that. */
 export function la(cfg) {
   const { model, id, d110 = false, d10 = false } = cfg;
@@ -217,10 +219,10 @@ export function la(cfg) {
   const blank = (size, params) => { const d = new Uint8Array(size); for (const p of params) writeParam(d, p, p.default ?? p.min ?? 0); return d; };
   const initTone = () => writeText(blank(TONE, toneParams), 0, 'Init Tone');
   const initTimbre = () => blank(TIMBRE, timbreParams);
-  const initSetup = () => { const d = blank(SETUP, setupParams); if (blind) { [3, 10, 6, 4, 3, 0, 0, 0, 6].forEach((v, i) => { d[13 + i] = v; }); cfg.power.parts.forEach(([t, pan], p) => { const at = 31 + 12 * p; d[at] = t >> 6; d[at + 1] = t & 63; d[at + 8] = 80; d[at + 9] = pan; }); d[11] = 5; d[127] = 80; } return writeText(allKeys(d), 0, d110 ? 'Init Patch' : ''); };
+  const initSetup = () => { const d = blank(SETUP, setupParams); if (blind) { cfg.power.parts.forEach(([t, pan, level = 80, bender = 12], p) => { const at = 31 + 12 * p; d[at] = t >> 6; d[at + 1] = t & 63; d[at + 4] = bender; d[at + 8] = level; d[at + 9] = pan; }); d[11] = 5; d.set(cfg.power.system ?? [3, 10, 6, 4, 3, 0, 0, 0, 6], cfg.power.system ? 10 : 13); d[127] = cfg.power.rhythmLevel ?? 80; } return writeText(allKeys(d), 0, d110 ? 'Init Patch' : ''); };
   /** Always 85 keys, so that the units read each other's setups; keys this unit lacks are off. */
   const noKeys = (d) => { for (let i = keys; i < KEYS; i++) d.set([127, 100, 7, 1], i * 4); return d; };
-  const initRhythm = () => { const d = noKeys(blank(RHYTHM, rhythmParams)); if (blind) for (const [key, n, pan] of cfg.power.rhythm) d.set([64 + n, 100, pan], (key - KEY0) * 4); return d; };
+  const initRhythm = () => { const d = noKeys(blank(RHYTHM, rhythmParams)); if (blind && cfg.power.emptyKey) for (let i = 0; i < keys; i++) d.set(cfg.power.emptyKey, i * 4); if (blind) for (const [key, n, pan] of cfg.power.rhythm) d.set([64 + n, 100, pan, 1], (key - KEY0) * 4); return d; };
   const initSystem = () => { const d = blank(systemParams.length, systemParams); if (blind) d[0] = cfg.power.tune; return d; };
   /** The highest value each byte of a tone may hold; P-ENV velocity above 3 is 0 on an MT-32. */
   const top = new Uint8Array(TONE).fill(127); top[10] = top[11] = 12; top[12] = 15; top[13] = 1;
@@ -561,7 +563,7 @@ export function la(cfg) {
       handle(b) {
         if (blind && (b[0] & 0xf0) === 0xb0) controller(b[0] & 15, b[1], b[2]);
         if (places && (b[0] & 0xf0) === 0xc0) { ext.simProgram(b, { mem, get, put, tone }); return []; }
-        if ((b[0] & 0xf0) === 0xc0) { for (const p of PARTS) if (mem.get(AT.system + 0x0d + p) === (b[0] & 15)) { put(AT.parts + p * 16, get(AT.timbres + b[1] * 8, 7)); changed.parts.add(p); loadPart(p); } return []; }
+        if ((b[0] & 0xf0) === 0xc0) { for (const p of PARTS) if (mem.get(AT.system + 0x0d + p) === (b[0] & 15)) { put(AT.parts + p * 16, get(AT.timbres + b[1] * 8, 7)); changed.parts.add(p); loadPart(p); } if (blind) cfg.power.program?.(b[0] & 15, (p, o, v) => mem.set(AT.parts + p * 16 + o, v)); return []; }
         if (!isLa(b)) return b[0] === 0xf0 ? [] : null;
         if (b[4] === 0x12) { apply(b); return []; }
         if (b[4] !== 0x11 || blind) return [];

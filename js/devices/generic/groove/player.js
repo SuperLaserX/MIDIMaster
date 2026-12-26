@@ -3,12 +3,14 @@
 // loop or once. Generic: a device opts in with def.groove.preview (groove-common.js); nothing here knows a device.
 //
 //   patternMessages(pattern, { channel(part) -> 0-15 | null, knob(part, ctl, value, ch, event) -> messages | null,
-//                              start(part) -> messages | null, loop }) -> [{ tick, msg, off? }]
+//                              start(part) -> messages | null, beforeNote(part, event, ch) -> messages | null, loop })
+//                -> [{ tick, msg, off? }]
 //     notes as note on / off (the off with the note's offVel, else 0; in a loop by the pattern's end at the latest),
 //     knob events through `knob` (a numeric ctl is a control change), muted parts and parts without a channel left
 //     out; `start` gives messages a part sends at the top of each pass (e.g. its knobs back to the pattern's setup),
-//     in time order (offs first at one tick)
-//   songMessages(steps, { channel, knob, start, setup(part, pattern, ch, prev) -> messages, loop }) -> { events,
+//     in time order (offs first at one tick); `beforeNote` gives messages sent just before a note on, at its tick (a hit's
+//     own pitch or pan on a unit that takes them as controllers for the next note)
+//   songMessages(steps, { channel, knob, start, beforeNote, setup(part, pattern, ch, prev) -> messages, loop }) -> { events,
 //                length, ppq, marks }
 //     a song as one pass: steps [{ pattern, repeats, key }] in order, each pattern's messages as above; where the
 //     pattern changes (key), `setup` gives what a part needs for the new pattern (its sound), at the step's first tick;
@@ -28,7 +30,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const byTick = (a, b) => a.tick - b.tick || (b.first ? 1 : 0) - (a.first ? 1 : 0) || (b.off ? 1 : 0) - (a.off ? 1 : 0);
 
 /** The messages of one pass of a pattern, by tick (see the header). */
-export function patternMessages(p, { channel = (part) => part.channel ?? null, knob = null, start = null, loop = true } = {}) {
+export function patternMessages(p, { channel = (part) => part.channel ?? null, knob = null, start = null, beforeNote = null, loop = true } = {}) {
   const out = [];
   const parts = new Map(p.parts.map((x) => [x.key, x]));
   for (const part of p.parts) {
@@ -44,6 +46,7 @@ export function patternMessages(p, { channel = (part) => part.channel ?? null, k
     if (ch == null) continue;
     if (e.note !== undefined && e.ctl === undefined) {
       const note = e.note & 127;
+      for (const m of beforeNote?.(part, e, ch) ?? []) out.push({ tick: e.tick, msg: Array.from(m) });
       out.push({ tick: e.tick, msg: [0x90 | ch, note, clamp(Math.round(e.vel ?? 100), 1, 127)] });
       // in a loop a note ends by the pattern's end at the latest (the next pass starts there)
       const end = e.tick + Math.max(1, e.gate ?? 1);
@@ -57,7 +60,7 @@ export function patternMessages(p, { channel = (part) => part.channel ?? null, k
 }
 
 /** A song as one pass for the player (see the header). */
-export function songMessages(steps, { channel = (part) => part.channel ?? null, knob = null, start = null, setup = null } = {}) {
+export function songMessages(steps, { channel = (part) => part.channel ?? null, knob = null, start = null, beforeNote = null, setup = null } = {}) {
   const list = (steps ?? []).filter((s) => s?.pattern);
   if (!list.length) return { events: [], length: 0, ppq: 96, marks: [] };
   const ppq = list[0].pattern.ppq ?? 96;
@@ -78,7 +81,7 @@ export function songMessages(steps, { channel = (part) => part.channel ?? null, 
         for (const msg of setup(part, p, ch, before) ?? []) out.push({ tick: at, msg: Array.from(msg), first: true, ...(i === 0 ? { again: true } : {}) });
       }
     }
-    const one = patternMessages(p, { channel, knob, start, loop: true });
+    const one = patternMessages(p, { channel, knob, start, beforeNote, loop: true });
     for (let r = 0; r < Math.max(1, s.repeats ?? 1); r++) {
       marks.push({ tick: at, step: i, repeat: r });
       for (const m of one) out.push({ ...m, tick: at + Math.round(m.tick * scale) });

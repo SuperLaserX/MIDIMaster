@@ -62,12 +62,35 @@ test('controllers: each value goes out and comes back, and the demo unit takes i
 test('no unit gets System Exclusive from its pages', async () => {
   for (const [id, def] of Object.entries(UNITS)) for (const o of def.objects) {
     const sent = [], api = { data: o.init(), ctx: { channel: 0 }, send: (m) => { sent.push(m); }, form: async () => ({ n: '5' }), download: () => {}, pickFiles: async () => [], formDialog: async () => null };
-    for (const a of o.actions ?? []) await a.run(api);
+    for (const a of (o.actions ?? []).filter((x) => x.needs !== 'tempo')) await a.run(api);
     if (o.sendAll) sent.push(...o.sendAll.build(o.init(), api.ctx)); else assert.equal(o.sendParam, undefined);
     for (const m of sent) assert.notEqual(m[0], 0xf0, `${id} ${o.key}`);
     if (o.byCc && !(id === 'sh01a' && o.key === 'unit')) assert.ok(sent.some((m) => m[0] === 0xfa));
   }
   const sent = []; await tr8.objects[0].actions.at(-1).run({ ctx: { channel: 2 }, form: async () => ({ n: '5' }), send: (m) => sent.push(m) }); assert.deepEqual(sent, [[0xc2, 5]]);
+});
+
+test('TR-08 and TR-09: the tempo, read and set in the mode for a computer, which ends in any case', async () => {
+  for (const [id, def] of [['tr08', tr08], ['tr09', tr09]]) {
+    const [read, set] = def.objects[0].actions.filter((a) => a.needs === 'tempo'), F = (n) => [0xf0, 0, 0x20, 0x7f, n, 0xf7];
+    const run = async (action, sim, form) => {
+      const sent = [], said = [], fns = new Set();
+      await action.run({ g: { transport: { on: (_e, f) => { fns.add(f); return () => fns.delete(f); } } }, form: async () => form, toast: (t) => said.push(t),
+        send: async (m) => { sent.push(m); for (const r of sim?.handle(m) ?? []) for (const f of [...fns]) f(Uint8Array.from(r)); } });
+      assert.equal(fns.size, 0); return { sent, said: said.join() };
+    };
+    const sim = def.simulate({ channel: 3 });
+    let r = await run(read, sim); assert.deepEqual(r.sent, [F(1), F(0), F(2)]); assert.match(r.said, /is 120\.0\./);
+    r = await run(set, sim, { tempo: '93.7' }); assert.deepEqual(r.sent, [F(1), F(0), [0x9a, 83, 127], [0xea, 937 & 127, 937 >> 7], [0x9a, 85, 127], F(2)]); assert.match(r.said, /is now 93\.7\./);
+    assert.deepEqual([sim.state.tempo, sim.state.computer, sim.state.sync], [9370, 0, 0]);
+    assert.match((await run(read, sim)).said, /93\.7/);
+    r = await run(set, null, { tempo: '100' }); assert.deepEqual(r.sent, [F(1), F(0), F(2)]); assert.match(r.said, /did not answer/); // no unit: it does not go on
+    for (const t of ['39', '301', '']) assert.deepEqual((await run(set, sim, { tempo: t })).sent, [], t);
+    assert.deepEqual((await run(set, sim, null)).sent, []);
+    assert.ok(def.link({ output: def.ports.output.test('TR-08') ? 'TR-08' : 'TR-09' }).can.includes('tempo')); assert.ok(!def.link({ output: 'MIDI 1' }).can.includes('tempo')); assert.match(def.linkNeeds.tempo, /USB/);
+    assert.match(def.describe(F(2)), /ends the tempo mode/, id);
+  }
+  assert.ok(!sh01a.link({ output: 'SH-01A' }).can.includes('tempo')); assert.equal(sh01a.simulate().handle([0xf0, 0, 0x20, 0x7f, 1, 0xf7]), null);
 });
 
 test('backup files: written, read back the same, and recognised', async () => {

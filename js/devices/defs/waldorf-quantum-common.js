@@ -127,7 +127,7 @@ export function quantum({ model, name }) {
       { name: 'Send CC', value: 'on', where: 'GLOBAL > MIDI', need: 'recording the unit\'s knobs elsewhere: they send the controllers of its mapping.' },
     ],
     describe: (b) => (ownSysex(b) ? `${name} update message` : null),
-    recognise: () => false, isOwn: ownSysex,
+    recognise: () => false, isOwn: () => false, // (its SysEx holds no sounds; 3E alone is any Waldorf unit's)
     neverSend: (b) => (ownSysex(b) ? 'its own SysEx is for updates of its software' : null),
     skipOnSend: (b) => (ownSysex(b) ? 'update message' : null),
     files, readFile, wavetables,

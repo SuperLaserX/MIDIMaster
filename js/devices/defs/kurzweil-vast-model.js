@@ -3,7 +3,7 @@
 //
 // An editor object is a fixed-length Uint8Array: HEAD bytes of our own (kurzweil-k2500-model.js: name, ID, length), then
 //   programs  E5h bytes of common settings (the KB3 ones among them), 32 layers of 13Eh, 64 bytes of arpeggiator and pads, and the
-//             list of what each controller does (its length first);
+//             list of what each controller does (its length first); the SP4 has its table of entry values after that;
 //   setups    15Dh bytes of common settings, 16 zones of 4C0h;
 //   chains    48 bytes of LFO, ASR and FUN, 15 modulations, the number of boxes, 16 boxes of BOX bytes, the list of controllers;
 //   effects   one such box; everything else as it is.
@@ -13,7 +13,12 @@ import { HEAD, NAME, nameOf, setName, idOf, lengthOf, label, put16, s16, hexByte
 /** The PC3's own by default; o says where a follower differs. Made once for each family. */
 export function vastModel(o = {}) {
 const T = { MASTER: 100, INTONATION: 103, VELOCITY: 104, PRESSURE: 105, SONG: 112, PANTABLE: 122, EXCLUSIVE: 123, REMAP: 124, KB3WAVE: 125, KEYMAP: 133, QA: 136, PROGRAM: 138, PRESET: 151, SETUP: 155, CHAIN: 156, SAMPLE: 158, KEYACTION: 161, KEYACTION2: 162, SHIFT: 163, VELPATTERN: 164 };
-const P = o.P ?? { COMMON: 0xe5, KB3: 0x89, KB3_SIZE: 92, LAYER: 0x13e, LAYERS: 32, COUNT: 0x28, FLAGS: 0x29, ARP: 0xe5 + 32 * 0x13e, ARP_SIZE: 64, INFO: 0xe5 + 32 * 0x13e + 64, INFO_MAX: 2048 };
+/** Where the common part of a program has the first value of its controls. */
+const STARTS = { 6: 0x2e, 13: 0x2f, 22: 0x30, 23: 0x31, 24: 0x32, 25: 0x33, 26: 0x34, 27: 0x35, 28: 0x36, 1: 0x37, 2: 0x38, 29: 0x39 };
+const P = o.P ? { STARTS, ...o.P } : { COMMON: 0xe5, KB3: 0x89, KB3_SIZE: 92, LAYER: 0x13e, LAYERS: 32, COUNT: 0x28, FLAGS: 0x29, ARP: 0xe5 + 32 * 0x13e, ARP_SIZE: 64, INFO: 0xe5 + 32 * 0x13e + 64, INFO_MAX: 2048, USER_IDS: 1025, STARTS };
+/** The entry values of a program that has them (P.VPS: where; P.VPS_MAX: how many): their number, then 4 bytes each: what the controller
+ *  is for (1 the program, 2 and 3 the auxiliary effects, 4 the insert effects), its number there, its first value (255: none), the MIDI controller that moves it. */
+const VPS = P.VPS ? 2 + 4 * P.VPS_MAX : 0;
 const S = o.S ?? { COMMON: 0x15d, SEG0: 3, SEG1: 0x1e, ZONE: 0x4c0, ZONES: 16, COUNT: 0x1d };
 const MODS_IN = o.chain?.mods ?? 15, CHAIN_FORM = o.chain?.form ?? 9;
 const C = { SYS: 0, MODS: 48, MOD: 10, MOD_COUNT: MODS_IN, COUNT: 48 + 10 * MODS_IN, BOXES: 50 + 10 * MODS_IN, BOX: 150, BOX_COUNT: 16, WORDS: 72, INFO: 50 + 10 * MODS_IN + 16 * 150, INFO_MAX: o.chain?.info ?? 512 };
@@ -21,7 +26,7 @@ const C = { SYS: 0, MODS: 48, MOD: 10, MOD_COUNT: MODS_IN, COUNT: 48 + 10 * MODS
 const G = o.G ?? { SIZES: [77, 319, 870, 130], AT: [0, 77, 396, 1266], SIZE: 1396 };
 const STEPS = 48, REST = -128;
 const SIZE = {
-  [T.PROGRAM]: HEAD + P.INFO + 2 + P.INFO_MAX, [T.SETUP]: HEAD + S.COMMON + S.ZONES * S.ZONE, [T.CHAIN]: HEAD + C.INFO + 2 + C.INFO_MAX, [T.PRESET]: HEAD + C.BOX, [T.MASTER]: HEAD + G.SIZE,
+  [T.PROGRAM]: HEAD + P.INFO + 2 + P.INFO_MAX + VPS, [T.SETUP]: HEAD + S.COMMON + S.ZONES * S.ZONE, [T.CHAIN]: HEAD + C.INFO + 2 + C.INFO_MAX, [T.PRESET]: HEAD + C.BOX, [T.MASTER]: HEAD + G.SIZE,
   [T.INTONATION]: HEAD + 24, [T.VELOCITY]: HEAD + 8, [T.PRESSURE]: HEAD + 8, [T.QA]: HEAD + 124, [T.SHIFT]: HEAD + 4 + STEPS, [T.VELPATTERN]: HEAD + 4 + STEPS, ...o.size,
 };
 const u16 = (d, a) => d[a] << 8 | d[a + 1];
@@ -71,17 +76,43 @@ function readProgram(b) {
   if (b[0] !== 0x50 || b[1] !== 0x43 || n < 1 || n > P.LAYERS || b.length < end + 8) return null;
   for (let i = 0; i < n; i++) if (b[P.COMMON + i * P.LAYER] !== 9) return null;
   const at = b[end] === 0 ? end + 1 : end, info = readInfo(b, at);
-  if (!info || info.end - at > P.INFO_MAX || ARP_TAG.some((v, i) => b[info.end + i] !== v)) return null;
+  if (!info || info.end - at > P.INFO_MAX) return null;
+  // between the list and the arpeggiator: the entry values, none on the PC3, which takes from those of an SP4 program what it can keep
+  const many = u16(b, info.end + 2), arp = info.end + 4 + 4 * many;
+  if (u16(b, info.end) !== 3 || b[arp] !== 1 || b[arp + 1] !== 5 || (P.VPS && many > P.VPS_MAX)) return null;
   const d = new Uint8Array(SIZE[T.PROGRAM]);
   d.set(b.subarray(0, end), HEAD);
-  d.set(b.subarray(info.end, info.end + P.ARP_SIZE), HEAD + P.ARP);
+  d.set(ARP_TAG, HEAD + P.ARP); d.set(b.subarray(arp + 2, arp - 4 + P.ARP_SIZE), HEAD + P.ARP + 6);
+  if (P.VPS) { put16(d, HEAD + P.VPS, many); d.set(b.subarray(info.end + 4, arp), HEAD + P.VPS + 2); }
+  else for (let i = info.end + 4; i < arp; i += 4) if (b[i] === 1 && b[i + 2] < 128 && P.STARTS?.[b[i + 1]]) d[HEAD + P.STARTS[b[i + 1]]] = b[i + 2];
   put16(d, HEAD + P.INFO, info.end - at); d.set(b.subarray(at, info.end), HEAD + P.INFO + 2);
   return d;
 }
 function programForm(d) {
-  const end = P.COMMON + layersOf(d) * P.LAYER, info = infoBytes(d), out = new Uint8Array(end + 1 + info.length + P.ARP_SIZE);
-  out.set(d.subarray(HEAD, HEAD + end), 0); out.set(info, end + 1); out.set(d.subarray(HEAD + P.ARP, HEAD + P.ARP + P.ARP_SIZE), end + 1 + info.length);
+  const end = P.COMMON + layersOf(d) * P.LAYER, info = infoBytes(d), vps = vpsOf(d), at = end + 1 + info.length, out = new Uint8Array(at + vps.length + P.ARP_SIZE);
+  out.set(d.subarray(HEAD, HEAD + end), 0); out.set(info, end + 1); out.set([0, 3, 0, vps.length >> 2], at); out.set(vps, at + 4);
+  out.set(d.subarray(HEAD + P.ARP + 4, HEAD + P.ARP + P.ARP_SIZE), at + 4 + vps.length);
   return out;
+}
+/** The entry values as they are, 4 bytes each. */
+const vpsOf = (d) => (P.VPS ? d.subarray(HEAD + P.VPS + 2, HEAD + P.VPS + 2 + 4 * u16(d, HEAD + P.VPS)) : new Uint8Array(0));
+/** Puts the zone at i of b into zone z of d; the index after it, or -1. On the SP4 each of a zone's eight switches (S.SWITCHES) can have
+ *  records of 29 bytes behind it, all of them empty in its own setups: they are left out. */
+function takeZone(b, i, d, z) {
+  const a = zoneAt(z), cut = S.SWITCHES ?? S.ZONE;
+  if (i + S.ZONE > b.length) return -1;
+  d.set(b.subarray(i, i + cut), a); i += cut;
+  if (S.SWITCHES) {
+    for (let k = 0; k < 8; k++) {
+      const many = u16(b, i + 8);
+      if (u16(b, i) !== 2 || many > 16) return -1;
+      d.set(b.subarray(i, i + 2), a + cut + 10 * k); i += 10 + 29 * many;
+    }
+    if (i + S.ZONE - cut - 80 > b.length) return -1;
+    d.set(b.subarray(i, i + S.ZONE - cut - 80), a + cut + 80); i += S.ZONE - cut - 80;
+  }
+  i += 4 * d[a + S.ZONE - 1]; d[a + S.ZONE - 1] = 0;
+  return i;
 }
 /** Key triggers follow their zone, their number in its last byte. OS 2.21 loads a setup that has them wrongly: they are left out. */
 function readSetup(b) {
@@ -90,11 +121,7 @@ function readSetup(b) {
   const d = new Uint8Array(SIZE[T.SETUP]);
   d.set(b.subarray(0, S.COMMON), HEAD);
   let i = S.COMMON;
-  for (let z = 0; z < n; z++) {
-    if (i + S.ZONE > b.length) return null;
-    d.set(b.subarray(i, i + S.ZONE), zoneAt(z));
-    i += S.ZONE + 4 * d[zoneAt(z) + S.ZONE - 1]; d[zoneAt(z) + S.ZONE - 1] = 0;
-  }
+  for (let z = 0; z < n; z++) { i = takeZone(b, i, d, z); if (i < 0) return null; }
   return d;
 }
 const setupForm = (d) => { const out = d.slice(HEAD, zoneAt(zonesOf(d))); for (let z = 0; z < zonesOf(d); z++) out[zoneAt(z) - HEAD + S.ZONE - 1] = 0; return out; };
@@ -177,8 +204,10 @@ function objectForm(type, d, units = () => 1) {
 }
 
 // ------------------------------------------------------------------ numbers: 128 a bank
-const slotId = (bank, i) => bank * 128 + i;
-const slotOf = (id) => [id >> 7, id & 127];
+/** FIRST: the ID that bank 0, Program Change 0 selects. */
+const FIRST = o.first ?? 0;
+const slotId = (bank, i) => bank * 128 + i + FIRST;
+const slotOf = (id) => [id - FIRST >> 7, id - FIRST & 127];
 
 // ------------------------------------------------------------------ messages: F0 07 40 <device ID> <command> ... F7
 const MODEL = o.model ?? [0x40], HEADER = [0xf0, 7, ...MODEL], EXTRA = MODEL.length - 1;
@@ -242,7 +271,7 @@ function parseSegment(raw) {
 const parameter = (ch, domain, layer, seg, inst, no, v) => [[110, domain], [111, layer], [112, seg], [113, inst], [114, no], [118, v + 8192 >> 7], [119, v + 8192 & 127]].map(([n, x]) => [0xb0 | ch, n, x]);
 const self = {
   HEAD, NAME, nameOf, setName, idOf, lengthOf, label, put16, s16, hexBytes, T, P, S, C, G, STEPS, REST, SIZE, u16, s8, layersOf, layerAt, isKb3, zonesOf, zoneAt, readInfo,
-  infoForm, infoBytes, infoOf, setInfo, ARP, boxAt, boxesOf, isPattern, stepsOf, readObject, objectForm, slotId, slotOf, MODEL, encode, unpack, IO, build, LIVE, isOwn,
+  infoForm, infoBytes, infoOf, setInfo, vpsOf, takeZone, ARP, boxAt, boxesOf, isPattern, stepsOf, readObject, objectForm, FIRST, slotId, slotOf, MODEL, encode, unpack, IO, build, LIVE, isOwn,
   parse, parseSegment, parameter,
   commandOf, ioOf, pad4,
 };

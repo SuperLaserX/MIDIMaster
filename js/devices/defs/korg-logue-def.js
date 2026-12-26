@@ -6,10 +6,12 @@
 //   a store writes the place itself (4C); the edit buffer stays as it is;
 //   requests are answered over USB only, also those that came in at MIDI IN.
 
+import { korgRefusal } from './korg-refusal.js';
 import { readParam, writeParam, formatParam } from '../../core/model/memmap.js';
 import { programList } from '../generic/program-list.js';
 import { FN, ANSWERS, TUNINGS, SIZE, logueCodec } from './korg-logue-codec.js';
 import { range, sequencer, toCC, fromCC, nameAt, setName, nameField, tuning, initTuning } from './korg-logue-params.js';
+import { keepBefore } from './korg-logue-keep.js';
 import { logueSim } from './korg-logue-sim.js';
 import { logueTranslate } from './korg-logue-translate.js';
 
@@ -85,7 +87,7 @@ export function logueParts(T, codec) {
   const request = (label, make) => ({ label, bytes: (ctx) => make(ch(ctx)), needs: READ }), isMsg = (raw) => !!parse(raw);
   /** The parts of the definition about messages in general. */
   const messages = {
-    recognise: isMsg, isOwn: isMsg, isRequest: (raw) => codec.requests.has(parse(raw)?.fn), identity, describeIdentity: (raw) => (identity(raw) ? `Korg ${T.name} (OS ${raw[10]}.${String(raw[12]).padStart(2, '0')})` : null), libraryItems,
+    recognise: isMsg, isOwn: isMsg, isRequest: (raw) => codec.requests.has(parse(raw)?.fn), refusal: korgRefusal((raw) => parse(raw)?.fn, { [FN.busy]: 'it is busy', 0x22: null }), identity, describeIdentity: (raw) => (identity(raw) ? `Korg ${T.name} (OS ${raw[10]}.${String(raw[12]).padStart(2, '0')})` : null), libraryItems,
     rewriteOnSend: (x, ctx) => { const m = parse(x); if (!m || m.ch === ch(ctx)) return null; const y = Uint8Array.from(x); y[2] = 0x30 | ch(ctx); return [y]; },
     skipOnSend: (x) => { const m = parse(x); return !m ? null : ANSWERS.has(m.fn) ? `answers of the ${T.name} (not data it takes)` : codec.requests.has(m.fn) ? `requests (they ask the ${T.name} for data)` : !m.good ? 'incomplete or unknown messages' : null; },
     awaitOnSend: (b, ctx) => (codec.dumps.has(parse(b)?.fn) && ctx?.link?.can?.includes('reply') !== false ? { timeout: 10000, answer: (raw) => ANSWERS.has(parse(raw)?.fn), ok: (raw) => parse(raw)?.fn === FN.ok } : null),
@@ -177,6 +179,7 @@ export function logueDevice(T) {
     // no def.sysex: the channel in a SysEx message (3g) is the MIDI channel, so there is no device ID to show
     deviceId: false,
     describe: (raw) => { const m = parse(raw); return m ? `${T.name} ${describeOf(m)}` : (raw[0] & 0xf0) === 0xb0 ? CC_NAME(raw) : null; }, ...messages,
+    beforeWrite: keepBefore({ name: T.name, count: T.programs, storesIn: (msgs) => msgs.map(parse).filter((m) => m?.good && m.fn === FN.program).map((m) => m.n), read: readProgram, label: progLabel, message: (ctx, n, d) => M.program(ch(ctx), n, d) }),
     objects: [program, globalObj, scale, octave],
     requests: [request('Program edit buffer', M.editReq), request('Global settings', M.globalReq)],
     fullDump: [

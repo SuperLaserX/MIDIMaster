@@ -2,6 +2,7 @@
 // Skips without the images (they stay on this computer). The long check of every page is `node tools/korg/dss1/check.mjs`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import def from '../js/devices/defs/korg-dss1.js';
 import * as P from '../js/devices/defs/korg-dss1-params.js';
@@ -213,4 +214,9 @@ test('what the unit refuses, and how long it takes', opt, () => {
   }
   // the wave memory: 12 bits a word, by its place; an empty word reads 800h
   const pcm = unit.ask(M.pcm(ctx, 16, 20)); assert.equal(fnOf(pcm), 0x43); assert.deepEqual([...pcm.slice(17, 25)], [0, 0x40, 0, 0x40, 0, 0x40, 0, 0x40]);
+});
+
+test('another maker, model or channel in the header is ignored', opt, async () => {
+  const x = start(), { unit } = x; unit.play(); const d = u8([...unit.edit(), 32, 32, 32, 32, 32, 32, 32, 32]); d[8] = (d[8] + 5) % 64;
+  await ignoresOthers({ write: M.value(x.ctx, 8, d), request: M.request(x.ctx, 0), send: (m) => unit.ask(m), memory: () => unit.edit() });
 });

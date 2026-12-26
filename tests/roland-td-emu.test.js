@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { wrongHeaders } from './helpers/roland-header.js';
 
 for (const id of ['td20', 'td12']) {
   const [{ def }, { default: M }, D, P] = await Promise.all(['', '-model', '-data', '-pattern'].map((x) => import(`../js/devices/defs/roland-${id}${x}.js`)));
@@ -32,6 +33,13 @@ for (const id of ['td20', 'td12']) {
       same(kept, d, key); assert.ok(was);
     }
     assert.equal(M.nameOf(u.read(u.at('kits') + 7 * B.objects.kits.size, 12)), 'New Kit');
+  });
+
+  it(`${NAME} header: whole messages with a wrong maker, Device ID, model ID or sum store nothing; it knows no request`, () => {
+    const s = lib.sysex(u), size = B.objects.kits.size, at = u.at('kits') + 9 * size, was = u.read(at, size), msgs = B.messages('kits', 9, M.firstKit()), model = def.sysex.model, COMMAND = 3 + model.length;
+    for (let k = 0; k < 6; k++) { let what; for (const m of msgs) { const [name, bad] = wrongHeaders(m, model)[k]; what = name; const state = s.receive(bad); assert.ok(state === 0 || state === 8, `${name}: ${state}`); } s.silence(); same(u.read(at, size), was, what); }
+    for (const m of msgs) { const q = Uint8Array.from(m); q[COMMAND] = 0x11; s.receive(q); } s.silence(); same(u.read(at, size), was, 'requests'); assert.equal(s.out.length, 0);
+    for (const m of msgs) s.receive(m); assert.equal(s.silence(), 6); same(u.read(at, size), M.firstKit(), 'the right ones');
   });
 
   it(`${NAME} instruments: what a choice sets, for all 561, from the same group and from another`, () => {

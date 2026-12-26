@@ -2,9 +2,9 @@
 // effects one after the other) and FX presets (one effect). What each byte is was read from the unit's operating system 1.90;
 // see docs/devices/kurzweil-ksp8.md.
 //
-// SysEx: F0 07 <device ID> 32 <message> ... F7: the K2000's messages (devices/kurzweil-k2000/protocol.js) with another product byte.
+// SysEx: F0 07 <device ID> 32 <message> ... F7: the K2000's messages (devices/kurzweil-k2000-protocol.js) with another product byte.
 
-import { build as k2, parse as k2parse, MSG } from '../kurzweil-k2000/protocol.js';
+import { build as k2, parse as k2parse, MSG } from './kurzweil-k2000-protocol.js';
 import { NAMES, PRESETS, CHAINS, MASTER, SENDS, MIX_SENDS } from './kurzweil-ksp8-data.js';
 import { FX, BLOCKS, RECORDS, TEXTS } from './kurzweil-ksp8-fx.js';
 

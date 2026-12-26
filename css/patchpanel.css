@@ -85,7 +85,7 @@
 .pp-sheet .knob .k-label { order: -1; }
 /* around the panel: the bar, the line that says what is pointed at, the choice of a cord's colour, the list */
 .pp-page { display: flex; flex-direction: column; gap: 10px; }
-.pp-page .pb-bar h2 { margin: 0 6px 0 0; }
+.pp-page .pb-bar h1 { font-size: var(--fs-m); font-weight: 600; margin: 0 6px 0 0; }
 .pp-page .pb-bar .pp-name { font-family: var(--font-mono, monospace); color: var(--muted); }
 .pp-page .pb-bar select { font-size: var(--fs-xs); }
 .pp-page .pb-bar .pp-zoom { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } /* the size controls stay together when the bar wraps */

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { parseDt1, intToAddr } from '../js/core/midi/roland.js';
 import def from '../js/devices/defs/roland-vr700.js';
+import { headerCheck } from './helpers/roland-header-check.js';
 import * as fw from '../js/devices/defs/roland-vr700-fw.js';
 
 const tool = await import('../tools/roland/vr700/machine.mjs').catch(() => null);
@@ -137,3 +138,5 @@ test('the sound controllers change the notes of an ensemble part', opts, () => {
   const note = (key, v) => { u.b.restore(from); u.midi(live.params.find((p) => p.key === key).send(v, ctx)); return [...chips(u, () => { u.midi([0x93, 60, 100], 1e7); u.midi([0x83, 60, 0], 3e7); })]; };
   for (const [key, v] of [['t1_74', 0], ['t1_71', 127], ['t1_73', 127], ['t1_75', 0], ['t1_72', 0], ['t1_72', 127]]) { assert.deepEqual(note(key, 64), note(key, 64)); assert.notDeepEqual(note(key, v), note(key, 64), key); }
 });
+
+test('a whole message with a wrong header or sum changes nothing and gets no answer', opts, async () => { const u = boot(); await headerCheck({ model: T.MODEL, obj: F, ctx, lax: ['a request with a wrong checksum', 'a write with a wrong checksum'] /* its OS does not look at the sum */, send: (m) => u.send(Array.from(m)) }); });

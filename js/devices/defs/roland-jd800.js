@@ -186,7 +186,7 @@ function slotLabel(bank, i) { return `${bank ? 'C' : 'I'}-${(i >> 3) + 1}${(i & 
 const patchChannel = (ctx) => { const n = partOf(); return n < 0 ? ctx.channel : ctx.loaded?.has('multi') ? ctx.data.multi[n * 6 + 2] : n; };
 const nameAt = async (api, a) => readText(await readBlock(api.g.client, MODEL, api.ctx.deviceId, adr(a), 16), 0, 16);
 /** Does the unit answer for this address (is it in the mode that has it)? */
-async function answers(api, a) { try { await readBlock(api.g.client, MODEL, api.ctx.deviceId, adr(a), 1, { timeout: 700, retries: 1 }); return true; } catch { return false; } }
+async function answers(api, a) { try { await readBlock(api.g.client, MODEL, api.ctx.deviceId, adr(a), 1, { timeout: 700, retries: 1 }); return true; } catch (err) { if (err?.cancelled) throw err; return false; } } // (closed meanwhile: no answer is missing)
 const SILENT = 'The JD-800 does not answer. Check Rx exclusive (ON-1) and Unit number on its MIDI pages, and the device ID here.';
 const targetAt = () => (partOf() < 0 ? SINGLE : PARTS_AT + partOf() * PART_SIZE);
 /** Edit a copy the unit has in its mode now: SINGLE's patch, or part 1's in MULTI. */
@@ -286,6 +286,18 @@ function simulate({ mode = 'both' } = {}) {
   };
 }
 
+// ------------------------------------------------------------------ the display
+/** 07 00 00: two lines of 22 characters, write only; nothing is stored. The OS takes no more than 44. */
+const showText = {
+  label: 'Show a text', title: 'Show two lines of text on the JD-800\'s display. Nothing is stored',
+  run: async (api) => {
+    const r = await api.form('Show a text', [{ key: 'a', label: 'Line 1', type: 'text', value: '' }, { key: 'b', label: 'Line 2', type: 'text', value: '' }], 'Send', 'Up to 22 characters a line. It stays until the JD-800 shows something else.');
+    if (!r) return;
+    const line = (s) => String(s ?? '').replace(/[^\x20-\x7d]/g, ' ').slice(0, 22).padEnd(22);
+    if ((r.a + r.b).trim()) api.send(dt1(MODEL, api.ctx.deviceId, adr(T(7)), Array.from(line(r.a) + line(r.b), (c) => c.charCodeAt(0))));
+  },
+};
+
 // ------------------------------------------------------------------ messages and files
 const hex = (l) => Array.from(l, (b) => b.toString(16).padStart(2, '0')).join(' ');
 const parse = (raw) => parseDt1(raw, MODEL, 3);
@@ -374,7 +386,7 @@ export default {
     {
       key: 'system', page: 'System', icon: '⚙', label: 'System', size: sysBuilt.size, autoLoad: true,
       init: () => R.defaults(sysBuilt), fetch: (api) => R.fetchParts(api, sysBuilt), params: sysBuilt.params, receive: R.receiver(sysBuilt), cols: 3,
-      sections: [{ key: 'common', label: 'System' }],
+      sections: [{ key: 'common', label: 'System' }], actions: [showText],
       groupInfo: { Delay: { note: 'Delay, chorus and reverb here are the effects of MULTI mode. A patch in SINGLE has its own.' } },
       note: 'Changes are stored in the JD-800 at once. The MIDI settings, key transpose and Ext control are only on the unit.',
       sendAll: { label: 'Send to JD-800', build: (data, ctx) => R.writeParts(sysBuilt, data, ctx.deviceId) },

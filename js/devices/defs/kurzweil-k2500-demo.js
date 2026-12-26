@@ -2,10 +2,10 @@
 // samples that are split, replaced or deleted (as run in tools/k2500/os_sds.py): stretches no sample uses any more are closed
 // at once, and the later samples move down with their pointers.
 
-import { MSG, build } from '../kurzweil-k2000/protocol.js';
-import { Soundblock } from '../kurzweil-k2000/model/soundblock.js';
+import { MSG, build } from './kurzweil-k2000-protocol.js';
+import { Soundblock } from './kurzweil-k2000-soundblock.js';
 import { writeSmf } from '../../core/midi/smf.js';
-import { importSmf } from '../kurzweil-k2000/model/song.js';
+import { importSmf } from './kurzweil-k2000-song.js';
 import { u32be, put32be, put16be } from '../../core/bits.js';
 import { hexBytes, T } from './kurzweil-k2500-model.js';
 

@@ -38,15 +38,15 @@ export function inputsView(root, g) {
   const drawGlobal = () => {
     const list = shell.settings.value.inputs?.mappings || [];
     clear(globalBox).append(list.length ? h('div.table-wrap', h('table.list',
-      h('thead', h('tr', h('th', 'Controller'), h('th', 'Does'), h('th', `On the ${g.entry.model}`), h('th', ''))),
+      h('thead', h('tr', h('th', 'Controller'), h('th', 'Does'), h('th.roomy', `On the ${g.entry.model}`), h('th', ''))),
       h('tbody', list.map((m) => {
         // a device mapping at least as wide as this one takes its place
         const over = own().find((x) => x.cc === m.cc && (x.input === 'any' || x.input === m.input) && (x.channel === 'any' || x.channel === m.channel));
         const exact = own().find((x) => x.cc === m.cc && x.input === m.input && x.channel === m.channel);
         return h('tr',
           h('td', `CC ${m.cc}${m.input === 'any' ? '' : `, input ${m.input + 1}`}${m.channel === 'any' ? '' : `, ch ${m.channel + 1}`}`),
-          h('td', targetText(m.target)),
-          h('td.small', exact || over ? h('span.muted', 'overridden below') : onDevice(m.target)),
+          h('td', targetText(m.target), h('div.brief.small.muted', exact || over ? 'overridden below' : onDevice(m.target))),
+          h('td.small.roomy', exact || over ? h('span.muted', 'overridden below') : onDevice(m.target)),
           h('td', exact ? null : h('button.btn.small', {
             title: `Make a ${g.entry.model} mapping for this controller (it overrides the global one here)`,
             onclick: async () => {

@@ -24,12 +24,15 @@ registerHooks({
   },
 });
 
+// on the front page a check after the name, with its words for a screen reader and in the tooltip; a badge elsewhere
+const markOf = (root) => root.findAll((e) => e.classList.contains('dev-verified'));
 const tagOf = (root) => root.findAll((e) => e.tagName === 'WA-BADGE' && e.textContent === 'Hardware verified');
 
 test('front page: the tag on verified cards with who / when / how, none on others; the "Hardware verified" filter', async () => {
   const restore = installFakeDom();
   try {
-    const { homeView, deviceCounts } = await import('../js/shell/home.js');
+    const { homeView, loadPlanned } = await import('../js/shell/home.js');
+    const { deviceCounts } = await loadPlanned();
     const root = document.createElement('div');
     const shell = { on: () => () => {}, go() {}, clearRecent() {}, clearConnected() {}, openConnected() {}, scanConnected: async () => {} };
     const view = homeView(root, shell);
@@ -37,15 +40,15 @@ test('front page: the tag on verified cards with who / when / how, none on other
     const card = (model) => cards.find((c) => c.findAll((e) => e.classList.contains('dev-model'))[0]?.textContent === model);
     const s8 = card('SYSTEM-8');
     assert.ok(s8, 'the SYSTEM-8 card');
-    assert.equal(tagOf(s8).length, 1);
-    assert.equal(tagOf(s8)[0].getAttribute('title'), "Checked on the author's SYSTEM-8 (OS 1.32), 2026-11-30: live edits, stores and the complete dump read back.");
-    const m1r = tagOf(card('M1R'))[0];
-    assert.match(m1r.getAttribute('title'), /^Checked on Sam's M1R \(device tests\), 2027-01-05/);
-    for (const model of ['M1', 'JV-2080', 'Virus TI2']) assert.equal(tagOf(card(model)).length, 0, `${model}: not on this list`);
-    // the badge sits with the other tags; a full editor has no tag of its own on a card (marks are for exceptions)
-    const badges = s8.findAll((e) => e.classList.contains('dev-badges'))[0].childNodes.map((b) => b.textContent);
-    assert.deepEqual(badges, ['Hardware verified']);
-    assert.equal(tagOf(root).length, 2, 'only the two listed devices');
+    assert.equal(markOf(s8).length, 1);
+    assert.equal(markOf(s8)[0].childNodes[0].getAttribute('label'), 'Hardware verified');
+    assert.equal(markOf(s8)[0].getAttribute('title'), "Hardware verified. Checked on the author's SYSTEM-8 (OS 1.32), 2026-11-30: live edits, stores and the complete dump read back.");
+    const m1r = markOf(card('M1R'))[0];
+    assert.match(m1r.getAttribute('title'), /^Hardware verified\. Checked on Sam's M1R \(device tests\), 2027-01-05/);
+    for (const model of ['M1', 'JV-2080', 'Virus TI2']) assert.equal(markOf(card(model)).length, 0, `${model}: not on this list`);
+    // a full editor has no tag on a card (marks are for exceptions)
+    assert.equal(s8.findAll((e) => e.classList.contains('dev-badges')).length, 0);
+    assert.equal(markOf(root).length, 2, 'only the two listed devices');
     // the filter: only the verified devices
     const status = root.findAll((e) => e.tagName === 'SELECT').find((s) => s.findAll((o) => o.tagName === 'OPTION' && o.value === 'verified').length);
     assert.ok(status, 'the status filter offers "Hardware verified"');

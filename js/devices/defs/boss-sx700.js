@@ -11,7 +11,7 @@ const { MODEL, SIZE, TEMP, playMessages, patchMessages } = P;
 const COUNT = 128, SPAN = 588, QUIET = 0x100000, LIVE = 0x180000, DONE = 0x184080;
 /** Address of patch i of bank 0 (user) or 1 (preset), as a number. */
 const memory = (bank, i) => 0x200 + bank * 0x40000 + i * 0x800;
-const U8 = (m) => Uint8Array.from(m), dev = (ctx) => ctx?.deviceId ?? 0, addr = (n) => intToAddr(n, 3), ask = (ctx, at, n) => rq1(MODEL, dev(ctx), addr(at), addr(n));
+const U8 = (m) => Uint8Array.from(m), dev = (ctx) => ctx?.deviceId ?? 0, addr = (n) => intToAddr(n, 3), ask = (ctx, at, n) => rq1(MODEL, dev(ctx), addr(at), n);
 
 // ------------------------------------------------------------------ messages
 // of the settings only the first five bytes can be sent: the unit ignores a longer message, its own included

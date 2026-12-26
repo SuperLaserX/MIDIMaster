@@ -2,6 +2,7 @@
 // Skips without the image (it stays on this computer). The long check of every value on every timbre is `node tools/korg/p3/check.mjs`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import def from '../js/devices/defs/korg-p3.js';
 import * as P from '../js/devices/defs/korg-p3-params.js';
@@ -165,4 +166,8 @@ test('the complete dump goes into a second unit; the setup stays at power-off, t
   assert.equal(fn(b, 1, 2), '1 3'); assert.equal(fn(b, 2, 0), '2 1'); b.press('down'); assert.equal(b.text(), '2 0'); assert.equal(fn(b, 3, 1), '3 1'); assert.equal(fn(b, 6, 1), '6 1'); assert.equal(fn(b, 9, 1), '9 1');
   const again = new K.Unit({ nv: b.u.nv(), card: K.testCard(5, 8) }); assert.equal(again.tell(M.request(CTX), 45).length, 0, 'the unit is on channel 3 now');
   assert.deepEqual(setupOf(again.tell(M.request({ channel: 2 }), 45)), d); assert.equal(fn(again, 1, 0), '1 3'); assert.equal(fn(again, 2, 0), '2 1', 'omni is on again'); assert.equal(fn(again, 3, 0), '3 1'); assert.equal(fn(again, 6, 0), '6 0'); assert.equal(fn(again, 9, 0), '9 1');
+});
+
+test('another maker, model or channel in the header is ignored', opt, async () => {
+  const unit = new K.Unit(); await ignoresOthers({ write: M.dump(CTX, setup(3)), request: M.request(CTX), send: (m) => unit.tell(m, 60) });
 });

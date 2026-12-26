@@ -15,6 +15,7 @@ import { DeviceClient } from '../js/core/midi/device-client.js';
 import { readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
 import { rq1, addrToInt } from '../js/core/midi/roland.js';
 import def from '../js/devices/defs/roland-system1.js';
+import { wrongHeaders } from './helpers/roland-header.js';
 import { VALUES, WORDS } from '../js/devices/defs/roland-system1-data.js';
 import { readBackup, writeBackup } from '../js/devices/defs/roland-system1-files.js';
 
@@ -106,6 +107,18 @@ test('SYSTEM-1: the unit says who it is on every port, and listens to device ID 
     for (const dev of [0, 0x11, 0x7f]) assert.equal((await u.raw(rq1(MODEL, dev, [3, 0, 0, 0], 2))).length, 0, `device ID ${dev}`);
     const bad = rq1(MODEL, 0x10, [3, 0, 0, 0], 2); bad[bad.length - 2] ^= 1; assert.equal((await u.raw(bad)).length, 0, 'a wrong checksum');
     assert.equal((await u.raw(rq1(MODEL, 0x10, [7, 0, 0, 0], 2))).length, 0, 'an address it does not have');
+  }
+  u.port = 0;
+});
+
+test('SYSTEM-1: a whole message with a wrong header changes nothing and gets no answer', opt, async () => {
+  const d = await patch.fetch(u.api), p = patch.params.find((x) => x.key === 'cutoff'), ask = rq1(MODEL, 0x10, [3, 0, 0, 0], 2), id = idOf.get('cutoff'), was = readParam(d, p), v = was === 5 ? 6 : 5, send = (x) => { const e = d.slice(); writeParam(e, p, x); return list(p.send(x, u.ctx, e)); }, [write] = send(v);
+  const value = async () => readParam(await patch.fetch(u.api), p); assert.ok(id);
+  for (const port of [0, 1, 2]) {
+    u.port = port; assert.equal((await u.raw(ask)).length, 1);
+    for (const [what, m] of wrongHeaders(ask, MODEL)) assert.equal((await u.raw(m)).length, 0, `a request with ${what}`);
+    for (const [what, m] of wrongHeaders(write, MODEL)) { await u.raw(m); assert.equal(await value(), was, `a write with ${what}`); }
+    await u.raw(write); assert.equal(await value(), v); for (const m of send(was)) await u.raw(m); assert.equal(await value(), was);
   }
   u.port = 0;
 });

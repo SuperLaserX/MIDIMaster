@@ -7,9 +7,10 @@
 // eight notes shared between them. A voice is edited in its instrument and kept in user bank 1 or 2 by Store.
 
 import { toast } from '../../core/ui/dom.js';
+import { storeWatched } from '../generic/answers.js';
 import { byteName, changedAt, charRange, LCD_A00 } from '../generic/namefield.js';
 import * as X from './yamaha-fb01-sysex.js';
-import { VOICE, CONFIG, SYSTEM, BANKS, OP_AT, PARTS, instAt, shareNotes } from './yamaha-fb01-params.js';
+import { VOICE, CONFIG, SYSTEM, BANKS, OP_AT, PARTS, instAt, noteName, shareNotes } from './yamaha-fb01-params.js';
 import { ROM_VOICES, ROM_CONFIGS } from './yamaha-fb01-fw.js';
 import { ALGORITHMS4, eg4Graph } from './yamaha-dx4.js';
 import { algorithmCard, algorithmGallery } from './yamaha-dx-draw.js';
@@ -17,7 +18,7 @@ import { voiceGenerator } from './yamaha-dx-voice.js';
 import { fb01VoiceTranslator, configToCommon, configFromCommon } from './yamaha-fb01-translate.js';
 
 const sys = (ctx) => (ctx?.deviceId ?? 0) & 15;
-const unit = { inst: 0 }; // the instrument the Voice page edits
+const unit = { inst: 0, cents: 50 }; // the instrument the Voice page edits; the cents last played between keys
 const BANK_WAIT = 12000; // a bank takes the FB-01 5 s to send (it pauses between voices)
 
 const VOICE_NAME = { ...byteName({ at: 0, length: 7, map: LCD_A00 }), chars: charRange(32, 127, LCD_A00), help: 'ASCII as the LCD shows it: ¥ for \\, → and ← for ~ and DEL' };
@@ -55,6 +56,7 @@ const readBank = (api, b) => ask(api, X.requestBank(sys(api.ctx), b), is('bank',
 function refusal(raw) {
   const m = X.parse(raw);
   if (m?.kind !== 'answer') return false;
+  if (storeWatched()) return true; // (told there, with the slot)
   if (m.code === 4) toast('The FB-01 refused it: Protect is ON (System Set Up).', 'warn', 6000);
   else if (m.code === 3) toast('The FB-01 found an error in the data and did not take it. Send it again.', 'warn', 6000);
   return true;
@@ -122,6 +124,20 @@ const voiceObj = {
         CONFIG_NAME.set(bank.name, r.name.replace(/[^\x20-\x7e]/g, ' '));
         api.send([protectOff(sys(api.ctx)), X.bankDump(sys(api.ctx), b, bank)]);
         api.toast(`Bank ${b + 1} renamed`, 'good', 2000);
+      },
+    },
+    {
+      label: 'Play between keys', title: 'Plays a note between two keys on this instrument. Nothing changes', needs: 'reply', run: async (api) => {
+        const r = await api.form('Play between keys', [
+          { key: 'key', label: 'Key', type: 'select', value: '60', options: Array.from({ length: 96 }, (_, i) => i + 12).map((n) => ({ value: String(n), label: noteName(n) })) },
+          { key: 'cents', label: 'Cents above it (0-99)', type: 'number', min: 0, max: 99, value: String(unit.cents) },
+          { key: 'ms', label: 'Length', type: 'select', value: '1000', options: [[500, '0.5 s'], [1000, '1 s'], [2000, '2 s'], [4000, '4 s']].map(([v, l]) => ({ value: String(v), label: l })) },
+        ], 'Play', 'The chip plays steps of 1.6 cents.');
+        if (!r) return;
+        unit.cents = Math.max(0, Math.min(99, Math.round(Number(r.cents)) || 0));
+        const channel = X.parse(await api.request(X.requestCurrent(sys(api.ctx)), is('current'), (raw) => raw)).data[instAt(unit.inst) + 1] & 15, key = Number(r.key);
+        api.send(X.microNote(channel, key, unit.cents, 100));
+        setTimeout(() => api.send(X.microNote(channel, key, unit.cents, 0)), Number(r.ms));
       },
     },
   ],

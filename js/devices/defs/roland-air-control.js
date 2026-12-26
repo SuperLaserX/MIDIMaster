@@ -134,10 +134,61 @@ export const switchLane = { height: 26, names: ['-', 'ON'] };
 /** Data that follows the page: the grid asks again after each change. */
 export const nowOf = (data) => () => (typeof data === 'function' ? data() : data);
 
+// ------------------------------------------------------------------ the tempo of the TR-08 and TR-09
+// Not in the manual. The OS has a mode for a program on a computer, over USB only: F0 00 20 7F n F7, n = 1 ready, 0 begin (after 1), 2 end. When it begins
+// the unit sends its tempo as pitch bend on channel 16 (14 bits, tenths of a beat a minute), and again after each change. Note 83 on channel 11 with
+// velocity 127: the unit follows the computer and takes its tempo as pitch bend on channel 11; note 85: it follows no more.
+const computer = (n) => [0xf0, 0x00, 0x20, 0x7f, n, 0xf7], FOLLOW = [0x9a, 83, 127], FREE = [0x9a, 85, 127];
+const isComputer = (b) => b.length === 6 && b[0] === 0xf0 && b[1] === 0 && b[2] === 0x20 && b[3] === 0x7f;
+const tenths = (b) => b[1] | (b[2] << 7), bend = (channel, v) => [0xe0 | channel, v & 127, v >> 7];
+/** The demo unit. -> its messages, or null when the message is not of this mode */
+function computerMode(st, b) {
+  const now = () => bend(15, Math.floor(st.tempo / 10));
+  if (isComputer(b)) {
+    if (b[4] === 1) st.computer = 1; else if (b[4] === 2) { st.computer = 0; st.sync = 0; }
+    else if (b[4] === 0 && st.computer === 1) { st.computer = 2; return [now(), [0x9f, st.sync ? 83 : 85, 127], [st.running ? 0xfa : 0xfc]]; } else if (b[4] === 0 && st.computer === 2) return [now()];
+    return [];
+  }
+  if (st.computer !== 2) return null;
+  if (b[0] === 0x9a && (b[1] === 83 || b[1] === 85)) { if (b[2] === 127) st.sync = b[1] === 83 ? 1 : 0; return []; }
+  if (b[0] === 0xea && st.sync) { st.tempo = 10 * tenths(b); return [now()]; }
+  return null;
+}
+const TEMPO_WORDS = ['begins the tempo mode', 'gets ready for the tempo mode', 'ends the tempo mode'];
+const describeComputer = (unit, raw) => (raw && isComputer(raw) ? `${unit} ${TEMPO_WORDS[raw[4]] ?? 'tempo mode'}` : null);
+/** Sends `steps` in the mode and ends it in any case. -> the last tempo that the unit sent, in beats a minute, or null */
+async function inComputerMode(api, steps) {
+  let last = null, heard = 0; const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+  const off = api.g.transport.on('midi', (b) => { if (b[0] === 0xef || b[0] === 0xea) { last = tenths(b) / 10; heard++; } });
+  try {
+    await api.send(computer(1)); await wait(30); await api.send(computer(0));
+    for (let i = 0; !heard && i < 20; i++) await wait(50);
+    if (!heard) return null;
+    for (const m of steps) { await wait(30); await api.send(m); }
+    if (steps.length) await wait(200);
+    return last;
+  } finally { await api.send(computer(2)); off(); }
+}
+const NO_TEMPO = (unit) => `The ${unit} did not answer. It has this only on its USB connection.`;
+/** The tempo of the unit, read and set over USB. */
+export const tempoActions = (unit) => [
+  { label: 'Read tempo', needs: 'tempo', title: 'Shows the tempo of the unit. Stop the pattern first. Not in the manual', run: async (api) => {
+    const t = await inComputerMode(api, []);
+    if (t === null) api.toast(NO_TEMPO(unit), 'warn', 6000); else api.toast(`The tempo of the ${unit} is ${t.toFixed(1)}.`, 'good', 6000);
+  } },
+  { label: 'Set tempo', needs: 'tempo', title: 'Changes the tempo of the unit. Stop the pattern first. Not in the manual', run: async (api) => {
+    const f = await api.form('Set tempo', [{ key: 'tempo', label: 'Tempo (40-300)', type: 'number', value: '120', min: 40, max: 300, step: 0.1 }], 'Set', `Stop the pattern of the ${unit} first: it can start again from its first step.`);
+    if (!f) return;
+    const v = Math.round(10 * parseFloat(f.tempo)); if (!(v >= 400 && v <= 3000)) { api.toast('The tempo is 40 to 300.', 'warn', 4000); return; }
+    const t = await inComputerMode(api, [FOLLOW, bend(10, v), FREE]);
+    if (t === null) api.toast(NO_TEMPO(unit), 'warn', 6000); else if (Math.round(10 * t) !== v) api.toast(`The ${unit} says ${t.toFixed(1)}, not ${(v / 10).toFixed(1)}.`, 'warn', 6000); else api.toast(`The tempo of the ${unit} is now ${t.toFixed(1)}.`, 'good', 4000);
+  } },
+];
+
 // ------------------------------------------------------------------ the definition
 const HIGH = { 0x80: 1, 0x90: 1, 0xb0: 1, 0xc0: 1, 0xd0: 1, 0xe0: 1 };
 /** What all of these definitions have: the controllers by name, the demo unit, no System Exclusive. */
-export function airDef({ unit, pages, extra = {}, programs = 0, ...more }) {
+export function airDef({ unit, pages, extra = {}, programs = 0, tempo = false, ...more }) {
   const live = pages.filter((o) => o.byCc), find = (cc) => { for (const o of live) { const p = o.byCc.get(cc); if (p) return p; } return null; };
   const describe = (raw) => {
     if ((raw?.[0] & 0xf0) !== 0xb0) return null;
@@ -146,8 +197,9 @@ export function airDef({ unit, pages, extra = {}, programs = 0, ...more }) {
   };
   /** A unit in memory: it takes controllers and notes on its channel, and has no answer to anything. */
   function simulate({ channel = 0 } = {}) {
-    const st = { channel, values: Object.fromEntries(live.flatMap((o) => o.params.map((p) => [p.key, p.default]))), held: new Set(), program: 0, running: false };
+    const st = { channel, values: Object.fromEntries(live.flatMap((o) => o.params.map((p) => [p.key, p.default]))), held: new Set(), program: 0, running: false, computer: 0, sync: 0, tempo: 12000 };
     return { state: st, handle(b) {
+      const answer = tempo && computerMode(st, b); if (answer) return answer;
       if (b[0] === 0xfa || b[0] === 0xfb) st.running = true; if (b[0] === 0xfc) st.running = false;
       if (!HIGH[b[0] & 0xf0] || (b[0] & 15) !== st.channel) return null;
       const s = b[0] & 0xf0, p = s === 0xb0 ? find(b[1]) : null;
@@ -157,11 +209,11 @@ export function airDef({ unit, pages, extra = {}, programs = 0, ...more }) {
       return null;
     } };
   }
-  return { simulate, describe, isOwn: () => false, recognise: () => false, deviceId: false, identity: false, link, linkNeeds: { sysex: `System Exclusive, which the ${unit} does not have`, reply: `messages to read its memories, which the ${unit} does not have` }, objects: pages, ...more };
+  return { simulate, describe: (raw) => (tempo && describeComputer(unit, raw)) || describe(raw), isOwn: () => false, recognise: () => false, deviceId: false, identity: false, link, linkNeeds: { sysex: `System Exclusive, which the ${unit} does not have`, reply: `messages to read its memories, which the ${unit} does not have`, tempo: `the USB connection of the ${unit}` }, objects: pages, ...more };
 
   function link({ output = '' } = {}) {
     const usb = new RegExp(unit.replace(/[^A-Za-z0-9]+/g, '.?'), 'i').test(output);
-    return { key: usb ? 'usb' : 'din', label: usb ? 'USB' : `MIDI IN ("${output}")`, short: usb ? 'USB' : 'MIDI IN', can: ['cc', 'notes', 'bend', 'pc'], note: `The ${unit} takes and sends controllers and notes. Its patterns travel as files.` };
+    return { key: usb ? 'usb' : 'din', label: usb ? 'USB' : `MIDI IN ("${output}")`, short: usb ? 'USB' : 'MIDI IN', can: ['cc', 'notes', 'bend', 'pc', ...(tempo && usb ? ['tempo'] : [])], note: `The ${unit} takes and sends controllers and notes. Its patterns travel as files.` };
   }
 }
 /** Start and stop of the sequencer. */

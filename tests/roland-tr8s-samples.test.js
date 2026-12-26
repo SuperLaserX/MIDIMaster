@@ -493,7 +493,7 @@ test('the status bar shows the sample memory: read on connect, ↻ reads again (
     assert.match(status.findAll((e) => e.classList?.contains('gauge'))[0].getAttribute('title'), /5 user samples as the TR-8S counts them/);
     // a sample deleted on the unit: ↻ reads the count again, the deleted one shown apart
     await S.deleteTones(S.simIo(host.transport.sim.sim), [S.USER_FIRST + 4]);
-    status.findAll((e) => e.tagName === 'BUTTON' && e.textContent === '↻')[0].click();
+    status.findAll((e) => e.tagName === 'BUTTON' && e.classList.contains('icon-btn'))[0].click();
     for (let i = 0; i < 100 && gauges().length < 3; i++) await settle(1);
     assert.deepEqual(gauges(), ['Samples 4/400', 'Free 50.5 MiB', 'Deleted 1']);
     g.destroy();

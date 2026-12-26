@@ -70,7 +70,7 @@ function vsynthSettings(v, o) {
 
 export function floatToInt16(f32) {
   const out = new Int16Array(f32.length);
-  for (let i = 0; i < f32.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(f32[i] * 32767)));
+  for (let i = 0; i < f32.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(f32[i] * 32768)));
   return out;
 }
 

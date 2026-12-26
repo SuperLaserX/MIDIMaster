@@ -7,6 +7,7 @@
 // A definition's `speedTest` (documented in ../speedtest.js) lets the MIDI speed card measure a device that has no edit
 // buffer the standard test can use: a safe target to write, a user slot (kept and put back), or requests only.
 
+import { showControl } from '../../../core/ui/found.js';
 import { h, clear, toast, shortNote, badge, confirmDialog } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
 import { portPicker, rescanButton, missingPortHelp } from '../../../core/ui/ports.js';
@@ -49,6 +50,7 @@ export function introView(root, g, params = {}) {
     // the device's own (USB) port names: a note says why one can be missing from the list (row 78)
     expect: g.demo ? null : def?.ports || null, // (demo mode: a simulated unit is connected, no port is missing)
     onEnable: () => host.ensureMidi(),
+    outputOnly: !!def?.sendOnly,
     // choosing the ports connects as starting with remembered ports does: identity, then the
     // settings, edit buffers and memory names the definition reads (errors say what did not answer)
     onChange: (names) => { host.rememberPorts(names); g.renderStatus(); if (names.output) g.identify().then((r) => { showIdentity(r); g.loadStandard(); }); },
@@ -70,7 +72,7 @@ export function introView(root, g, params = {}) {
   // "Find the [model]": this editor's identity request and read request go to each listed port (reads only, the same
   // messages as the scan of the device list). An answer selects both ports, and the SysEx device ID when the unit names
   // another one and answers with it. No answer: what to check, at the place of the failure.
-  const canFind = !g.demo && g.transport?.supported !== false && canFindDevice(entry, def); // not where the browser has no MIDI at all
+  const canFind = !g.demo && !def?.sendOnly && g.transport?.supported !== false && canFindDevice(entry, def); // not where the browser has no MIDI at all
   const findOut = h('div.col.intro-find');
   let finding = null;
   const findLabel = `Find the ${entry.model}`;
@@ -158,6 +160,7 @@ export function introView(root, g, params = {}) {
   // safe target to write, a user slot (kept and put back; asks first), or requests only.
   let redrawSpeed = () => {};
   function speedCard() {
+    if (def?.sendOnly) return null; // (nothing comes back that could be measured)
     const box = h('div.col');
     const plan = speedPlan(def);
     const needs = plan?.needs;
@@ -171,7 +174,7 @@ export function introView(root, g, params = {}) {
         cardTitle('gauge-high', 'MIDI speed'),
         h('div.speed-line',
           h('b', `${g.client.s.minGap} ms`), h('span.small', 'between messages'),
-          badge(sp ? `measured ${measured}` : 'default (DIN MIDI)', sp ? 'live' : '')),
+          h('span', { title: sp ? null : 'The default is slow enough for a MIDI cable (5-pin DIN). USB is often faster.' }, badge(sp ? `measured ${measured}` : def?.ownTiming && Number.isFinite(host.device.value.timing?.gap) ? 'set here' : 'default', sp ? 'live' : ''))),
         saved && !sp ? h('div.small.muted', `Measured on ${saved.port}, not this port.`) : null,
         sum ? h('div.small.muted', { title: sum.title }, sum.line) : null,
         // a slot test cut short: its copy is kept until it is back
@@ -182,10 +185,27 @@ export function introView(root, g, params = {}) {
             disabled: !g.connected || g.demo || !!g.cannot?.(needs),
             title: g.cannot?.(needs) || planTitle(plan),
             onclick: run,
-          }, 'Measure speed') : h('span.small.muted', 'No edit buffer or request to measure with.'),
-          saved ? h('button.btn', { title: 'Forget the measurement and use the DIN-MIDI defaults', onclick: () => { host.device.update({ speed: null }); g.client.setSettings(g.clientSettings()); draw(); } }, 'Use the defaults') : null),
+          }, 'Measure speed') : def?.ownTiming ? ownTiming(draw) : h('span.small.muted', 'No edit buffer or request to measure with.'),
+          saved ? h('button.btn', { title: 'Forget the measurement and use the default speed', onclick: () => { host.device.update({ speed: null }); g.client.setSettings(g.clientSettings()); draw(); } }, 'Use the defaults') : null),
         extra);
     };
+    // def.ownTiming: {gap, note}: a unit that can stall, so its pace is set by hand (kept as the device's `timing`)
+    function ownTiming(redraw) {
+      const own = host.device.value.timing || {};
+      const box = (key, label, value, min, max, step, title) => {
+        const el = h('input', { type: 'number', min, max, step, value, disabled: g.demo, onchange: () => {
+          host.device.update({ timing: { ...own, [key]: Math.max(min, Math.min(max, Math.round(Number(el.value) || 0))) } });
+          g.client.setSettings(g.clientSettings()); redraw();
+        } });
+        return h('label.field', { title }, label, el);
+      };
+      return [
+        box('gap', 'Gap between messages (ms)', g.client.s.minGap, 0, 2000, 10, 'The pause after each message before the next one goes out'),
+        box('timeout', 'Reply timeout (ms)', g.client.s.timeout, 200, 30000, 100, 'How long to wait for an answer'),
+        !g.demo && g.client.s.minGap < def.ownTiming.gap ? h('div.small.c-warn', def.ownTiming.note) : null,
+        own.gap !== undefined || own.timeout !== undefined ? h('button.btn', { title: 'Use the MIDI timing of Settings', onclick: () => { host.device.update({ timing: null }); g.client.setSettings(g.clientSettings()); redraw(); } }, 'Use the defaults') : null,
+      ];
+    }
     async function putBack() {
       const kept = pendingBackup(g);
       try {
@@ -223,7 +243,7 @@ export function introView(root, g, params = {}) {
     return h('div.card.col', box);
   }
 
-  const tests = selfTestCard(g); // editors not checked on the hardware: tests whose report goes to the author
+  const tests = def?.sendOnly ? null : selfTestCard(g); // editors not checked on the hardware: tests whose report goes to the author
   root.append(
     h('div.intro',
       h('div.intro-logo', h('pre.ascii-logo', deviceLogo(entry))),
@@ -246,9 +266,26 @@ export function introView(root, g, params = {}) {
           h('label.field', 'MIDI channel', chSel),
           // def.deviceId / def.identity: false: the unit's messages carry no device ID; it answers no identity request
           def?.deviceId === false ? null : h('label.field', 'SysEx device ID', devId),
+          // def.connectTools: [{label, title, run(g, say)}]: what only this unit needs to be found
+          ...(def?.connectTools || []).map((t) => h('button.btn', { title: t.title, disabled: g.demo, onclick: () => {
+            const say = (text) => { clear(idOut).append(text); };
+            t.run(g, say).then(() => { devId.value = g.deviceId; }).catch((err) => g.error(err, t.label));
+          } }, t.label)),
           def?.identity === false ? null : h('button.btn', { onclick: async () => { if (!g.connected) await g.connect(); showIdentity(await g.identify()); } }, 'Identity request')),
         idOut,
+        // connectOptions: [{key, label, help, default}]: a box kept with the device's settings. reopen: true (with line, more):
+        // a switch that changes the device's pages (def.variant), so the device is opened again
         ...(def?.connectOptions || []).map((o) => {
+          if (o.reopen) {
+            const on = !!(host.device.value[o.key] ?? o.default);
+            return h('div.col.connect-mode',
+              h('div.row', h(`button.btn.toggle.switch${on ? '.on' : ''}`, { type: 'button', 'aria-pressed': on ? 'true' : 'false', onclick: () => {
+                if (g.job) { toast(`${g.job.title} is running. Wait for it, or stop it first.`, 'warn'); return; }
+                host.device.update({ [o.key]: !on });
+                Promise.resolve(host.reopen?.('intro')).catch((err) => g.error(err, o.label));
+              } }, h('span.lamp'), h('span', o.label))),
+              o.more ? h('details.note-more.small.muted', h('summary', o.line), h('div', o.more)) : h('div.small.muted', o.line));
+          }
           const box = h('input', {
             type: 'checkbox', checked: host.device.value[o.key] ?? o.default ?? false,
             onchange: () => host.device.update({ [o.key]: box.checked }),
@@ -274,5 +311,5 @@ export function introView(root, g, params = {}) {
   // sent here by a page's error banner ("Find the [model]", params.find): start the search at once
   if (params?.find && findBtn) findUnit().catch((err) => g.error(err, findLabel));
   if (!g.connected && host.device.value.output) g.connect().catch((err) => toast(err.message, 'warn'));
-  return { destroy() { off(); offPort?.(); ports.destroy?.(); tests?.destroy?.(); } };
+  return { focusParam: (key) => (key === 'channel' ? showControl(chSel, { mark: chSel.parentNode || chSel }) : false), destroy() { off(); offPort?.(); ports.destroy?.(); tests?.destroy?.(); } };
 }

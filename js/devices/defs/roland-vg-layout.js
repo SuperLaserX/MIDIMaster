@@ -39,7 +39,7 @@ const beam = (at, card, t, f, freeze = false) => {
   ];
 };
 
-const CONTROLLERS = ['GK volume', 'GK S1, S2', 'CTL 1', 'CTL 2', 'EXP pedal', 'D Beam V', 'D Beam H', 'Ribbon on/off', 'Ribbon position', 'CTL 3', 'CTL 4', 'FC-300 EXP 1', 'FC-300 EXP SW 1', 'FC-300 EXP 2', 'FC-300 EXP SW 2', 'FC-300 CTL 1', 'FC-300 CTL 2', 'FC-300 EXP 3 / CTL 3', 'FC-300 CTL 4', 'FC-300 EXP 4 / CTL 5', 'FC-300 CTL 6', 'FC-300 EXP 5 / CTL 7', 'FC-300 CTL 8'];
+const CONTROLLERS = ['GK volume', 'GK S1, S2', 'CTL 1', 'CTL 2', 'EXP pedal', 'CTL 3', 'CTL 4', 'D Beam V', 'D Beam H', 'Ribbon on/off', 'Ribbon position', 'FC-300 EXP 1', 'FC-300 EXP SW 1', 'FC-300 EXP 2', 'FC-300 EXP SW 2', 'FC-300 CTL 1', 'FC-300 CTL 2', 'FC-300 EXP 3 / CTL 3', 'FC-300 CTL 4', 'FC-300 EXP 4 / CTL 5', 'FC-300 CTL 6', 'FC-300 EXP 5 / CTL 7', 'FC-300 CTL 8'];
 const ASSIGN = ['Target', 'Min', 'Max', 'Switch Mode', 'Range Low', 'Range High'];
 /** Two targets of a controller or an assign: the switches at `sw`, the settings at `at` and 8 numbers later. */
 const targets = (sw, at, section, card) => [0, 1].flatMap((n) => [

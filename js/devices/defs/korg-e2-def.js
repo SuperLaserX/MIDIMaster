@@ -60,7 +60,7 @@ export function e2Def(D, texts) {
     try {
       for (const [k, i] of all.entries()) { api.g.setBusy?.(1, `Copying pattern ${patternLabel(i)} first: ${k + 1} of ${all.length}`); const d = await read(api, M.askStored(api.ctx, i), 0x4c); if (!B.isEmpty(d)) kept.push([i, d]); }
     } catch (err) {
-      api.g.setBusy?.(0);
+      api.g.setBusy?.(0); if (err?.cancelled) throw err;
       if (!(await api.confirm('Store without a copy?', `${err.message} What is in the memory will be lost.`, 'Store without a copy'))) return false;
     } finally { api.g.setBusy?.(0); }
     if (!kept.length || !api.g.host?.library?.put) return true;
@@ -102,7 +102,7 @@ export function e2Def(D, texts) {
       ...cards(upTo(PARTS).map((n) => [`Steps Part ${n + 1}`, { note: 'Step: the part plays its notes for the time of Gate.', steps: { lanes: LANES, hints: HINTS, end: lastStep } }])),
       ...cards(upTo(MOTIONS).map((i) => [`Motion ${i + 1}`, { note: 'Each step sets a value of Setting. None: it stays. Heard with Motion Seq on in that part.', steps: { lanes: { '': 'Value' }, end: lastStep, zero: { '': -1 } } }])),
     },
-    note: `The pattern being edited on the ${NAME}. Knobs and motion are heard at once; a change of steps sends the whole pattern (6 seconds on a MIDI cable). Store keeps it.`,
+    note: `The pattern being edited on the ${NAME}. Knobs are heard at once; a change of steps or motion sends the whole pattern (6 seconds on a MIDI cable). Store keeps it.`,
     needs: ['sysex', 'reply'],
     fetch: readEdit,
     sendParam: (p, _v, d, ctx) => { const m = p.live && D.liveOf(ctx, d, p.live); return m ? (m.length === 1 ? m[0] : Object.assign(m, { sendKey: `pattern:${p.key}` })) : whole(ctx, d); },
@@ -227,10 +227,10 @@ export function e2Def(D, texts) {
     const fn = fnOf(raw); if (fn === null) return null;
     if (DUMPS.includes(fn) && !D.dump(raw)) return `${WORDS[fn] ?? 'pattern'}, damaged`;
     if (fn === 0x1c) return `request pattern ${patternLabel(numberOf(raw))}`; if (fn === 0x4c) return `pattern ${patternLabel(numberOf(raw))}`;
-    if (fn === 0x41) { const bank = numberOf(raw), v = (raw[11] | raw[12] << 7 | raw[13] << 14) << 11 >> 11; return raw[9] === 2 ? `motion ${bank + 1}, step ${raw[10] + 1}: ${v ? v - 1 : 'none'}` : `${bank ? `part ${bank - 15} ${partNames.get(raw[10]) ?? raw[10]}` : setNames.get(raw[10]) ?? raw[10]}: ${v}`; }
+    if (fn === 0x41) { const bank = numberOf(raw), v = (raw[11] | raw[12] << 7 | raw[13] << 14) << 11 >> 11; return raw[9] === 2 ? `motion ${3 + (raw[10] >> 6)}, step ${(raw[10] & 63) + 1}: ${v ? v - 1 : 'none'}` : `${bank ? `part ${bank - 15} ${partNames.get(raw[10]) ?? raw[10]}` : setNames.get(raw[10]) ?? raw[10]}: ${v}`; }
     return WORDS[fn] ?? `${NAME} message`;
   }
-  const goodSet = (b) => { if (b.length !== 15) return false; const bank = numberOf(b), v = (b[11] | b[12] << 7 | b[13] << 14) << 11 >> 11; if (b[9] === 2) return bank < MOTIONS && b[10] < 64 && v >= 0 && v <= 128; if (b[9] || bank > 31 || bank > 0 && bank < 16) return false; return inRange(bank, b[10], v); };
+  const goodSet = (b) => { if (b.length !== 15) return false; const bank = numberOf(b), v = (b[11] | b[12] << 7 | b[13] << 14) << 11 >> 11; if (b[9] === 2) return !bank && v >= 0 && v <= 128; if (b[9] || bank > 31 || bank > 0 && bank < 16) return false; return inRange(bank, b[10], v); };
   // a value outside its range stops the unit (seen with Chord Set): such a message is not sent
   const RANGES = new Map(D.PATTERN_PARAMS.filter((p) => p.live && p.live[0] !== 'm' && (p.live[0] === 'p' || p.live[0] === 0)).map((p) => { const l = p.options?.map((o) => o[0]); return [p.live[0] === 'p' ? `0/${p.live[1][0]}` : `1/${D.settings[p.live[1]][3]}`, l ? [Math.min(...l), Math.max(...l)] : [p.min, p.max]]; }));
   const inRange = (bank, id, v) => { const r = RANGES.get(`${bank ? 1 : 0}/${id}`); return !!r && v >= r[0] && v <= r[1]; };

@@ -179,6 +179,36 @@ test('Prophet Rev2 translator: layer A to the common model and back', () => {
   assert.equal(R.nameOf(foreign.data), 'Other');
 });
 
+test('Prophet Rev2 takes Prophet \'08, Mopho and Tetra programs as a whole', async () => {
+  const [{ default: p08, ...P }, { default: mopho, ...M }, { default: tetra, ...T }] = await Promise.all(['prophet08', 'mopho', 'tetra'].map((x) => import(`../js/devices/defs/dsi-${x}.js`)));
+  const prog = def.objects.find((o) => o.key === 'program');
+  const at = (d, o) => R.PARAMS.find((p) => p.offset === o).get(d);
+  const make = (u, values) => { const d = u.objects[0].init(); for (const [k, v] of Object.entries(values)) u.objects[0].params.find((p) => p.key === k).set(d, v); return d; };
+  const common = { osc1Freq: 36, osc1Shape: 2, osc2Shape: 54, osc1Glide: 9, lfo1Freq: 152, lfo1Shape: 1, lfo2Freq: 77, lfo3Dest: 9, mod1Src: 20, mod1Dest: 5, keyMode: 3, slop: 3, ampAtt: 21, filtRel: 33, seqGated: 1, seq1s4: 60 };
+  for (const [u, U] of [[p08, P], [mopho, M], [tetra, T]]) {
+    const s = make(u, common);
+    U.setName(s, 'From another');
+    const { data: d, report } = prog.fromCommon(u.objects[0].toCommon(s), prog.init());
+    // the same values the Rev2's own converter gives: Tri is 3, a pulse is 4 with its width apart, a synced LFO has a switch
+    assert.deepEqual([0, 4, 5, 7, 8, 19, 53, 69, 57, 54, 67, 77, 93, 122, 21, 42, 50, 137, 139, 143].map((o) => at(d, o)), [36, 3, 4, 50, 9, 1, 9, 1, 2, 77, 10, 20, 5, 4, 6, 21, 33, 1, 0, 60], `ID ${U.ID}`);
+    assert.equal(R.nameOf(d).trim(), 'From another');
+    assert.ok(report.mapped.length === 1 && report.mapped[0].startsWith('the whole program'));
+    assert.deepEqual(prog.fromSyx([U.programFrame(s, 0, 5)]), d, 'a program file opens as the same program');
+    assert.deepEqual(prog.fromSyx([U.editFrame(s)]), d);
+  }
+  // what only the Mopho and the Tetra have: sub-oscillator 1, the last destinations, 15 arpeggiator modes
+  const m = make(mopho, { sub1: 44, mod2Dest: 45, seq2Dest: 47, mod3Src: 21, arpMode: 8 });
+  const d = prog.fromCommon(mopho.objects[0].toCommon(m), prog.init()).data;
+  assert.deepEqual([15, 94, 112, 79, 132, 133, 123, 124, 231].map((o) => at(d, o)), [44, 6, 53, 0, 4, 1, 1, 0, 0]);
+  const t = make(tetra, { sub1B: 12, cutoffB: 99, mod4DestB: 47, kbdMode: 1, split: 60 });
+  const e = prog.fromCommon(tetra.objects[0].toCommon(t), prog.init()).data;
+  assert.deepEqual([1024 + 15, 1024 + 22, 1024 + 96, 231].map((o) => e[o]), [12, 99, 0, 1]);
+  // the two slips of the OS's converter that the editor corrects: Slew stays Slew, the arpeggiator keeps its mode and octaves
+  const q = prog.fromCommon(p08.objects[0].toCommon(make(p08, { seq2Dest: 44, seq4DestB: 44, arpMode: 4, arpModeB: 13 })), prog.init());
+  assert.deepEqual([112, 132, 133, 1024 + 114, 1024 + 132, 1024 + 133].map((o) => q.data[o]), [53, 3, 0, 53, 4, 2]);
+  assert.deepEqual(q.report.approximated, []);
+});
+
 test('Prophet Rev2 data against its OS tables (when the OS is in re/)', () => {
   const path = 're/sequential/rev2/fw/Rev2_OS_1.2.5/Rev2_Main_1.2.5.0.0.syx';
   if (!fs.existsSync(path)) return;
@@ -194,4 +224,75 @@ test('Prophet Rev2 data against its OS tables (when the OS is in re/)', () => {
     assert.equal(u.readUInt16LE(0xdf4c4 + 2 * n), p.offset % 1024, `${p.key} NRPN ${p.nrpn}`);
   }
   for (const g of R.GLOBALS) if (g.nrpn != null) assert.equal(u.readUInt16LE(0xdf46c + 2 * (g.nrpn - 4096)), g.number, `global ${g.number}`);
+});
+
+/** The parts of the page's api the actions use: what is sent, set and said is kept. */
+function fakeApi(data, answers, slots = {}) {
+  const log = { sent: [], said: [], data: null };
+  return { log, data, ctx: { channel: 0 }, obj: { ...prog, slots: { ...prog.slots, ...slots } }, g: {},
+    form: async (title, fields) => { log.fields = fields; return answers; }, needsConnection: () => true,
+    send: (m) => log.sent.push(m), setData: (d) => { log.data = d; }, toast: (t) => log.said.push(t) };
+}
+const act = (label) => prog.actions.find((a) => a.label === label);
+
+test('Prophet Rev2 layers: copy, swap and load keep the settings of the whole program', async () => {
+  const d = Uint8Array.from({ length: 2048 }, (_, i) => (i < 1024 ? 1 : 2)), stored = Uint8Array.from({ length: 2048 }, (_, i) => (i < 1024 ? 3 : 4));
+  const kept = (w) => w >= 230 && w <= 234;
+  const is = (got, a, b) => got.forEach((v, i) => { const w = i % 1024, l = i < 1024 ? 0 : 1; assert.equal(v, kept(w) ? l + 1 : (l ? b : a), `layer ${l} word ${w}`); });
+  is(R.LAYERS.copyLayer(d, 0), 1, 1);
+  is(R.LAYERS.copyLayer(d, 1), 2, 2);
+  is(R.LAYERS.swapLayers(d), 2, 1);
+  is(R.LAYERS.placeLayer(d, 1, stored, 0), 1, 3);
+  assert.deepEqual([d[0], d[1024]], [1, 2], 'the program given is not changed');
+  const swap = fakeApi(d, { do: 'swap' });
+  await act('Copy or swap layers').run(swap);
+  is(swap.log.data, 2, 1);
+  assert.deepEqual(swap.log.sent, [prog.sendAll.build(swap.log.data, swap.ctx)], 'the edit buffer only');
+  // the sequence only: BPM, Time Sig, Seq Type and the steps of the type in use
+  const s = Uint8Array.from(d), moved = (got, from) => got.reduce((n, v, i) => n + (v !== from[i]), 0);
+  s[139] = 1; s[1024 + 139] = 0;
+  assert.equal(moved(R.LAYERS.sequence.copy(s, 0), s), 3 + 768);
+  assert.equal(moved(R.LAYERS.sequence.copy(s, 1), s), 3 + 4 + 1 + 64);
+  assert.equal(moved(R.LAYERS.sequence.swap(s), s), 2 * (3 + 4 + 1 + 64 + 768), 'two types: both kinds change places');
+  assert.deepEqual(R.LAYERS.sequence.swap(R.LAYERS.sequence.swap(s)), s);
+  s[1024 + 139] = 1; s[1024] = 9;
+  const seqs = fakeApi(s, { do: 'sab' });
+  await act('Copy or swap layers').run(seqs);
+  assert.deepEqual([seqs.log.data[1024], seqs.log.data[1024 + 256], seqs.log.sent.length], [9, 1, 1]);
+  const asked = [];
+  const load = fakeApi(d, { program: String(128 * 2 + 5), from: '1', to: '0' }, { fetch: async (api, b, i) => { asked.push([b, i]); return stored; } });
+  await act('Load a layer').run(load);
+  assert.deepEqual(asked, [[2, 5]]);
+  is(load.log.data, 4, 2);
+  assert.equal(load.log.sent.length, 1);
+  const no = fakeApi(d, null);
+  await act('Load a layer').run(no); await act('Copy or swap layers').run(no);
+  assert.deepEqual([no.log.sent, no.log.data], [[], null], 'Cancel sends nothing');
+});
+
+test('Prophet Rev2 panel controls: edit layer, play, stop and transpose the poly sequence', async () => {
+  const nrpns = (m) => { const f = m.flat(Infinity); assert.equal(f.length % 12, 0); return Array.from({ length: f.length / 12 }, (_, i) => f.slice(12 * i, 12 * i + 12)).map((x) => [(x[2] << 7) | x[5], (x[8] << 7) | x[11]]); };
+  assert.deepEqual(nrpns(k('a230').send(2, { channel: 0 })), [[4190, 2]]);
+  const d = R.initProgram();
+  d[231] = 0; d[230] = 0; d[139] = 1; d[1024 + 139] = 1;
+  assert.deepEqual(nrpns(R.seqPlay(true, d, { channel: 0 })), [[164, 1]], 'one layer: the one of the panel');
+  d[230] = 1;
+  assert.deepEqual(nrpns(R.seqPlay(true, d, { channel: 0 })), [[2212, 1]]);
+  d[231] = 1;
+  assert.deepEqual(nrpns(R.seqPlay(false, d, { channel: 0 })), [[164, 0], [2212, 0]], 'Stack: both');
+  d[1024 + 139] = 0;
+  assert.deepEqual(nrpns(R.seqPlay(true, d, { channel: 0 })), [[164, 1]], 'a gated layer has none');
+  d[136] = 1; d[1024 + 136] = 1;
+  const play = fakeApi(d);
+  await act('Play sequence').run(play);
+  assert.deepEqual([play.log.data[136], play.log.data[1024 + 136]], [0, 1], 'the Rev2 turns the arpeggiator of the playing layer off');
+  d[139] = 0;
+  const none = fakeApi(d);
+  await act('Play sequence').run(none);
+  assert.deepEqual([none.log.sent, none.log.said.length], [[], 1]);
+  for (const [by, value] of [['-24', 36], ['0', 60], ['24', 84]]) {
+    const api = fakeApi(d, { by });
+    await act('Transpose sequence').run(api);
+    assert.deepEqual(nrpns(api.log.sent), [[4189, value]]);
+  }
 });

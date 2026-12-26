@@ -6,9 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { importSysex, importFiles } from '../js/core/mainlib/importers.js';
-import { buildDemoKrz } from '../js/devices/kurzweil-k2000/demo.js';
-import { readKrz } from '../js/devices/kurzweil-k2000/disk/krz.js';
-import { build } from '../js/devices/kurzweil-k2000/protocol.js';
+import { buildDemoKrz } from '../js/devices/defs/kurzweil-k2000-demo.js';
+import { readKrz } from '../js/devices/defs/kurzweil-k2000-krz.js';
+import { build } from '../js/devices/defs/kurzweil-k2000-protocol.js';
 import { BlobSource } from '../js/core/disk/source.js';
 
 test('K2000 WRITE messages become the programs (with their keymaps and soundblocks) a .krz of the same objects gives', async () => {

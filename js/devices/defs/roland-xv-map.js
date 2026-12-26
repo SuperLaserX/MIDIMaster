@@ -77,7 +77,7 @@ export const waveParams = (caps) => ({
       if (type === 0) return { options: withNow([[caps.rom?.id ?? 1, 'INT']], now, (v) => `ID ${v}`) };
       if (type === 1) return { options: withNow(Object.keys(SRJV_TITLES).map((k) => [Number(k), boardLabel(k)]), now, (v) => boardLabel(v)) };
       if (type === 2) return { options: withNow(Object.keys(SRX_TITLES).map((k) => [Number(k), srxLabel(k)]), now, (v) => srxLabel(v)) };
-      return { input: 'number' };
+      return { options: withNow([[1, 'USER']], now, (v) => `ID ${v}`) }; // the XV-5080 has one place for samples, number 1
     },
   }),
   wave: (label, back) => ({

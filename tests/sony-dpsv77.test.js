@@ -107,6 +107,24 @@ test('DPS-V77: memories: names, Edit, Store, an empty one, the programs of a new
   assert.deepEqual([program.slots.slotLabel(1, 0), program.slots.slotLabel(2, 98)], ['P2-01', 'U1-99']); reset();
 });
 
+test('DPS-V77: Swap and Protect: read, asked, sent, read back', async () => {
+  reset(); const { sim, asked, api } = rig(), names = new Map(), said_ = [], d = D.setName(D.preset(9), 'Mine'), e = D.setName(D.preset(4), 'Yours'); let form, yes = true, asks = 0;
+  Object.assign(api, { toast: (t) => said_.push(t), form: async (_t, fields) => { for (const f of fields) assert.ok(f.options.some((o) => o.value === String(form[f.key])), f.key); return form; }, confirm: async () => { asks++; return yes; } });
+  api.g.demo = true; api.g.setSlotName = (_k, b, i, t) => names.set(`${b}:${i}`, t); sim.state.users[2] = Uint8Array.from(d); sim.state.users[139] = Uint8Array.from(e); sim.state.users[190] = new Uint8Array(D.SIZE); const edit = hex(sim.state.edit);
+  const sent = () => asked.splice(0).filter((x) => x.kind !== 'request').map((x) => x.kind), U = (i) => hex(sim.state.users[i]);
+  assert.equal(hex(D.swapMessage(3, 200, 337)), 'f04c0315016402030329f7'); assert.equal(hex(D.protectMessage(0, 200, true)), 'f04c001501680203' + '01f7');
+  form = { a: '200', b: '337' }; yes = false; await T.SWAP.run(api); assert.deepEqual([sent(), U(2)], [[], hex(d)], 'No: nothing sent');
+  yes = true; await T.SWAP.run(api); assert.deepEqual([sent(), U(2), U(139), names.get('2:2'), names.get('3:40')], [['swap'], hex(e), hex(d), 'Yours', 'Mine']); assert.match(said_.pop(), /U1-03 and U2-41 changed places/);
+  form = { a: '337', b: '388' }; await T.SWAP.run(api); assert.deepEqual([U(190), names.get('3:40'), sim.state.users[139][0]], [hex(d), '', 0], 'an empty one: the program moves'); sent(); asks = 0;
+  form = { a: '337', b: '337' }; await assert.rejects(T.SWAP.run(api), /two different/); sim.state.users[5] = new Uint8Array(D.SIZE); form = { a: '337', b: '203' }; await assert.rejects(T.SWAP.run(api), /Both memories are empty/); assert.deepEqual([sent(), asks], [[], 0]);
+  form = { n: '388', on: '1' }; await T.PROTECT.run(api); assert.equal(sim.state.users[190][0], d[0] | 0x40); form.on = '0'; await T.PROTECT.run(api); assert.equal(U(190), hex(d)); assert.deepEqual(sent(), ['protect', 'protect']);
+  form = { n: '337', on: '1' }; await assert.rejects(T.PROTECT.run(api), /U2-41 is empty/); assert.deepEqual(sent(), []); assert.equal(hex(sim.state.edit), edit, 'what plays stays');
+  // a unit that refuses, or does not answer: said, and nothing taken for done
+  const req = api.g.client.request; for (const r of [async () => ({ raw: U8(D.message(0, 0x52, 1)) }), async () => { throw new Error('timeout'); }]) { api.g.client.request = async (m, o) => (['swap', 'protect'].includes(D.parse(U8(m)).kind) ? r() : req(m, o)); form = { a: '200', b: '388' }; await assert.rejects(T.SWAP.run(api), /did not swap/); form = { n: '388', on: '1' }; await assert.rejects(T.PROTECT.run(api), /did not change/); }
+  assert.match(v77.describe(U8(D.swapMessage(0, 200, 337))), /swap U1-03 and U2-41/); for (const bad of [0x60, 0x62, 0x66]) assert.equal(D.parse(U8(D.message(0, bad, 2, 1, 2, 2))), null, 'copy, move and delete are not used');
+  reset();
+});
+
 test('DPS-V77: a factory program is read while its memory holds it, else it comes from the firmware; what plays is known by its mark', async () => {
   reset(); D.firmware.clear(); const { sim, asked, api } = rig();
   // the demo unit's programs are not the real ones: the marks say so

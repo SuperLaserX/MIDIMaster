@@ -11,7 +11,7 @@
 //   const GS = gsModule({ name, family, tones, kits, kitValues, reverbs, choruses, reverbPresets, chorusPresets, system,
 //                         drumPart, part, tune });
 //   Options, each off unless given (the DS-330's values): voices (28), cutoffMax (72h), bendMin (28h), portamentoCC (40 00 7E),
-//   receiveBank (40 1x 23), voiceLimit (40 01 20 does something), chain (the Sound Canvas message handler: a write longer
+//   receiveBank (40 1x 23), receiveBankLsb (40 1x 24, FP-30), voiceLimit (40 01 20 does something), chain (the Sound Canvas message handler: a write longer
 //   than its setting goes on into the next ones, only 40 00 7F 00 resets), fallback: false (a bank without the program is
 //   silent), trimReserve, kitRound (programs below it without a kit take the last kit before them, 0: none), strictKits (a drum part keeps
 //   its kit when a program has none)
@@ -190,6 +190,8 @@ export function gsModule(M) {
     p(0x1e, 'Highest key', 13, { format: noteText, group: 'Keys and velocity', control: 'list' });
     if (M.receiveBank) p(0x23, 'Receive bank select', 0x18, { options: OFFON, control: 'switch', get: (d) => (d[o + 0x18] ? 0 : 1), set: (d, v) => { d[o + 0x18] = v ? 0 : 1; }, group: 'Receive', help: 'CC 0 selects a variation of the tone.' },
       { addr: [0x40, 0x10 | b, 0x23], len: 1, get: (d) => [d[o + 0x18] ? 0 : 1], put: (d, v) => { d[o + 0x18] = v[0] ? 0 : 1; } });
+    if (M.receiveBankLsb) p(0x24, 'Receive bank LSB', 0x19, { options: OFFON, control: 'switch', get: (d) => (d[o + 0x19] ? 0 : 1), set: (d, v) => { d[o + 0x19] = v ? 0 : 1; }, group: 'Receive', help: 'CC 32 selects another list of tones.' },
+      { addr: [0x40, 0x10 | b, 0x24], len: 1, get: (d) => [d[o + 0x19] ? 0 : 1], put: (d, v) => { d[o + 0x19] = v[0] ? 0 : 1; } });
     TONE_MODIFY.forEach((label, i) => p(0x30 + i, label, 0x10 + i, { min: 0x0e, max: i === 2 ? M.cutoffMax ?? 0x72 : 0x72, format: signed(64), group: 'Tone', help: 'Added to the tone\'s own value.' }));
     const scale = blockWire([0x40, 0x10 | b, 0x40], o + 0x1a, 12);
     NOTE_NAMES.forEach((n, i) => p(0x40 + i, `Tuning ${n}`, 0x1a + i, { format: signed(64, ' cent'), group: 'Scale tuning' }, scale));
@@ -200,7 +202,7 @@ export function gsModule(M) {
     p(0x1f, 'CC1 controller', 0x26, { control: 'cc', group: 'Receive', help: 'The controller number the CC1 page answers to.' });
     p(0x20, 'CC2 controller', 0x27, { control: 'cc', group: 'Receive', help: 'The controller number the CC2 page answers to.' });
     CONTROLLERS.forEach((c, i) => CTL.forEach(([label, extra], k) => p(i * 16 + k, `${c}: ${label}`, 0x28 + i * 12 + CTL_AT[k], { ...extra, ...(!k && M.bendMin && i === 1 ? { min: M.bendMin } : {}), group: c, ctl: i }, null, 0x20)));
-    for (const at of [...(M.receiveBank ? [] : [0x18]), 0x19, ...CONTROLLERS.map((_, i) => 0x2b + i * 12)]) PARTS.push({ key: `b${id}_x${at.toString(16)}`, label: `Byte ${at}`, offset: o + at, section: `b${id}`, block: b, readOnly: true, hidden: true, group: 'Not used' });
+    for (const at of [...(M.receiveBank ? [] : [0x18]), ...(M.receiveBankLsb ? [] : [0x19]), ...CONTROLLERS.map((_, i) => 0x2b + i * 12)]) PARTS.push({ key: `b${id}_x${at.toString(16)}`, label: `Byte ${at}`, offset: o + at, section: `b${id}`, block: b, readOnly: true, hidden: true, group: 'Not used' });
   }
 
   const DRUMS = [];

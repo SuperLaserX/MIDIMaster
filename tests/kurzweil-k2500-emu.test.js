@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import def from '../js/devices/defs/kurzweil-k2500.js';
 import * as M from '../js/devices/defs/kurzweil-k2500-model.js';
 import { view } from '../js/devices/defs/kurzweil-k2500-params.js';
-import { build, parse, MSG } from '../js/devices/kurzweil-k2000/protocol.js';
+import { build, parse, MSG } from '../js/devices/defs/kurzweil-k2000-protocol.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url)).replaceAll('\\', '/');
 const tool = (name) => `${root}tools/k2500/${name}.py`, work = `${root}re/tmp/erica-linn/`;

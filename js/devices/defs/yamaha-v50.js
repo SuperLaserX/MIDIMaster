@@ -23,7 +23,7 @@ import { DX11_TEXTS } from './yamaha-dx11.js';
 import { textAt } from './yamaha-dx-voice.js';
 import { tidy, hashBytes } from './translate-helpers.js';
 import { barTicks } from '../generic/groove/model.js';
-import { ctlLabel, ctlOfMessage, knobMessages } from '../kurzweil-k2000/model/songgroove.js';
+import { ctlLabel, ctlOfMessage, knobMessages } from './kurzweil-k2000-songgroove.js';
 import { LCD_A00, byteName, charRange, changedAt } from '../generic/namefield.js';
 import * as P from './yamaha-v50-params.js';
 import * as R from './yamaha-v50-rhythm.js';

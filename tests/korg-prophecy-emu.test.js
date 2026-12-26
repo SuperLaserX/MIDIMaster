@@ -2,6 +2,7 @@
 // the program (it stays on this computer).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import * as C from '../js/devices/defs/korg-prophecy-codec.js';
 import * as P from '../js/devices/defs/korg-prophecy-params.js';
@@ -22,6 +23,11 @@ describe('Prophecy OS 2.0', opt, async () => {
   const protect = (v) => { for (const a of [GLOBAL, GLOB]) T.x.wr((a + 163) & 0xfffff, v); };
 
   test('reads: the pages show what the unit holds', async () => { for (const k of ['global', 'program', 'pattern']) { await T.load(k); assert.deepEqual(diff(g.objectData[k], read[k]()), [], k); } });
+
+  test('another maker, model or channel in the header is ignored', async () => {
+    await T.load('program'); const d = Uint8Array.from(T.read.program()); d[0] = d[0] === 65 ? 66 : 65;
+    await ignoresOthers({ write: M.edit(0, d), request: M.editReq(0), send: (m) => { T.inbox.length = 0; T.feed(m); T.wait(300); return T.inbox.splice(0); } });
+  });
 
   test('every program setting with every oscillator set, the whole program compared after each change', () => {
     let n = 0;

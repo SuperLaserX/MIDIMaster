@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import * as D from '../js/devices/defs/roland-r8m-data.js';
 import def from '../js/devices/defs/roland-r8m.js';
 import { readParam, writeShown, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { wrongHeaders } from './helpers/roland-header.js';
 
 const BOARD = new URL('../tools/roland/r8/machine.mjs', import.meta.url), IMAGE = new URL('../re/roland/r8/r8m.bin', import.meta.url);
 const SKIP = { skip: !(existsSync(BOARD) && existsSync(IMAGE)) && 're/roland/r8 or tools/roland/r8 is missing' };
@@ -510,4 +511,13 @@ test('R-8M: the demo unit does what the operating system does', { ...SKIP, timeo
   assert.deepEqual(sim.handle(D.bulkRequest(15, 'patch', 9)).map((m) => hx(D.parse(m).data)), b.ask(D.bulkRequest(15, 'patch', 9)).map((x) => hx(x.data)), 'Mem Protect ON: both keep the patch');
   assert.deepEqual(sim.handle(D.rq1(14, [0, 0, 0], 8)), [], 'another device ID: no answer');
   assert.equal(b.ask(D.rq1(14, [0, 0, 0], 8)).length, 0);
+});
+
+test('whole messages with a wrong header: no answer, nothing changed', SKIP, async () => {
+  const b = await bench(), dev = b.g.deviceId, o = obj('patch'), p = byKey(o, 'volume'), d = o.init(); writeShown(d, p, 7, b.ctx()); const write = list(o.sendParam(p, 7, d, b.ctx())), addr = D.parse(Uint8Array.from(write[0])).addr;
+  const ask = D.rq1(dev, addr, 1), now = () => b.ask(ask).flatMap((x) => Array.from(x.data)), was = now(); assert.equal(write.length, 1); assert.equal(was.length, 1);
+  for (const [what, x] of wrongHeaders(ask, def.sysex.model, 1)) assert.deepEqual(b.ask(x), [], `a request with ${what}`);
+  for (const [what, x] of wrongHeaders(write[0], def.sysex.model, 1)) { b.send(x); if (what !== 'a wrong checksum') assert.deepEqual(now(), was, `a write with ${what}`); }
+  assert.deepEqual(now(), [7], 'its OS takes a write without a look at the sum'); // (requests need a right one)
+  b.send(b.g && Array.from(D.dt1 ? D.dt1(dev, addr, [9]) : write[0])); assert.notDeepEqual(now(), was);
 });

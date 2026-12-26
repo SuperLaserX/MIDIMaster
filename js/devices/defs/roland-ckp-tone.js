@@ -1,4 +1,4 @@
-// The sounds behind the tones of a Roland VR-760 or VK-88: patches and rhythm sets of the XV family, block for block, in the memory of
+// The sounds behind the tones of a Roland VR-760, VK-88, VK-8 or VK-8M: patches and rhythm sets of the XV family, block for block, in the memory of
 // the parts. No manual names them; the operating systems read and write them over SysEx. docs/devices/roland-vr760.md
 import { readText, readParam } from '../../core/model/memmap.js';
 import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1 } from '../../core/midi/roland.js';
@@ -132,5 +132,5 @@ export function ckpTones({ K, N, id, uid, places, synth, note, labels = {}, card
       }
     };
   }
-  return { objects, BUILT, place, simulate, target, places, writeParts, nameOf, defaults: (kind) => X.defaults(BUILT[kind]), requests: (kind, i) => (ctx) => BUILT[kind].parts.map((p) => rq1(MODEL, ctx.deviceId, intToAddr(places[kind][i].at + p.address), p.size)), KEYS };
+  return { objects: objects.filter((o) => places[o.key].length), BUILT, place, simulate, target, places, writeParts, nameOf, defaults: (kind) => X.defaults(BUILT[kind]), requests: (kind, i) => (ctx) => BUILT[kind].parts.map((p) => rq1(MODEL, ctx.deviceId, intToAddr(places[kind][i].at + p.address), p.size)), KEYS };
 }

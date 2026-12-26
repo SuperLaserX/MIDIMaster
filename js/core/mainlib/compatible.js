@@ -22,6 +22,8 @@ export const COMPATIBLE = [
   ['kawai-k4', 'kawai-k4r'],
   ['kawai-k1', 'kawai-k1r2'],
   ['kawai-k11', 'kawai-gmega'], // the same singles, drum sounds, kits and sections: docs/devices/kawai-k11.md
+  ['kurzweil-pc3', 'kurzweil-pc361'], // one OS for both: docs/devices/kurzweil-pc3.md
+  ['kurzweil-sp4-7', 'kurzweil-sp76ii'], // one OS file (2.41) and one product number for both
   ['kurzweil-k2600', 'kurzweil-k2661'], // the K2661 holds all the K2600's factory objects: docs/devices/kurzweil-k2661.md
   ['akai-ax73', 'akai-vx90'],
   ['novation-ks4', 'novation-ks5', 'novation-ks-rack'],
@@ -32,7 +34,8 @@ export const COMPATIBLE = [
   ['waldorf-q', 'waldorf-qplus'], // the same data in both systems: docs/devices/waldorf-q.md
   ['roland-d50', 'roland-d550', 'roland-d05'],
   ['roland-d110', 'roland-d10', 'roland-d20'], // the same waves, tones, timbres and rhythm sounds; the D-20's preset tones have the same names and numbers, voiced a little differently
-  ['roland-mt32', 'roland-cm32l', 'roland-mt100'], // the same tones and parts; the D-110 has other waves and goes through its translator
+  ['line6-pod', 'line6-podpro'], // the same programs and messages
+  ['roland-mt32', 'roland-cm32l', 'roland-mt100', 'roland-ra50'], // the same tones and parts; the D-110 has other waves and goes through its translator
   ['roland-alphajuno1', 'roland-alphajuno2', 'roland-hs80', 'roland-mks50'], // the same 36 tone settings and record: docs/devices/roland-alphajuno.md
   ['roland-juno106', 'roland-mks7'], // the same 18-byte sound and messages (MKS-7 melody and chord); noise / dynamics, sub, HPF and chorus differ and are adapted: docs/devices/roland-juno106.md
   ['roland-jx8p', 'roland-jx10', 'roland-mks70'], // the same 44 tone settings and record; patches differ (JX-10 and MKS-70 share theirs): docs/devices/roland-jx10.md

@@ -11,6 +11,7 @@ import { objectFromPatch, kindsOf, sharedKindOf } from '../patches.js';
 import { rowKind, sharedKind, fromBase64 } from '../../core/mainlib/format.js';
 import { asList, objectApi } from './objects.js';
 import { checkStored, notStored } from './storecheck.js';
+import { sendStore, tellRefusedSend } from './answers.js';
 import { translationView } from '../../core/ui/mainlib.js';
 import { waitUntil } from '../../core/midi/schedule.js';
 import { choicesForm, settleChoices, rememberOpen } from './views/choices.js';
@@ -53,7 +54,7 @@ export function fitFor(g, r) {
   if (file) return { mode: 'file', file };
   for (const obj of def?.objects || []) {
     if (!kindsOf(obj).includes(r.kind)) continue;
-    if (same(r.device) && r.native !== false) return { obj, mode: 'native' };
+    if (same(r.device) && (r.native !== false || obj.fromNative)) return { obj, mode: 'native' };
     if (r.hasCommon && obj.fromCommon) return { obj, mode: 'translate' };
   }
   // no object uses that word: one that holds the same thing (a "sound" or a "preset" is a "patch")
@@ -66,7 +67,7 @@ export function fitFor(g, r) {
 export function fitObject(g, r, obj) {
   if (!obj || !kindsOf(obj).includes(r.kind)) return null;
   const same = r.device === g.entry.id || (g.def?.deviceIds || []).includes(r.device);
-  if (same && r.native !== false) return { obj, mode: 'native' };
+  if (same && (r.native !== false || obj.fromNative)) return { obj, mode: 'native' };
   return r.hasCommon && obj.fromCommon ? { obj, mode: 'translate' } : null;
 }
 
@@ -290,7 +291,8 @@ export async function sendToDevice(g, lib, rows, opts = {}) {
       if (held) held.push(...out); // (def.beforeWrite once for all of them, below)
       else if (g.def?.beforeWrite && !(await beforeWrite(g, obj, out))) { stopped = true; break; }
       else {
-        await sendPaced(g, out);
+        // the unit says no: its reason is told, and the rest would fare the same
+        if (!(await sendStore(g, out, () => sendPaced(g, out), p.label))) { stopped = true; break; }
         const kept = await checkStored(g, obj, p.bank, p.slot, c.data, () => sendPaced(g, out)); // slots.stored: a unit that may lose a store
         if (!kept) { lost.push(p.label); toast(notStored(g.entry.model, p.label, kept), 'warn', 8000); continue; }
       }
@@ -308,8 +310,9 @@ export async function sendToDevice(g, lib, rows, opts = {}) {
     if (held?.length) {
       const tidied = g.def.tidySend(held, g.ctx);
       if (g.def.beforeWrite && !(await beforeWrite(g, obj, tidied))) { toast('Nothing was stored.', 'info'); return; }
+      const taken = await sendStore(g, tidied, () => sendPaced(g, tidied, (i, all) => g.setBusy(1, `Storing: message ${i}/${all}`)), done.length > 1 ? `${done[0]} - ${done[done.length - 1]}` : done[0]);
+      if (!taken) return;
       for (const f of namesLater) f();
-      await sendPaced(g, tidied, (i, all) => g.setBusy(1, `Storing: message ${i}/${all}`));
       // def.afterSend, as in the Branch Library: a unit that can lose what it is sent has it read back
       if (g.def.afterSend) {
         g.setBusy(1, 'Checking what was stored');
@@ -487,7 +490,7 @@ async function putOne(g, obj, r, c, mode, parts = [], role = null, keep = false)
   g.setObjectData(obj.key, c.data);
   if (keep) noteAuditioned(g, obj);
   rememberOpen(g, obj, { sub: r.sub, id: r.id, name: c.patch.name, from: c.patch.device.model, choices: c.choices });
-  if (mode === 'buffer') await sendPaced(g, asList(obj.sendAll.build(c.data, g.ctx)));
+  if (mode === 'buffer') { const out = asList(obj.sendAll.build(c.data, g.ctx)), answer = tellRefusedSend(g, out); try { await sendPaced(g, out); } finally { answer.sent(); } }
   let shown = null;
   let sent = [];
   if (parts.length) {

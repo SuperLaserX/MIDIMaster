@@ -230,6 +230,14 @@ test('the editor plays a pattern: messages by tick, a loop scheduled ahead, note
   const ev = patternMessages(p, { channel: (x) => x.channel, knob: (part, ctl, v, ch) => [[0xb0 | ch, 99, v]], start: (part) => (part.key === '1' ? [[0xb0, 121, 0]] : []) });
   assert.deepEqual(ev.map((e) => [e.tick, ...e.msg]), [[0, 0xb0, 121, 0], [0, 0x99, 36, 100], [12, 0x89, 36, 0], [96, 0x90, 60, 80], [100, 0xb0, 99, 70], [200, 0xb0, 74, 5], [384, 0x80, 60, 64]],
     'a muted part left out; in a loop a note ends by the pattern\'s end, with its note-off velocity');
+  // preview.beforeNote: messages just before each note on, after the offs of that tick; without it nothing changes
+  const opt = { channel: (x) => x.channel };
+  assert.deepEqual(patternMessages(p, { ...opt, beforeNote: () => null }), patternMessages(p, opt));
+  const q = { ...p, events: [{ part: 'R', tick: 0, note: 36, gate: 12, vel: 9 }, { part: 'R', tick: 12, note: 38, gate: 5, vel: 9, pan: 3 }, { part: 'R', tick: 12, note: 40, gate: 5, vel: 9 }, { part: '2', tick: 12, note: 1, pan: 9 }] };
+  const own = (part, e, ch) => (e.pan ? [[0xb0 | ch, 10, e.pan], [0xb0 | ch, 8, 1]] : null), want = [[0, 0x99, 36, 9], [12, 0x89, 36, 0], [12, 0xb9, 10, 3], [12, 0xb9, 8, 1], [12, 0x99, 38, 9], [12, 0x99, 40, 9], [17, 0x89, 38, 0], [17, 0x89, 40, 0]];
+  assert.deepEqual(patternMessages(q, { ...opt, beforeNote: own }).map((e) => [e.tick, ...e.msg]), want);
+  const { songMessages } = await import('../js/devices/generic/groove/player.js');
+  assert.deepEqual(songMessages([{ pattern: q }], { ...opt, beforeNote: own }).events.map((e) => [e.tick, ...e.msg]), want);
   // the player: 120 BPM, 96 ppq: 5.208 ms a tick; a 100 ms look-ahead
   let t = 0;
   const timers = [];
@@ -368,6 +376,20 @@ test('groovePreview plays a song: prepared with its first pattern, the song\'s o
   await pv.stop();
   assert.deepEqual(calls.at(-1), ['finish']);
   assert.equal(pv.step(), null);
+});
+
+test('groovePreview: preview.beforeNote goes out before the note; preview.note is only the transport\'s words', async () => {
+  const { groovePreview } = await import('../js/devices/generic/views/groove-common.js');
+  const P = { ppq: 96, length: 384, tempo: 120, parts: [{ key: '1', channel: 3 }], events: [{ part: '1', tick: 0, note: 60, vel: 100, gate: 10, pan: 5 }] };
+  const play = async (more) => {
+    const sent = [], g = { connected: true, grooveState: {}, client: { sendAt: (b) => sent.push(Array.from(b)), sendNow: (b) => sent.push(Array.from(b)) }, setBusy() {}, error: (err) => { throw err; } };
+    const pv = groovePreview(g, { groove: { preview: { prepare: async () => {}, finish: async () => {}, ...more } } }, () => P);
+    await pv.local.start(); await pv.stop();
+    return sent;
+  };
+  const plain = await play({});
+  assert.deepEqual(await play({ note: 'Words' }), plain); assert.deepEqual(await play({ note: () => 'Words' }), plain);
+  assert.deepEqual((await play({ beforeNote: (_part, e, ch) => [[0xb0 | ch, 10, e.pan]] })).slice(0, 2), [[0xb3, 10, 5], plain[0]]);
 });
 
 test('A pattern played by the editor sends a knob message given bare or in a list', async () => {

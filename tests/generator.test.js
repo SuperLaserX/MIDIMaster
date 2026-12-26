@@ -8,11 +8,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { testByDefs } from './helpers/bydefs.js';
 
 import * as G from '../js/devices/generic/generator.js';
 import { readParam, writeParam, paramRange, controlKind, listOptions } from '../js/core/model/memmap.js';
 import { sysexMessages } from '../js/core/midi/smf.js';
-import { DEF_IDS, loadDef } from '../js/devices/registry.js';
+import { loadDef } from '../js/devices/registry.js';
 
 const CTX = { channel: 0, deviceId: 0, data: {}, names: {}, loaded: new Set(), settings: {} };
 const viewOf = (p, d) => { if (!p.dynamic) return p; try { return { ...p, ...p.dynamic(d, CTX) }; } catch { return p; } };
@@ -192,8 +193,8 @@ const nameKeys = (obj) => new Set(obj.params.filter((p) => [].concat(obj.nameFie
 const leftAlone = (obj, p, names) => !!(p.hidden || p.readOnly || p.input === 'number' || p.control === 'number' || p.kind === 'char' || p.generator === false
   || names.has(p.key) || obj.groupInfo?.[p.group]?.table);
 
-for (const id of DEF_IDS) {
-  test(`generator over ${id}: results in range, untouched parameters untouched, the .syx round trip`, async () => {
+testByDefs(import.meta.url, 'generator over every editor: results in range, untouched parameters untouched, the .syx round trip', async (t, DEF_IDS) => {
+  const check = async (id) => {
     const def = await loadDef(id);
     const obj = (def.objects || []).find((o) => o.toCommon && o.params?.length && o.init);
     if (!obj) return; // no sound object (a sample or drum memory only)
@@ -240,8 +241,11 @@ for (const id of DEF_IDS) {
       }
     }
     assert.deepEqual(bad.slice(0, 12), []);
-  });
-}
+  };
+  const failed = []; // one editor's fault does not hide the others'
+  for (const id of DEF_IDS) try { await check(id); } catch (e) { failed.push(`${id}: ${e.message}`); }
+  assert.deepEqual(failed, []);
+});
 
 // ------------------------------------------------------------------ the page on other editors (switched on for the test)
 const PAGE_IDS = ['korg-ms2000', 'roland-jp8080', 'roland-jv2080', 'yamaha-dx7', 'yamaha-tx81z', 'access-virus-ti2', 'novation-supernova2', 'dreadbox-nymphes',

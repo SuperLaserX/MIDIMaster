@@ -48,9 +48,14 @@ export class LoopbackTransport extends Emitter {
     }
   }
 
+  /** Replies arrive in the order of their times: timers of different lengths can fire in another order on a busy computer, a cable never does. */
   _reply(bytes, delay = 15) {
+    const due = performance.now() + delay, q = (this.queue ??= []);
+    let i = q.length;
+    while (i && q[i - 1].due > due) i--;
+    q.splice(i, 0, { due, bytes });
     setTimeout(() => {
-      const d = Uint8Array.from(bytes);
+      const d = Uint8Array.from(q.shift().bytes);
       this._record('in', d);
       this.emit(d[0] === 0xf0 ? 'sysex' : 'midi', d); // as the real transport: a simulated CC reply is 'midi'
     }, delay);

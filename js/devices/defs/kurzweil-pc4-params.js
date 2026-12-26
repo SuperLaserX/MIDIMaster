@@ -114,20 +114,11 @@ export function pc4Params(N) {
       O('Level scaling', 'bp', 0x48, 'Break Point', { disp: 247, lo: 0, hi: 127 }); O('Level scaling', 'ld', 0x4c, 'Left Depth', { lo: 0, hi: 99 }); O('Level scaling', 'lc', 0x54, 'Left Curve', { disp: 249, lo: 0, hi: 3 }); O('Level scaling', 'rd', 0x50, 'Right Depth', { lo: 0, hi: 99 }); O('Level scaling', 'rc', 0x58, 'Right Curve', { disp: 249, lo: 0, hi: 3 });
       for (const [group, key, o, disp, deep] of [['Frequency modulation', 'fq', 0x60, 53, 123], ['Level modulation', 'lv', 0x66, 42, 127]]) for (const [k, off, label, more] of [['src1', 0, 'Source 1', 0], ['depth', 1, 'Depth', 1], ['src2', 5, 'Source 2', 0], ['dctl', 2, 'Depth Control', 0], ['min', 3, 'Min Depth', 1], ['max', 4, 'Max Depth', 1]]) O(group, `${key}.${k}`, o + off, label, { n: 1, ...(more ? { disp, lo: -deep, hi: deep } : { disp: 11, lo: 0, hi: 255 }) });
     }
-    out.push(...arpRows('arp', 'arp', () => HEAD + Q.ARP), ...ccRows('ccseq', 'cc', () => HEAD + Q.CC), ...padRows(), ...entryRows());
+    out.push(...arpRows('arp', 'arp', () => HEAD + Q.ARP), ...ccRows('ccseq', 'cc', () => HEAD + Q.CC), ...padRows(), ...X.tools.entryRows({ at: HEAD + Q.VPS + 6, many: (d) => (u16(d, HEAD + Q.VPS) >= 4 ? u16(d, HEAD + Q.VPS + 4) : 0), max: 63, disp: 194 }));
     return out;
   }
   const SUBCAT = 0x0b, SUSTAIN = count(['Off', 'On', 'On2', 'On3']);
   const sustainOf = (d, l) => (d[l + 6] & 2 ? 0 : d[l + 6] & 0x40 ? 2 : d[l + 0x11] & ON3 ? 3 : 1);
-  /** Where each controller stands when the program is chosen: the program's own, then those of the effects chains it uses. */
-  function entryRows() {
-    const V = HEAD + Q.VPS + 2, many = (d) => (u16(d, HEAD + Q.VPS) >= 4 ? u16(d, V + 2) : 0), at = (i) => V + 4 + 4 * i, OF = [, 'Program', 'Aux 1', 'Aux 2', 'Insert'];
-    return range(0, 63).flatMap((i) => {
-      const what = (d) => { const [of, to] = [d[at(i)], d[at(i) + 1]], own = of === 1 && X.infoOf(d).find((x) => x.cc === to)?.text.replace(/\0/g, '').trim(); return `${of === 1 ? '' : `${OF[of] ?? `Layer insert ${of - 4}`}: `}${own || textOf(194, to).replace(/ *\(.*\)$/, '')} (${to})`; };
-      const row = (key, group, o, label, more) => ({ ...value(at(i) + o, { key, section: 'ctl', group, label, ...more }), dynamic: (d) => (i >= many(d) ? { hidden: true } : { label: what(d) }) });
-      return [row(`entry${i + 1}`, 'Entry values', 2, `Entry ${i + 1}`, { lo: -1, hi: 127, format: (v) => (v < 0 ? 'None' : String(v)), parse: (t) => (/^n/i.test(t) ? -1 : parseInt(t, 10)) }), row(`entryctl${i + 1}`, 'Moved by controller', 3, `Entry ${i + 1}`, { lo: -1, hi: 127, input: 'number', format: (v) => (v < 0 ? 'None' : String(v)), parse: (t) => (/^n/i.test(t) ? -1 : parseInt(t, 10)) })];
-    });
-  }
   /** Pads that play notes: 16 of them, up to eight keys each. */
   function padRows() {
     const out = [], N0 = HEAD + Q.NOTES, put = (group, key, at, label, o) => out.push(value(at, { key: `pads.${key}`, section: 'pads', group, label, ...o })), pad = () => view.pad;

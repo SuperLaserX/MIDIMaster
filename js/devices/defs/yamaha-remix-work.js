@@ -6,6 +6,7 @@
 // song  = { no, tracks: [16 tracks, tempo, meter, ...], setup }, style = { no, phrases: [256], setup }, chain = { no, name, tracks }
 
 import * as MF from './yamaha-qy700-smf.js';
+import * as U from './yamaha-item-undo.js';
 import { toGroove, fromGroove, meterAt, placeOf, tickOf, midiTracks } from './yamaha-qy700-work.js';
 import { sortEvents } from '../generic/groove/model.js';
 
@@ -72,6 +73,9 @@ export function remixWork({ name: UNIT, F, S, X, empty, partVoice, ownVoice, PHR
 
   const cache = new WeakMap(); // song -> its pattern as the editors last had it
   const forget = (x) => { cache.delete(x); };
+  /** What the pages change of an item or the settings, for their undo (yamaha-item-undo.js); notes: the note editors' pattern too. */
+  const snapshot = (x, notes = false) => U.snapshot(x, notes ? cache.get(x) ?? null : null);
+  function putBack(x, s) { U.putBack(x, s); if (s.notes) cache.set(x, s.notes); else forget(x); }
   const readMeterTrack = (song) => F.readMeters(song.tracks[F.METER_TRACK]);
   const readTempoTrack = (song) => F.readTrack(song.tracks[F.TEMPO_TRACK]);
 
@@ -235,5 +239,5 @@ export function remixWork({ name: UNIT, F, S, X, empty, partVoice, ownVoice, PHR
     if (need > measures) report.push(`The track has ${need} measures; a phrase holds 256. The rest is left out.`);
     return { report, phrase: { ...ph, meter, measures, length: measures * bar, events: track.events.filter((e) => e.tick < measures * bar) } };
   }
-  return { newWork, MAX, find, freeNo, put, remove, nameOf, itemLabel, setName, renumber, diskName, kitMap, forget, readMeterTrack, readTempoTrack, songPattern, keepSongPattern, songMeasures, usedTracks, tempoList, setTempos, setMeters, readChain, chainMeters, setChain, setChainMeters, presetStyleLabel, kindCode, cellAt, setCell, cellText, sectionLength, copySection, sectionUsed, phraseUses, phraseTrack, userPhrase, setPhrase, newPhrase, phraseVoice, phrasePattern, phraseFromPattern, songToMidi, songFromMidi, phraseToMidi, phraseFromMidi };
+  return { newWork, MAX, find, freeNo, put, remove, nameOf, itemLabel, setName, renumber, diskName, kitMap, forget, snapshot, putBack, readMeterTrack, readTempoTrack, songPattern, keepSongPattern, songMeasures, usedTracks, tempoList, setTempos, setMeters, readChain, chainMeters, setChain, setChainMeters, presetStyleLabel, kindCode, cellAt, setCell, cellText, sectionLength, copySection, sectionUsed, phraseUses, phraseTrack, userPhrase, setPhrase, newPhrase, phraseVoice, phrasePattern, phraseFromPattern, songToMidi, songFromMidi, phraseToMidi, phraseFromMidi };
 }

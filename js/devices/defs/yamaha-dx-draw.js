@@ -4,6 +4,7 @@
 // Layout and shape functions are pure (tested); the SVG builders need a DOM.
 
 import { svg, h } from '../../core/ui/dom.js';
+import { envelopeGraph } from '../../core/ui/envgraph.js';
 import { egSeconds } from './yamaha-dx-voice.js';
 
 // ------------------------------------------------------------------ algorithm layout
@@ -156,75 +157,24 @@ export function egShape(rates, levels, hold = 0.5) {
   return pts;
 }
 
-const W = 300;
-const HH = 96;
-const PAD = 9;
-/** Display width of a time: compressed so short and long segments both show. */
-const tw = (s) => Math.log1p(s / 0.02) * 12;
-
 /**
- * An EG graph you can drag: vertical moves a stage's level, horizontal its rate (longer = slower).
- * opts: {rates, levels, keys: {r: [4 param keys], l: [4 keys]}, set(key, v), center (pitch EG: 50 = no
- * change), prev, label}.
+ * An EG graph you can drag or move with the arrow keys: vertical moves a stage's level, horizontal its rate (longer =
+ * slower). The shared envelope graph (core/ui/envgraph.js) over the times of egSeconds. opts: {rates, levels,
+ * keys: {r: [4 param keys], l: [4 keys]}, set(key, v), center (pitch EG: 50 = no change), prev, label}.
  */
-export function egGraph(opts) {
-  const { rates, levels } = opts;
-  const shape = egShape(rates, levels);
-  const xs = [];
-  let x = PAD;
-  shape.forEach((p, i) => { if (i) x += tw(p.t - shape[i - 1].t) + (p.hold ? 0 : 0); xs.push(x); });
-  const scale = Math.min(1, (W - 2 * PAD) / Math.max(1, xs[xs.length - 1] - PAD));
-  const X = (i) => PAD + (xs[i] - PAD) * scale;
-  const Y = (l) => PAD + (1 - l / 99) * (HH - 2 * PAD);
-  let el = opts.prev?.dxEg ? opts.prev : null;
-  if (!el) {
-    const root = svg('svg', { class: 'env-svg', viewBox: `0 0 ${W} ${HH}`, preserveAspectRatio: 'none', style: 'height:96px' });
-    const readout = h('div.small.muted.mono', ' ');
-    el = h('div', root, readout);
-    const st = { root, readout, drag: null, opts: null };
-    el.dxEg = st;
-    // Dragging is handled on the graph itself, so it survives the redraw after each change.
-    root.addEventListener('pointerdown', (ev) => {
-      const s = Number(ev.target?.getAttribute?.('data-stage'));
-      if (!Number.isInteger(s) || !st.opts.set || !st.opts.keys) return;
-      ev.preventDefault();
-      root.setPointerCapture?.(ev.pointerId);
-      st.drag = { s, x: ev.clientX, y: ev.clientY, rate: st.opts.rates[s], level: st.opts.levels[s], rect: root.getBoundingClientRect() };
-    });
-    root.addEventListener('pointermove', (e) => {
-      const g = st.drag;
-      if (!g) return;
-      const o = st.opts;
-      const dy = ((e.clientY - g.y) / (g.rect.height || HH)) * HH;
-      const dx = ((e.clientX - g.x) / (g.rect.width || W)) * W;
-      const level = Math.max(0, Math.min(99, Math.round(g.level - (dy / (HH - 2 * PAD)) * 99)));
-      const rate = Math.max(0, Math.min(99, Math.round(g.rate - dx / 3)));
-      if (level !== o.levels[g.s]) o.set(o.keys.l[g.s], level);
-      if (rate !== st.opts.rates[g.s]) st.opts.set(st.opts.keys.r[g.s], rate);
-      st.readout.textContent = `stage ${g.s + 1}: rate ${rate}, level ${level}`;
-    });
-    const end = () => { st.drag = null; };
-    root.addEventListener('pointerup', end);
-    root.addEventListener('pointercancel', end);
-  }
-  el.dxEg.opts = opts;
-  const { root, readout } = el.dxEg;
-  while (root.firstChild) root.removeChild(root.firstChild);
-  if (opts.center) root.appendChild(svg('line', { class: 'env-axis', x1: 0, x2: W, y1: Y(50), y2: Y(50) }));
-  const hi = shape.findIndex((p) => p.hold);
-  root.appendChild(svg('line', { class: 'env-axis', x1: X(hi - 1), x2: X(hi - 1), y1: 0, y2: HH, 'stroke-dasharray': '2 3' }));
-  root.appendChild(svg('line', { class: 'env-axis', x1: X(hi), x2: X(hi), y1: 0, y2: HH, 'stroke-dasharray': '2 3' }));
-  const d = shape.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(p.l).toFixed(1)}`).join(' ');
-  root.appendChild(svg('path', { class: 'env-line', d: `${d} L${X(shape.length - 1).toFixed(1)} ${HH} L${PAD} ${HH} Z` }));
-  root.appendChild(svg('text', { x: X(hi - 1) + 3, y: HH - 3 }, document.createTextNode('key off')));
-  // one handle per stage end: L1 (point 1), L2 (2), L3 (3), L4 (5)
-  for (const [i, s] of [[1, 0], [2, 1], [3, 2], [5, 3]]) {
-    const pt = svg('circle', { class: 'env-pt', cx: X(i), cy: Y(shape[i].l), r: 5, 'data-stage': s });
-    pt.appendChild(svg('title', {}, document.createTextNode(`${opts.label || 'EG'} stage ${s + 1}: rate ${rates[s]}, level ${levels[s]} (drag: up/down level, left/right rate)`)));
-    root.appendChild(pt);
-  }
-  if (el.dxEg.drag) return el;
-  readout.textContent = `${opts.label || 'EG'}  R ${rates.join(' ')}   L ${levels.join(' ')}`;
+export function egGraph({ rates, levels, keys, set, center = false, prev, label = 'EG' }) {
+  const names = keys || { r: [0, 1, 2, 3].map((i) => `r${i + 1}`), l: [0, 1, 2, 3].map((i) => `l${i + 1}`) };
+  const at = new Map([...names.r.map((k, i) => [k, [`Rate ${i + 1}`, () => rates[i]]]), ...names.l.map((k, i) => [k, [`Level ${i + 1}`, () => levels[i]]])]);
+  const el = envelopeGraph({
+    spec: {
+      rates: names.r, levels: names.l, start: names.l[3], sustain: 2,
+      time: (v, _key, stage) => (stage?.from == null ? 0 : egSeconds(v, stage.from, stage.to)),
+      ...(center ? { bipolar: true, level: (v) => (v - 50) / 50 } : { level: (v) => v / 99 }),
+    },
+    get: (k) => { const x = at.get(k); return x ? { v: x[1](), min: 0, max: 99, text: String(x[1]()), label: x[0] } : null; },
+    set: set && keys ? set : null, prev, label: `${label}  R ${rates.join(' ')}   L ${levels.join(' ')}`,
+  });
+  el.envGraph.root.setAttribute('aria-label', `${label} envelope`);
   return el;
 }
 

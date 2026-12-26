@@ -116,7 +116,7 @@ export function listsPage(root, g, def) {
     if (gone) return;
     clear(top); clear(body);
     const kind = list.tab, table2 = kind === 'patterns' || kind === 'songs';
-    top.append(h('h2', 'Pattern list'),
+    top.append(h('h1', 'Pattern list'),
       h('div.tabs', TABS.map(([k, l]) => h(`button${k === kind ? '.active' : ''}`, { type: 'button', onclick: () => { list.tab = k; list.scroll = 0; render(); } }, l))),
       table2 ? h('button.btn.small', { onclick: () => copy(kind).catch((e) => g.error?.(e, 'Copy')), title: kind === 'patterns' ? 'Copy a preset or user pattern into a user pattern' : 'Copy a song into another place' }, 'Copy...') : null,
       table2 ? h('label.small', { title: 'Show the empty places too' }, h('input', { type: 'checkbox', checked: list.all, onchange: (e) => { list.all = !!e.target.checked; render(); } }), ' Show empty') : null,

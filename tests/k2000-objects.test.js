@@ -7,18 +7,19 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { installFakeDom, settle, answer, change, openDialog } from './helpers/fakedom.js';
-import * as sm from '../js/devices/kurzweil-k2000/model/smallobjects.js';
-import { ROM_OBJECTS, QA_SHOWN, ROM_PROGRAMS, ROM_SETUPS, ROM_DRUM_PROGRAMS, OS_TEXT } from '../js/devices/kurzweil-k2000/model/romobjects.js';
-import { T, extId, intId, validId, firstFreeId, banksOf, shortIds } from '../js/devices/kurzweil-k2000/model/types.js';
-import { formatParam, GROUPS } from '../js/devices/kurzweil-k2000/model/fwmodel.js';
-import { MockK2000 } from '../js/devices/kurzweil-k2000/mock.js';
-import { seedDemo } from '../js/devices/kurzweil-k2000/demo.js';
-import { K2Client } from '../js/devices/kurzweil-k2000/client.js';
-import { build } from '../js/devices/kurzweil-k2000/protocol.js';
-import { K2_BRANCH } from '../js/devices/kurzweil-k2000/branch.js';
+import * as sm from '../js/devices/defs/kurzweil-k2000-smallobjects.js';
+import { ROM_OBJECTS, QA_SHOWN, ROM_PROGRAMS, ROM_SETUPS, ROM_DRUM_PROGRAMS, OS_TEXT } from '../js/devices/defs/kurzweil-k2000-romobjects.js';
+import { T, extId, intId, validId, firstFreeId, banksOf, shortIds } from '../js/devices/defs/kurzweil-k2000-types.js';
+import { formatParam, GROUPS } from '../js/devices/defs/kurzweil-k2000-fwmodel.js';
+import { MockK2000 } from '../js/devices/defs/kurzweil-k2000-mock.js';
+import { seedDemo } from '../js/devices/defs/kurzweil-k2000-demo.js';
+import { K2Client } from '../js/devices/defs/kurzweil-k2000-client.js';
+import { build, MSG } from '../js/devices/defs/kurzweil-k2000-protocol.js';
+import def from '../js/devices/defs/kurzweil-k2000.js';
+import { k2Module, waitFor, tag, button, row } from './helpers/k2000-unit.js';
 import { fullDumpSteps, requestAndRecord, dumpEntries } from '../js/devices/generic/fulldump.js';
 import { importSysex } from '../js/core/mainlib/importers.js';
-import { objectKind } from '../js/devices/kurzweil-k2000/disk/mainlib.js';
+import { objectKind } from '../js/devices/defs/kurzweil-k2000-mainlib.js';
 import { kindLabel } from '../js/core/ui/mainlib.js';
 
 const hex = (b) => Buffer.from(b).toString('hex');
@@ -121,7 +122,7 @@ test('K2000 complete dump: types with 8-bit IDs bank by bank, so a RAM object be
   assert.deepEqual((await client.dirBank(T.VELMAP, 127, true)).map((m) => m.id), [200], 'bank 127 leaves out ID 5, as the OS does');
   assert.deepEqual((await client.dirAll(T.VELMAP, true)).map((m) => m.id), [5, 200], 'bank by bank finds both');
   assert.equal((await client.dirAll(T.VELMAP, false)).length, 17 + 1, 'ROM and RAM (the RAM map at 5 hides ROM 5)');
-  const steps = fullDumpSteps(K2_BRANCH).filter((s) => s.entry === 'RAM velocity maps');
+  const steps = fullDumpSteps(def).filter((s) => s.entry === 'RAM velocity maps');
   assert.equal(steps.length, 10);
   assert.deepEqual(steps.slice(0, 3).map((s) => s.label), ['RAM velocity maps (IDs 1-75)', 'RAM velocity maps (IDs 100-119)', 'RAM velocity maps (IDs 200-219)']);
   const results = [];
@@ -160,120 +161,113 @@ let restoreDom;
 before(() => { restoreDom = installFakeDom(); });
 after(() => restoreDom());
 
-function fakeApp(k2) {
-  const client = new K2Client(k2, { deviceId: 0, minGap: 0, timeout: 1500 });
-  const listeners = {};
-  const errors = [];
-  return {
-    client, connected: true, online: true, errors, names: new Map(),
-    rememberInfo() {}, refreshMemory() {}, nav() {},
-    error: (e) => errors.push(e),
-    on: (ev, fn) => { (listeners[ev] ??= []).push(fn); return () => {}; },
-    host: { entry: { id: 'kurzweil-k2000', maker: 'Kurzweil', model: 'K2000' }, shell: {} },
-  };
-}
-const waitFor = async (pred, ms = 4000) => { for (let t = 0; t < ms && !pred(); t += 20) await new Promise((r) => setTimeout(r, 20)); return pred(); };
-const inputs = (root) => root.findAll((e) => e.tagName === 'INPUT' && e.attributes.type === 'number');
-const button = (root, label) => root.findAll((e) => e.tagName === 'BUTTON' && e.textContent === label)[0];
-
-test('K2000 object pages: list ROM and RAM, edit a RAM map live, write a new one, rename, delete', async () => {
-  const { smallObjectView } = await import('../js/devices/kurzweil-k2000/views/smallobjects.js');
-  const k2 = new MockK2000();
-  seedDemo(k2);
-  const app = fakeApp(k2);
+/** A page of the editor with the objects of the demo unit open in it. */
+async function open(u, page, params) {
   const root = document.createElement('div');
-  smallObjectView(T.VELMAP)(root, app, { id: 200 });
-  assert.ok(await waitFor(() => inputs(root).length === 8), 'the map open');
-  const picker = root.findAll((e) => e.tagName === 'SELECT')[0];
-  const groups = picker.findAll((e) => e.tagName === 'OPTGROUP').map((g) => [g.attributes.label, g.findAll((e) => e.tagName === 'OPTION').length]);
-  assert.deepEqual(groups, [['RAM', 1], ['ROM', 17]]);
-  assert.equal(picker.value, '200');
-  assert.ok(root.textContent.includes('Soft Touch') || root.findAll((e) => e.tagName === 'INPUT' && e.value === 'Soft Touch').length, 'the open map');
+  document.body.append(root);
+  const view = page === 'library' ? def.pages.find((p) => p.key === 'library').view(root, u.g, {}) : u.inst.render(page, root, params ?? {});
+  await settle(20);
+  return { root, view };
+}
+const idle = (u) => waitFor(() => !u.g.client.pending && !u.g.loadingStandard);
+const numbers = (root) => tag(root, 'INPUT').filter((e) => e.attributes.type === 'number');
+
+test('K2000 object pages: list ROM and RAM, edit a RAM map live, write a new one, rename, copy, delete', async () => {
+  const u = await k2Module(), k2 = u.mem;
+  await idle(u);
+  // the Objects page: every map with its place, and Edit on the page of the type
+  const objects = await open(u, 'library');
+  assert.ok(await waitFor(() => row(objects.root, 'Demo Bass')), 'the list');
+  button(objects.root, 'Velocity Maps').click();
+  assert.ok(await waitFor(() => row(objects.root, 'Soft Touch')));
+  const places = tag(objects.root, 'TR').map((r) => r.findAll((e) => e.classList.contains('badge'))[0]?.textContent);
+  assert.deepEqual([places.filter((x) => x === 'RAM').length, places.filter((x) => x === 'ROM').length], [1, 17]);
+  const went = [];
+  u.host.nav = (key) => went.push(key);
+  button(row(objects.root, 'Soft Touch'), 'Edit').click();
+  assert.ok(await waitFor(() => went.length === 1)); assert.deepEqual(went, ['velocity-map']);
+  const { root } = await open(u, 'velocity-map');
+  const name = () => tag(root, 'INPUT').find((e) => e.value === (u.g.objectData['velocity-map'] && obj.name(u.g.objectData['velocity-map'])));
+  const obj = def.objects.find((o) => o.key === 'velocity-map');
+  assert.ok(name(), 'its name in the box'); assert.equal(obj.name(u.g.objectData['velocity-map']), 'Soft Touch');
   // a value typed: sent at once as a LOAD of that byte
-  const vals = inputs(root);
+  const vals = numbers(root);
   assert.equal(vals.length, 8);
   assert.equal(String(vals[1].value), '40');
-  vals[1].value = '44';
+  const from = u.sent.length;
   change(vals[1], '44');
-  await waitFor(() => k2.get(T.VELMAP, 200).data[1] === 44);
-  assert.equal(k2.get(T.VELMAP, 200).data[1], 44, 'the K2000 has it');
-  assert.equal(app.errors.length, 0, app.errors.map((e) => e.message).join());
-  // New: in the editor until written; Write puts it at the first free RAM ID (201)
-  button(root, 'New').click();
-  await waitFor(() => picker.value === '-1');
-  assert.equal(picker.value, '-1');
-  const write = root.findAll((e) => e.tagName === 'BUTTON' && e.textContent === 'Write to RAM...')[0];
-  write.click();
-  await waitFor(() => !!openDialog());
-  const dlg = openDialog();
-  const [idInp] = dlg.findAll((e) => e.tagName === 'INPUT');
-  assert.equal(String(idInp.value), '201');
-  await answer('Write');
-  await waitFor(() => !!k2.get(T.VELMAP, 201) && picker.value === '201');
-  // the page opens the written map again (a read): let it finish before the name box is used
-  await waitFor(() => !app.client.pending);
-  await settle(20);
-  assert.equal(k2.get(T.VELMAP, 201)?.name, 'New Velocity Map');
+  assert.ok(await waitFor(() => k2.get(T.VELMAP, 200).data[1] === 44), 'the K2000 has it');
+  assert.deepEqual(u.sent.slice(from).map((m) => m[4]), [MSG.LOAD], 'one message, of the kind that changes bytes in place');
+  // Init: only here until it is stored; Store puts it at an ID of the list
+  button(root, 'Init').click();
+  if (await waitFor(() => !!openDialog(), 300)) await answer(tag(openDialog(), 'BUTTON').at(-1).textContent);
+  assert.ok(await waitFor(() => String(numbers(root)[0].value) === '15'), 'the unit\'s own new map');
+  assert.equal(k2.get(T.VELMAP, 200).data[1], 44, 'nothing sent');
+  const at201 = root.findAll((e) => String(e.attributes?.id || e.id || '').endsWith('velocity-map-2-1'))[0];
+  assert.ok(at201, 'ID 201 in the list');
+  at201.click(); await settle(5);
+  const store = tag(root, 'BUTTON').find((b) => b.textContent.trim().startsWith('Store in 201'));
+  assert.ok(store, tag(root, 'BUTTON').map((b) => b.textContent).join('|'));
+  store.click();
+  if (await waitFor(() => !!openDialog(), 500)) await answer(tag(openDialog(), 'BUTTON').at(-1).textContent);
+  assert.ok(await waitFor(() => !!k2.get(T.VELMAP, 201)), 'stored');
+  await idle(u); await settle(20);
+  assert.equal(k2.get(T.VELMAP, 201).name, 'New Velocity Map');
   assert.equal(hex(k2.get(T.VELMAP, 201).data), '0f1f2f3f4f5f6f7f');
-  assert.equal(picker.value, '201', 'the written map is open');
-  // the name box renames a RAM object (CHANGE)
-  const nameBox = root.findAll((e) => e.tagName === 'INPUT' && e.classList.contains('pname'))[0];
-  nameBox.value = 'Harder Touch';
-  change(nameBox, 'Harder Touch');
-  await waitFor(() => k2.get(T.VELMAP, 201).name === 'Harder Touch');
-  assert.equal(k2.get(T.VELMAP, 201).name, 'Harder Touch');
-  // an ID these types cannot have is refused
-  button(root, 'Copy...').click();
+  // from then on it is live, its name too (CHANGE)
+  const from2 = u.sent.length;
+  change(name(), 'Harder Touch');
+  assert.ok(await waitFor(() => k2.get(T.VELMAP, 201).name === 'Harder Touch'));
+  assert.ok(u.sent.slice(from2).some((m) => m[4] === MSG.CHANGE));
+  await idle(u);
+  // these types have 20 IDs in a bank: none else is offered, and typed on the Objects page it is refused
+  assert.deepEqual([0, 1, 2, 9].map((b) => obj.slots.count(b)), [75, 20, 20, 20]);
+  button(objects.root, 'Refresh').click();
+  assert.ok(await waitFor(() => row(objects.root, 'Harder Touch')));
+  button(row(objects.root, 'Harder Touch'), 'Copy to...').click();
   await waitFor(() => !!openDialog());
   openDialog().findAll((e) => e.tagName === 'INPUT')[0].value = 220;
   await answer('Copy');
-  await waitFor(() => !app.client.pending);
-  await settle(20);
+  await idle(u); await settle(20);
   assert.equal(k2.get(T.VELMAP, 220), undefined);
   // Delete
-  button(root, 'Delete').click();
+  button(row(objects.root, 'Harder Touch'), 'Delete').click();
   await answer('Delete');
   assert.ok(await waitFor(() => k2.get(T.VELMAP, 201) === undefined));
-  await waitFor(() => !app.client.pending);
-  await settle(10);
-  app.client.dispose();
+  await idle(u); await settle(10);
+  assert.deepEqual(u.errors.map((e) => e.message), []);
+  u.inst.destroy();
 });
 
-test('K2000 object pages: intonation keys and Quick Access entries on the keypad, edited live', async () => {
-  const { smallObjectView } = await import('../js/devices/kurzweil-k2000/views/smallobjects.js');
-  const k2 = new MockK2000();
-  seedDemo(k2);
+test('K2000 object pages: intonation keys and Quick Access entries, edited live', async () => {
+  const u = await k2Module(), k2 = u.mem;
   k2.put(T.INTONATION, 200, 'My Just', sm.romObjects(T.INTONATION)[1].data, true);
-  const app = fakeApp(k2);
-  const root = document.createElement('div');
-  smallObjectView(T.INTONATION)(root, app, { id: 200 });
-  assert.ok(await waitFor(() => root.findAll((e) => e.classList.contains('k2-key')).length === 12), 'the table open');
-  const keys = root.findAll((e) => e.classList.contains('k2-key'));
+  await idle(u);
+  def.pages[0].view(document.createElement('div'), u.g, {}); // (Objects: the way from a list to the page)
+  await u.K.openObject(T.INTONATION, 200);
+  const { root } = await open(u, 'intonation-table'), keys = root.findAll((e) => e.classList?.contains('key-table'))[0].findAll((e) => e.tagName === 'INPUT');
   assert.equal(keys.length, 12);
-  assert.deepEqual(keys.filter((k) => k.classList.contains('black')).map((k) => k.findAll((e) => e.classList.contains('k2-note'))[0].textContent), ['C#', 'D#', 'F#', 'G#', 'A#']);
-  const cs = keys[1].findAll((e) => e.tagName === 'INPUT')[0];
-  assert.equal(String(cs.value), '-29');
-  cs.value = '-31';
-  change(cs, '-31');
-  await waitFor(() => sm.readValues(T.INTONATION, k2.get(T.INTONATION, 200).data)[1] === -31);
-  assert.deepEqual(sm.readValues(T.INTONATION, k2.get(T.INTONATION, 200).data)[1], -31);
+  assert.deepEqual(keys.map((k) => k.attributes['aria-label'].replace(/^.*, /, '')), ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']);
+  assert.equal(String(keys[1].value), '-29');
+  change(keys[1], '-31');
+  assert.ok(await waitFor(() => sm.readValues(T.INTONATION, k2.get(T.INTONATION, 200).data)[1] === -31));
 
-  const root2 = document.createElement('div');
-  smallObjectView(T.QABANK)(root2, app, { id: 200 });
-  assert.ok(await waitFor(() => root2.findAll((e) => e.classList.contains('k2-qa-cell')).length === 10), 'the entries, once the programs and setups are listed');
-  const cells = root2.findAll((e) => e.classList.contains('k2-qa-cell'));
-  assert.deepEqual(cells.map((c) => c.findAll((e) => e.classList.contains('k2-qa-num'))[0].textContent), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'], 'the keypad, as the K2000\'s page');
-  const zero = cells[9];
-  const [typeSel, objSel] = zero.findAll((e) => e.tagName === 'SELECT');
-  assert.equal(objSel.findAll((e) => e.tagName === 'OPTION' && String(e.value) === objSel.value)[0].textContent, '200*Demo Split Pad', 'entry 0 of the demo bank, as the K2000 shows a RAM program');
+  await u.K.openObject(T.QABANK, 200);
+  const bank = await open(u, 'qa-bank'), entries = () => sm.qaDecode(k2.get(T.QABANK, 200).data).entries;
+  const cards = bank.root.findAll((e) => e.classList.contains('card') && tag(e, 'SELECT').length === 2);
+  assert.deepEqual(cards.map((c) => tag(c, 'H2')[0]?.textContent.trim()), ['Entry 1', 'Entry 2', 'Entry 3', 'Entry 4', 'Entry 5', 'Entry 6', 'Entry 7', 'Entry 8', 'Entry 9', 'Entry 0'], 'in the order of the keypad');
+  const pick = () => tag(cards[9].parentNode ? cards[9] : bank.root, 'SELECT');
+  const [typeSel, objSel] = pick();
+  assert.equal(tag(objSel, 'OPTION').find((e) => String(e.value) === String(objSel.value)).textContent, '200*Demo Split Pad', 'entry 0 of the demo bank, as the K2000 shows a RAM program');
   change(typeSel, String(T.SETUP));
-  await waitFor(() => sm.qaDecode(k2.get(T.QABANK, 200).data).entries[0].type === T.SETUP);
-  assert.deepEqual(sm.qaDecode(k2.get(T.QABANK, 200).data).entries[0], { type: T.SETUP, id: 1 }, 'Setup, the first one');
-  change(objSel, '30');
-  await waitFor(() => sm.qaDecode(k2.get(T.QABANK, 200).data).entries[0].id === 30);
-  assert.deepEqual(sm.qaDecode(k2.get(T.QABANK, 200).data).entries[0], { type: T.SETUP, id: 30 });
-  assert.equal(app.errors.length, 0, app.errors.map((e) => e.message).join());
-  await waitFor(() => !app.client.pending);
-  await settle(10);
-  app.client.dispose();
+  assert.ok(await waitFor(() => entries()[0].type === T.SETUP));
+  assert.deepEqual(entries()[0], { type: T.SETUP, id: 1 }, 'Setup, the first one');
+  await settle(5);
+  const now = bank.root.findAll((e) => e.classList.contains('card') && tag(e, 'SELECT').length === 2)[9];
+  change(tag(now, 'SELECT')[1], '30');
+  assert.ok(await waitFor(() => entries()[0].id === 30));
+  assert.deepEqual(entries()[0], { type: T.SETUP, id: 30 });
+  await idle(u); await settle(10);
+  assert.deepEqual(u.errors.map((e) => e.message), []);
+  u.inst.destroy();
 });

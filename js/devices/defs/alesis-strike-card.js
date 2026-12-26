@@ -82,7 +82,7 @@ export function cardPage(root, g, def) {
   const step = (cc) => () => objectApi(g, obj).send([[0xb9, cc, 127]]);
   function render() {
     const c = cardOf(g); clear(top); clear(body);
-    top.append(h('h2', 'Card'),
+    top.append(h('h1', 'Card'),
       h('button.btn.small.primary', { title: 'The Strike\'s SD card: the drive that appears when the Strike is connected by USB, a card reader, or a copy of the card', onclick: guard('Open the card', async () => { if (await chooseCard(g)) render(); }) }, c ? 'Open another card...' : 'Open the card...'),
       h('button.btn.small', { disabled: !c?.before, title: 'The kit file the last Save to card replaced', onclick: guard('Put back', async () => { const k = await putBack(g); if (k) toast(`${k.name} is as it was before.`, 'good', 3000); render(); }) }, 'Put back'),
       h('button.btn.small', { title: 'The kit before this one in the folder shown on the Strike (CC 119)', onclick: step(119) }, 'Previous kit on the unit'), h('button.btn.small', { title: 'The next kit of the folder shown on the Strike (CC 118)', onclick: step(118) }, 'Next kit on the unit'),

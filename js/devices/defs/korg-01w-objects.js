@@ -7,6 +7,8 @@
 //   a drum kit's single change names kit 1 or 2 of whichever bank was played last: the four kits go together instead;
 //   a mode that the unit is in already is not answered: nothing waits for an answer to it.
 
+import { korgRefusal } from './korg-refusal.js';
+import { storeWatched } from '../generic/answers.js';
 import { toast } from '../../core/ui/dom.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { changedAt } from '../generic/namefield.js';
@@ -128,6 +130,7 @@ export function w01Def({ name, members, os = 62, pro = false, unitSetup, coverag
   }
   /** A refusal of a change (another mode now) or of a whole object (a byte was lost on the way): once more, whole. */
   function refused(kind, m, d, ctx, again) {
+    if (storeWatched()) { if (m.fn === FN.error) unit.mode = null; return; } // a Store: the page says it, nothing goes again
     if (m.fn === FN.writeError) { if (kind === 'program') toast('Not stored: Protect is ON (GLOBAL, page 4).', 'warn', 6000); return; }
     if ((m.fn !== FN.error && m.fn !== FN.format) || unit.last?.kind !== kind || now() - unit.last.at > 3000 || !unit.api) return;
     unit.last = null;
@@ -397,6 +400,7 @@ export function w01Def({ name, members, os = 62, pro = false, unitSetup, coverag
     sysex: { manufacturer: [0x42], model: X.FAMILY_ID, deviceIdDefault: 0 },
     unitName: name,
     describe: (raw) => { const m = X.parse(raw); return m ? `${name} ${TEXT[m.fn]?.(m) ?? 'message'}` : null; },
+    refusal: korgRefusal((raw) => X.parse(raw)?.fn, { [FN.error]: 'another mode, or protect', [FN.writeError]: 'Protect is ON (GLOBAL, page 4)' }),
     recognise: isMsg, isOwn: isMsg, isRequest: (raw) => REQUESTS.has(X.parse(raw)?.fn),
     identity: (raw) => { const m = X.identity(raw)?.member; if (!members.includes(m)) return false; unit.member = m; return true; },
     libraryItems,

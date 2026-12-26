@@ -23,7 +23,7 @@ import { programList } from '../generic/program-list.js';
 import { WAVES_LIST } from './sequential-prophet-vs.js';
 import {
   DSI, packMS, unpackMS, named, cents, nameAt, setNameAt, OFF_ON, CLOCK_DIVIDE, LFO_SHAPES, KEY_MODES, CHANNELS, globalsFromNibbles, globalsToNibbles,
-  dsiIdentity, isIdentityRequest,
+  dsiIdentity, isIdentityRequest, pitchOf,
 } from './dsi-common.js';
 import {
   POLY_ID, COMBO_OBJECT, SYSTEM_OBJECT, POLY_DESCRIBE, isCombo, isComboEdit, isPolyGlobals, decodeCombo, comboNameOf, comboLabel, requestCombo, simulatePoly,
@@ -207,12 +207,13 @@ export function waveFrame(n, samples) {
   return [...H, 0x0a, n & 0x7f, ...packMS(b), 0xf7];
 }
 
-/** Program 128's kind of start: an open sawtooth on oscillator 1, the amp envelope held, the sequencer off. */
+/** Program 128's kind of start: an open sawtooth on oscillator 1, the amp envelope held, the sequencer off. As in the
+ *  factory banks' Basic Program, the oscillators at 24 with a transposition of -24: a key plays its own pitch. */
 export function initProgram() {
   const d = new Uint8Array(PROGRAM_SIZE);
-  for (const [k, v] of [['osc1Freq', 48], ['osc1Fine', 50], ['osc1Level', 100], ['osc2Freq', 48], ['osc2Fine', 50], ['osc3Freq', 48], ['osc3Fine', 50], ['osc4Freq', 48],
+  for (const [k, v] of [['osc1Freq', 24], ['osc1Fine', 50], ['osc1Level', 100], ['osc2Freq', 24], ['osc2Fine', 50], ['osc3Freq', 24], ['osc3Fine', 50], ['osc4Freq', 24],
     ['osc4Fine', 50], ['cutoff', 164], ['filtEnvAmt', 99], ['ampEnvAmt', 100], ['ampSus', 100], ['volume', 100], ['pan', 3], ['env3Amt', 99], ['bendRange', 2],
-    ['keyXpose', 37], ['bpm', 120], ['clockDiv', 6], ['trigger', 2], ...[1, 2, 3, 4].map((n) => [`mod${n}Amt`, 99]),
+    ['keyXpose', 13], ['bpm', 120], ['clockDiv', 6], ['trigger', 2], ...[1, 2, 3, 4].map((n) => [`mod${n}Amt`, 99]),
     ...['peak', 'follow', 'vel', 'wheel', 'press', 'breath', 'foot'].map((k) => [`${k}Amt`, 99])]) BY_KEY.get(k).set(d, v);
   setName(d, 'Basic Program');
   return d;
@@ -221,10 +222,15 @@ export function initProgram() {
 // ------------------------------------------------------------------ translator (family "dsi-evolver")
 const FAMILY = 'dsi-evolver';
 const u = (n, max) => Math.round((n / max) * 1000) / 1000;
+// An oscillator's frequency (0 = 8 Hz, MIDI note 0's pitch) and the key's note (transposed by Key Off / Transpose) add up:
+// a key plays its own pitch where the two settings cancel. With the keys off the pitch stands still: given as middle C hears it.
+const MIDDLE_C = 60, XPOSE_0 = 37;
 function toCommon(d) {
   const g = (k) => BY_KEY.get(k).get(d);
-  const osc = [1, 2].map((n) => { const s = g(`osc${n}Shape`); return { wave: s === 1 ? 'triangle' : s >= 3 ? 'pulse' : 'saw', level: u(g(`osc${n}Level`), 100), semitone: g(`osc${n}Freq`) - 48, cents: g(`osc${n}Fine`) - 50, ...(s >= 3 ? { pulseWidth: u(s - 3, 99) } : {}) }; })
-    .concat([3, 4].map((n) => ({ wave: 'wavetable', level: u(g(`osc${n}Level`), 100), semitone: g(`osc${n}Freq`) - 48, cents: g(`osc${n}Fine`) - 50, extra: { waveshape: g(`osc${n}Shape`) + 1 } })))
+  const keys = g('keyXpose'), fixed = keys ? {} : { keyTrack: 0 };
+  const pitch = (n) => ({ coarse: g(`osc${n}Freq`) + (keys ? keys - XPOSE_0 : -MIDDLE_C), fine: g(`osc${n}Fine`) - 50, ...fixed });
+  const osc = [1, 2].map((n) => { const s = g(`osc${n}Shape`); return { wave: s === 1 ? 'triangle' : s >= 3 ? 'pulse' : 'saw', level: u(g(`osc${n}Level`), 100), ...pitch(n), ...(s >= 3 ? { pulseWidth: u(s - 3, 99) } : {}) }; })
+    .concat([3, 4].map((n) => ({ wave: 'wavetable', level: u(g(`osc${n}Level`), 100), ...pitch(n), extra: { waveshape: g(`osc${n}Shape`) + 1 } })))
     .filter((o) => o.level > 0);
   if (g('noise')) osc.push({ wave: 'noise', level: u(g('noise'), 100) });
   const env = (p) => ({ attack: u(g(`${p}Att`), 110), decay: u(g(`${p}Dec`), 110), sustain: u(g(`${p}Sus`), 100), release: u(g(`${p}Rel`), 110) });
@@ -245,21 +251,24 @@ function fromCommon(c, base) {
   const set = (k, v, what) => { if (!Number.isFinite(v)) return; const p = BY_KEY.get(k); const max = p.options ? Math.max(...p.options.map(([x]) => x)) : p.max; p.set(d, Math.max(p.options ? 0 : p.min, Math.min(max, Math.round(v)))); if (what) r.mapped.push(what); };
   if (c.name) setName(d, c.name);
   const oscs = (c.osc || []).filter((o) => o && o.on !== false && o.wave !== 'noise');
+  // the transposition that lets every oscillator reach its pitch: -24 as in the Basic Program, -36 for lower ones
+  const lowest = Math.min(0, ...oscs.map((o) => pitchOf(o).coarse ?? 0)), zero = lowest < -24 ? 36 : 24;
+  if (oscs.length) set('keyXpose', XPOSE_0 - zero);
+  const tune = (n, o) => { const p = pitchOf(o); set(`osc${n}Freq`, zero + (p.coarse ?? 0)); if (p.fine != null) set(`osc${n}Fine`, 50 + p.fine); };
   const analog = oscs.filter((o) => o.wave !== 'wavetable').slice(0, 2), digital = oscs.filter((o) => o.wave === 'wavetable').slice(0, 2);
   [1, 2].forEach((n, i) => {
     const o = analog[i];
     if (!o) { set(`osc${n}Level`, 0); return; }
     set(`osc${n}Shape`, o.wave === 'pulse' || o.wave === 'square' ? 3 + Math.round((o.pulseWidth ?? 0.5) * 99) : o.wave === 'triangle' || o.wave === 'sine' ? 1 : 0, `oscillator ${n}`);
     set(`osc${n}Level`, (o.level ?? 1) * 100);
-    if (o.semitone != null) set(`osc${n}Freq`, 48 + o.semitone);
-    if (o.cents != null) set(`osc${n}Fine`, 50 + o.cents);
+    tune(n, o);
   });
   [3, 4].forEach((n, i) => {
     const o = digital[i];
     if (!o) { set(`osc${n}Level`, 0); return; }
     if (o.extra?.waveshape) set(`osc${n}Shape`, o.extra.waveshape - 1);
     set(`osc${n}Level`, (o.level ?? 1) * 100, `waveshape oscillator ${n}`);
-    if (o.semitone != null) set(`osc${n}Freq`, 48 + o.semitone);
+    tune(n, o);
   });
   const noise = (c.osc || []).find((o) => o?.wave === 'noise');
   set('noise', noise ? (noise.level ?? 1) * 100 : 0, noise ? 'noise' : null);
@@ -333,6 +342,14 @@ async function fetchSlot(api, b, i) {
   return d;
 }
 
+/** The panel's Start/Stop and Reset buttons (the manual's SysEx table). The Poly Evolver's OS drops 12 (0xD06E). */
+const button = (cmd) => () => [[...H, cmd, 0xf7]];
+export const startStop = button(0x12), resetSequencer = button(0x04);
+const SEQ_ACTIONS = [
+  { label: 'Start / stop sequencer', title: 'Presses the START/STOP button: starts the sequencer, or stops it when it runs. The Poly Evolver does not take it', run: (api) => api.send(startStop()) },
+  { label: 'Reset sequencer', title: 'Presses the RESET button: back to step 1. When the sequencer is stopped, all notes go off', run: (api) => api.send(resetSequencer()) },
+];
+
 export default {
   simulate,
   unitSetup: [dsiSysex('GLOBAL, page 6', 'MIDI SysEx', { when: 'Poly Evolver' })],
@@ -364,7 +381,7 @@ export default {
     if (isComboEdit(raw)) return `Poly Evolver combo edit buffer ${comboNameOf(decodeCombo(raw).data)}`;
     if (isPolyGlobals(raw)) return 'Poly Evolver globals';
     return { 0x01: 'Evolver program parameter', 0x08: 'Evolver sequencer step', 0x09: 'Evolver main parameter', 0x05: 'Evolver program request', 0x06: 'Evolver edit buffer request',
-      0x0e: 'Evolver main parameters request', 0x0f: 'Evolver main parameters', 0x10: 'Evolver name request', 0x0b: 'Evolver waveshape request', ...POLY_DESCRIBE }[raw[4]] ?? null;
+      0x0e: 'Evolver main parameters request', 0x0f: 'Evolver main parameters', 0x10: 'Evolver name request', 0x0b: 'Evolver waveshape request', 0x12: 'Evolver Start/Stop button', 0x04: 'Evolver Reset button', ...POLY_DESCRIBE }[raw[4]] ?? null;
   },
   libraryItems: (msgs) => {
     const names = new Map(msgs.filter(isName).map((m) => [`${m[5]}:${m[6]}`, nameOfMsg(m)]));
@@ -400,6 +417,7 @@ export default {
         writable: () => true,
         note: () => 'Edit reads a program and its name; Store writes the editor\'s program and name into the slot; Play selects it (bank select CC 32, then the program change).',
       },
+      actions: SEQ_ACTIONS,
       toCommon, fromCommon,
     },
     {

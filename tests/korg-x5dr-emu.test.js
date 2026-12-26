@@ -2,6 +2,7 @@
 // Skips without the OS or the prepared states (both stay on this computer).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import v8 from 'node:v8';
 import x5d from '../js/devices/defs/korg-x5d.js';
@@ -273,4 +274,9 @@ describe(`${MODEL}: the unit's own OS`, opt, () => {
     for (const v of [0, 163, 339, n - 1]) changeAndCheck('program', d, p, x, v);
     x.say(M.param(0, 24, n)); assert.equal(x.ram('program')[12] | (x.ram('program')[13] << 8), n - 1);
   });
+});
+
+test('another maker, model or channel in the header is ignored', opt, async () => {
+  const u = await unit(), d = Uint8Array.from(u.ask(M.programReq(0))); d[0] = d[0] === 65 ? 66 : 65;
+  await ignoresOthers({ write: M.program(0, d), request: M.programReq(0), send: (m) => u.request(m, 300) });
 });

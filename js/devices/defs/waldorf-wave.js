@@ -238,7 +238,15 @@ const equal = () => Uint8Array.from({ length: 256 }, (_, i) => (i & 1 ? 64 : i >
 const tuningObj = tableObj({
   key: 'system', page: 'Tuning tables', icon: '♮', size: 256, init: equal, params: P.TUNING_PARAMS, sections: P.TUNING_SECTIONS, layout: P.TUNING_LAYOUT,
   note: `The key each key plays and its detune in cents. An instrument uses a table through Tuning table, User 1-4. ${WRITES}`,
-  actions: [{ label: 'Equal tuning', title: 'Every key plays itself', run: (api) => { const d = equal(); api.setData(d); api.send(M.tuning(dev(api.ctx), unit.tuning, d)); } }],
+  actions: [{ label: 'Equal tuning', title: 'Every key plays itself', run: (api) => { const d = equal(); api.setData(d); api.send(M.tuning(dev(api.ctx), unit.tuning, d)); } },
+    {
+      label: 'Send as MIDI Tune', needs: 'reply', title: 'Send this page\'s values to the extra table MIDI Tune. User 1-4 stay as they are. Choose MIDI Tune as the Tuning table of an instrument to hear it',
+      run: async (api) => {
+        const r = await api.g.client.request(Uint8Array.from(M.request(dev(api.ctx), 0x45, unit.tuning)), { match: (_m, raw) => is(0x05)(raw), timeout: 3000 }); // its answer carries the unit's device number
+        api.send(M.midiTune(X.parse(Uint8Array.from(r.raw ?? r)).dev, api.data));
+        api.toast?.('Sent to the table MIDI Tune');
+      },
+    }],
 }, { id: 0x05, target: 'tuning', what: 'Tuning table', msg: M.tuning });
 
 const linear = () => Uint8Array.from({ length: 128 }, (_, i) => i);

@@ -13,12 +13,13 @@
 //                                          an OS the editor knows
 // and program changes. Never sent: 20 (stop; RP-10: restart), 21 (restart), 22 (clears the memory), 41 (all memory: an incomplete one
 // clears the memory), 47 (DSP registers).
+import { onlyOwn } from './digitech-foreign.js';
 import { makeProgram, isMixer, AT, LINKS, NAME, NO_CC, CHP, NONE, VALUES, OWN_MAX } from './digitech-tsr-program.js';
 import { blockChain } from './fx-blocks.js';
 import { fxGenerator } from './fx-generator.js';
 import { emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
-import { startTransfer } from '../generic/dumpjob.js';
+import { partsDump } from '../generic/partsdump.js';
 
 const HDR = [0xf0, 0x00, 0x00, 0x10];
 const LOGICAL = 0x75000;            // where the OS's own (16-bit) RAM addresses stand in the memory SysEx addresses
@@ -133,7 +134,7 @@ export function makeTsr(opt) {
     if (needsOwn(d)) { const u = await userAlgorithm(api, T, d[0]); if (u) P.setOwn(d, u); }
     if (t12) d[AT.tail] = i < N && T.user(i) !== null ? (await memory(api, opt.mixersAt + i, 1))[0] : 0;
     if (s2) { // hold and ramp come with the unit's own program dump only
-      const x = await api.g.client.request(msg(chOf(api.ctx), 0x01, pairs([i])), { match: (_m, raw) => raw[6] === 0x42 && isTsr(raw), timeout: 3000 }).catch(() => null);
+      const x = await api.g.client.request(msg(chOf(api.ctx), 0x01, pairs([i])), { match: (_m, raw) => raw[6] === 0x42 && isTsr(raw), timeout: 3000 }).catch((err) => { if (err?.cancelled) throw err; return null; });
       const m = x && parse(x.raw ?? x); if (m?.kind === 'program') d.set(m.data.slice(AT.tail, AT.tail + 2), AT.tail);
     }
     return d;
@@ -498,24 +499,15 @@ export function makeTsr(opt) {
   }
   /** Why a stored message is not sent back: only programs and their algorithms go to the unit from a file. */
   const skipOnSend = (raw) => { if (!isTsr(raw)) return null; const k = parse(raw)?.kind; return k === 'program' || k === 'algorithm' ? null : `message(s) that are no program: they could clear or damage the ${UNIT}'s memory`; };
-  async function completeDump(g) {
-    return startTransfer(g, {
-      title: 'Complete dump', text: `The ${N} user programs.`, direction: 'read', exclusive: false, hold: false,
-      run: async (io) => {
-        const api = { g, ctx: g.ctx }, T = await pointers(api), out = [];
-        for (let i = 0; i < N; i++) {
-          if (io.signal.aborted) throw new Error('Stopped.');
-          io.progress(i, N, `Program ${i + 1}`);
-          if (T.user(i) === null) continue;
-          const d = await readProgram(api, i, T), m = joined(programMessages(i, d, chOf(g.ctx))); out.push(...m); io.tally(m.length); g.setSlotName?.('program', 0, i, P.nameOf(d));
-        }
-        if (!out.length) throw new Error('The unit holds no user programs: every place still plays its factory program.');
-        await g.host.library.put({ device: g.entry.id, name: `User programs ${new Date().toLocaleString()}`, bytes: Uint8Array.from(out), kind: 'sysex', notes: 'The user programs; places that play their factory program are left out' });
-        g.emit?.('library'); return out.length;
-      },
-      done: (t) => `${UNIT} read (${t}): the user programs are in the Branch Library.`,
-    });
-  }
+  const dumpSpec = (g) => ({
+    text: `The ${N} user programs.`, name: 'User programs', what: 'the user programs', notes: 'The user programs; places that play their factory program are left out',
+    empty: 'The unit holds no user programs: every place still plays its factory program.',
+    plan: async () => {
+      const api = { g, ctx: g.ctx }, T = await pointers(api);
+      return Array.from({ length: N }, (_, i) => i).filter((i) => T.user(i) !== null).map((i) => ({ label: `Program ${i + 1}`, read: async () => { const d = await readProgram(api, i, T); g.setSlotName?.('program', 0, i, P.nameOf(d)); return joined(programMessages(i, d, chOf(g.ctx))); } }));
+    },
+  });
+  const completeDump = (g) => partsDump(g, dumpSpec(g)), missingParts = (g, entry) => partsDump(g, dumpSpec(g), entry);
 
   // ------------------------------------------------------------------ Head Library translator
   // The modules become effects.reverb / delay / chorus / modulation / eq: each value as a fraction of its page's range,
@@ -603,7 +595,7 @@ export function makeTsr(opt) {
     minGap: 20, gapAfter, describe, recognise: isTsr, isOwn: isTsr,
     isRequest: (raw) => { const m = parse(raw); return m?.kind === 'ask' || m?.kind === 'read' || (m?.kind === 'other' && m.cmd === 0x01); },
     requests: [{ label: 'Memory header address (which OS)', bytes: (ctx) => askHeader(chOf(ctx)), timeout: 3000 }],
-    completeDump, completeDumpTitle: 'Read the user programs and save them in the Branch Library',
+    missingParts, completeDump, completeDumpTitle: 'Read the user programs and save them in the Branch Library',
     skipOnSend, simulate, libraryItems, sendQuestion,
     objects: [
       {
@@ -661,6 +653,7 @@ export function makeTsr(opt) {
       `A program change loads a program through the program map. Controllers move the parameters linked to them. Notes are ignored${kind !== 'v122' ? '' : ' (MIDI Merge passes them on)'}.`,
     ],
   };
+  Object.assign(def, onlyOwn(def, isTsr, UNIT));
   return { def, P, unit, S, N, parse, programMessage, programMessages, algorithmMessage, programChange, writeMessage, readMessage, askHeader, readProgram, readSettings, sendSettings, readNames, play, changeFor, startLive, isLive, settingWrites, initSettings, globals, setGlobals, blocks, info, programParams, settingsParams, valueParams, toCommon, fromCommon, simulate, loose, targets, write, drawAlgorithm, LINKS };
 }
 const SENT = [...Array.from({ length: 128 }, (_, i) => [i, String(i + 1)]), [128, 'Disabled']];

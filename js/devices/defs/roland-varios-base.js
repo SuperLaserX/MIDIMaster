@@ -285,7 +285,7 @@ const backups = new WeakMap();
 const backupsOf = (g) => { if (!backups.has(g)) backups.set(g, new Map()); return backups.get(g); };
 /** Does this program run in the unit? By its identity reply, asked now: the VariOS-8 and the VariOS 303 give another. */
 async function isBase(api) {
-  const raw = await api.g.client.identity(0x7f, 1500).catch(() => null);
+  const raw = await api.g.client.identity(0x7f, 1500).catch((err) => { if (err?.cancelled) throw err; return null; });
   return !!raw && IDENTITY.every((x, i) => raw[5 + i] === x);
 }
 const labels = (params) => { const l = params.map((p) => (p.section === 'wave' ? p.label : `${p.group}: ${p.label}`)); return l.length > 8 ? `${l.slice(0, 8).join(', ')} and ${l.length - 8} more` : l.join(', '); };
@@ -497,7 +497,7 @@ export default {
   minGap: 20,
   gapAfter: (b) => (isOurs(b) && b[5] === 0x11 ? Math.ceil((addrToInt(Array.from(b.slice(10, 14))) + 12) * REPLY_MS) + 5 : 0),
   simulate,
-  describeIdentity: (raw) => (raw?.[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && IDENTITY.every((x, i) => raw[5 + i] === x) ? 'VariOS (its own program)' : null),
+  describeIdentity: (raw) => (raw?.[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && IDENTITY.every((x, i) => raw[5 + i] === x) ? 'VariOS (its own program), or a VP-9000: both give the same answer' : null),
   speedTest: { target: { object: 'performance', label: 'Performance (common)', read: (api) => block(api, [0x10, 0, 0, 0], 0x51), write: (data, ctx) => [dt1(MODEL, ctx.deviceId, [0x10, 0, 0, 0], Array.from(data))] } },
   describe: (raw) => {
     if (!isOurs(raw)) return null;

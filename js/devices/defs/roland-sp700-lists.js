@@ -78,7 +78,7 @@ export function listsPage(io) {
       clear(top).append(button('Get from device', 'Read all four lists', get), button('Undo', 'Take back the last change on this page', run('Undo', () => undo(g)), !s.past.length)); clear(content);
       if (!s.d) content.append(h('p.muted', busy ? 'Reading the lists...' : g.connected ? 'Not read yet.' : `Connect the ${io.model} to read its lists.`)); else content.append(idCard(), quickCard(), markCard(), presetCard());
     }
-    root.append(h('div.card.col', h('div.card-title', h('h2', 'Lists')), top, shortNote('Changes go to the unit at once. It forgets them when it is switched off: use its page System Load/Save, or a complete dump here.')), content);
+    root.append(h('div.card.col', top, shortNote('Changes go to the unit at once. It forgets them when it is switched off: use its page System Load/Save, or a complete dump here.')), content);
     draw(); if (!s.d && g.connected) get(); return { destroy() { gone = true; } };
   }
   return { page: { key: 'lists', label: 'Lists', icon: '≣', view }, load, change, undo, stateOf };

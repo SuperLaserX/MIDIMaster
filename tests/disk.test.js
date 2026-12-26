@@ -7,14 +7,14 @@ import { FatVolume } from '../js/core/disk/fat.js';
 import { IsoVolume } from '../js/core/disk/iso9660.js';
 import { parseCue, firstDataTrack, baseName } from '../js/core/disk/cue.js';
 import { openImage, openVolume } from '../js/core/disk/image.js';
-import { readKrz, readAudio, decodeHash, programIssue, convertProgramForK2000, findKurzweilFiles } from '../js/devices/kurzweil-k2000/disk/krz.js';
-import { describeObjects, buildPlan, createImportJob, keymapSamples, programKeymaps, closure } from '../js/devices/kurzweil-k2000/disk/importer.js';
-import { sdsIdForNumber, sdsNumberForId } from '../js/devices/kurzweil-k2000/sds-ids.js';
-import { MockK2000 } from '../js/devices/kurzweil-k2000/mock.js';
-import { seedDemo } from '../js/devices/kurzweil-k2000/demo.js';
-import { K2Client } from '../js/devices/kurzweil-k2000/client.js';
-import { Soundblock } from '../js/devices/kurzweil-k2000/model/soundblock.js';
-import { Program } from '../js/devices/kurzweil-k2000/model/program.js';
+import { readKrz, readAudio, decodeHash, programIssue, convertProgramForK2000, findKurzweilFiles } from '../js/devices/defs/kurzweil-k2000-krz.js';
+import { describeObjects, buildPlan, createImportJob, keymapSamples, programKeymaps, closure } from '../js/devices/defs/kurzweil-k2000-importer.js';
+import { sdsIdForNumber, sdsNumberForId } from '../js/devices/defs/kurzweil-k2000-sds-ids.js';
+import { MockK2000 } from '../js/devices/defs/kurzweil-k2000-mock.js';
+import { seedDemo } from '../js/devices/defs/kurzweil-k2000-demo.js';
+import { K2Client } from '../js/devices/defs/kurzweil-k2000-client.js';
+import { Soundblock } from '../js/devices/defs/kurzweil-k2000-soundblock.js';
+import { Program } from '../js/devices/defs/kurzweil-k2000-program.js';
 import { buildPattern } from '../js/core/ui/keyboard.js';
 
 // ------------------------------------------------------------ builders
@@ -334,7 +334,7 @@ test('Real files from D:/midi (skipped when absent)', { skip: !fs.existsSync(REA
 
 test('Head Library: K2000 programs with samples go to the library and back through the import job', async () => {
   const { importFiles } = await import('../js/core/mainlib/importers.js');
-  const { krzFromPatches, programFromK2000 } = await import('../js/devices/kurzweil-k2000/disk/mainlib.js');
+  const { krzFromPatches, programFromK2000 } = await import('../js/devices/defs/kurzweil-k2000-mainlib.js');
   const { getDevice } = await import('../js/devices/registry.js');
   const audio = Int16Array.from({ length: 120 }, (_, i) => Math.round(Math.sin(i / 5) * 20000));
   const file = krzFile([

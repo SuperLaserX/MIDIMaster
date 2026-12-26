@@ -160,3 +160,36 @@ test('Prophet 12 data against its OS tables (when re/ has the OS)', { skip: !fs.
   const want = [...Array.from({ length: 21 }, (_, i) => i), 30, 31, 32, 33, 34];
   for (const p of glob.params.filter((q) => q.nrpn != null)) assert.equal(gmap(p.nrpn), want[p.offset], p.key);
 });
+
+/** The parts of the page's api the actions use: what is sent, set and said is kept. */
+function fakeApi(data, answers, slots = {}) {
+  const log = { sent: [], said: [], data: null };
+  return { log, data, ctx: { channel: 0 }, obj: { ...prog, slots: { ...prog.slots, ...slots } }, g: {},
+    form: async (title, fields) => { log.fields = fields; return answers; }, needsConnection: () => true,
+    send: (m) => log.sent.push(m), setData: (d) => { log.data = d; }, toast: (t) => log.said.push(t) };
+}
+const act = (label) => prog.actions.find((a) => a.label === label);
+
+test('Prophet 12 layers: copy, swap and load keep the settings of the whole program', async () => {
+  const d = Uint8Array.from({ length: 1024 }, (_, i) => (i < 512 ? 1 : 2)), stored = Uint8Array.from({ length: 1024 }, (_, i) => (i < 512 ? 3 : 4));
+  const kept = (w) => w >= 422;
+  const is = (got, a, b) => got.forEach((v, i) => { const w = i % 512, l = i < 512 ? 0 : 1; assert.equal(v, kept(w) ? l + 1 : (l ? b : a), `layer ${l} word ${w}`); });
+  is(P.LAYERS.copyLayer(d, 0), 1, 1);
+  is(P.LAYERS.copyLayer(d, 1), 2, 2);
+  is(P.LAYERS.swapLayers(d), 2, 1);
+  is(P.LAYERS.placeLayer(d, 1, stored, 0), 1, 3);
+  assert.deepEqual([d[0], d[512]], [1, 2], 'the program given is not changed');
+  const swap = fakeApi(d, { do: 'swap' });
+  await act('Copy or swap layers').run(swap);
+  is(swap.log.data, 2, 1);
+  assert.deepEqual(swap.log.sent, [prog.sendAll.build(swap.log.data, swap.ctx)], 'the edit buffer only');
+  const asked = [];
+  const load = fakeApi(d, { program: String(99 * 2 + 5), from: '1', to: '0' }, { fetch: async (api, b, i) => { asked.push([b, i]); return stored; } });
+  await act('Load a layer').run(load);
+  assert.deepEqual(asked, [[2, 5]]);
+  is(load.log.data, 4, 2);
+  assert.equal(load.log.sent.length, 1);
+  const no = fakeApi(d, null);
+  await act('Load a layer').run(no); await act('Copy or swap layers').run(no);
+  assert.deepEqual([no.log.sent, no.log.data], [[], null], 'Cancel sends nothing');
+});

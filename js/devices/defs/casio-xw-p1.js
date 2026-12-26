@@ -234,7 +234,7 @@ function wholeObject({ key, page, icon, label, cat, field, nameAt, init, spec, n
 const HELD = 'The unit takes it whole: Store it, then select it there. Its presets cannot be read.';
 const sequence = wholeObject({ key: 'sequence', page: 'Step sequences', icon: '▤', label: 'Step sequence', cat: CAT.sequence, field: Q.SEQUENCE_NAME, init: Q.initSequence, spec: { ...Q.SEQUENCE, namesFrom: P.KINDS.map((k) => k.key) }, note: HELD, slow: true });
 const chain = wholeObject({ key: 'chain', page: 'Chains', icon: '⛓', label: 'Chain', cat: CAT.chain, field: Q.CHAIN_NAME, init: Q.initChain, spec: { ...Q.CHAIN, namesFrom: ['sequence'] }, note: 'Step sequences in a row. The unit takes it whole: Store it, then select it there.' });
-const arpeggio = wholeObject({ key: 'arpeggio', page: 'Arpeggios', icon: '♬', label: 'Arpeggio', cat: CAT.arpeggio, field: Q.ARPEGGIO_NAME, init: Q.initArpeggio, spec: Q.ARPEGGIO, note: HELD });
+const arpeggio = wholeObject({ key: 'arpeggio', page: 'Arpeggios', icon: '⋰', label: 'Arpeggio', cat: CAT.arpeggio, field: Q.ARPEGGIO_NAME, init: Q.initArpeggio, spec: Q.ARPEGGIO, note: HELD });
 const phrase = wholeObject({ key: 'phrase', page: 'Phrases', icon: '∿', label: 'Phrase', cat: CAT.phrase, field: Q.PHRASE_NAME, init: Q.initPhrase, spec: Q.PHRASE, note: 'Recorded on the unit; its notes stay as they are here. The unit takes it whole: Store it, then select it there.' });
 
 const setup = {

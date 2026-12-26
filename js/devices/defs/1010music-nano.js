@@ -45,7 +45,7 @@ export function nanoDef(o) {
   // ---- Live: what the preset and the settings open in the editor listen to
   function liveView(root, g) {
     const body = h('div'), values = (g.nanoLive ??= {});
-    root.append(h('div.obj-top', h('h2', 'Live'), shortNote(`Plays the preset loaded on the ${unit}. The names are those of the preset open here: load the same one on the ${unit}.`)), body);
+    root.append(h('div.obj-top', h('h1', 'Live'), shortNote(`Plays the preset loaded on the ${unit}. The names are those of the preset open here: load the same one on the ${unit}.`)), body);
     const send = (b) => { if (!g.connected) return toast(`Connect the ${unit} first.`, 'warn'); sendOut(g, Uint8Array.from(b)); };
     const slider = (key, label, title, bytes) => { const out = h('span.mono', String(values[key] ?? 0)); return h('tr', h('td', { title }, label), h('td', h('input', { type: 'range', min: 0, max: 127, value: values[key] ?? 0, 'aria-label': label, oninput: (e) => { values[key] = Number(e.target.value); out.textContent = e.target.value; send(bytes(values[key])); } }), ' ', out)); };
     function render() { clear(body); const d = g.objectData.preset ?? F.newPreset(), s = g.objectData.settings ?? F.newSettings(); body.append(...o.live({ d, s, g, h, send, slider, ch: g.channel ?? 0 })); }

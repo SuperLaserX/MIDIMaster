@@ -7,7 +7,7 @@ import pc2 from '../js/devices/defs/kurzweil-pc2.js';
 import pc1x from '../js/devices/defs/kurzweil-pc1x.js';
 import * as M from '../js/devices/defs/kurzweil-pc2-model.js';
 import { view } from '../js/devices/defs/kurzweil-pc2-params.js';
-import { build, MSG } from '../js/devices/kurzweil-k2000/protocol.js';
+import { build, MSG } from '../js/devices/defs/kurzweil-k2000-protocol.js';
 import { FXA } from '../js/devices/defs/kurzweil-pc2-data.js';
 
 const flat = (x) => (Array.isArray(x) && Array.isArray(x[0]) || ArrayBuffer.isView(x?.[0]) ? x : x?.length ? [x] : []);

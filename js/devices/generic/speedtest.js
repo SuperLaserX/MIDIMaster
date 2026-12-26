@@ -299,7 +299,7 @@ async function measureWrite(g, t, { onProgress, gaps }) {
     try { return await t.read(); } catch (err) {
       if (!noReply(err)) throw err;
       await sleep(1500);
-      try { return await t.read(); } catch { return null; }
+      try { return await t.read(); } catch (again) { if (again?.cancelled) throw again; return null; }
     }
   };
   // write messages one after the other, each when the device has taken the one before (slowly)
@@ -434,7 +434,7 @@ async function measureWrite(g, t, { onProgress, gaps }) {
       const { want, sent, start, at } = burst(bulkGap);
       await sleep(Math.max(0, at - performance.now()));
       let back = null;
-      try { back = await t.read(); } catch { back = null; }
+      try { back = await t.read(); } catch (err) { if (err?.cancelled) throw err; back = null; }
       const ms = performance.now() - start - readSeconds * 1000;
       const total = sent.reduce((a, m) => a + m.length, 0);
       const ok = allThere(back, want);
@@ -480,7 +480,7 @@ async function measureRead(g, plan, { onProgress }) {
       const r = await timedRead(g, () => loadObject(g, plan.obj));
       ({ bytes, seconds } = r);
       receiveBps = Math.round(bytes / Math.max(0.001, seconds));
-    } catch (err) { if (!probe) throw err; }
+    } catch (err) { if (!probe || err?.cancelled) throw err; }
   }
   if (!probe && receiveBps === null) throw new Error(`The ${g.entry.model} did not answer.`);
   let sendGap = null;

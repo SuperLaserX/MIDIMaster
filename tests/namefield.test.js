@@ -3,6 +3,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { testByDefs } from './helpers/bydefs.js';
 
 import { cleanName, nameHint, nameCharOk } from '../js/devices/generic/namefield.js';
 import { installFakeDom, settle } from './helpers/fakedom.js';
@@ -79,8 +80,8 @@ test('name fields: a Rename action next to a name box is caught', () => {
   assert.deepEqual(renameActions({ actions: [{ label: 'Store' }] }), []);
 });
 
-test('name fields: every editor that names its sounds has one, with the device\'s length and characters', async () => {
-  const { DEF_IDS, loadDef } = await import('../js/devices/registry.js');
+testByDefs(import.meta.url, 'name fields: every editor that names its sounds has one, with the device\'s length and characters', async (t, DEF_IDS) => {
+  const { loadDef } = await import('../js/devices/registry.js');
   let boxes = 0;
   const failed = []; // one editor's fault does not hide the others'
   for (const id of DEF_IDS) {
@@ -132,8 +133,8 @@ test('name fields: every editor that names its sounds has one, with the device\'
     } catch (e) { failed.push(e.message.startsWith(id) ? e.message.split('\n')[0] : `${id}:${o.key}: ${e.message.split('\n')[0]}`); }
   }
   assert.deepEqual(failed, []);
-  assert.ok(boxes >= 120, `name boxes found: ${boxes}`);
-});
+  return { boxes };
+}, { total: ({ boxes }) => assert.ok(boxes >= 120, `name boxes found: ${boxes}`) });
 
 test('name fields: the device rules (LCD symbols, capitals, words, the messages each device takes)', async () => {
   const obj = async (file, key) => (await import(`../js/devices/defs/${file}.js`)).default.objects.find((o) => o.key === key);
@@ -180,7 +181,7 @@ test('name fields: the device rules (LCD symbols, capitals, words, the messages 
   const dsp = await obj('digitech-dsp256xl', 'effect');
   assert.equal(cleanName('a\\b①→', dsp.nameField), 'ab①→');
   // K2000: 16 printable ASCII characters, whatever the rename dialog was given
-  const { NAME_RULE } = await import('../js/devices/kurzweil-k2000/protocol.js');
+  const { NAME_RULE } = await import('../js/devices/defs/kurzweil-k2000-protocol.js');
   assert.equal(cleanName('Grand Piano ✓ with strings', NAME_RULE), 'Grand Piano  wit');
 });
 

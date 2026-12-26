@@ -4,7 +4,10 @@
 // Nothing opened is ever changed: every save is a new file or a new disk image, downloaded by the browser.
 
 import { h, clear, toast, badge, dialog, confirmDialog, formDialog, downloadBlob, pickFiles, keepScroll, shortNote, safeFileName } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
+import { emptyState } from '../../core/ui/states.js';
 import { nameInput } from '../generic/namefield.js';
+import { itemUndo, itemWatch } from './yamaha-item-undo.js';
 import { openImage } from '../../core/disk/image.js';
 import { FLOPPY_FORMATS, dosName, floppyRoom, floppyUse, buildFloppy } from '../../core/disk/fatwrite.js';
 
@@ -13,7 +16,11 @@ const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
 
 // ---- Controls -----------------------------------------------------------------------------------------------------
 export const card = (title, ...body) => h('div.card.fw-card', title ? h('div.card-head', h('h2', title)) : null, ...body);
-export const button = (label, onclick, attrs = {}) => h('button.btn.small.ghost', { onclick, ...attrs }, label);
+/** A button; label: words, or [icon, words]. An icon alone has its tooltip as its name. */
+export const button = (label, onclick, attrs = {}) => {
+  const [mark, words] = Array.isArray(label) ? label : [null, label];
+  return h('button.btn.small.ghost', { onclick, 'aria-label': words ? undefined : attrs.title, ...attrs }, mark ? icon(mark) : null, words);
+};
 export const field = (label, ctl, title = '') => h('div.pfield', h('div.p-label', { title }, label), ctl);
 export function select(options, value, onSet, attrs = {}) {
   const list = options.some(([v]) => v === value) ? options : [...options, [value, `(${value})`]];
@@ -47,18 +54,18 @@ export const lines = (title, list) => (list.length ? dialog(title, h('ul', list.
  *   songFromMidi, songToMidi, memoryUse -> { blocks, of, percent } or null, diskName), S: getField, setField, X: BANK_OPTIONS, voiceOptions,
  *   kinds: { songs: { word, title, ext (null: only in the file with everything), page, holds(item, count) }, ... }, all: that file's extension,
  *   accept, addAccept, fileTypes, notOurs, types: { extension: what it holds }, offline: the note of the file pages,
- *   and where the unit has no floppy drive or saves two files at a time (RS7000): floppy: false, texts: { move, disk, real },
+ *   and where the unit has no floppy drive or saves two files at a time (RS7000): floppy: false, texts: { move, disk, real, rest: what else the file with everything holds },
  *   filesOf(kind | 'all', item, ws) -> [[extension, bytes]], openOther(g, name, bytes) -> true when it took the file,
  *   more: { key of what else can be unsaved: its name }, adopt(ws, file, item or null, name without ending) -> lines about what was changed, inOrder(a, b): file names to open one after the other }
  */
 export function diskUi(U) {
   const { name: UNIT, key: KEY, W, S, X, kinds: KINDS, all: ALL, accept: ACCEPT, addAccept: ADD, types: TYPES, offline: OFFLINE } = U;
   const { floppy = true, openOther = null, adopt = null } = U;
-  const TEXTS = { page: 'Disk', move: 'and move them on a floppy with a computer\'s drive.', disk: `Works on files and disk images on this computer. MIDIMaster cannot reach the drive in the ${UNIT}: move files on a floppy with a computer's drive.`,
+  const TEXTS = { page: 'Disk', rest: 'Utility settings', move: 'and move them on a floppy with a computer\'s drive.', disk: `Works on files and disk images on this computer. MIDIMaster cannot reach the drive in the ${UNIT}: move files on a floppy with a computer's drive.`,
     real: 'Files and images were checked against the operating system of the unit in an emulator, not yet with a floppy disk in the unit. Keep a copy of your disks.', badge: 'not checked with a real disk yet', ...U.texts };
   const filesOf = U.filesOf ?? ((kind, x, ws) => [kind === 'all' ? [ALL, W.saveAll(ws)] : [KINDS[kind].ext, W.saveOne(kind, x)]]);
   const MORE = Object.entries(U.more ?? {});
-  const LISTS = Object.keys(KINDS), FILES = `${KEY}-files`, STATE = `${KEY}-state`;
+  const LISTS = Object.keys(KINDS), WORDS = LISTS.map((k) => KINDS[k].word).join(', '), FILES = `${KEY}-files`, STATE = `${KEY}-state`;
 
   // ---- What is open -------------------------------------------------------------------------------------------------
   /** The files open in the editor: { ws, unsaved (items and 'settings' not in a file yet), disk, ... page states }. */
@@ -89,19 +96,27 @@ export function diskUi(U) {
 
   // ---- Page parts ---------------------------------------------------------------------------------------------------
   const REAL_DISK = () => badge(TEXTS.badge, 'warn', { title: TEXTS.real });
-  /** A page that is drawn again when the files change. draw(box) may return { destroy }. */
-  function filesPage(root, g, draw) {
+  /**
+   * A page that is drawn again when the files change. draw(box, render, undo) may return { destroy }. With kind (songs, styles or
+   * settings) and page, the key of its tabs, undo is the element with Undo and Redo of what is shown (W has snapshot and putBack).
+   * kind can also be { undo, item }: an undo of the page's own (yamaha-item-undo.js samplesUndo).
+   */
+  function filesPage(root, g, draw, kind = null, page = null) {
+    const w = work(g), own = kind?.undo ? kind : null, item = own?.item ?? (() => (kind === 'settings' ? w.ws.settings : current(g, kind)));
+    const undo = own?.undo ?? (kind ? itemUndo({ w, page, titles: U.pages, item, W, nameOf: (x) => W.nameOf(kind, x), phraseOf: W.userPhrase, mark: (x) => mark(g, kind === 'settings' ? 'settings' : x), refresh: () => refresh(g) }) : null);
+    const watch = undo ? itemWatch(undo, item) : null;
     const box = h('div.qy-files');
     root.append(box);
     let inner = null, again = false, gone = false;
     const render = () => {
       if (again) return;
       again = true;
-      try { inner?.destroy?.(); inner = null; keepScroll(box, () => { clear(box); inner = draw(box, render) ?? null; }); } finally { again = false; }
+      try { inner?.destroy?.(); inner = null; keepScroll(box, () => { clear(box); inner = draw(box, render, undo?.el ?? null) ?? null; }); } finally { again = false; }
     };
-    const off = g.on(FILES, () => { if (!gone) render(); });
+    const off = g.on(FILES, () => { if (!gone) { watch?.(); render(); } }), offState = watch ? g.on(STATE, watch) : null;
+    watch?.();
     render();
-    return { destroy() { gone = true; off?.(); inner?.destroy?.(); } };
+    return { destroy() { gone = true; off?.(); offState?.(); undo?.destroy(); inner?.destroy?.(); } };
   }
   /** A badge that follows whether `item` is saved. */
   function savedBadge(g, item) {
@@ -129,11 +144,11 @@ export function diskUi(U) {
     return h('div.tabs', list.map(([k, l]) => h(`button${w.tabs[key] === k ? '.active' : ''}`, { onclick: () => { w.tabs[key] = k; onPick(); } }, l)));
   }
   /** Head of a Song / Pattern / Phrases page: what is shown, its name, saving. */
-  function pageHead(g, kind, { title, name, buttons = [] }) {
+  function pageHead(g, kind, { title, name, buttons = [], undo = null }) {
     const w = work(g), x = current(g, kind), saved = savedBadge(g, x);
-    const el = h('div.obj-top', h('div.row', h('h2', title),
+    const el = h('div.obj-top', h('div.row', h('h1', title),
       select(w.ws[kind].map((s) => [s.no, W.itemLabel(kind, s)]), x.no, (no) => { w.no[kind] = no; refresh(g); }, { 'aria-label': title }),
-      name, saved.el, buttons,
+      name, saved.el, undo, buttons,
       KINDS[kind].ext ? [button(`Save .${KINDS[kind].ext}`, () => saveItem(g, kind, x), { title: `Save this ${KINDS[kind].word} as a ${UNIT} disk file` }),
         floppy ? button('To disk image', () => addItem(g, kind, x), { title: 'Put it into the disk image of the Disk page' }) : null] : h('span.small.muted', `Saved with everything: ${TEXTS.page} page, .${ALL}`), REAL_DISK()),
     shortNote(`${OFFLINE} Open and save files on the ${TEXTS.page} page, ${TEXTS.move}`));
@@ -141,8 +156,12 @@ export function diskUi(U) {
   }
   /** What a page shows while nothing is open. */
   function nothingOpen(g, kind, title) {
-    return h('div', h('div.obj-top', h('h2', title), shortNote(OFFLINE)),
-      h('div.empty', `No ${KINDS[kind].word} is open. `, button('Open files', () => openFiles(g)), ' ', button(`New ${KINDS[kind].word}`, () => addNew(g, kind)), kind === 'songs' ? h('div.small.muted', 'A MIDI file opens as a new song.') : null));
+    return h('div', h('div.obj-top', h('h1', title), shortNote(OFFLINE)),
+      emptyState({
+        icon: 'music', title: `No ${KINDS[kind].word} is open`,
+        text: `Open a file of the ${UNIT} from the computer (${[KINDS[kind].ext, ALL].filter(Boolean).map((x) => `.${x}`).join(', ')})${kind === 'songs' ? ' or a MIDI file (.mid)' : ''}, or start with an empty ${KINDS[kind].word}.`,
+        actions: [{ label: 'Open files...', icon: 'folder-open', primary: true, run: () => openFiles(g) }, { label: `New ${KINDS[kind].word}`, icon: 'plus', run: () => addNew(g, kind) }],
+      }));
   }
 
   // ---- Opening ------------------------------------------------------------------------------------------------------
@@ -159,12 +178,12 @@ export function diskUi(U) {
     const w = work(g), kind = W.kindOf(bytes), stem = name.replace(/\.[^.]*$/, '');
     if (openOther && await openOther(g, name, bytes)) return;
     if (kind === 'all') {
-      const f = W.readFile(bytes), has = LISTS.some((k) => w.ws[k].length), lost = unsavedNames(w).filter((x) => x !== 'the disk image');
-      if (has && !(await confirmDialog(`Open ${name}`, `It replaces every ${LISTS.map((k) => KINDS[k].word).join(', ')} and Utility setting open in the editor${lost.length ? `. Not saved to a file: ${lost.join(', ')}` : ''}.`, 'Replace', lost.length > 0))) return;
+      const f = W.readFile(bytes), lost = unsavedNames(w).filter((x) => x !== 'the disk image'), has = LISTS.length ? LISTS.some((k) => w.ws[k].length) : lost.length > 0;
+      if (has && !(await confirmDialog(`Open ${name}`, `It replaces ${WORDS ? `every ${WORDS} and ` : ''}all ${TEXTS.rest} open in the editor${lost.length ? `. Not saved to a file: ${lost.join(', ')}` : ''}.`, 'Replace', lost.length > 0))) return;
       w.ws = { ...W.newWork(), ...f, name: stem };
       adopt?.(w.ws, f, null, stem);
       w.fresh = false; w.unsaved.clear();
-      refresh(g); toast(`${name}: ${LISTS.map((k) => count(f[k].length, KINDS[k].word)).join(', ')}`, 'good');
+      refresh(g); toast(WORDS ? `${name}: ${LISTS.map((k) => count(f[k].length, KINDS[k].word)).join(', ')}` : `${name} opened`, 'good');
     } else if (LISTS.some((k) => KINDS[k].word === kind)) {
       const list = LISTS.find((k) => KINDS[k].word === kind);
       const f = W.readFile(bytes), report = [];
@@ -204,7 +223,7 @@ export function diskUi(U) {
   }
   function addNew(g, kind) {
     const w = work(g), no = W.freeNo(w.ws, kind);
-    if (no < 0) { toast(`All ${W.MAX[kind]} ${kind} are used.`, 'warn'); return; }
+    if (no < 0) { toast(`All ${W.MAX[kind]} ${KINDS[kind].title.toLowerCase()} are used.`, 'warn'); return; }
     const x = W.empty(kind, no);
     W.put(w.ws, kind, x);
     w.unsaved.add(x); w.no[kind] = no;
@@ -271,13 +290,13 @@ export function diskUi(U) {
     return filesPage(root, g, (box) => {
       const w = work(g), use = W.memoryUse(w.ws);
       const act = (fn) => async () => { try { await fn(); } catch (err) { g.error(err, 'Disk'); } };
-      box.append(h('div.obj-top', h('div.row', h('h2', TEXTS.page), h('button.btn.small.primary', { onclick: () => openFiles(g), title: U.fileTypes }, 'Open files'), REAL_DISK()),
+      box.append(h('div.obj-top', h('div.row', h('h1', TEXTS.page), h('button.btn.small.primary', { onclick: () => openFiles(g), title: U.fileTypes }, 'Open files'), REAL_DISK()),
         h('p.small.muted', TEXTS.disk)));
 
       // what is in the editor
       const listOf = (kind) => {
         const list = w.ws[kind];
-        if (!list.length) return h('p.small.muted', `No ${kind}.`);
+        if (!list.length) return h('p.small.muted', `No ${KINDS[kind].title.toLowerCase()}.`);
         return table(['Number', 'Name', 'Holds', ''], list.map((x) => [
           select(Array.from({ length: W.MAX[kind] }, (_, no) => { const t = W.find(w.ws, kind, no); return [no, t && t !== x ? `${W.itemLabel(kind, t)} (changes places)` : n2(no + 1)]; }), x.no,
             (no) => { const other = W.find(w.ws, kind, no), more = W.renumber(w.ws, kind, x.no, no) ?? []; changed(w, x); if (other) changed(w, other); for (const s of more) changed(w, s); refresh(g); }, { 'aria-label': `Number of ${W.nameOf(kind, x)}` }),
@@ -287,12 +306,12 @@ export function diskUi(U) {
             KINDS[kind].ext ? button(`.${KINDS[kind].ext}`, () => { saveItem(g, kind, x); refresh(g); }, { title: `Save as a ${UNIT} disk file` }) : null,
             kind === 'songs' ? button('MIDI', () => { const r = W.songToMidi(x); saveMidi(g, W.nameOf(kind, x), r.bytes, r.report); }, { title: 'Save as a MIDI file' }) : null,
             KINDS[kind].ext && floppy ? button('To image', act(() => addItem(g, kind, x)), { title: 'Put it into the disk image below' }) : null,
-            button('✕', async () => { if (await confirmDialog(`Close ${KINDS[kind].word}`, `Take ${W.itemLabel(kind, x)} out of the editor?${w.unsaved.has(x) ? ' It is not saved to a file.' : ''} No file is changed.`, 'Close', w.unsaved.has(x))) { W.remove(w.ws, kind, x.no); w.unsaved.delete(x); refresh(g); } }, { title: 'Take out of the editor' }))]));
+            button(['xmark'], async () => { if (await confirmDialog(`Close ${KINDS[kind].word}`, `Take ${W.itemLabel(kind, x)} out of the editor?${w.unsaved.has(x) ? ' It is not saved to a file.' : ''} No file is changed.`, 'Close', w.unsaved.has(x))) { W.remove(w.ws, kind, x.no); w.unsaved.delete(x); refresh(g); } }, { title: 'Take out of the editor' }))]));
       };
-      const all = (ask) => async () => { if (await confirmDialog('One file with everything', `Loading a .${ALL} on the ${UNIT} replaces all its ${LISTS.join(', ')} and Utility settings.`, 'Save')) await ask(); };
+      const all = (ask) => async () => { if (await confirmDialog('One file with everything', `Loading a .${ALL} on the ${UNIT} replaces all its ${WORDS ? `${LISTS.map((k) => KINDS[k].title.toLowerCase()).join(', ')} and ` : ''}${TEXTS.rest}.`, 'Save')) await ask(); };
       box.append(card('In the editor',
         h('div.row', LISTS.map((k) => button(`New ${KINDS[k].word}`, () => addNew(g, k))),
-          button(`Save all as .${ALL}`, act(all(() => { saveEverything(g); refresh(g); })), { title: `Every ${LISTS.map((k) => KINDS[k].word).join(', ')} and the Utility settings in one file` }),
+          button(`Save all as .${ALL}`, act(all(() => { saveEverything(g); refresh(g); })), { title: WORDS ? `Every ${WORDS} and the ${TEXTS.rest} in one file` : `The ${TEXTS.rest} in one file` }),
           !floppy ? null : button(`.${ALL} to image`, act(all(async () => { const d = (w.disk ??= newDisk()); await addToDisk(g, W.diskName(w.ws.name || `${UNIT}ALL`, ALL), W.saveAll(w.ws, cluster(d)), everything(w)); refresh(g); }))),
           use ? [h('span.small.muted', { title: `${use.blocks} of ${use.of} blocks of 128 bytes` }, `${use.percent}% of the ${UNIT}'s memory`), use.blocks > use.of ? badge(`more than the ${UNIT} holds`, 'bad') : null] : null),
         LISTS.map((k) => [h('h3', { style: { marginTop: '12px' } }, KINDS[k].title), listOf(k)])));
@@ -320,7 +339,7 @@ export function diskUi(U) {
               if (d.files.some((x) => x !== f && x.name === name)) throw new Error(`The image already has ${name}.`);
               f.name = name; d.changed = true; refresh(g);
             })),
-            button('✕', async () => { if (await confirmDialog(`Remove ${f.name}`, `Take ${f.name} out of the image in the editor? The opened file is not changed.`, 'Remove', true)) { d.files = d.files.filter((x) => x !== f); d.changed = true; refresh(g); } }, { title: 'Take out of the image' }))])) : h('p.small.muted', 'No files yet: add some with "To image".')));
+            button(['xmark'], async () => { if (await confirmDialog(`Remove ${f.name}`, `Take ${f.name} out of the image in the editor? The opened file is not changed.`, 'Remove', true)) { d.files = d.files.filter((x) => x !== f); d.changed = true; refresh(g); } }, { title: 'Take out of the image' }))])) : h('p.small.muted', 'No files yet: add some with "To image".')));
     });
   }
 

@@ -5,17 +5,20 @@
 
 import { h, clear, toast, confirmDialog } from '../../../core/ui/dom.js';
 import { padGrid } from '../../../core/ui/padgrid.js';
-import { grooveApi, grooveRead, choice, batchBar } from './groove-common.js';
+import { grooveApi, grooveRead, choice, batchBar, infoMark } from './groove-common.js';
+import { icon } from '../../../core/ui/icons.js';
 import { sendOut } from '../objects.js';
 
 export function view(root, g, def) {
   const kinds = def.groove.pads;
   const st = (g.grooveState ??= {});
   const ps = (st.pads ??= { kind: 0, set: 0, data: {}, dirty: {}, pad: 0 });
-  const top = h('div.obj-top.groove-top');
+  const head = h('div.groove-head'), lists = h('div.groove-lists'), acts = h('div.groove-acts');
   const body = h('div');
   const bar = def.groove.batch ? batchBar(g, def) : null;
-  root.append(top, ...(bar ? [bar] : []), body);
+  const title = h('h1', '');
+  head.append(title, ...(bar ? [bar] : []));
+  root.append(head, h('div.groove-bar', lists, acts), body);
   const K = () => kinds[ps.kind];
   const key = () => `${K().key}:${ps.set}`;
   const api = () => grooveApi(g, def);
@@ -51,16 +54,18 @@ export function view(root, g, def) {
   }
 
   function render() {
-    clear(top); clear(body);
+    clear(lists); clear(acts); clear(body);
     const k = K();
-    top.append(
-      kinds.length > 1 ? choice(kinds.map((x, i) => [i, x.label]), ps.kind, (v) => { ps.kind = v; ps.set = 0; render(); }) : h('h2', k.label),
-      choice(Array.from({ length: k.count }, (_, i) => [i, setLabel(i)]), ps.set, (v) => { ps.set = v; render(); }),
-      h('button.btn.small', { onclick: get, disabled: !g.connected }, 'Get'),
+    title.textContent = kinds.length > 1 ? 'Pads' : k.label;
+    lists.append(...[
+      kinds.length > 1 ? choice(kinds.map((x, i) => [i, x.label]), ps.kind, (v) => { ps.kind = v; ps.set = 0; render(); }, { title: 'What the pads play', 'aria-label': 'What the pads play' }) : null,
+      choice(Array.from({ length: k.count }, (_, i) => [i, setLabel(i)]), ps.set, (v) => { ps.set = v; render(); }, { title: k.label, 'aria-label': k.label }),
+      infoMark(k.note)].filter(Boolean));
+    acts.append(...[
+      h('button.btn.small', { title: 'Read this set from the unit', onclick: get, disabled: !g.connected }, icon('download'), 'Get'),
       // a unit whose memory the editor keeps sends every change at once (the bar's Send)
-      def.groove.batch && k.keep ? null : h(`button.btn.small${ps.dirty[key()] ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !cur() || !k.write }, 'Send'),
-      pendingHere() ? h('span.badge.warn', 'not sent') : null,
-      k.note ? h('span.small.muted', { title: k.note }, 'ⓘ') : null);
+      def.groove.batch && k.keep ? null : h(`button.btn.small${ps.dirty[key()] ? '.primary' : ''}`, { title: 'Store this set into its memory on the unit', onclick: send, disabled: !g.connected || !cur() || !k.write }, icon('paper-plane'), 'Send'),
+      pendingHere() ? h('span.badge.warn', { title: 'Edited in the editor, not sent' }, 'not sent') : null].filter(Boolean));
     const d = cur();
     if (!d) { body.append(h('p.muted', `Click Get to read ${setLabel(ps.set)} from the unit.`)); return; }
     const targets = k.targets(g.ctx);
@@ -80,7 +85,7 @@ export function view(root, g, def) {
         h('strong', `Pad ${k.padLabel?.(ps.pad) ?? ps.pad + 1}`),
         h('span.small.muted', k.targetLabel ?? 'Plays'), choice(targets, p.target, (v) => setPad(ps.pad, { target: v })),
         ...(k.options || []).flatMap((o) => [h('span.small.muted', o.label), choice(o.options, p[o.key], (v) => setPad(ps.pad, { [o.key]: v }))]),
-        k.play ? h('button.btn.small', { onclick: () => play(ps.pad), disabled: !g.connected, title: 'Play this pad on the unit' }, '▶ Play') : null));
+        k.play ? h('button.btn.small', { onclick: () => play(ps.pad), disabled: !g.connected, title: 'Play this pad on the unit' }, icon('play'), 'Play') : null));
     }
     renderPad();
   }

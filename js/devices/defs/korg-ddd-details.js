@@ -99,7 +99,7 @@ export function detailsPage(root, g, def, T, texts = {}) {
   function render() {
     clear(top); clear(body);
     const what = list.tab;
-    top.append(h('h2', 'Pattern details'),
+    top.append(h('h1', 'Pattern details'),
       h('div.tabs', [['patterns', 'Patterns'], ['songs', 'Songs'], ...(L.combis ? [['combis', 'Combinations']] : [])].map(([key, l]) => h(`button${key === what ? '.active' : ''}`, { type: 'button', onclick: () => { list.tab = key; list.scroll = 0; render(); } }, l))),
       h('button.btn.small', { onclick: () => copyTo(what), title: 'Copy into another place' }, 'Copy...'),
       h('label.small', { title: 'Show the empty places too' }, h('input', { type: 'checkbox', checked: list.all, onchange: (e) => { list.all = !!e.target.checked; render(); } }), ' Show empty'),

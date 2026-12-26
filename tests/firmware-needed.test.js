@@ -17,7 +17,7 @@ test('firmware on hold: each entry is an editor that is not full, with what it l
     const { tag, line } = firmwareHold(id);
     const d = DEVICES.find((x) => x.id === id);
     assert.ok(d, `${id}: no such device`);
-    assert.ok(d.hasModule || d.hasDef, `${id}: has no editor`);
+    assert.ok(d.hasDef, `${id}: has no editor`);
     assert.ok(!FULL[id], `${id}: is full, so it needs no firmware tag`);
     assert.ok(MISSING[id]?.length, `${id}: MISSING says what it lacks`);
     assert.ok(['Firmware Needed', 'Firmware Encrypted'].includes(tag), `${id}: tag ${tag}`);

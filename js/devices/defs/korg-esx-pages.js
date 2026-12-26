@@ -1,8 +1,10 @@
 // The own pages of the ESX-1 and EMX-1. Song events: what the unit recorded while a song played (notes, knob moves, mutes,
 // tempo), one position at a time; kept in the editor until Send, as the song's steps. Samples (ESX-1): a file of all data
 // (.ESX), opened, changed and saved again; no MIDI message carries a sample (korg-esx-card.js).
-import { h, clear, shortNote, toast, formDialog, confirmDialog, downloadBlob, pickFiles } from '../../core/ui/dom.js';
+import { h, clear, keepScroll, shortNote, toast, formDialog, confirmDialog, downloadBlob, pickFiles } from '../../core/ui/dom.js';
+import { icon } from '../../core/ui/icons.js';
 import { batchBar } from '../generic/views/groove-common.js';
+import { watchUndo, setUndo, sameBytes } from '../generic/groove/undo.js';
 import { lazySelect } from '../generic/views/lazyselect.js';
 import { resample, mono, normalize, peak } from '../../core/sample/edit.js';
 import { readSound } from '../../core/sample/keep.js';
@@ -23,7 +25,13 @@ export function eventsPage(root, g, def) {
   root.append(head, bar, body);
   const data = () => songAt(st, at.song), KEYS = upTo(16).map((i) => [i, D.keyName(i)]).filter(([, t]) => t !== '?');
   const MUTED = [...D.parts, ...D.accents.filter((a) => a.bit >= 0)].map((p) => [p.bit, p.name]);
-  function put(steps) { def.esx.keepSong(st, at.song, D.songBytes(steps, data())); g.emit('groove-batch'); render(); }
+  function put(steps) { def.esx.keepSong(st, at.song, D.songBytes(steps, data())); g.emit('groove-batch'); U.changed(); render(); }
+  // undo of the song shown; the position of the change comes into view
+  const U = watchUndo({ keep: at, id: () => at.song, read: data, same: sameBytes, size: (d) => (d?.length ?? 0) / 8, write: (d, was) => {
+    const now = D.songSteps(d), old = D.songSteps(was), text = (s) => JSON.stringify(s), moved = now.findIndex((s, i) => text(s) !== text(old[i]));
+    if (moved >= 0 && text(now[at.step]) === text(old[at.step])) at.step = moved;
+    def.esx.keepSong(st, at.song, d); g.emit('groove-batch'); keepScroll(root, render);
+  } });
   function change(events) { const steps = D.songSteps(data()); steps[at.step].events = events.map((e, i) => [e, i]).sort((a, b) => a[0][0] - b[0][0] || a[1] - b[1]).map(([e]) => e); put(steps); }
   /** The value fields of an event [step, kind, value, tag]. set(value, tag) */
   function valueOf([, kind, value, tag], set) {
@@ -38,14 +46,14 @@ export function eventsPage(root, g, def) {
     const d = data(), steps = d ? D.songSteps(d) : [];
     at.step = Math.max(0, Math.min(at.step, steps.length - 1));
     const step = steps[at.step], total = d ? D.eventsOf(d) : 0;
-    head.append(h('h2', 'Song events'), pick(upTo(B.SONGS).map((i) => [i, `${B.songLabel(i)}${songAt(st, i) ? `  ${D.songWord(songAt(st, i))}` : ''}`]), at.song, (v) => { at.song = v; at.step = 0; render(); }, 'Song'));
+    head.append(h('h1', 'Song events'), pick(upTo(B.SONGS).map((i) => [i, `${B.songLabel(i)}${songAt(st, i) ? `  ${D.songWord(songAt(st, i))}` : ''}`]), at.song, (v) => { at.song = v; at.step = 0; U.open(); render(); }, 'Song'));
     if (!d) { body.append(h('p.muted', 'Songs not read yet. Select Get all.')); return; }
-    head.append(pick(steps.map((s, i) => [i, `Position ${i + 1}: ${B.patternLabel(s.pattern)}${s.events.length ? ` (${s.events.length})` : ''}`]), at.step, (v) => { at.step = v; render(); }, 'Position in the song'));
+    head.append(pick(steps.map((s, i) => [i, `Position ${i + 1}: ${B.patternLabel(s.pattern)}${s.events.length ? ` (${s.events.length})` : ''}`]), at.step, (v) => { at.step = v; render(); }, 'Position in the song'), U.el);
     const events = step.events, all = [...(st.songs ?? [])].reduce((n, s, i) => n + D.eventsOf(songAt(st, i) ?? s), 0), full = all >= B.EVENTS_MAX;
     const edit = (k, to) => change(events.map((e, i) => (i === k ? to([...e]) : e)));
     body.append(shortNote('What was recorded while the song played: notes, knob moves, mutes and tempo. A position is one pass of its pattern.'),
       h('div.row',
-        h('button.btn.small', { disabled: full, title: full ? `The songs hold ${B.EVENTS_MAX} events, the most the unit takes` : 'Add an event at this position', onclick: () => change([...events, events.length ? [...events.at(-1)] : D.newEvent(0, D.NOTE)]) }, '＋ Add event'),
+        h('button.btn.small', { disabled: full, title: full ? `The songs hold ${B.EVENTS_MAX} events, the most the unit takes` : 'Add an event at this position', onclick: () => change([...events, events.length ? [...events.at(-1)] : D.newEvent(0, D.NOTE)]) }, icon('plus'), 'Add event'),
         h('button.btn.small.ghost', { disabled: !events.length, title: 'Remove the events of this position', onclick: () => change([]) }, 'Clear position'),
         h('button.btn.small.ghost', { disabled: !total, title: 'Remove the events of every position', onclick: () => put(steps.map((s) => ({ ...s, events: [] }))) }, 'Clear song'),
         h('span.small.muted', `${events.length} here, ${total} in the song`)),
@@ -53,11 +61,11 @@ export function eventsPage(root, g, def) {
         h('td', number((e[0] & 127) + 1, 1, B.STEPS, (v) => edit(k, (x) => { x[0] = x[0] & 128 | v - 1; return x; }), `Step of the pattern, 1-${B.STEPS}`)),
         h('td', pick(D.EVENT_KINDS, e[1], (v) => edit(k, (x) => D.newEvent(x[0], v)), 'Event')),
         h('td', valueOf(e, (v, tag) => edit(k, (x) => { x[2] = v; x[3] = tag; return x; }))),
-        h('td', h('button.btn.small.ghost', { title: 'Remove this event', onclick: () => change(events.filter((_, i) => i !== k)) }, '✕'))))))) : h('p.muted', 'No events at this position.'));
+        h('td', h('button.btn.small.ghost', { title: 'Remove this event', 'aria-label': 'Remove this event', onclick: () => change(events.filter((_, i) => i !== k)) }, icon('xmark')))))))) : h('p.muted', 'No events at this position.'));
   }
-  const off = g.on('groove-batch', (w) => { if (w?.reload) render(); });
-  render();
-  return { destroy() { off?.(); bar.destroy(); } };
+  const off = g.on('groove-batch', (w) => { if (w?.reload) { U.open(); render(); } });
+  U.open(); render();
+  return { destroy() { off?.(); U.destroy(); bar.destroy(); } };
 }
 
 // ------------------------------------------------------------------ samples
@@ -78,7 +86,8 @@ export function samplesPage(root, g, def) {
   const head = h('div.obj-top'), body = h('div.col');
   root.append(head, body);
   let gone = false;
-  const busy = (t) => g.setBusy?.(t ? 1 : 0, t);
+  let working = false;
+  const busy = (t) => { working = !!t; g.setBusy?.(t ? 1 : 0, t); };
   const guard = (what, run) => async () => { try { await run(); } catch (err) { g.error?.(err, what); } finally { busy(''); if (!gone) render(); } };
   const sorted = () => [...S.samples].sort((a, b) => a.stereo - b.stereo || a.n - b.n), nameOf = (s) => C.read(s).name;
   const fileOf = (s) => `${C.labelOf(s)} ${nameOf(s)}`.replace(/["*/:<>?\\|]/g, '_').trim();
@@ -86,11 +95,12 @@ export function samplesPage(root, g, def) {
   /** The sample lists of the patterns show the names. */
   const names = () => { D.names.list = S.bytes ? new Map(S.samples.map((s) => [C.numberOf(s), nameOf(s)])) : null; };
   const keep = (list) => { S.samples = list; S.changed = true; names(); };
+  const U = setUndo(S, { keys: ['samples', 'bytes'], busy: () => working, bytes: (x) => x.samples.reduce((n, s) => n + s.data.reduce((m, d) => m + d.length, 0), 0), show: () => { stop(); names(); if (!gone) render(); } });
 
   const openFile = guard('Open card file', async () => {
     const [f] = await pickFiles('.esx'); if (!f || !(await mayLose())) return;
     const c = C.openCard(await bytesIn(f)); stop();
-    Object.assign(S, { bytes: c.bytes, samples: c.samples, name: f.name, changed: false }); names();
+    Object.assign(S, { bytes: c.bytes, samples: c.samples, name: f.name }); U.fresh(true); names();
     if (c.bad.length) toast(`Damaged samples left out: ${c.bad.join(', ')}.`, 'warn', 8000);
   });
   const putPatterns = guard('Put in patterns', async () => {
@@ -104,7 +114,7 @@ export function samplesPage(root, g, def) {
     if (!r) return;
     const name = String(r.n ?? '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 8); if (!name) return;
     const file = C.buildCard(S.bytes, S.samples);
-    downloadBlob(file, `${name}.ESX`); Object.assign(S, { bytes: file, name: `${name}.ESX`, changed: false });
+    downloadBlob(file, `${name}.ESX`); S.name = `${name}.ESX`; U.saved();
   });
   const toLibrary = guard('Branch Library', async () => {
     const p = C.partsOf(S.bytes), ctx = g.ctx, size = B.BANK * D.PATTERN;
@@ -115,6 +125,7 @@ export function samplesPage(root, g, def) {
 
   /** Files into the card file; into: the sample they replace. */
   async function take(files, into = null) {
+    busy('Reading the files');
     const read = [];
     for (const f of files) { const bytes = await bytesIn(f), own = C.ownSample(bytes); read.push({ name: f.name, own, sound: own ? null : await readSound(bytes) }); }
     let how = 'stereo';
@@ -160,15 +171,15 @@ export function samplesPage(root, g, def) {
       h('td', number(r.tune, -64, 64, (v) => set(s, { tune: v }), 'Tune, in semitones', 0.01)),
       h('td', number(r.stretch, 0, 128, (v) => set(s, { stretch: v }), 'Length in 16th notes, for the stretch parts. 0: off')),
       h('td', s.stereo ? '-' : r.slices || '-'),
-      h('td.row', h('button.btn.small.ghost', { title: 'Hear it here', onclick: () => listen(s) }, playing(key) ? '■' : '▶'),
-        h('button.btn.small.ghost', { title: 'Save as a WAV file. Imported again unchanged, it gives the same bytes', onclick: () => downloadBlob(C.wavOfSample(s), `${fileOf(s)}.wav`, 'audio/wav') }, 'WAV ⇩'),
+      h('td.row', h('button.btn.small.ghost', { title: 'Hear it here', 'aria-label': 'Hear it here', onclick: () => listen(s) }, playing(key) ? icon('stop') : icon('play')),
+        h('button.btn.small.ghost', { title: 'Save as a WAV file. Imported again unchanged, it gives the same bytes', onclick: () => downloadBlob(C.wavOfSample(s), `${fileOf(s)}.wav`, 'audio/wav') }, icon('file-export'), 'Save WAV'),
         h('button.btn.small.ghost', { title: 'Another sound in its place: WAV or AIFF', onclick: replace(s) }, 'Replace'),
         h('button.btn.small.ghost', { title: 'Remove it from the card file', onclick: () => { stop(); keep(S.samples.filter((x) => x !== s)); render(); } }, 'Remove')));
   }
   function render() {
-    clear(head); clear(body);
+    U.changed(); clear(head); clear(body);
     const some = !!S.bytes;
-    head.append(h('h2', 'Samples'), some ? h('span', S.name) : null, S.changed ? h('span.badge.warn', { title: 'Changed here, not saved as a file' }, 'not saved') : null);
+    head.append(h('div.row', h('h1', 'Samples'), some ? h('span', S.name) : null, S.changed ? h('span.badge.warn', { title: 'Changed here, not saved as a file' }, 'not saved') : null, some ? U.el : null));
     body.append(shortNote('No MIDI message carries a sample: they travel as a card file. On the ESX-1, save all data on the card (Global mode, Card). Then open the .ESX file here.'),
       h('div.row',
         h('button.btn.small', { onclick: openFile, title: 'Open a file of all data of the ESX-1 (.ESX)' }, 'Open card file'),
@@ -183,5 +194,5 @@ export function samplesPage(root, g, def) {
       S.samples.length ? h('div.table-wrap', h('table.list', h('thead', h('tr', ['Number', 'Name', 'Length', 'Start', 'End', 'Loop', 'Tune', 'Stretch step', 'Slices', ''].map((t) => h('th', t)))), h('tbody', sorted().map(row)))) : h('p.muted', 'No samples.'));
   }
   names(); render();
-  return { destroy() { gone = true; stop(); } };
+  return { destroy() { gone = true; stop(); U.destroy(); } };
 }

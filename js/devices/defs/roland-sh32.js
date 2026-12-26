@@ -525,7 +525,7 @@ const def = {
       note: 'Up to 16 notes and 32 steps. The notes give the order; the keys you hold give the pitches.', slots: styleSlots('arp', 'Arpeggio styles'),
     },
     {
-      key: 'beat', page: 'Rhythm style', icon: '▥', label: 'Rhythm style', mainlib: false, ...syx('beat'), cols: 3, sections: [{ key: 'notes', label: 'Notes' }], groupInfo: STEPS('How hard each step plays the key.'), target: styleTarget,
+      key: 'beat', page: 'Rhythm style', icon: '◍', label: 'Rhythm style', mainlib: false, ...syx('beat'), cols: 3, sections: [{ key: 'notes', label: 'Notes' }], groupInfo: STEPS('How hard each step plays the key.'), target: styleTarget,
       note: 'Up to 16 keys of the rhythm set and 32 steps. In patch mode it plays only with a rhythm set.', slots: styleSlots('beat', 'Rhythm styles'),
     },
     {

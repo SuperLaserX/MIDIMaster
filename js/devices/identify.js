@@ -21,7 +21,7 @@
 // how: 'identity' | 'request' | 'port' | 'name' | 'maker-name' (identity maker + port name) |
 //      'identity-unknown' (id null; alternatives: that maker's editors)
 
-import { DEVICES, loadDef, MODULE_IDS } from './registry.js';
+import { DEVICES, loadDef } from './registry.js';
 import { hardwareVerified } from './verified.js';
 import { identityInfo, describeUniversal, manufacturerName } from '../core/midi/describe.js';
 
@@ -139,7 +139,7 @@ const ORDER = new Map(DEVICES.map((d, i) => [d.id, i]));
 function tieBreak(a, b) {
   return (checkedOnHardware(b.entry) - checkedOnHardware(a.entry))
     || ((b.name || 0) - (a.name || 0))
-    || ((b.entry.hasDef || b.entry.hasModule ? 1 : 0) - (a.entry.hasDef || a.entry.hasModule ? 1 : 0))
+    || ((b.entry.hasDef ? 1 : 0) - (a.entry.hasDef ? 1 : 0))
     || ((ORDER.get(a.entry.id) ?? 0) - (ORDER.get(b.entry.id) ?? 0));
 }
 
@@ -350,7 +350,7 @@ export async function scanPorts(access, { onProgress = () => {}, identityMs = 90
   const answer = (name) => { const w = word(name); if (w) answered.add(w); };
   devices.forEach((d) => answer(d.output));
   const named = [];
-  const catalog = DEVICES.filter((d) => d.openable || MODULE_IDS.includes(d.id));
+  const catalog = DEVICES.filter((d) => d.openable);
   // an identity reply that named only its maker: that maker's devices by the port name, else "unknown"
   for (const [name, m] of makers) {
     const mine = catalog.filter((e) => e.sysex && sameMaker(e.sysex, m.maker));
@@ -359,7 +359,7 @@ export async function scanPorts(access, { onProgress = () => {}, identityMs = 90
       devices.push({ id: cands[0].entry.id, title: cands[0].entry.title, input: m.input, output: name, how: 'maker-name', detail: `${describeUniversal(m.raw)}; port name "${name}"`, alternatives: cands.slice(1, 6).map((c) => c.entry.id) });
       found.add(cands[0].entry.id);
     } else {
-      const editors = mine.filter((e) => e.hasDef || e.hasModule).slice(0, 12).map((e) => e.id);
+      const editors = mine.filter((e) => e.hasDef).slice(0, 12).map((e) => e.id);
       devices.push({ id: null, title: `${manufacturerName(m.maker)} device`, input: m.input, output: name, how: 'identity-unknown', detail: describeUniversal(m.raw), alternatives: editors });
     }
     answer(name);

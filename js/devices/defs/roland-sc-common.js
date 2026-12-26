@@ -11,11 +11,13 @@
 //     lcd          the display takes texts (model 45h)
 //     sameAs       other units with the same tones, kits and limits (compatible.js)
 //     ident        what the reply to the version request must look like
+//     pools        lists of its own in place of those of roland-sc-data.js (RA-30)
 
 import { dt1, rq1, parseDt1 } from '../../core/midi/roland.js';
 import { fromBase64 } from '../../core/mainlib/format.js';
 import { gsModule, hexBytes, GS_MODEL } from './roland-gs.js';
-import { TONES, NOTES, VALUES, REVERB_PRESETS, CHORUS_PRESETS } from './roland-sc-data.js';
+import * as SC_DATA from './roland-sc-data.js';
+import { pictureAction, PICTURE_AT } from './roland-sc-picture.js';
 
 export const LCD_MODEL = [0x45], TEXT_SIZE = 32;
 /** As the display names them (ALL page: Reverb, Chorus). */
@@ -31,7 +33,7 @@ const GENERATION = {
 const dev = (ctx) => ctx?.deviceId ?? 0x10;
 
 export function soundCanvas(cfg) {
-  const { name, data: D } = cfg;
+  const { name, data: D } = cfg, { TONES, NOTES, VALUES, REVERB_PRESETS, CHORUS_PRESETS } = cfg.pools ?? SC_DATA;
   const kits = D.kits.map(([pc, kit, notes, values]) => ({ pc, name: kit, notes: NOTES[notes], values }));
   const GS = gsModule({
     id: cfg.id, name, tones: TONES[D.tones], kits, kitValues: (i) => fromBase64(VALUES[kits[i].values]),
@@ -56,7 +58,8 @@ export function soundCanvas(cfg) {
     label: 'GS reset', title: 'Every part, drum map and effect back to its starting value',
     run: async (api) => { if (await api.confirm('GS reset', `Every part, drum map and effect of the ${name} goes back to its starting value.`, 'Reset')) api.send(GS.reset(api.ctx)); },
   };
-  const actions = cfg.lcd ? [RESET, SHOW] : [RESET];
+  const PICTURE = pictureAction(name, (bytes, ctx) => dt1(LCD_MODEL, dev(ctx), PICTURE_AT, bytes));
+  const actions = cfg.lcd ? [RESET, SHOW, PICTURE] : [RESET];
 
   // ------------------------------------------------------------------ demo mode: the unit in memory
   function simulate() {

@@ -4,7 +4,7 @@ import { h, clear, toast, confirmDialog, downloadBlob, pickFiles } from '../core
 import { icon } from '../core/ui/icons.js';
 import { library } from '../core/library.js';
 import { SETTING_DEFAULTS } from '../core/settings.js';
-import { countsText, countsTitle } from './home.js';
+import { countsText, countsTitle } from './planned.js';
 import { slotsOf, channelValue } from '../core/midi/inputs.js';
 import { mappingTable } from '../core/ui/mappings.js';
 import { rescanButton } from '../core/ui/ports.js';
@@ -136,6 +136,7 @@ export function settingsView(root, shell) {
   const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
   const C = MAC ? 'Cmd' : 'Ctrl', A = MAC ? 'Option' : 'Alt';
   const KEYS = [
+    ...(shell.ux?.searchKey ? [[[`${C}+${shell.ux.searchKey.toUpperCase()}`], 'Search pages, settings, actions and devices']] : []),
     [[`${C}+Z`], 'Undo'],
     [[`${C}+Y`, `${C}+Shift+Z`], 'Redo'],
     [[`${C}+Enter`], 'Send the whole sound to the unit'],
@@ -143,6 +144,8 @@ export function settingsView(root, shell) {
     [[`${C}+S`], 'Store in the slot (asks first)'],
     [[`${A}+Left`, `${A}+Right`], 'The tab before, the next tab'],
     [[`${A}+Up`, `${A}+Down`], 'The slot before, the next slot'],
+    [[`${C}+F`], 'The filter of the slot list'],
+    [MAC ? ['Right-click'] : ['Shift+F10', 'Right-click'], 'The menu of a setting, a card or a tab: copy, paste, set back'],
     [['F6'], 'From the sidebar to the page, and back'],
   ];
   const keysList = () => h('div.keys-list', KEYS.flatMap(([keys, text]) => [h('span', keys.flatMap((k, i) => [i ? ' ' : null, h('kbd', k)])), h('span', text)]));

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
-import { parseDt1 } from '../js/core/midi/roland.js';
+import { parseDt1, dt1 } from '../js/core/midi/roland.js';
 import fx, { _test as X } from '../js/devices/defs/roland-fantom-x.js';
 import def, { _test as T } from '../js/devices/defs/roland-juno-ds.js';
 import { fantomSim } from './helpers/fantom-sim.js';
@@ -70,8 +70,57 @@ test('a patch goes to the Fantom-X and back; a wave only this unit has stays beh
   assert.equal(readParam(far.data, obj('patch', fx).params.find((p) => p.fx === 'mfx')), 0);
 });
 
-test('Save on the unit sends the save command alone', () => {
-  const sent = [];
-  obj('system').actions[0].run({ ctx, send: (m) => sent.push(...m), toast: () => {} });
+test('a rhythm group selects the first of its eight patterns', () => {
+  const o = obj('system'), d = o.init(), p = (l) => o.params.find((x) => x.label.toLowerCase() === l);
+  const [group, pattern] = [p('rhythm pattern group number'), p('rhythm pattern style')], plain = { ...pattern, dynamic: undefined, options: undefined };
+  writeParam(d, { ...group, dynamic: undefined, options: undefined }, 29);
+  assert.equal(readParam(d, plain), 232);
+  writeParam(d, plain, 7);
+  d.set([86, 64, 5], 7);
+  const last = o.sendAll.build(d, ctx).slice(-2).map((m) => parseDt1(Uint8Array.from(m), T.MODEL)); // a whole send names the pattern and the drum kit again after the group, which chose others
+  assert.deepEqual(last.map((m) => [[...m.addr], [...m.data]]), [[[1, 0, 0, 0x23], [0, 7]], [[1, 0, 0, 7], [86, 64, 5]]]);
+});
+
+test('Save on the unit sends the save command alone, and says saved when the unit answers again', async () => {
+  const sent = [], told = [], collected = (ok) => ({ client: { request: async (bytes, { collect }) => { if (!ok) throw new Error('no answer'); told.push('answer'); collect({ raw: Uint8Array.from(dt1(T.MODEL, 0x10, [2, 0, 0, 0], [0, 4, 0, 0])) }, Uint8Array.from(dt1(T.MODEL, 0x10, [2, 0, 0, 0], [0, 4, 0, 0]))); } } });
+  const api = (ok) => ({ ctx, g: collected(ok), send: (m) => sent.push(...m), toast: (_t, kind) => told.push(kind) });
+  assert.equal(await obj('system').actions[0].run(api(true)), true);
+  assert.deepEqual(told.splice(0), ['info', 'answer', 'good']);
+  assert.equal(await obj('system').actions[0].run(api(false)), false);
+  assert.deepEqual(told, ['info', 'warn']);
+  sent.length = 1;
   assert.deepEqual(sent.map((m) => [...parseDt1(Uint8Array.from(m), T.MODEL).addr, ...parseDt1(Uint8Array.from(m), T.MODEL).data]), [[0x0f, 0, 0x10, 1, 1]]);
+});
+
+test('a multisample: each key names two samples; stored, read back, and the lists show the names of the samples', async () => {
+  const { g, api } = await connected(connected.quick());
+  const o = obj('multi'), a = api('multi'), [set, read] = o.actions;
+  assert.equal(await read.run({ ...a, refresh() {}, toast() {} }), true);
+  assert.deepEqual([...g.slotNames.sample].map(([k, v]) => [k, v]), [['0:0', 'Demo Loop'], ['0:1', 'Demo Voice'], ['1:71', 'Demo Last']]);
+  assert.match(set.label, /range/);
+  let d = o.init(), made = null;
+  const form = async (_t, fields) => { made = fields; return { l: '1', r: '200', from: '64', to: '60' }; };
+  assert.equal(await set.run({ ctx: g.ctx, data: d, form, toast() {}, refresh() {}, g: { setObjectData: (_k, x) => { d = x; } } }), true);
+  assert.deepEqual(made[0].options.map((x) => x.label), ['OFF', '0001 Demo Loop', '0002 Demo Voice', '0200 Demo Last']);
+  const key = (k) => [...d.slice(12 + 15 * k, 12 + 15 * (k + 1))];
+  assert.deepEqual([key(59), key(60), key(64), key(65)], [[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 127, 64], [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 12, 8, 0, 127, 64], [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 12, 8, 0, 127, 64], [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 127, 64]]);
+  assert.equal(await set.run({ ctx, data: d, form: async () => ({ l: '257', r: '0', from: '0', to: '1' }), toast() {} }), false); // it has 256 samples
+  // the OS never uses gain, level and fine tune of a key: kept, not shown
+  assert.deepEqual([...new Set(o.params.filter((p) => p.hidden).map((p) => p.label))].filter((l) => !/^Name/.test(l)), ['Wave group ID', 'Gain', 'Level', 'Fine tune']);
+  o.setName(d, 'My Multi');
+  a.send(o.slots.store(0, 255, g.ctx, d));
+  assert.equal(await o.slots.stored(a, 0, 255, d), true);
+  assert.deepEqual([...await o.slots.fetch(a, 0, 255)], [...d]);
+  assert.deepEqual([...parseDt1(Uint8Array.from(o.slots.store(0, 255, ctx, d)[0]), T.MODEL).addr], [0x64, 0x7e, 0, 0]);
+  assert.match(o.slots.storeQuestion(0, 255), /USER 256.*loses its multisamples at power off/);
+  assert.equal(o.slots.play, undefined);
+  g.destroy();
+});
+
+test('the wave lists of a tone show the names of samples and multisamples', () => {
+  const o = obj('patch'), d = o.init(), w = o.params.find((p) => p.section === 't0' && p.wave === 'number'), type = o.params.find((p) => p.section === 't0' && p.wave === 'type');
+  const names = { sample: new Map([['0:4', 'Bell']]), multi: new Map([['0:200', 'Keys']]) }, at = (t, c) => { const v = type.options.find(([, s]) => t.test(s))[0]; writeParam(d, type, v); type.after?.(d, v, c); return w.dynamic(d, c, w); };
+  assert.equal(at(/^SAMP/, { ...ctx, names }).options[1][1], '0005 Bell');
+  assert.equal(at(/^SAMP/, ctx).input, 'number');
+  assert.equal(at(/^MSAM/, { ...ctx, names }).options[201][1], '201 Keys');
 });

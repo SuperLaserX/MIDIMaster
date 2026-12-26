@@ -3,11 +3,13 @@
 // playback, the patch filters and a sub-library chooser.
 
 import { h, toast, dialog } from './dom.js';
+import { icon } from './icons.js';
 import { CATEGORIES, CATEGORY_LABEL } from '../mainlib/categories.js';
 import { ALL_TYPES } from '../mainlib/devicetypes.js';
 import { DEF_IDS, DEVICES, loadDef, getDevice } from '../../devices/registry.js';
 import { newSubName, deviceRef } from '../mainlib/format.js';
-import { loadMode } from '../../devices/patches.js';
+import { modeFor } from '../../devices/patches.js';
+import { deviceIndex, rowOf, traitsOfRow } from '../../devices/deviceindex.js';
 import { sameDevice, compatibleIds } from '../mainlib/compatible.js';
 
 const KIND_LABELS = { patch: 'Patch', performance: 'Performance', program: 'Program', system: 'System', data: 'Data', sample: 'Sample', rhythm: 'Rhythm', motion: 'Motion', combination: 'Combination', global: 'Global', keymap: 'Keymap', setup: 'Setup', 'drum-kit': 'Drum kit', 'velocity-map': 'Velocity map', 'pressure-map': 'Pressure map', 'intonation-table': 'Intonation table', 'qa-bank': 'Quick Access bank', song: 'Song', wavetable: 'Wavetable', multisample: 'Multisample', 'sample-map': 'Sample map', 'module-preset': 'Module preset' };
@@ -71,38 +73,28 @@ export function samplesView(lib, subId, patch) {
   return h('div.col',
     h('b', `Samples (${patch.samples.length})`),
     h('div.ml-samples', patch.samples.map((s) => h('div.row',
-      h('button.btn.small', { title: 'Play', onclick: () => playSample(lib, subId, s) }, '▶'),
+      h('button.btn.small', { title: 'Play', 'aria-label': 'Play', onclick: () => playSample(lib, subId, s) }, icon('play')),
       h('span.grow', s.name || s.id),
       s.rate ? h('span.small.muted', `${s.rate} Hz`) : null))));
 }
 
 // ------------------------------------------------------------ where a patch can go
-let defsPromise = null;
-const DEF_BATCH = 128; // definitions loaded at the same time (as core/mainlib/importers.js)
-/** Every mapped device definition: [{id, entry, def}] (shared definitions listed per device). */
-export function mappedDefs() {
-  defsPromise ??= (async () => {
-    const out = [];
-    // loaded together in batches (the browser fetches their files side by side); the list keeps the order of DEF_IDS
-    for (let i = 0; i < DEF_IDS.length; i += DEF_BATCH) {
-      const ids = DEF_IDS.slice(i, i + DEF_BATCH);
-      const defs = await Promise.all(ids.map((id) => loadDef(id).catch(() => null))); // one that does not load is skipped
-      ids.forEach((id, k) => { if (defs[k]) out.push({ id, entry: getDevice(id), def: defs[k] }); });
-    }
-    return out;
-  })();
-  return defsPromise;
-}
-
-/** Devices (and their object) a patch can be loaded into: [{id, model, object, label, mode}]. */
+/**
+ * Devices (and their object) a patch can be loaded into: [{id, model, object, label, mode}]. Read from the table of what
+ * each editor accepts (devices/deviceindex.js); only a definition that has no row there yet is loaded.
+ */
 export async function targetsFor(patch) {
-  const out = [];
-  for (const { id, entry, def } of await mappedDefs()) {
+  const table = await deviceIndex(), out = [];
+  for (const id of DEF_IDS) {
+    const entry = getDevice(id);
+    let row = table[id];
+    if (!row) { try { const def = await loadDef(id); row = def && rowOf(def); } catch { row = null; } } // one that does not load is skipped
+    if (!row) continue;
     // a file of the device that its definition takes with its own actions (def.files, action.headLibrary: PLUG-OUT files)
-    const file = patch.device?.id === id && patch.native?.bytes ? (def.files || []).find((k) => k.kind === patch.kind && (k.actions || []).some((a) => a.headLibrary)) : null;
-    if (file) { out.push({ id, model: entry.model, object: null, label: file.label, mode: 'native' }); continue; }
-    for (const obj of def.objects || []) {
-      const mode = loadMode(entry, def, obj, patch);
+    const file = patch.device?.id === id && patch.native?.bytes ? row.f?.find(([kind]) => kind === patch.kind) : null;
+    if (file) { out.push({ id, model: entry.model, object: null, label: file[1], mode: 'native' }); continue; }
+    for (const o of row.o) {
+      const obj = traitsOfRow(o), mode = modeFor(entry, { deviceIds: row.n }, obj, patch);
       if (mode) { out.push({ id, model: entry.model, object: obj.key, label: obj.label, mode }); break; }
     }
   }
@@ -138,6 +130,8 @@ function deviceChoices(rows) {
   return [...out].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
 }
 
+const SEARCH = new WeakMap(); // filter -> the search line drawn last for it
+
 /** Filter controls over `rows` (which decide the choices); onChange() after every change. */
 export function filterBar(rows, f, onChange, { subs = null } = {}) {
   const opt = (v, l, cur) => h('option', { value: v, selected: v === cur }, l);
@@ -146,7 +140,16 @@ export function filterBar(rows, f, onChange, { subs = null } = {}) {
     const s = h('select', { onchange: () => { f[key] = s.value; onChange(); } }, opt('', all, f[key]), choices.map(([v, l]) => opt(v, l, f[key])));
     return s;
   };
-  const q = h('input', { type: 'search', placeholder: 'Search names, tags...', value: f.q || '', oninput: () => { f.q = q.value; onChange(); } });
+  // the page may draw the bar again after each letter: the search line of the new bar takes the focus and the cursor over
+  const typed = () => {
+    const had = typeof document !== 'undefined' && document.activeElement === q, at = q.selectionStart;
+    f.q = q.value;
+    onChange();
+    const now = SEARCH.get(f);
+    if (had && now && now !== q && q.isConnected === false) { now.focus(); if (at != null) now.setSelectionRange?.(at, at); }
+  };
+  const q = h('input', { type: 'search', placeholder: 'Search names, tags...', 'aria-label': 'Search names and tags', value: f.q || '', oninput: (ev) => { if (!ev?.isComposing) typed(); }, oncompositionend: () => typed() });
+  SEARCH.set(f, q);
   const types = ALL_TYPES.filter((t) => rows.some((r) => (r.types || []).includes(t)));
   return h('div.row.ml-filters', q,
     subs ? sel('sub', 'All sub-libraries', subs.map((s) => [s.id, subLabel(s)])) : null,

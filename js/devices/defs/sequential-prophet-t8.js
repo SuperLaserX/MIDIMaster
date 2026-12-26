@@ -19,6 +19,7 @@
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy, hashBytes } from './translate-helpers.js';
+import { pitchFields, semisOf } from './dsi-common.js';
 
 export const PROGRAM_SIZE = 32;
 const OFF_ON = [[0, 'Off'], [1, 'On']];
@@ -113,25 +114,26 @@ export function decodeProgram(raw) {
   return { pp: raw[3], data: d };
 }
 
-/** A plain program: oscillator A sawtooth, filter open, the amplifier envelope held, single mode, full volume. */
+/** A plain program: oscillator A sawtooth at the key's own pitch (frequency 0, fine 0), filter open, the amplifier envelope held, single mode, full volume. */
 export function initProgram() {
   const d = new Uint8Array(PROGRAM_SIZE);
-  for (const [k, v] of [['sawA', 1], ['mixA', 63], ['cutoff', 127], ['ampSus', 127], ['filtSus', 127], ['single', 1], ['progVolume', 15], ['freqA', 24], ['freqB', 24], ['fineB', 64], ['pwA', 64], ['pwB', 64]]) BY_KEY.get(k).set(d, v);
+  for (const [k, v] of [['sawA', 1], ['mixA', 63], ['cutoff', 127], ['ampSus', 127], ['filtSus', 127], ['single', 1], ['progVolume', 15], ['pwA', 64], ['pwB', 64]]) BY_KEY.get(k).set(d, v);
   return d;
 }
 
 // ------------------------------------------------------------------ translator (family "sequential-prophet-t8")
 const FAMILY = 'sequential-prophet-t8';
+const FINE_B = 1 / 64; // oscillator B's fine tune: half steps a step, upwards (2 CV steps of 128 a half step, from the Final processor)
 const u = (n, max) => Math.round((n / max) * 1000) / 1000;
 function toCommon(d) {
   const g = (k) => BY_KEY.get(k).get(d);
   const env = (a, dec, s, r) => ({ attack: u(g(a), 31), decay: u(g(dec), 31), sustain: u(g(s), 127), release: u(g(r), 31) });
   const osc = [];
   for (const [side, saw, tri, pulse, pw, mix] of [['A', 'sawA', 'triA', 'pulseA', 'pwA', 'mixA'], ['B', 'sawB', 'triB', 'pulseB', 'pwB', 'mixB']]) {
-    const level = u(g(mix), 63);
-    if (g(saw)) osc.push({ wave: 'saw', level, osc: side });
-    if (g(tri)) osc.push({ wave: 'triangle', level, osc: side });
-    if (g(pulse)) osc.push({ wave: 'pulse', pulseWidth: u(g(pw), 127), level, osc: side });
+    const level = u(g(mix), 63), pitch = pitchFields(Math.min(48, g(`freq${side}`)) + (side === 'B' ? g('fineB') * FINE_B : 0)); // 0: a key plays its own pitch (the manual's concert tuning)
+    if (g(saw)) osc.push({ wave: 'saw', ...pitch, level, osc: side });
+    if (g(tri)) osc.push({ wave: 'triangle', ...pitch, level, osc: side });
+    if (g(pulse)) osc.push({ wave: 'pulse', ...pitch, pulseWidth: u(g(pw), 127), level, osc: side });
   }
   if (g('noise')) osc.push({ wave: 'noise', level: u(g('noise'), 63) });
   const lfoWave = g('lfoSquare') ? 'square' : g('lfoSaw') ? 'saw' : 'triangle';
@@ -151,6 +153,7 @@ function fromCommon(c, base) {
   if (c.extra?.family === FAMILY && c.extra.program) { d.set(fromBase64(c.extra.program).subarray(0, PROGRAM_SIZE)); r.mapped.push('the whole program (same family)'); return { data: d, report: r }; }
   const set = (k, v01, what) => { if (!Number.isFinite(v01)) return; const p = BY_KEY.get(k); p.set(d, Math.max(0, Math.min(p.max, Math.round(v01 * p.max)))); if (what) r.mapped.push(what); };
   const on = (k, v) => BY_KEY.get(k).set(d, v ? 1 : 0);
+  let low = false;
   const oscs = (c.osc || []).filter((o) => o && o.on !== false && o.wave !== 'noise');
   const sides = [oscs.filter((o, i) => (o.osc ?? (i === 0 ? 'A' : 'B')) === 'A'), oscs.filter((o, i) => (o.osc ?? (i === 0 ? 'A' : 'B')) !== 'A')];
   [['A', 'sawA', 'triA', 'pulseA', 'pwA', 'mixA'], ['B', 'sawB', 'triB', 'pulseB', 'pwB', 'mixB']].forEach(([side, saw, tri, pulse, pw, mix], n) => {
@@ -159,8 +162,17 @@ function fromCommon(c, base) {
     on(saw, waves.has('saw') || waves.has('supersaw')); on(tri, waves.has('triangle') || waves.has('sine')); on(pulse, waves.has('pulse') || waves.has('square'));
     const p = list.find((o) => o.wave === 'pulse' || o.wave === 'square');
     if (p?.pulseWidth != null) set(pw, p.pulseWidth);
+    const semis = list.map(semisOf).find((v) => v != null);
+    if (semis != null) { // B has a fine tune, A half steps only
+      const step = side === 'B' ? FINE_B : 1, steps = Math.max(0, Math.min(49 / step - 1, Math.round(semis / step)));
+      BY_KEY.get(`freq${side}`).set(d, Math.floor(steps * step));
+      if (side === 'B') BY_KEY.get('fineB').set(d, steps % (1 / step));
+      else if (Math.abs(semis - Math.round(semis)) > 0.02) r.approximated.push('fine tune of oscillator A (half steps only)');
+      if (semis < 0) low = true;
+    }
     set(mix, list.length ? Math.max(...list.map((o) => o.level ?? 1)) : 0, list.length ? `oscillator ${side}` : null);
   });
+  if (low) r.approximated.push('pitch below the key (the T8 starts at the key\'s own pitch)');
   const noise = (c.osc || []).find((o) => o?.wave === 'noise');
   set('noise', noise ? noise.level ?? 1 : 0, noise ? 'noise' : null);
   if (c.pitch?.sync != null) { on('sync', c.pitch.sync); r.mapped.push('sync'); }

@@ -2,6 +2,7 @@
 // Skips without the OS files or the interpreter (both stay on this computer).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import def from '../js/devices/defs/korg-trrack.js';
 import * as X from '../js/devices/defs/korg-trinity-codec.js';
@@ -57,6 +58,10 @@ function changeAndCheck(kind, d, p, { send, ram }, value) {
 const byKey = (kind, key) => obj(kind).params.find((p) => p.key === key);
 
 describe('TR-Rack OS 1.04', opt, () => {
+  test('another maker, model or channel in the header is ignored', async () => {
+    const { u, ask } = await unit(), d = Uint8Array.from(ask(M.programReq(0))); d[0] = d[0] === 65 ? 66 : 65;
+    await ignoresOthers({ write: M.program(0, d), request: M.programReq(0), send: (m) => u.send([...m], 600) });
+  });
   test('starting data comes back as sent, in every mode', async () => {
     const { send, ask } = await unit();
     for (const mode of [0, 2, 4, 5]) {

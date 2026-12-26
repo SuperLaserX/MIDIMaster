@@ -135,7 +135,7 @@ const sendMs = async (api, n, d) => fnOf(await api.request(M.msDump(api.ctx, n, 
 async function afterRefusal(api, n, d) {
   const s = stateOf(api.ctx), good = s.good?.n === n ? s.good.d : null, label = `multisound ${msLabel(n)}`; let back = null;
   const show = (x) => { s.want = null; s.good = { n, d: Uint8Array.from(x) }; if (s.ms === n) { api.setData?.(Uint8Array.from(x)); api.refresh?.(); } };
-  const look = async () => { try { await enter(api); back = await readMs(api, n); } catch { back = null; } return back; };
+  const look = async () => { try { await enter(api); back = await readMs(api, n); } catch (err) { if (err?.cancelled) throw err; back = null; } return back; };
   await wait(300); await look(); // (it can still be busy with the rest of the message)
   if (back && P.sameMultisound(back, d)) return; // it arrived; only the answer was lost
   if (back && good && P.sameMultisound(back, good)) { show(good); throw new Error(`The ${name} did not take the change. Its settings are as before.`); }
@@ -145,7 +145,7 @@ async function afterRefusal(api, n, d) {
     throw new Error(`${label[0].toUpperCase()}${label.slice(1)} may be damaged in the ${name}. Load it from disk again, then click Edit.`);
   }
   for (let i = 0; i < 2; i++) {
-    try { await enter(api); await sendMs(api, n, good); } catch { /* what it holds is looked at next */ }
+    try { await enter(api); await sendMs(api, n, good); } catch (err) { if (err?.cancelled) throw err; /* what it holds is looked at next */ }
     await wait(300); if (await look() && P.sameMultisound(back, good)) { show(good); throw new Error(`The settings of ${label} are as before the change. The change was not taken.`); }
   }
   s.want = null; s.ms = undefined;
@@ -155,7 +155,7 @@ async function afterRefusal(api, n, d) {
 async function putMs(api, n, d) {
   await enter(api);
   if (isLong(d)) {
-    let ok = false; try { ok = await sendMs(api, n, d); } catch { /* no answer */ }
+    let ok = false; try { ok = await sendMs(api, n, d); } catch (err) { if (err?.cancelled) throw err; /* no answer */ }
     if (!ok) await afterRefusal(api, n, d);
   } else if (!await sendMs(api, n, d)) throw new Error(`The ${name} refused the multisound.`);
   stateOf(api.ctx).good = { n, d: Uint8Array.from(d) };

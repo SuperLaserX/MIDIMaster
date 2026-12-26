@@ -16,7 +16,7 @@
 // -> controls (the lanes a part's events use). motion.perStep: a unit whose motion is a value per step (the TR-8S): the
 // lanes show each step's own value and keep repeats (automation.js).
 
-import { h, clear, toast, confirmDialog } from '../../../core/ui/dom.js';
+import { h, clear, toast, confirmDialog, menuButton, menuRule } from '../../../core/ui/dom.js';
 import { drumGrid } from '../../../core/ui/drumgrid.js';
 import { pianoRoll } from '../../../core/ui/pianoroll.js';
 import { eventList } from '../../../core/ui/eventlist.js';
@@ -25,9 +25,11 @@ import { patternEditor, noteName, parseNote } from '../../../core/ui/stepgrid.js
 import { trRec } from '../../../core/ui/trrec.js';
 import { padLabel } from '../../defs/drum-pads.js';
 import * as M from '../groove/model.js';
-import { grooveApi, grooveRead, audition, grooveTransport, showReport, saveFile, openFile, choice, batchBar, groovePreview } from './groove-common.js';
+import { grooveApi, grooveRead, audition, grooveTransport, infoMark, showReport, saveFile, openFile, choice, batchBar, groovePreview } from './groove-common.js';
 import { kitSelect, kitFor, kitFileMessages } from '../groove/kits.js';
 import { grooveRecorder, recordOpts } from './groove-record.js';
+import { icon } from '../../../core/ui/icons.js';
+import { modelUndo } from '../groove/undo.js';
 
 const VIEWS = [['drum', 'Drum grid'], ['roll', 'Piano roll'], ['steps', 'Steps'], ['tracker', 'Tracker'], ['trrec', 'TR-REC'], ['events', 'Event list']];
 const VIEW_TITLES = {
@@ -49,12 +51,12 @@ export function drumRows(pattern, part, kit, { all = false, octave = -1 } = {}) 
   return [...notes].sort((a, b) => b - a).map((note) => {
     const m = map.find((x) => x.note === note);
     const name = m ? (m.label ?? padLabel(m.pad, m.type, m.sound).label) : '';
-    return { key: note, note, label: `${noteName(note, { octave })} ${name}`.trim(), title: `Note ${note} (${noteName(note, { octave })})${m?.sound ? `: ${m.sound}` : ''}`, unused: !m };
+    return { key: note, note, notation: noteName(note, { octave }), name, label: `${noteName(note, { octave })} ${name}`.trim(), title: `Note ${note} (${noteName(note, { octave })})${m?.sound ? `: ${m.sound}` : ''}`, unused: !m };
   });
 }
 
 /** Two patterns with the same notes, length, tempo, parts and setup (what the editor plays). */
-const samePattern = (a, b) => !!a && !!b && JSON.stringify([a.events, a.length, a.tempo, a.parts, a.setup && Array.from(a.setup)]) === JSON.stringify([b.events, b.length, b.tempo, b.parts, b.setup && Array.from(b.setup)]);
+export const samePattern = (a, b) => !!a && !!b && JSON.stringify([a.events, a.length, a.tempo, a.parts, a.setup && Array.from(a.setup)]) === JSON.stringify([b.events, b.length, b.tempo, b.parts, b.setup && Array.from(b.setup)]);
 
 export function view(root, g, def) {
   const gr = def.groove;
@@ -62,13 +64,36 @@ export function view(root, g, def) {
   const octave = gr.noteOctave ?? -1;
   const st = (g.grooveState ??= {});
   const ps = (st.pattern ??= { bank: P.banks[0][0], index: 0, pattern: null, dirty: false, part: null, views: {}, audition: true, gm: false, all: false, kits: {} });
-  const top = h('div.obj-top.groove-top');
-  const transportEl = h('div');
-  const tools = h('div.row.groove-tools');
-  const main = h('div.row.groove-main');
+  // the title with the editor's copy of the memory at its right; row 1: what is open, the transport, Get / Send / File;
+  // row 2: the views and the edit tools; the recording's options while it is armed; the parts and the editor
+  const head = h('div.groove-head', h('h1', P.label || 'Pattern'));
+  const lists = h('div.groove-lists'), acts = h('div.groove-acts'), transportEl = h('div.groove-tr');
+  const notesEl = h('div'), tabsEl = h('div.groove-views'), tools = h('div.groove-edit');
+  // undo and redo of the pattern shown (groove/undo.js): every edit, and a read over edits, is a step
+  // (patterns.undo: the page around this editor has the undo, over more than the notes)
+  const U = P.undo ?? modelUndo({
+    keep: ps, id: () => `${ps.bank}:${ps.index}`, same: samePattern, get: () => ps.pattern, size: (p) => p?.events?.length ?? 0,
+    busy: () => !!recorder?.recording,
+    put: (p) => {
+      const tempo = ps.pattern?.tempo;
+      hold(p);
+      showHere(p, tempo);
+    },
+  });
+  /** Another pattern in the open slot: drawn where the page stands. */
+  function showHere(p, tempo) {
+    const x = main.querySelector?.('.groove-scroll')?.scrollLeft ?? 0;
+    if (p.tempo !== tempo) preview?.setTempo?.(p.tempo ?? 120);
+    renderMain(); renderTop();
+    const area = x ? main.querySelector?.('.groove-scroll') : null;
+    if (area) area.scrollLeft = x;
+  }
+  const main = h('div.groove-main');
   // a unit whose memory the editor keeps: how old the copy is, the changes not sent, Send (groove-common.js)
   const bar = gr.batch ? batchBar(g, def) : null;
-  root.append(top, ...(bar ? [bar] : []), transportEl, tools, main);
+  if (bar) head.append(bar);
+  const recEl = h('div');
+  root.append(...(P.embedded ? (bar ? [bar] : []) : [head]), h('div.groove-bar', lists, transportEl, acts), notesEl, h('div.groove-bar.groove-bar2', tabsEl, U.el, tools), recEl, main);
   const ppq = () => ps.pattern?.ppq ?? gr.ppq ?? 96;
   ps.grid ??= P.grids?.length === 1 ? P.grids[0][0] : gridChoices(ppq()).find(([, l]) => l === '1/16')?.[0] ?? ppq() / 4;
   let editor = null; // the part editor element (destroy / setPos)
@@ -99,7 +124,7 @@ export function view(root, g, def) {
   const whole = (next) => { const w = win(); return w ? M.mergeWindow(ps.pattern, w.t0, w.t1, next) : next; };
   // step entry (Tracker): the notes held now and the step they go to
   const stepHeld = new Set();
-  let stepAt = null;
+  let stepAt = null, stepTurn = 0;
 
   const count = (bank) => (typeof P.count === 'function' ? P.count(bank) : P.count);
   const slotLabel = (bank, i) => P.slotLabel?.(bank, i) ?? `${i + 1}`;
@@ -131,18 +156,35 @@ export function view(root, g, def) {
   // the pattern as it plays: with its kit
   const withKit = (p) => (p && ps.slotKit ? { ...p, drumKit: ps.slotKit } : p);
   // the editor plays the pattern itself (def.groove.preview)
-  const preview = groovePreview(g, def, () => withKit(ps.pattern));
+  const preview = groovePreview(g, def, () => heard(withKit(ps.pattern)));
+  // Solo: the editor plays this part alone. The pattern keeps its own mutes, and nothing goes to the unit
+  function heard(p) { return p && ps.solo != null && p.parts?.some((x) => x.key === ps.solo) ? { ...p, parts: p.parts.map((x) => ({ ...x, mute: x.key !== ps.solo })) } : p; }
 
-  /** The pattern changed by an edit: kept in the editor's copy (keep), else marked not sent. */
-  function changed(p) {
+  /** Another pattern in the slot: kept in the editor's copy (keep), else marked not sent (ps.sent: as read or sent). */
+  function hold(p) {
     ps.pattern = p;
-    if (keeps()) { P.keep(api(), ps.bank, ps.index, p); ps.dirty = false; g.emit('groove-batch'); } else ps.dirty = true;
-    preview?.update(p);
+    if (keeps()) { P.keep(api(), ps.bank, ps.index, p); ps.dirty = false; g.emit('groove-batch'); } else ps.dirty = p !== ps.sent;
+    preview?.update(heard(p));
   }
-  function setPattern(p, dirty = true) { if (dirty) changed(p); else { ps.pattern = p; ps.dirty = false; } renderMain(); renderTop(); }
+  /** The pattern changed by an edit. group: the edits of one group are one step of undo (default: a step of its own). */
+  function changed(p, group = null) {
+    if (p !== ps.pattern) U.mark(group);
+    hold(p);
+    U.done(p);
+  }
+  function setPattern(p, dirty = true) {
+    if (dirty) changed(p);
+    else { // read from the unit: a step when it replaces edits
+      const over = ps.dirty || U.canUndo;
+      if (over) U.mark();
+      ps.pattern = ps.sent = p; ps.dirty = false;
+      if (over) U.done(p); else U.open(p);
+    }
+    renderMain(); renderTop();
+  }
   /** Another slot (or the copy changed): show it from the editor's copy; a pattern playing in the editor stops.
    *  chosen: picked by the user (its kit goes to the unit). */
-  function openSlot(chosen = false) { if (preview?.playing) tr?.stop?.(); ps.pattern = fresh(); ps.dirty = false; ps.slotKit = null; loadSlotKit(chosen); renderTop(); renderMain(); renderTransport(); if (chosen) autoOpen(); if (gr.kitsLocal) loadKits().then(() => renderMain()); }
+  function openSlot(chosen = false) { if (preview?.playing) tr?.stop?.(); ps.pattern = ps.sent = fresh(); ps.dirty = false; U.open(ps.pattern); ps.slotKit = null; loadSlotKit(chosen); renderTop(); renderMain(); renderTransport(); if (chosen) autoOpen(); if (gr.kitsLocal) loadKits().then(() => renderMain()); }
   /**
    * A slot the editor can open without the unit (patterns.offline, e.g. a preset from a data ROM file) but does not hold
    * yet (patterns.open gave nothing): read at once, so it needs no Get. An error with `quiet` set (e.g. the file was
@@ -185,8 +227,9 @@ export function view(root, g, def) {
     if (!P.writable?.(ps.bank)) { toast(`${slotLabel(ps.bank, ps.index)} cannot be written.`, 'warn'); return; }
     try {
       g.setBusy(1, `Sending ${slotLabel(ps.bank, ps.index)}`);
-      const report = await P.write(grooveApi(g, def), ps.bank, ps.index, ps.pattern);
-      ps.dirty = false; renderTop();
+      const going = ps.pattern;
+      const report = await P.write(grooveApi(g, def), ps.bank, ps.index, going);
+      ps.sent = going; ps.dirty = ps.pattern !== going; renderTop();
       if (report?.length) showReport('Sent, with changes', report); else toast(`${slotLabel(ps.bank, ps.index)} sent`, 'good', 1500);
     } catch (err) { g.error(err, `Send ${slotLabel(ps.bank, ps.index)}`); } finally { g.setBusy(0); }
   }
@@ -216,52 +259,71 @@ export function view(root, g, def) {
   const ccOf = (part, ctl) => motion(part).find((c) => c.key === ctl)?.cc ?? null;
   const ctlFromCc = (part, cc) => motion(part).find((c) => c.cc === cc)?.key ?? null;
 
+  // the File menu: a new pattern, MIDI files out and in
+  const item = (glyph, label, title, run) => h('button.btn', { type: 'button', title, onclick: run }, icon(glyph), label);
+  const gmWord = h('span', '');
+  const gmItem = item('drum', gmWord, 'Rhythm parts: write and read General MIDI drum notes in MIDI files (each sound matched by name; a report lists what could not be matched)', () => { ps.gm = !ps.gm; gmState(); });
+  const gmState = () => { gmWord.textContent = `General MIDI drum notes: ${ps.gm ? 'On' : 'Off'}`; };
+  gmState();
+  const file = menuButton('File', { title: 'A new pattern, and MIDI files', icon: icon('file') });
+  file.set([
+    item('plus', 'New pattern', 'Start again from an empty pattern (in the editor)', async () => { if (await confirmDialog('New pattern', 'Clear the editor\'s pattern? The unit is not changed until Send.', 'Clear')) setPattern(P.empty?.(ps.bank, ps.index) ?? M.emptyPattern({ ppq: gr.ppq ?? 96, bars: 1, parts: gr.parts ?? [] })); }),
+    menuRule(),
+    item('file-export', 'Save MIDI file', 'Save the pattern as a MIDI file: one track per part', exportMidi),
+    item('file-import', 'Open MIDI file', 'Load a MIDI file into the pattern, fitted to the unit (a report says what did not fit)', importMidi),
+    menuRule(), gmItem,
+  ]);
+
   function renderTop() {
-    clear(top);
+    clear(lists);
+    const note = infoMark(typeof P.note === 'function' ? P.note(ps.bank) : P.note);
     if (P.embedded) {
       // inside a device's own page: its title, picker and buttons are the host page's
-      if (P.note) top.append(h('span.small.muted', { title: typeof P.note === 'function' ? P.note(ps.bank) : P.note }, 'ⓘ'));
+      if (note) lists.append(note);
+      lists.hidden = !note;
+      acts.hidden = true;
       tr?.setTempo?.(ps.pattern?.tempo ?? 120);
       return;
     }
     const n = count(ps.bank);
     const pending = itemPending();
-    top.append(
-      h('h2', P.label || 'Pattern'),
-      P.banks.length > 1 ? choice(P.banks, ps.bank, (v) => { ps.bank = v; ps.index = Math.min(ps.index, count(v) - 1); openSlot(true); }) : null,
-      choice(Array.from({ length: n }, (_, i) => [i, slotLabel(ps.bank, i)]), ps.index, (v) => { ps.index = v; openSlot(true); }),
+    const word = P.label || 'Pattern';
+    lists.append(...[
+      P.banks.length > 1 ? choice(P.banks, ps.bank, (v) => { ps.bank = v; ps.index = Math.min(ps.index, count(v) - 1); openSlot(true); }, { title: `${word} bank`, 'aria-label': `${word} bank` }) : null,
+      choice(Array.from({ length: n }, (_, i) => [i, slotLabel(ps.bank, i)]), ps.index, (v) => { ps.index = v; openSlot(true); }, { title: word, 'aria-label': word }),
       // the named kit this pattern plays with (def.groove.drumKits)
       kitSelect(g, def, kitKey(), { onChange: (k) => { ps.slotKit = k ? { id: k.id, name: k.name, bytes: k.bytes } : null; } }),
-      h('button.btn.small', { onclick: get, disabled: !g.connected && !P.offline?.(ps.bank), title: P.getTitle?.(ps.bank) ?? 'Read this pattern from the unit' }, 'Get'),
+      note].filter(Boolean));
+    clear(acts);
+    acts.append(...[
+      h('button.btn.small', { onclick: get, disabled: !g.connected && !P.offline?.(ps.bank), title: P.getTitle?.(ps.bank) ?? 'Read this pattern from the unit' }, icon('download'), 'Get'),
       // a unit whose memory the editor keeps sends every change at once (the bar's Send)
-      gr.batch && keeps() ? null : h(`button.btn.small${ps.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !P.writable?.(ps.bank), title: P.writable?.(ps.bank) ? 'Store the pattern into this memory on the unit' : 'Preset patterns cannot be written' }, 'Send'),
-      h('button.btn.small.ghost', { title: 'Start again from an empty pattern (in the editor)', onclick: async () => { if (await confirmDialog('New pattern', 'Clear the editor\'s pattern? The unit is not changed until Send.', 'Clear')) setPattern(P.empty?.(ps.bank, ps.index) ?? M.emptyPattern({ ppq: gr.ppq ?? 96, bars: 1, parts: gr.parts ?? [] })); } }, 'New'),
-      h('button.btn.small.ghost', { title: 'Save the pattern as a MIDI file: one track per part', onclick: exportMidi }, 'MIDI file ⇩'),
-      h('button.btn.small.ghost', { title: 'Load a MIDI file into the pattern, fitted to the unit (a report says what did not fit)', onclick: importMidi }, 'MIDI file ⇧'),
-      h('label.small', { title: 'Rhythm parts: write and read General MIDI drum notes in MIDI files (each sound matched by name; a report lists what could not be matched)' },
-        h('input', { type: 'checkbox', checked: ps.gm, onchange: (e) => { ps.gm = !!e.target.checked; } }), ' GM drum notes'),
-      pending ? h('span.badge.warn', { title: 'Edited in the editor, not sent' }, 'not sent') : null,
-      P.note ? h('span.small.muted', { title: typeof P.note === 'function' ? P.note(ps.bank) : P.note }, 'ⓘ') : null);
+      gr.batch && keeps() ? null : h(`button.btn.small${ps.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !P.writable?.(ps.bank), title: P.writable?.(ps.bank) ? 'Store the pattern into this memory on the unit' : 'Preset patterns cannot be written' }, icon('paper-plane'), 'Send'),
+      file.el,
+      pending ? h('span.badge.warn', { title: 'Edited in the editor, not sent' }, 'not sent') : null].filter(Boolean));
     tr?.setTempo?.(ps.pattern?.tempo ?? 120);
   }
   // the transport: made when the page opens and for another slot (an edit does not stop what plays)
   function renderTransport() {
-    clear(transportEl);
+    clear(transportEl); clear(notesEl);
     tr?.destroy?.();
+    tr = null;
     tr = grooveTransport(g, def, {
       tempo: ps.pattern?.tempo,
-      onTempo: (v) => { if (ps.pattern && ps.pattern.tempo !== v) { changed({ ...ps.pattern, tempo: v }); preview?.setTempo(v); renderTop(); } },
+      onTempo: (v) => { if (ps.pattern && ps.pattern.tempo !== v) { changed({ ...ps.pattern, tempo: v }, `tempo ${U.turn()}`); preview?.setTempo(v); renderTop(); } },
       onPos: (beat) => showPos(beat == null ? null : (beat * ppq()) % ps.pattern.length),
       onHalt: () => recorder?.halted(),
       local: preview?.local ?? null,
+      record: recorder?.record ?? null,
       // the position starts again when the pattern loops: its own length (and bar)
       loopBeats: () => (ps.pattern ? ps.pattern.length / ps.pattern.ppq : null),
       barBeats: () => (ps.pattern ? M.barTicks(ps.pattern) / ps.pattern.ppq : 4),
       // the unit started from here: the pattern's kit with it
       beforeStart: K ? async () => { await kitLoad; if (ps.slotKit) await K.apply(api(), ps.slotKit.bytes, { map: null, why: 'start' }); } : null,
     });
-    if (tr) transportEl.append(tr);
-    if (recorder) transportEl.append(recorder.el);
+    if (tr) { transportEl.append(tr); notesEl.append(tr.notes); }
+    transportEl.hidden = !tr;
+    if (recorder) { recorder.redraw(); if (!recorder.el.parentNode) recEl.append(recorder.el); }
   }
   /** The playing position (a tick of the whole pattern) on the editor shown: a column, or a tick of the window. */
   function showPos(t) {
@@ -281,18 +343,21 @@ export function view(root, g, def) {
     const inTicks = !!P.lengthTicks;
     const lengths = (typeof P.lengths === 'function' ? P.lengths(p) : P.lengths) ?? Array.from({ length: Math.max(1, Math.floor((P.limits?.length ?? bar * 8) / bar)) }, (_, i) => [i + 1, `${i + 1} bar${i ? 's' : ''}`]);
     const part = curPart();
+    // the tools take the pattern as it is when they are pressed (a note just drawn does not draw the tools again); one
+    // that changes nothing (Clear on an empty part) is no edit
+    const tool = (f) => { const was = ps.pattern, next = f(was); if (next.length !== was.length || JSON.stringify(next.events) !== JSON.stringify(was.events)) setPattern(next); };
     // a single grid (the TR-8S's steps) needs no choice: the selector is left out, Quantize still uses it
     const grids = P.grids ?? gridChoices(p.ppq);
     tools.append(
-      h('span.small.muted', 'Length'), choice(lengths, inTicks ? p.length : bars, (v) => { const len = inTicks ? v : v * bar; setPattern({ ...p, length: len, events: p.events.filter((e) => e.tick < len) }); }),
+      h('span.small.muted', 'Length'), choice(lengths, inTicks ? p.length : bars, (v) => { const len = inTicks ? v : v * bar; tool((x) => ({ ...x, length: len, events: x.events.filter((e) => e.tick < len) })); }),
       grids.length > 1 ? h('span.small.muted', 'Grid') : null,
       grids.length > 1 ? choice(grids, ps.grid, (v) => { ps.grid = v; renderMain(); }) : null,
-      h('button.btn.small.ghost', { title: `Move the notes of ${part?.label ?? 'the part'} to the grid`, onclick: () => setPattern(M.quantize(p, { grid: ps.grid, parts: part ? [part.key] : null })) }, 'Quantize'),
-      h('button.btn.small.ghost', { title: 'Copy the part\'s events', onclick: () => { st.clip = M.copyRange(p, part.key, 0, p.length); toast(`${st.clip.length} events copied`, 'info', 1200); } }, 'Copy'),
-      h('button.btn.small.ghost', { title: 'Replace the part\'s events with the copied ones', disabled: !st.clip, onclick: () => setPattern(M.pasteRange(p, part.key, 0, st.clip, { span: p.length })) }, 'Paste'),
-      h('button.btn.small.ghost', { title: 'Clear the part', onclick: () => setPattern(M.clearRange(p, part.key, 0, p.length)) }, 'Clear part'),
-      part?.kind !== 'drum' ? h('button.btn.small.ghost', { title: 'Transpose the part down a semitone', onclick: () => setPattern(M.transpose(p, -1, [part.key])) }, '−1') : null,
-      part?.kind !== 'drum' ? h('button.btn.small.ghost', { title: 'Transpose the part up a semitone', onclick: () => setPattern(M.transpose(p, 1, [part.key])) }, '+1') : null,
+      h('button.btn.small.ghost', { title: `Move the notes of ${part?.label ?? 'the part'} to the grid`, onclick: () => tool((x) => M.quantize(x, { grid: ps.grid, parts: part ? [part.key] : null })) }, 'Quantize'),
+      h('button.btn.small.ghost', { title: 'Copy the part\'s events', onclick: () => { st.clip = M.copyRange(ps.pattern, part.key, 0, ps.pattern.length); toast(`${st.clip.length} events copied`, 'info', 1200); } }, 'Copy'),
+      h('button.btn.small.ghost', { title: 'Replace the part\'s events with the copied ones', disabled: !st.clip, onclick: () => tool((x) => M.pasteRange(x, part.key, 0, st.clip, { span: x.length })) }, 'Paste'),
+      h('button.btn.small.ghost', { title: 'Clear the part', onclick: () => tool((x) => M.clearRange(x, part.key, 0, x.length)) }, 'Clear part'),
+      part?.kind !== 'drum' ? h('button.btn.small.ghost', { title: 'Transpose the part down a semitone', onclick: () => tool((x) => M.transpose(x, -1, [part.key])) }, '−1') : null,
+      part?.kind !== 'drum' ? h('button.btn.small.ghost', { title: 'Transpose the part up a semitone', onclick: () => tool((x) => M.transpose(x, 1, [part.key])) }, '+1') : null,
       h('label.small', { title: 'Play a note on the unit when it is clicked or added' }, h('input', { type: 'checkbox', checked: ps.audition, onchange: (e) => { ps.audition = !!e.target.checked; } }), ' Play notes'));
     // a long pattern edited a few bars at a time (patterns.window)
     const w = win();
@@ -301,8 +366,8 @@ export function view(root, g, def) {
       const pages = Array.from({ length: Math.ceil(n / winBars) }, (_, i) => [i * winBars, `${i * winBars + 1}-${Math.min(n, (i + 1) * winBars)}`]);
       tools.append(h('span.small.muted', { title: `The editors show ${winBars} bars at a time. The editor plays the whole song.` }, 'Bars'),
         choice(pages, w.first - (w.first % winBars), (v) => { ps.win = v; renderMain(); }),
-        h('button.btn.small.ghost', { title: 'The bars before', disabled: w.first <= 0, onclick: () => { ps.win = Math.max(0, w.first - winBars); renderMain(); } }, '◂'),
-        h('button.btn.small.ghost', { title: 'The bars after', disabled: w.t1 >= p.length, onclick: () => { ps.win = w.first + winBars; renderMain(); } }, '▸'));
+        h('button.btn.small.ghost', { title: 'The bars before', 'aria-label': 'The bars before', disabled: w.first <= 0, onclick: () => { ps.win = Math.max(0, w.first - winBars); renderMain(); } }, icon('chevron-left')),
+        h('button.btn.small.ghost', { title: 'The bars after', 'aria-label': 'The bars after', disabled: w.t1 >= p.length, onclick: () => { ps.win = w.first + winBars; renderMain(); } }, icon('chevron-right')));
     }
   }
 
@@ -312,28 +377,40 @@ export function view(root, g, def) {
     renderTools();
     const p = shown();
     const part = curPart();
-    const list = h('div.groove-parts', parts().map((x) => h(`div.gp-part${x.key === part?.key ? '.sel' : ''}`, { onclick: () => { ps.part = x.key; renderMain(); } },
-      h('span.gp-key', x.label ?? x.key), h('span.gp-sound.small.muted', x.sound?.label ?? (x.kind === 'drum' ? kitOf(x)?.label ?? 'Rhythm' : '')),
-      h(`button.btn.small.toggle.switch${x.mute ? '.on' : ''}`, { title: 'Mute this part in the MIDI file and when the editor plays', onclick: (e) => { e.stopPropagation(); setPattern({ ...ps.pattern, parts: ps.pattern.parts.map((y) => (y.key === x.key ? { ...y, mute: !y.mute } : y)) }); } }, h('span.lamp'), 'M'),
-      h('span.small.muted', String(M.partEvents(ps.pattern, x.key).length)))));
-    const right = h('div.grow.groove-editor');
+    const pickPart = (k, focus) => { ps.part = k; renderMain(); if (focus) main.querySelector?.('.gp-part.sel')?.focus?.(); };
+    const small = (letter, on, name, title, run) => h(`button.gp-btn${on ? '.on' : ''}`, { type: 'button', title, 'aria-label': name, 'aria-pressed': String(!!on), onclick: (e) => { e.stopPropagation(); run(); } }, letter);
+    const list = h('div.groove-parts', { role: 'group', 'aria-label': 'Parts' }, parts().map((x) => {
+      const name = x.label ?? x.key, n = M.partEvents(ps.pattern, x.key).length;
+      const sound = x.sound?.label ?? (x.kind === 'drum' ? kitOf(x)?.label ?? 'Rhythm' : '');
+      return h(`div.gp-part${x.key === part?.key ? '.sel' : ''}`, {
+        tabindex: 0, role: 'group', 'aria-label': `Part ${name}${sound ? `, ${sound}` : ''}`, 'aria-current': x.key === part?.key ? 'true' : null,
+        onclick: () => pickPart(x.key), onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target?.classList?.contains('gp-part')) { e.preventDefault(); pickPart(x.key, true); } },
+      },
+      h('span.gp-key', name), h('span.gp-sound.small.muted', { title: sound }, sound),
+      h('span.gp-count.small.muted', { title: `${n} event${n === 1 ? '' : 's'} (notes and knob moves) in this part` }, String(n)),
+      // Solo is for the editor's own playback only
+      preview && parts().length > 1 ? small('S', ps.solo === x.key, `Solo ${name}`, 'Solo: the editor plays this part alone (from the next pass)', () => { ps.solo = ps.solo === x.key ? null : x.key; preview.update(heard(ps.pattern)); renderMain(); }) : null,
+      small('M', x.mute, `Mute ${name}`, 'Mute this part in the MIDI file and when the editor plays', () => setPattern({ ...ps.pattern, parts: ps.pattern.parts.map((y) => (y.key === x.key ? { ...y, mute: !y.mute } : y)) })));
+    }));
+    const right = h('div.groove-editor');
     main.append(list, right);
+    clear(tabsEl);
     if (!part) { right.append(h('p.muted', 'No parts.')); return; }
     // the views this part takes: the drum grid and TR-REC for rhythm parts, the tracker and TR-REC when opted in
     const offered = (k) => (k === 'drum' ? part.kind === 'drum' : k === 'trrec' ? part.kind === 'drum' && !!R.trRec : k === 'tracker' ? !!R.tracker : true);
     let kind = ps.views[part.key] ?? (part.kind === 'drum' ? 'drum' : part.kind === 'step' ? 'steps' : 'roll');
     if (!offered(kind)) kind = part.kind === 'drum' ? 'drum' : 'roll';
     editorKind = kind;
-    right.append(h('div.row.tabs', VIEWS.filter(([k]) => offered(k)).map(([k, l]) => h(`button.btn.small${k === kind ? '.primary' : '.ghost'}`, { title: VIEW_TITLES[k] ?? '', onclick: () => { ps.views[part.key] = k; renderMain(); } }, l)),
+    tabsEl.append(...[h('div.tabs', { role: 'group', 'aria-label': 'View' }, VIEWS.filter(([k]) => offered(k)).map(([k, l]) => h(`button.btn.small${k === kind ? '.primary' : '.ghost'}`, { title: VIEW_TITLES[k] ?? '', 'aria-pressed': String(k === kind), onclick: () => { ps.views[part.key] = k; renderMain(); } }, l))),
       part.kind === 'drum' && (kind === 'drum' || kind === 'steps' || kind === 'tracker') ? h('label.small', h('input', { type: 'checkbox', checked: ps.all, onchange: (e) => { ps.all = !!e.target.checked; renderMain(); } }), ' Show every note') : null,
       kind === 'tracker' && R.tracker?.stepEntry !== false ? h('label.small', { title: 'A note played on a MIDI input goes in at the cursor (a chord: its notes together). The cursor moves on when you release the keys.' },
         h('input', { type: 'checkbox', checked: stepEntryOn(), onchange: (e) => { (st.record ??= {}).stepEntry = !!e.target.checked; } }), ' Step entry') : null,
-      part.kind === 'drum' && kitOf(part)?.note ? h('span.small.muted', { title: kitOf(part).note }, 'ⓘ') : null,
-      part.kind === 'drum' && !kitOf(part) && gr.kits ? h('button.btn.small.ghost', { title: 'Read which note plays which sound from the unit', onclick: async () => { await loadKits(); renderMain(); } }, 'Read note map') : null));
+      part.kind === 'drum' ? infoMark(kitOf(part)?.note) : null,
+      part.kind === 'drum' && !kitOf(part) && gr.kits ? h('button.btn.small.ghost', { title: 'Read which note plays which sound from the unit', onclick: async () => { await loadKits(); renderMain(); } }, 'Read note map') : null].filter(Boolean));
     const grid = ps.grid, cols = Math.max(1, Math.ceil(p.length / grid));
     const play = (note, vel) => { if (ps.audition && !preview?.playing) audition(g, def, part, note, vel); };
     // the editors edit the shown pattern (a window of a long one): each edit goes into the whole pattern
-    const edit = (next) => { changed(whole(next)); renderTop(); };
+    const edit = (next) => { changed(whole(next), U.turn()); renderTop(); };
     const w = win();
     const col0 = w ? Math.round(w.t0 / grid) : 0;
     const stepLabel = (c) => String(c + 1 + col0);
@@ -391,16 +468,25 @@ export function view(root, g, def) {
       const low = drumRows(p, part, kitOf(part), { all: ps.all, octave }).findLastIndex((r) => M.partEvents(p, part.key).some((e) => M.isNote(e) && e.note === r.note));
       area.onscroll = () => { ps.drumScroll = { at, top: area.scrollTop }; };
       setTimeout(() => {
+        if (!area.isConnected) return;
         const row = editor?.childNodes?.[low + 1 + 3]; // the head, then three rows more below it
         area.scrollTop = ps.drumScroll?.at === at && ps.drumScroll.top != null ? ps.drumScroll.top
           : low >= 0 && row ? row.offsetTop - area.offsetTop + row.offsetHeight - area.clientHeight : area.scrollHeight;
       }, 0);
     }
+    if (kind === 'roll') { // opens at its notes (at middle C when there is none), then stays where it was scrolled
+      const at = `${ps.bank}:${ps.index}:${part.key}:roll`;
+      const used = M.partEvents(p, part.key).filter(M.isNote).map((e) => e.note);
+      const top = Math.max(part.range?.[1] ?? 96, ...used);
+      const mid = used.length ? (Math.min(...used) + Math.max(...used)) / 2 : 60;
+      area.onscroll = () => { ps.rollScroll = { at, top: area.scrollTop }; };
+      setTimeout(() => { if (area.isConnected) area.scrollTop = ps.rollScroll?.at === at ? ps.rollScroll.top : (top - mid + 0.5) * 16 - area.clientHeight / 2; }, 0);
+    }
     const lanes = motion(part);
     if (lanes.length && kind !== 'events') {
       const knobEv = M.partEvents(p, part.key).filter((e) => M.isCtl(e) && lanes.some((c) => c.key === e.ctl));
-      right.append(h('div.groove-motion', h('div.small.muted', 'Knob motion'), automationLanes({
-        controls: lanes, events: knobEv, length: p.length, res: grid, zoom: kind === 'roll' ? 64 / p.ppq : 26 / grid, perStep: !!gr.motion?.perStep,
+      right.append(h('div.groove-motion', { style: `--cols: ${cols}; --beats: ${Math.ceil(cols / Math.max(1, Math.round(p.ppq / grid))) - 1}` }, h('div.small.muted', 'Knob motion'), automationLanes({
+        controls: lanes, events: knobEv, length: p.length, res: grid, width: kind === 'drum' ? 'var(--dg-steps)' : '100%', perStep: !!gr.motion?.perStep,
         onChange: (list) => { const sp = shown(); edit(M.sortEvents({ ...sp, events: [...sp.events.filter((e) => !(e.part === part.key && M.isCtl(e) && lanes.some((c) => c.key === e.ctl))), ...list.map((e) => ({ ...e, part: part.key }))] })); },
       })));
     }
@@ -481,7 +567,8 @@ export function view(root, g, def) {
     events = [...events, { part: part.key, tick, note: bytes[1], vel: bytes[2], gate: part.kind === 'drum' ? Math.max(1, Math.round(grid / 2)) : grid }];
     const w = win();
     ps.cursor = c + (w ? Math.round(w.t0 / grid) : 0);
-    changed(whole(M.sortEvents({ ...sp, events })));
+    if (first) stepTurn++;
+    changed(whole(M.sortEvents({ ...sp, events })), `chord ${stepTurn}`); // (the notes of a chord are one step)
     renderTop();
     // a new drum note may need a row: draw again (the cursor stays)
     if (part.kind === 'drum') renderMain(); else editor.repaint?.();
@@ -489,7 +576,7 @@ export function view(root, g, def) {
   // live recording (record.live) and the inputs for step entry / TR-REC: groove-record.js
   const recorder = R.live || R.tracker || R.trRec ? grooveRecorder(g, def, {
     pattern: () => ps.pattern,
-    setPattern: (p) => { changed(p); renderTop(); renderMain(); },
+    setPattern: (p) => { changed(p, `take ${U.turn()}`); renderTop(); renderMain(); }, // (a take is one step)
     part: curPart, parts, grid: () => ps.grid,
     transport: () => tr,
     preview,
@@ -584,10 +671,17 @@ export function view(root, g, def) {
     // a kit saved, attached or removed elsewhere: the Kit list again
     g.on('drum-kits', () => { loadSlotKit(); renderTop(); }),
   ];
-  if (P.open && !ps.dirty) ps.pattern = fresh();
+  if (P.open && !ps.dirty) ps.pattern = ps.sent = fresh();
+  if (!ps.dirty) ps.sent = ps.pattern; // (a page of the device's own may have edited or sent it)
+  U.open(ps.pattern);
   loadSlotKit();
   renderTop(); renderTransport(); renderMain();
   autoOpen();
   loadKits().then(() => renderMain()).catch(() => {});
-  return { destroy() { recorder?.destroy(); editor?.destroy?.(); tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); for (const off of offs) off?.(); } };
+  return {
+    /** The page around this editor changed the pattern (its undo): show it; what plays goes on. */
+    reopen() { const p = fresh(), tempo = ps.pattern?.tempo; ps.pattern = ps.sent = p; ps.dirty = false; preview?.update(heard(p)); showHere(p, tempo); },
+    get recording() { return !!recorder?.recording; },
+    destroy() { U.destroy(); recorder?.destroy(); editor?.destroy?.(); tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); for (const off of offs) off?.(); },
+  };
 }

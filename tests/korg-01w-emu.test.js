@@ -2,6 +2,7 @@
 // Skips without the programs (they stay on this computer). All four OS versions; one alone with KORG_01W=v62, v58, r39 or r35.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import w from '../js/devices/defs/korg-01w.js';
 import pro from '../js/devices/defs/korg-01wpro.js';
@@ -50,7 +51,7 @@ for (const [os, model, def, member, full] of UNITS) {
         wire(m); const t0 = x.cycles; const ms = () => (x.cycles - t0) / 1e4;
         const done = () => { const o = x.tx.filter((b) => b < 0xf8); return o.includes(0xf0) && o.at(-1) === 0xf7; };
         while (!quiet && ms() < wait && !done()) x.run(0.5);
-        const fn = m[0] === 0xf0 ? m[4].toString(16) : 'pc'; if (!quiet) slow[fn] = Math.max(slow[fn] ?? 0, Math.round(ms()));
+        const fn = m[0] === 0xf0 ? m[4].toString(16) : 'pc'; if (!quiet && wait === 2500) slow[fn] = Math.max(slow[fn] ?? 0, Math.round(ms()));
         x.run(Math.max(2, gap - ms()));
         const r = heard(); if (LOG) console.log(def.describe(m), m[0] === 0xf0 ? '' : m, r.map((q) => def.describe(q) + q.length)); return r;
       };
@@ -69,6 +70,11 @@ for (const [os, model, def, member, full] of UNITS) {
       return { x, say, send, ask, now, place, wire, api: { g, ctx, send, setData: () => {}, toast: () => {} } };
     }
     const REPLIES = [FN.ok, FN.error, FN.format, FN.written, FN.writeError];
+
+    test('another maker, model or channel in the header is ignored', async () => {
+      const u = unit(); u.send(M.setMode(0, 3)); const d = Uint8Array.from(u.now.program()); d[0] = d[0] === 65 ? 66 : 65;
+      await ignoresOthers({ write: M.program(0, d), request: M.programReq(0), send: (m) => u.say(m, 400) });
+    });
 
     test('identity', () => {
       const { say } = unit(); const [id] = say([0xf0, 0x7e, 0, 6, 1, 0xf7]);

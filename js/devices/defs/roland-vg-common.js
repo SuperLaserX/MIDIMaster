@@ -9,7 +9,8 @@
 //     settings; the presets (50 nn, 51 nn) are read only;
 //   - 71 00 00 00: patch number (two 7-bit bytes, 0-199 user, 200-399 preset) loads a patch; 71 00 02 00: number writes the patch that
 //     plays into that user patch; 71 00 01 00 reads the number; 71 01 .. reads the 400 names, 16 characters each;
-//   - 71 00 03 00 empties the patch (INITIALIZE), other commands of 72 to 75 change the favorites: this editor never sends them;
+//   - 71 00 03 00 empties a user patch, 75 copies and exchanges parts of the patch that plays, 30 nn and 3C hold the favorites: roland-vg-parts.js.
+//     72 to 74 (favorites the way the unit's own pages store and list them) are not needed: this editor never sends them;
 //   - an assign's target is the 14-bit offset of the setting it moves; its lowest and highest values are that setting's own values.
 
 import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1 } from '../../core/midi/roland.js';
@@ -17,6 +18,7 @@ import { byteName, charRange, paramChanges } from '../generic/namefield.js';
 import { lookOf, withNow, NAME_HELP } from './roland-sn-blocks.js';
 import { LAYOUT, MOD_BLOCKS, MOD_WHEN, NOT_ON_DISPLAY } from './roland-vg-layout.js';
 import { vgTranslator } from './roland-vg-translate.js';
+import { vgParts } from './roland-vg-parts.js';
 
 const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -271,16 +273,17 @@ export function vgDef({ id, name: N, model: MODEL, family, fw, instrument, setup
     if (raw[6] === 0x11) return place(a) || a === CURRENT || names ? null : `a request outside the ${N}'s known memory`;
     const p = parseDt1(raw, MODEL); if (!p?.ok) return 'a damaged message (checksum)';
     if (a === SELECT || a === WRITE) return p.data.length === 2 && number(p.data) < (a === SELECT ? USERS + PRESETS : USERS) ? null : 'a command with a wrong number';
-    if (a >= COMMAND) return a === CURRENT || names ? `an answer of the ${N}` : 'a command that can change or empty memories';
+    if (a >= COMMAND) return a === CURRENT || names ? `an answer of the ${N}` : 'a command that can change or empty memories'; // sent by the page's own buttons only
     const w = place(a), end = place(a + p.data.length - 1);
     if (!w || !end) return 'an address this editor does not know';
     return w.preset !== undefined ? 'the preset patches are read only' : null;
   }
-  const tidySend = (msgs) => msgs.filter((m) => !skipOnSend(m)).flatMap(withoutHeld).flatMap((m) => { const p = own(m) && m[6] === 0x12 ? parseDt1(Uint8Array.from(m), MODEL) : null; return p?.ok ? [...before(addrToInt(p.addr), p.data).map(([a, v]) => dt1(MODEL, m[2], intToAddr(a), v)), m] : [m]; });
+  const tidySend = (msgs) => X.namesKept(msgs.filter((m) => !skipOnSend(m)).flatMap(withoutHeld).flatMap((m) => { const p = own(m) && m[6] === 0x12 ? parseDt1(Uint8Array.from(m), MODEL) : null; return p?.ok ? [...before(addrToInt(p.addr), p.data).map(([a, v]) => dt1(MODEL, m[2], intToAddr(a), v)), m] : [m]; }));
   function sendQuestion(msgs) {
-    const n = new Set();
-    for (const m of msgs) { const p = own(m) ? parseDt1(Uint8Array.from(m), MODEL) : null; if (!p?.ok) continue; const a = addrToInt(p.addr), w = place(a); if (a === WRITE) n.add(`u${number(p.data)}`); else if (w?.user !== undefined) n.add(w.key); }
-    return n.size ? `This replaces ${n.size === 1 ? 'a user patch' : `${n.size} user patches`} of the ${N}. Go on?` : null;
+    const n = new Set(); let fav = false, direct = false;
+    for (const m of msgs) { const p = own(m) ? parseDt1(Uint8Array.from(m), MODEL) : null; if (!p?.ok) continue; const a = addrToInt(p.addr), w = place(a); if (a === WRITE) n.add(`u${number(p.data)}`); else if (w?.user !== undefined) { n.add(w.key); direct = true; } else if (w?.key === 'fav') { fav = true; direct = true; } }
+    const what = [n.size ? (n.size === 1 ? 'a user patch' : `${n.size} user patches`) : null, fav ? 'favorites' : null].filter(Boolean).join(' and ');
+    return what ? { text: `This replaces ${what} of the ${N}. The editor keeps a copy of what is there now.${direct ? ` The ${N} then loads its current patch again: store that one first if you changed it.` : ''}`, dumpFirst: n.size > 20 } : null;
   }
 
   // ---------------------------------------------------------------- names, slots
@@ -309,9 +312,15 @@ export function vgDef({ id, name: N, model: MODEL, family, fw, instrument, setup
     writable: (bank) => bank === 0, autoNames: [0],
   };
 
+  const X = vgParts({
+    id, N, L, MODEL, patch, typeText, NAME_HELP, NOT_ON_DISPLAY, cosm: instrument === 'Bass' ? 'COSM bass' : 'COSM guitar', tune: instrument === 'Bass' ? 'Pitch shift' : 'Tuning', AREA, FAVORITES, FAVNAMES, PATCH, CURRENT, SELECT, COMMAND, USERS, WRITE,
+    userAt, slotAt: (n) => (n < USERS ? userAt(n) : presetAt(n - USERS)), isUser, read, fetchParts, writeParts, select, before, patchLabel, valueOf: value, num3, ascii, initPatch: () => init('patch'),
+    offsetOf: (sx) => { const p = patch.parts.find((x) => sx >= x.sx && sx < x.sx + x.size); return p && p.offset + sx - p.sx; },
+  });
+
   // ---------------------------------------------------------------- simulator (demo mode, tests)
   function simulate() {
-    const mem = new Map(), blocks = new Set(), base = new Map(); let current = 0; const writes = [];
+    const mem = new Map(), blocks = new Set(), base = new Map(); let current = 0, again = false; const writes = [];
     const put = (built, d, at) => { for (const p of built.parts) { const a = at + p.address - built.parts[0].address; blocks.add(a); for (let i = 0; i < p.size; i++) mem.set(a + i, d[p.offset + i]); } };
     const first = init('patch');
     put(system, system.first, SYSTEM);
@@ -323,11 +332,14 @@ export function vgDef({ id, name: N, model: MODEL, family, fw, instrument, setup
     const digits = (i) => num3(i + 1);
     const start = (n) => { const d = Uint8Array.from(first); if (n >= USERS) [...`PRESET ${digits(n)}`.padEnd(16)].forEach((c, i) => { d[i] = c.charCodeAt(0); }); return d; }; // our own: not the unit's presets
     const patchByte = (a) => { const w = place(a); if (!w || w.object !== 'patch' || a >= PATCH) return undefined; const o = back(a - w.base + PATCH); return o === undefined ? undefined : mem.get(a) ?? start(w.user ?? USERS + w.preset)[o]; };
-    const get = (a) => (a >= NAMES && a < NAMES + 6400 ? patchByte((((a - NAMES) >> 4) < USERS ? userAt((a - NAMES) >> 4) : presetAt(((a - NAMES) >> 4) - USERS)) + ((a - NAMES) & 15)) : a === CURRENT ? current >> 7 : a === CURRENT + 1 ? current & 127 : mem.get(a) ?? patchByte(a));
+    const favName = (i) => `FAVORITE ${String(Math.floor(i / X.TYPES) + 1).padStart(2, '0')} ****`; // our own
+    const favByte = (a) => { if (a >= FAVNAMES && a < FAVNAMES + X.TYPES * X.SLOTS * 16) return favName((a - FAVNAMES) >> 4).charCodeAt((a - FAVNAMES) & 15); if (a < FAVORITES || a >= FAVORITES + FAVPAGES * AREA) return undefined; const o = base.get((a - FAVORITES) % AREA); return o === undefined ? undefined : first[o]; };
+    const get = (a) => (a >= NAMES && a < NAMES + 6400 ? patchByte((((a - NAMES) >> 4) < USERS ? userAt((a - NAMES) >> 4) : presetAt(((a - NAMES) >> 4) - USERS)) + ((a - NAMES) & 15)) : a === CURRENT ? current >> 7 : a === CURRENT + 1 ? current & 127 : mem.get(a) ?? patchByte(a) ?? favByte(a));
     const slotAt = (n) => (n < USERS ? userAt(n) : presetAt(n - USERS)), each = (f) => { for (const [o] of base) f(o); };
     const load = (n) => { current = n; each((o) => mem.set(PATCH + o, get(slotAt(n) + o))); };
     const starts = new Set(patch.parts.map((p) => p.sx));
-    const isStart = (a) => blocks.has(a) || (a >= USER && a < PATCH && starts.has((a - USER) % AREA));
+    const isStart = (a) => blocks.has(a) || (a >= USER && a < PATCH && starts.has((a - USER) % AREA)) || (a >= FAVORITES && a < FAVNAMES && starts.has((a - FAVORITES) % AREA));
+    const bytesAt = (at) => { const d = new Uint8Array(patch.size); for (const [sx, o] of base) d[o] = get(at + sx); return d; };
     return {
       mem: { get }, current: () => current, writes: () => writes,
       handle(d) {
@@ -340,10 +352,20 @@ export function vgDef({ id, name: N, model: MODEL, family, fw, instrument, setup
           const p = parseDt1(d, MODEL); if (!p?.ok) return [];
           if (a === SELECT) { if (number(p.data) < 400) load(number(p.data)); return []; }
           if (a === WRITE) { const n = number(p.data); if (n < USERS) { each((o) => mem.set(userAt(n) + o, mem.get(PATCH + o))); current = n; writes.push(n); } return []; }
+          if (a === COMMAND + 3 * 128) { if (current < USERS && p.data.length === 1) { for (const [sx, o] of base) { const v = o < 16 ? 32 : first[o]; mem.set(userAt(current) + sx, v); mem.set(PATCH + sx, v); } } return []; }
+          if (a === COMMAND + 4 * 128 * AREA) {
+            const [f1, f0, s, , t1, t0, d, , kind] = p.data, from = f1 * 128 + f0, B = X.blocks.get(s), D = X.blocks.get(d); // as the OS: only into the patch that plays
+            if (p.data.length !== 9 || t1 * 128 + t0 !== X.NOW || !B || !D || kind > 1 || (kind ? from !== X.NOW || B.other !== d : from !== X.NOW ? from >= 400 : s === d || !B.to.includes(d))) return [];
+            const now = bytesAt(PATCH), z = X.moved(now, from === X.NOW ? now : bytesAt(slotAt(from)), s, d, kind === 1);
+            for (const [sx, o] of base) mem.set(PATCH + sx, z[o]);
+            return [];
+          }
+          if (isUser(a) || (a >= FAVORITES && a < FAVNAMES)) again = true;
           if (a < COMMAND && !isPreset(a)) p.data.forEach((b, i) => { if (get(a + i) !== undefined) mem.set(a + i, b); });
           return [];
         }
         if (d[6] !== 0x11) return [];
+        if (again && a >= PATCH) { again = false; load(current); } // as the unit does some time after a write to its memory
         const size = addrToInt(Array.from(d.slice(11, 15))), out = [];
         for (let i = 0; i < size;) { const from = a + i, run = []; while (i < size && run.length < 240 && get(a + i) !== undefined && (!run.length || !isStart(a + i))) run.push(get(a + i++)); if (run.length) out.push(dt1(MODEL, 0, intToAddr(from), run)); else i++; }
         return out;
@@ -394,14 +416,14 @@ export function vgDef({ id, name: N, model: MODEL, family, fw, instrument, setup
   const cosm = instrument === 'Bass' ? 'COSM bass' : 'COSM guitar', tune = instrument === 'Bass' ? 'Pitch shift' : 'Tuning';
 
   const def = {
-    coverage: 'Edits patches, GK sets, global sets, system settings and the program map. Reads, stores and backs up the 200 user patches. Favorites: backup only. Checked with its own OS in an emulator, not on hardware.',
+    coverage: 'Edits patches, favorites, GK sets, global sets, system settings and the program map. Copies and exchanges parts of a patch. Reads, stores and backs up user patches and favorites. Checked with its own OS in an emulator, not on hardware.',
     unitSetup: setup,
     sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x00 },
     keyboard: false, // it plays from the strings only
     minGap: 20,
     gapAfter: (raw) => { if (!own(raw) || raw[6] !== 0x12) return 0; const a = addrToInt(Array.from(raw.slice(7, 11))); return a === WRITE ? 1500 : a === SELECT ? 300 : isUser(a) ? 60 : 0; },
     speedTest: { target: { object: 'patch', label: 'Patch' } },
-    describe, simulate, libraryItems, skipOnSend, tidySend, sendQuestion,
+    describe, simulate, libraryItems, skipOnSend, tidySend, sendQuestion, beforeWrite: X.beforeWrite,
     identity: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x41 && raw[6] === family && raw[7] === 0x02,
     recognise: (raw) => !!parseDt1(raw, MODEL)?.ok, isOwn: own, isRequest: (raw) => own(raw) && raw[6] === 0x11,
     fullDump: [...settings, ...nowDump, ...favorites, ...userDump],
@@ -415,8 +437,9 @@ export function vgDef({ id, name: N, model: MODEL, family, fw, instrument, setup
         ].map(([key, label]) => ({ key, label })),
         cols: 3, name: (d) => ascii(d, 0, 16), nameField: nameField('patch'), layout: cards('patch', ['Patch', 'Levels and outputs', 'Effect chain']),
         groupInfo: { [NOT_ON_DISPLAY]: { note: `The ${N} stores these values and shows them on no page.` } },
-        note: `The patch you play now. Changes apply at once. Store puts it into a user patch of the ${N}.`, slots,
+        note: `The patch you play now. Changes apply at once. Store puts it into a user patch of the ${N}.`, slots, actions: X.patchActions,
       },
+      X.favorite,
       setObject('gk', 'GK sets', '◇', 'GK set', `How the ${N} reads the GK pickup of an instrument. The unit keeps each change by itself.`),
       setObject('global', 'Global sets', '◇', 'Global set', 'Output, EQ, noise suppressor and reverb of all patches. The unit keeps each change by itself.'),
       {
@@ -434,6 +457,6 @@ export function vgDef({ id, name: N, model: MODEL, family, fw, instrument, setup
     requests: [...settings, ...nowDump],
     templates: [],
   };
-  const T = { BUILT, L, TARGETS, TARGET_LIST, kept, HELD, target, typeText, init, place, userAt, presetAt, writeParts, withoutHeld, skipOnSend, tidySend, select, PATCH, USER, PRESET, SELECT, WRITE, CURRENT, NAMES, GK, GLOBAL, SETSTEP, MAPAT, CATS, SYSTEM, MIDI, MODEL };
+  const T = { X, fetchParts, BUILT, L, TARGETS, TARGET_LIST, kept, HELD, target, typeText, init, place, userAt, presetAt, writeParts, withoutHeld, skipOnSend, tidySend, select, PATCH, USER, PRESET, SELECT, WRITE, CURRENT, NAMES, GK, GLOBAL, SETSTEP, MAPAT, CATS, SYSTEM, MIDI, MODEL };
   return { def, T };
 }

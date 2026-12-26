@@ -18,7 +18,8 @@ import {
   MOD_DESTS_BASE, MOD_SOURCES_BASE, NOTES_C3, named, cents, nameAt, setNameAt, OFF_ON, TRANSPOSE, CHANNELS, PARAM_SEND, PARAM_RECEIVE,
   dsiIdentity, isIdentityRequest,
 } from './dsi-common.js';
-import { voiceToCommon, voiceFromCommon, setterFor } from './dsi-mopho.js';
+import { voiceToCommon, voiceFromCommon, setterFor, MAP as MOPHO_MAP, PROGRAM_SIZE as MOPHO_SIZE, isProgram as isMophoProgram, isEdit as isMophoEdit, decodeProgram as decodeMopho } from './dsi-mopho.js';
+import { PROGRAM_SIZE as P08_SIZE, isProgram as isP08Program, isEdit as isP08Edit, decodeProgram as decodeP08 } from './dsi-prophet08.js';
 import { dsiSysex, dsiParam } from './unit-setup-common.js';
 
 export const ID = 0x26;
@@ -170,6 +171,50 @@ export function initCombo() {
 
 // ------------------------------------------------------------------ translators (family "dsi-tetra")
 const FAMILY = 'dsi-tetra';
+// A Mopho or Prophet '08 program as the Tetra takes it (not in the manual): the OS's own converters (0x9D00E190 and
+// 0x9D00DE90), run in an emulator of the OS (tools/sequential/check_tetra.mjs), but for the Slew destination. A value over the parameter's range becomes 0;
+// the bytes with no parameter stay as they are in `base`.
+const MAX = new Map(PARAMS.map((p) => [p.offset, p.options ? Math.max(...p.options.map(([v]) => v)) : p.max]));
+const BPM_AT = 101;
+const limited = (b, v) => { const x = v > MAX.get(b) ? 0 : v; return b === BPM_AT && x < 30 ? 120 : x; };
+const takeName = (d, s) => { for (let i = 0; i < 16; i++) d[NAME_AT + i] = s[NAME_AT + i] > 127 ? 0 : s[NAME_AT + i]; };
+/** Slew (sequencer tracks 2 and 4) has another number in each unit. The OS copies the number, which makes it a feedback
+ *  destination here; the editor keeps it Slew. */
+const SLEW = 48, SLEW_BYTES = [BY_KEY.get('seq2Dest').offset, BY_KEY.get('seq4Dest').offset];
+const keepSlew = (d, from, layer = 0) => { for (const b of SLEW_BYTES) if (d[layer + b] === from) d[layer + b] = SLEW; };
+/** Mopho: each value to the byte with its NRPN; the audio input level becomes the feedback volume; layer B is a copy. */
+export function mophoToTetra(s, base = initProgram()) {
+  const d = Uint8Array.from(base);
+  const byteOf = new Map(MAP.map(([b, n]) => [n, b]));
+  const to = new Map(MOPHO_MAP.map(([b, n]) => [b, byteOf.get(n)]));
+  for (const [m, b] of to) d[b] = limited(b, s[m]);
+  for (const b of [19, 40, 93, 95, 100]) d[b] = 0; // feedback gain, pan spread, unison mode, unison, keyboard mode
+  d[99] = 60;
+  keepSlew(d, 47);
+  for (let b = 0; b < NAME_AT; b++) d[200 + b] = d[b];
+  for (const b of [111, 112, 113, 114]) d[b] = to.get(d[b]) ?? 0; // the assignable knobs name a program byte (an unused one: 0 here, FFFF in the OS)
+  takeName(d, s);
+  return d;
+}
+/** Prophet '08: each value to the byte with its NRPN, both layers; no sub-oscillators or feedback; Push It and the
+ *  assignable knobs get fixed values. */
+export function p08ToTetra(s, base = initProgram()) {
+  const d = Uint8Array.from(base);
+  for (const [b, n] of MAP) {
+    d[b] = limited(b, s[n]);
+    d[200 + b] = limited(b, s[200 + n]);
+  }
+  for (const o of [0, 200]) { for (const b of [5, 11, 18, 19, 98]) d[o + b] = 0; d[o + 96] = 60; d[o + 97] = 100; keepSlew(d, 44, o); }
+  [5, 11, 18, 23].forEach((v, k) => { d[111 + k] = v; });
+  takeName(d, s);
+  return d;
+}
+const TAKEN = { 'dsi-mopho': [MOPHO_SIZE, mophoToTetra], 'dsi-prophet08': [P08_SIZE, p08ToTetra] };
+function foreignProgram(raw) {
+  if (isMophoProgram(raw) || isMophoEdit(raw)) return mophoToTetra(decodeMopho(raw).data);
+  if (isP08Program(raw) || isP08Edit(raw)) return p08ToTetra(decodeP08(raw).data);
+  return null;
+}
 function toCommon(d) {
   const g = (k) => BY_KEY.get(k).get(d);
   const c = voiceToCommon(g, nameOf(d), { family: FAMILY, model: FAMILY, program: toBase64(d), match: hashBytes(d) }, g('unison') ? 'mono' : 'poly');
@@ -180,6 +225,11 @@ function fromCommon(c, base) {
   const d = Uint8Array.from(base);
   const r = emptyReport();
   if (c.extra?.family === FAMILY && c.extra.program) { d.set(fromBase64(c.extra.program).subarray(0, PROGRAM_SIZE)); r.mapped.push('the whole program (same family)'); return { data: d, report: r }; }
+  const taken = c.extra?.program && Object.hasOwn(TAKEN, c.extra.family) ? TAKEN[c.extra.family] : null;
+  if (taken) {
+    const s = fromBase64(c.extra.program);
+    if (s.length === taken[0]) { r.mapped.push('the whole program'); return { data: taken[1](s), report: r }; }
+  }
   if (c.name) setName(d, c.name);
   voiceFromCommon(c, setterFor(BY_KEY, d, r), r, 4);
   BY_KEY.get('kbdMode').set(d, 0);
@@ -276,7 +326,8 @@ export default {
       sendParam: (p, v, data, ctx) => (p.nrpn != null ? nrpn(ch(ctx), p.nrpn, v) : null),
       sendAll: { label: 'Send to the edit buffer', build: (data) => editFrame(data) },
       toSyx: (data) => editFrame(data),
-      fromSyx: (msgs) => { for (const m of msgs) if (isProgram(m) || isEdit(m)) return decodeProgram(m).data; return null; },
+      // (also a Mopho or Prophet '08 program)
+      fromSyx: (msgs) => { for (const m of msgs) { const d = isProgram(m) || isEdit(m) ? decodeProgram(m).data : foreignProgram(m); if (d) return d; } return null; },
       groupInfo: {
         'Sequencer Steps': stepGrid(), 'Sequencer Steps (B)': stepGrid('B'),
         Program: { note: 'Layer B plays in Stack and Split; in combos and Multi Mode only layer A.' },

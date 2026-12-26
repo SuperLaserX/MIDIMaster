@@ -4,6 +4,7 @@
 import * as F from './yamaha-qy700-files.js';
 import * as MF from './yamaha-qy700-smf.js';
 import * as W7 from './yamaha-qy700-work.js';
+import * as U from './yamaha-item-undo.js';
 import * as Q from './yamaha-qy70-format.js';
 import * as X from './yamaha-qy70-xg.js';
 import { EDIT_NOTES, PANEL_BANKS, PRESET_STYLES } from './yamaha-qy70-data.js';
@@ -46,6 +47,10 @@ const firstMeter = (s) => readMeterTrack(s).items.find((e) => e.measure === 0)?.
 
 const cache = new WeakMap(); // song -> its pattern as the editors last had it
 export const forget = (song) => { cache.delete(song); };
+/** What the pages change of a song or a style, for their undo (yamaha-item-undo.js). notes: the note editors are open: their
+ *  pattern too (it can be longer than its notes). */
+export const snapshot = (x, notes = false) => U.snapshot(x, notes ? cache.get(x) ?? null : null);
+export function putBack(x, s) { U.putBack(x, s); if (s.notes) cache.set(x, s.notes); else cache.delete(x); }
 /** The voice a track plays with: its part's; a voice in the track counts first. */
 export function trackVoice(song, t, events = []) {
   const v = { msb: get(song.setup, SF.bankMsb, t), lsb: get(song.setup, SF.bankLsb, t), pgm: get(song.setup, SF.program, t) }, e = events.find((x) => x.program !== undefined);

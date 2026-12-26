@@ -127,14 +127,14 @@ const fromC = new Map(C.params.filter((p) => p.cc !== undefined).map((p) => [`${
 const controlOut = (p, d) => { const v = readParam(d, p); return p.key === 'pattern' ? [0xc0 | v >> 4, v % PADS] : cc(p.channel, p.cc, v); };
 const mixerOut = (d) => C.params.filter((p) => p.group === 'Mixer').map((p) => controlOut(p, d));
 const press = (label, title, number, icon) => ({ label, title, sends: true, ...(icon ? { icon } : {}), run: async (api) => { await api.send(cc(0, number, 127)); return true; } });
-const LOOPER = { 85: 'exit', 86: 'reset speed', 87: 'delete', 88: 'REC', 89: 'RESAMPLE', 90: 'speed', 91: 'undo' };
+const LOOPER = { 85: 'stop all', 86: 'reset speed', 87: 'delete', 88: 'REC', 89: 'RESAMPLE', 90: 'speed', 91: 'undo' };
 const control = {
   ...controlObject(UNIT, C), key: 'control', page: 'Control', icon: '◎', label: 'Control', mainlib: false, generator: false, toCommon: undefined, fromCommon: undefined,
   layout: ['Patterns', 'Mixer', 'Looper'].map((group) => ({ group })),
   groupInfo: { Looper: { note: 'The buttons of this page work while the looper is open. Set "MARK Function" to Looper, then press [MARK] on the unit.' } },
   actions: [
     press('Loop record', 'Presses [REC] of the looper: starts to record, then plays the loop', 88), press('Loop overdub', 'Presses [RESAMPLE] of the looper: records on top of the loop', 89),
-    press('Loop undo', 'Takes back the last recording of the looper. Click again to bring it back', 91), press('Reset speed', 'Sets the speed of the loop to 100 %', 86), ...transport(UNIT),
+    press('Loop undo', 'Takes back the last recording of the looper. Click again to bring it back', 91), press('Reset speed', 'Sets the speed of the loop to 100 %', 86), press('Stop all', 'Stops all samples and the loop, as four quick presses of [EXIT]. The recorded loop is not deleted', 85), ...transport(UNIT),
   ],
   sendParam: (p, _v, d) => controlOut(p, d), toSyx: mixerOut, sendAll: { label: 'Send mixer', title: `Sends the volumes and the crossfader to the ${UNIT}`, memory: false, build: mixerOut },
   receive: (m, d) => {

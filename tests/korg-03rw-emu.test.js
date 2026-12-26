@@ -2,6 +2,7 @@
 // Skips without the program or the prepared states (both stay on this computer).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 import v8 from 'node:v8';
 import def from '../js/devices/defs/korg-03rw.js';
@@ -348,4 +349,9 @@ describe('03R/W: the unit\'s own program', opt, () => {
     if (process.env.KORG_TIMES) console.log(x.slow);
     for (const [fn, t] of Object.entries(x.slow)) if (fn !== 'pc') assert.ok(t <= def.gapAfter(X.frame(0, parseInt(fn, 16), ...new Array(4).fill(0))), `${fn}: ${t} ms`);
   });
+});
+
+test('another maker, model or channel in the header is ignored', opt, async () => {
+  const u = await unit(), d = Uint8Array.from(u.ask(M.programReq(0))); d[0] = d[0] === 65 ? 66 : 65;
+  await ignoresOthers({ write: M.program(0, d), request: M.programReq(0), send: (m) => u.request(m, 300) });
 });

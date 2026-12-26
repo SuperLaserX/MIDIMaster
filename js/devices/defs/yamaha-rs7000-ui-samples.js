@@ -10,6 +10,7 @@ import { card, button, field, select, text, table, lines } from './yamaha-disk-u
 import * as W from './yamaha-rs7000-work.js';
 import * as SMP from './yamaha-rs7000-samples.js';
 import * as X from './yamaha-rs7000-tg.js';
+import { samplesUndo } from './yamaha-item-undo.js';
 import { work, mark, refresh, filesPage, savedBadge, tabs, openFiles, REAL_DISK } from './yamaha-rs7000-ui.js';
 
 const n3 = (v) => String(v).padStart(3, '0'), FILES = '.wav,.wave,.aif,.aiff,.zip';
@@ -61,11 +62,15 @@ async function readElements(files, kit) {
   return { elements: SMP.elementsOf(sounds), report };
 }
 
+/** The songs and styles that play sample no from a voice of their own. */
+const players = (ws, no) => [...ws.songs, ...ws.styles].filter((x) => { const t = W.tableOf(ws, x); for (let i = 0; i < t.length / 2; i++) if (W.sampleAt(t, i) === no) return true; return false; });
+
 export function samplesPage(root, g) {
-  return filesPage(root, g, (box, render) => {
+  const steps = samplesUndo({ w: work(g), table: (x) => W.tableOf(work(g).ws, x), players: (no) => players(work(g).ws, no), forget: W.forget, mark: (x) => mark(g, x), refresh: () => refresh(g) });
+  return filesPage(root, g, (box, render, undo) => {
     const w = work(g), ws = w.ws, saved = savedBadge(g, 'samples'), done = () => { ws.changed = true; mark(g, 'samples'); };
     // a sample belongs to every song and style that plays it: those are not in a file any more either
-    const touched = (no) => { done(); for (const x of [...ws.songs, ...ws.styles]) { const t = W.tableOf(ws, x); for (let i = 0; i < t.length / 2; i++) if (W.sampleAt(t, i) === no) { mark(g, x); break; } } };
+    const touched = (no) => { done(); for (const x of players(ws, no)) mark(g, x); };
     const act = (what, fn) => async () => { try { await fn(); } catch (err) { g.error(err, what); } };
     const add = (kit) => act('Add samples', async () => {
       const files = await audioFiles(), report = [];
@@ -96,8 +101,8 @@ export function samplesPage(root, g) {
       const one = s.elements?.length ? SMP.soundsOf(s.elements) : [];
       return [n3(s.no + 1), text(8, s.name, (v) => { s.name = v; touched(s.no); refresh(g); }, `Name of sample ${s.no + 1}`), holds(s),
         one.length === 1 ? select(MODES, SMP.modeOf(one[0]), (v) => { SMP.setMode(one[0], v); touched(s.no); }, { 'aria-label': `How sample ${s.no + 1} plays` }) : '',
-        h('td.row.slot-btns', button('▶', () => hear(one[0]), { disabled: !one.length, title: 'Hear it on this computer', 'aria-label': 'Hear it' }), button('WAV ⇩', act('Save as WAV', async () => saveWav(s)), { disabled: !one.length, title: one.length > 1 ? 'Save every sound of the kit as a WAV file, in a ZIP file' : 'Save as a WAV file. Unchanged, it becomes the same sample again' }),
-          button('WAV ⇧', replace(s), { title: 'Put a WAV or AIFF file in its place' }), button('✕', remove(s), { title: 'Delete' }))];
+        h('td.row.slot-btns', button(['play'], () => hear(one[0]), { disabled: !one.length, title: 'Hear it on this computer', 'aria-label': 'Hear it' }), button(['file-export', 'Save WAV'], act('Save as WAV', async () => saveWav(s)), { disabled: !one.length, title: one.length > 1 ? 'Save every sound of the kit as a WAV file, in a ZIP file' : 'Save as a WAV file. Unchanged, it becomes the same sample again' }),
+          button(['file-import', 'Replace'], replace(s), { title: 'Put a WAV or AIFF file in its place' }), button(['xmark'], remove(s), { title: 'Delete' }))];
     };
 
     const sources = [['common', 'Common'], ...ws.songs.map((x) => [`s${x.no}`, `Song ${W.itemLabel('songs', x)}`]), ...ws.styles.map((x) => [`p${x.no}`, `Style ${W.itemLabel('styles', x)}`])];
@@ -109,11 +114,11 @@ export function samplesPage(root, g) {
       return card('Sample voices', h('div.row', field('Voices of', select(sources, k, (v) => { w.at.voicesOf = v; render(); }, { 'aria-label': 'Voices of' })), h('span.small.muted', k === 'common' ? `Bank ${X.BANK_OPTIONS.find(([v]) => v === 64 * 128 + 1)[1]}: every song and style can play them.` : 'Only this song or style plays them.')),
         h('div.params', Array.from({ length: 128 }, (_, p) => cell(p))));
     };
-    box.append(h('div.obj-top', h('div.row', h('h2', 'Samples'), saved.el, button('Open files', () => openFiles(g)), button('Add WAV files', add(false), { title: 'Each WAV or AIFF file (or a ZIP file of them) as a new sample' }), button('Add as a kit', add(true), { title: 'All chosen files as one kit, a key each: the number at the end of the file name (036), or from C1 upward' }), REAL_DISK()),
+    box.append(h('div.obj-top', h('div.row', h('h1', 'Samples'), saved.el, undo, button('Open files', () => openFiles(g)), button('Add WAV files', add(false), { title: 'Each WAV or AIFF file (or a ZIP file of them) as a new sample' }), button('Add as a kit', add(true), { title: 'All chosen files as one kit, a key each: the number at the end of the file name (036), or from C1 upward' }), REAL_DISK()),
       shortNote('Samples stand in the .R3 file beside the .R2 file; Save writes both. To play a sample, give it to a sample voice, then choose the bank "Samples of the song or style" or "Common samples" for a track.')),
     tabs(g, 'samples', [['list', 'Samples'], ['voices', 'Sample voices']], render));
     if (w.tabs.samples === 'voices') box.append(pickVoices());
     else box.append(card(`${ws.samples.length} of 256 samples`, ws.samples.length ? table(['Number', 'Name', 'Holds', 'Plays', ''], ws.samples.map(row)) : h('p.small.muted', 'No samples yet.')));
     return { destroy() { player.stop(); saved.destroy?.(); } };
-  });
+  }, steps);
 }

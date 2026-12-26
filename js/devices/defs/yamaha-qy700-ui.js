@@ -18,6 +18,7 @@ export const {
     songs: { word: 'song', title: 'Songs', ext: 'Q7S', page: 'song', holds: (x, count) => `${count(x.tracks.slice(0, 32).filter((t) => t.length).length, 'track')}, ${count(W.songMeasures(x), 'measure')}` },
     styles: { word: 'style', title: 'Styles', ext: 'Q7P', page: 'pattern', holds: (x, count) => `${count(x.sections.filter((t) => t.length).length, 'section')}, ${count(x.phrases.filter((t) => t.length).length, 'phrase')}` },
   },
+  pages: { song: 'Song', style: 'Pattern', phrases: 'Phrases', setup: 'Setup' },
   all: 'Q7A', accept: '.q7a,.q7s,.q7p,.mid,.midi,.esq,.img,.ima', addAccept: '.q7a,.q7s,.q7p,.mid,.esq',
   fileTypes: 'QY700 files (.Q7A, .Q7S, .Q7P), MIDI files, ESEQ files, floppy images (.IMG)',
   notOurs: 'Not a QY700 file (.Q7A, .Q7S, .Q7P), MIDI file, ESEQ file or floppy image.',
@@ -46,10 +47,11 @@ export function utilityControl(b, [, label, at, how], onSet) {
   return number(v - zero, how.min - zero, how.max - zero, (x) => { const n = x + zero; if (how.size === 2) { b[at] = n >> 8; b[at + 1] = n & 255; } else b[at] = n; onSet(); }, attrs);
 }
 export function setupPage(root, g) {
-  return filesPage(root, g, (box, render) => {
+  { const w = work(g); if (!w.ws.settings) { w.ws.settings = W.newSettings(); w.fresh = true; } }
+  return filesPage(root, g, (box, render, undo) => {
     const w = work(g), mine = !w.ws.settings, b = (w.ws.settings ??= W.newSettings()), saved = savedBadge(g, 'settings');
     if (mine) w.fresh = true;
-    box.append(h('div.obj-top', h('div.row', h('h2', 'Setup'), saved.el, REAL_DISK()),
+    box.append(h('div.obj-top', h('div.row', h('h1', 'Setup'), saved.el, undo, REAL_DISK()),
       shortNote('The UTILITY settings of a .Q7A file, not live: the QY700 has no MIDI message for them. Loading a .Q7A on the unit replaces its Utility settings, songs and styles.'),
       w.fresh ? h('p.small.muted', 'No .Q7A is open: these are the settings as delivered, with XG Parameter OUT at Out-A,B.') : null),
     tabs(g, 'setup', S.UTILITY.map((p) => [p.page, p.page]), render));
@@ -59,5 +61,5 @@ export function setupPage(root, g) {
       box.append(card(null, table(['', ...ports], Array.from({ length: n }, (_, i) => [page.items[i][1].replace(' IN-A', ''), ...ports.map((_p, k) => utilityControl(b, page.items[k * n + i], set))]))));
     } else box.append(card(null, h('div.params', page.items.map((it) => field(it[1], utilityControl(b, it, set))))));
     return { destroy: saved.destroy };
-  });
+  }, 'settings', 'setup');
 }

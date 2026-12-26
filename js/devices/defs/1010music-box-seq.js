@@ -65,7 +65,7 @@ export function boxSeq(F, P, { padNote, waveName }, Q) {
     function head() {
       const d = image(g), s = st.seq * F.LAYERS, left = others(d, q()), used = (i) => Array.from({ length: F.LAYERS }, (_, l) => F.events(d, i * F.LAYERS + l).length).reduce((a, b) => a + b, 0);
       clear(top); clear(set);
-      top.append(h('h2', 'Sequences'),
+      top.append(h('h1', 'Sequences'),
         h('select', { 'aria-label': 'Sequence', onchange: (e) => { st.seq = Number(e.target.value); render(); } }, ...Array.from({ length: F.SEQS }, (_, i) => h('option', { value: String(i), selected: i === st.seq }, `Sequence ${i + 1}${used(i) ? ` (${used(i)} notes)` : ''}`))),
         ...(F.LAYERS < 2 ? [] : Array.from({ length: F.LAYERS }, (_, l) => h(`button.btn.small${l === st.layer ? '.primary' : ''}`, { onclick: () => { st.layer = l; render(); } }, `Layer ${'ABCD'[l]}`))),
         ...(F.LAYERS < 2 ? [] : [h('label.small', { title: 'The layer the sequence plays when the preset is loaded' }, 'Plays ', h('select', { onchange: (e) => change('activeseqlayer', Number(e.target.value)) }, ...'ABCD'.split('').map((t, l) => h('option', { value: String(l), selected: l === F.get(d, 'seq', s, 'activeseqlayer') }, `Layer ${t}`))))]),
@@ -92,7 +92,7 @@ export function boxSeq(F, P, { padNote, waveName }, Q) {
     return [...by.entries()].sort(([a], [b]) => a - b).map(([, x]) => x);
   }
   function liveView(root, g) {
-    const body = h('div'), values = (g.boxCc ??= {}); root.append(h('div.obj-top', h('h2', 'Live'), shortNote(`Plays the preset loaded on the ${unit}. The names are those of the preset open here: load the same one on the ${unit}.`)), body);
+    const body = h('div'), values = (g.boxCc ??= {}); root.append(h('div.obj-top', h('h1', 'Live'), shortNote(`Plays the preset loaded on the ${unit}. The names are those of the preset open here: load the same one on the ${unit}.`)), body);
     const ch = () => g.channel ?? 0, send = (b) => { if (!g.connected) return toast(`Connect the ${unit} first.`, 'warn'); sendOut(g, Uint8Array.from(b)); };
     const hit = (n) => { send([0x90 | ch(), n, 100]); setTimeout(() => { if (g.connected) sendOut(g, Uint8Array.from([0x80 | ch(), n, 0])); }, 150); };
     const grid = (list) => h('div', { style: 'display: grid; grid-template-columns: repeat(4, minmax(6em, 1fr)); gap: 0.4em; max-width: 44em' }, list.map(([t, n, title]) => h('button.btn.small', { title, onclick: () => hit(n) }, t)));

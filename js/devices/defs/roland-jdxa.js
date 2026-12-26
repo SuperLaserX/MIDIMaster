@@ -15,7 +15,7 @@
 //     No message of this editor carries a part's three bytes.
 
 import { readText, writeParam } from '../../core/model/memmap.js';
-import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1 } from '../../core/midi/roland.js';
+import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1, isDamaged, DAMAGED } from '../../core/midi/roland.js';
 import { byteName } from '../generic/namefield.js';
 import { snBlocks, withNow } from './roland-sn-blocks.js';
 import * as FW from './roland-jdxa-fw.js';
@@ -224,7 +224,7 @@ const defaults = (built) => {
 // ------------------------------------------------------------------ envelopes and steps
 const adsrOf = (pre) => (ps) => {
   const k = ['Attack Time', 'Decay Time', 'Sustain Level', 'Release Time'].map((l) => ps.find((p) => p.label === `${pre}${l}`)?.key);
-  return k.some((x) => !x) ? false : { attack: k[0], decay: k[1], sustain: k[2], release: k[3] };
+  return k.some((x) => !x) ? false : { keys: { attack: k[0], decay: k[1], sustain: k[2], release: k[3] } };
 };
 const SYNTH_ENV = { Filter: { envelope: adsrOf('Env ') }, Amplifier: { envelope: adsrOf('Env ') } };
 const ARP_NOTE = { note: 'One of the arpeggio\'s 16 notes. Each step: OFF, a velocity (1 to 127) or TIE, which holds the note before.', steps: { lanes: { Data: 'Velocity' }, end: (d) => END_STEP.read(d) } };
@@ -271,6 +271,7 @@ const heldBy = (a, n) => HELD.find((x) => a < x.at + x.n && a + n > x.at);
 function skipOnSend(m) {
   const raw = Uint8Array.from(m);
   if (raw[0] !== 0xf0 || raw[1] !== 0x41 || MODEL.some((x, i) => raw[3 + i] !== x)) return null;
+  if (isDamaged(raw, MODEL)) return DAMAGED;
   const a = addrToInt(Array.from(raw.slice(8, 12)));
   if (isHaltArea(a)) return `an address that stops the ${N} until it is switched off and on`;
   if (raw[7] === 0x12 && isUserAddress(a)) return `a stored program or one of its tones: the editor writes to what plays now only. Load it into the editor, send it and press WRITE on the ${N}`;

@@ -2,6 +2,7 @@
 // this computer). KORG_ESX_ALL=1: every setting instead of every sixth, and all patterns and songs both ways (9 minutes for both units).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import { DEFS, bench, scene, realUnit, wildPattern } from './helpers/korg-esx-bench.js';
 import * as B from '../js/devices/defs/korg-esx-data.js';
 import { writeParam } from '../js/core/model/memmap.js';
@@ -16,6 +17,10 @@ for (const which of ['esx1', 'emx1']) {
     const b = E.boot(which, image); b.ask([0xb0, 1, 0], 4e6); b.run(4e6); return { b, sim, x: bench(def, realUnit(b, D)) };
   };
   test(`${which}: read, edit, write, store`, opt, () => scene(start().x));
+
+  test(`${which}: another maker, model or channel in the header is ignored`, opt, async () => {
+    const { x } = start(), c = x.g.ctx; await ignoresOthers({ write: M.pattern(c, wildPattern(D)), request: M.askPattern(c), send: (m) => x.g.unit.handle(m) });
+  });
 
   test(`${which}: every setting alone arrives as the editor holds it`, opt, async () => {
     const { b, x } = start(); await T.readPattern(x.api, 3); const gl = await T.global.fetch(x.api); x.g.setObjectData('global', gl);

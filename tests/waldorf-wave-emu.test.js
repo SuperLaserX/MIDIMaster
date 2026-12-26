@@ -204,3 +204,12 @@ test('a complete dump and a bulk dump sent back put every part where it was', op
   a.forEach((d, n) => same(c.slice(256 * n, 256 * n + 256), d, X.soundSlot(n)));
   for (const [n, d] of b.entries()) same(shown(await mem(PERFS + 512 * (116 + n), 512)), shown(d), X.perfSlot(116 + n));
 });
+
+test('Send as MIDI Tune: the extra tuning table gets the page, everything stored stays', opt, async () => {
+  const AT = 0x15a800, o = obj('system'), kept = await mem(SOUNDS, 0x15a800 - SOUNDS);
+  const d = Uint8Array.from({ length: 256 }, (_, i) => (i & 1 ? 15 + Math.floor(random() * 100) : Math.max(1, i >> 1)));
+  await o.actions.find((a) => a.label === 'Send as MIDI Tune').run({ ...api, data: d });
+  same(await mem(AT, 256), d);
+  same(await mem(SOUNDS, 0x15a800 - SOUNDS), kept, 'the memory');
+  await send([X.M.midiTune(5, o.init())]); same(await mem(AT, 256), d, 'another device number');
+});

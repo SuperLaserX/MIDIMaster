@@ -4,10 +4,11 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { testByDefs } from './helpers/bydefs.js';
 
 import { installFakeDom } from './helpers/fakedom.js';
 import { COMPATIBLE, compatibleIds, sameDevice } from '../js/core/mainlib/compatible.js';
-import { DEF_IDS, loadDef, getDevice } from '../js/devices/registry.js';
+import { loadDef, getDevice } from '../js/devices/registry.js';
 
 let restore;
 before(() => { restore = installFakeDom(); });
@@ -22,7 +23,7 @@ test('every device of a group is a catalog device, in one group only', () => {
   }
 });
 
-test('every definition\'s deviceIds (patches it loads natively) are in its compatible group', async () => {
+testByDefs(import.meta.url, 'every definition\'s deviceIds (patches it loads natively) are in its compatible group', async (t, DEF_IDS) => {
   const missing = [];
   for (const id of DEF_IDS) {
     const def = await loadDef(id);

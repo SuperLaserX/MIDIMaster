@@ -30,7 +30,7 @@ export async function inBulkMode(g, fn) {
   try {
     const r = await client.request(Uint8Array.from(Q.askStatus()), { match: (_m, d) => Q.statusOf(d) !== null, timeout: 1500 });
     on = Q.statusOf(raw(r)) === true;
-  } catch { on = false; }
+  } catch (err) { on = false; if (err?.cancelled) { client.send(Uint8Array.from(Q.leaveBulk())).catch(() => {}); throw err; } }
   try {
     if (!on) throw new Error(NOT_READY);
     return await fn({
@@ -39,7 +39,7 @@ export async function inBulkMode(g, fn) {
         const got = [];
         try {
           await client.request(Uint8Array.from(bytes), { timeout, quiet: 2000, collect: (_m, d) => { if (!Q.isSeq(d) || d[2] & 0xf0) return false; got.push(Array.from(d)); return true; }, complete: () => done(got) });
-        } catch (err) { if (got.length) throw new Error('The QY70 stopped in the middle of its answer.', { cause: err }); return null; }
+        } catch (err) { if (err?.cancelled) throw err; if (got.length) throw new Error('The QY70 stopped in the middle of its answer.', { cause: err }); return null; }
         return got;
       },
       async send(msgs, progress = () => {}) { for (let i = 0; i < msgs.length; i++) { await client.send(Uint8Array.from(msgs[i])); progress((i + 1) / msgs.length); } },

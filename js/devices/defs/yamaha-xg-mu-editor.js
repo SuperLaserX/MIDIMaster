@@ -54,7 +54,7 @@ export function muEditor(unit) {
       d.set(X.parseXg(r.raw ?? r).data, p * X.PART_SIZE);
       await rest(api);
     };
-    try { await ask(0, 800); } catch { return MODE.PERFORM; } // in PFM the parts do not answer
+    try { await ask(0, 800); } catch (err) { if (err?.cancelled) throw err; return MODE.PERFORM; } // in PFM the parts do not answer
     for (const p of [1, 9]) await ask(p, 1500);
     return X.moduleOfParts(d, last, [0, 1, 9]);
   }
@@ -99,6 +99,7 @@ export function muEditor(unit) {
   async function readXg(api, key) {
     let data;
     try { data = await readObject(api, key); } catch (err) {
+      if (err?.cancelled) throw err;
       const mode = await readModule(api).catch(() => null);
       if (mode === MODE.PERFORM) { await setMode(api, mode); throw new Error(`The ${N} is in the sound module mode PFM: use the Performance page, or change the mode on the System page.`); }
       throw err;

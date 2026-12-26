@@ -1,5 +1,5 @@
 // The Roland JD-Xi editor (roland-jdxi.js, roland-sn-blocks.js) with its simulator: connecting, sounds, effects, files, translators,
-// and the two things the unit must never get: a write into its user memory and a request across the hole of a drum kit.
+// and what the unit must not get by itself: a write into its user memory (roland-jdxi-store.test.js: only after the question) and a request across the hole of a drum kit.
 // What the unit's own OS does with the messages: tests/roland-jdxi-emu.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -164,7 +164,7 @@ test('a whole send goes to what plays now only, and never reloads a sound by its
   assert.deepEqual(preset.map((m) => Array.from(m.slice(12, -2))), [[95, 64, 5]]);
 });
 
-test('the user memory is read and never written; no request crosses the hole of a drum kit', async () => {
+test('in normal use the user memory is read and never written; no request crosses the hole of a drum kit', async () => {
   const { sim, sent, api } = unit();
   // everything the editor asks for and sends in normal use
   for (const key of KINDS) { const d = await obj(key).fetch(api); assert.equal(d.length, obj(key).size); api.send(obj(key).sendAll.build(d, api.ctx)); }
@@ -172,7 +172,7 @@ test('the user memory is read and never written; no request crosses the hole of 
   for (const s of [...def.requests, ...def.fullDump.filter((x) => typeof x !== 'string')]) for (const m of list(s.bytes(api.ctx))) { sent.push(m); sim.handle(Uint8Array.from(m)); }
   for (const key of ['program', 'digital', 'analog', 'kit']) {
     const slots = obj(key).slots;
-    for (const [bank] of slots.banks()) { api.send(slots.recall(bank, 1, api.ctx)); assert.equal(slots.writable(bank), false); assert.equal(slots.store, undefined); }
+    for (const [bank] of slots.banks()) { api.send(slots.recall(bank, 1, api.ctx)); assert.equal(slots.writable(bank), !T.BANKS[key][bank].known); }
     const user = T.BANKS[key].findIndex((b) => !b.known);
     assert.match(await slots.fetchName(api, user, 3), /^INIT|^Init/);
     assert.equal(obj(key).name(await slots.fetch(api, 0, 2)).trim(), T.BANKS[key][0].known[2]);
@@ -213,8 +213,8 @@ test('files: sounds back from their messages, user memories named, dangerous mes
   assert.deepEqual(items.map((i) => `${i.label}|${i.object}|${i.name.trim()}`), ['User program E05|program|INIT PROGRAM', 'Digital tone 1 of E05|digital|Init Tone', 'Digital tone 2 of E05|digital|Init Tone', 'Analog tone of E05|analog|INIT TONE', 'Drum kit of E05|kit|INIT KIT']);
   assert.equal(obj('kit').name(obj('kit').fromSyx(items[4].msgs)).trim(), 'INIT KIT');
   assert.equal(obj('program').fromSyx(items[0].msgs).length, 2353);
-  for (const m of dump) assert.match(def.skipOnSend(m), /user memory/);
-  assert.deepEqual(def.tidySend(dump.map((m) => Array.from(m))), []);
+  for (const m of dump) assert.equal(def.skipOnSend(m), null); // def.beforeWrite asks and stores them itself
+  assert.equal(def.tidySend(dump.map((m) => Array.from(m))).length, dump.length);
   assert.match(def.skipOnSend(rq1(MODEL, 0x10, intToAddr(T.userAt('kit', 9)), A('00 01 00 00'))), /stops the JD-Xi/);
   assert.equal(def.skipOnSend(rq1(MODEL, 0x10, intToAddr(T.userAt('kit', 9) + A('00 00 10 00')), 88 * 256)), null);
   assert.match(def.skipOnSend(dt1(MODEL, 0x10, [0x0f, 0, 0x10, 0], [0x55, 0, 0, 0])), /does not know/);
