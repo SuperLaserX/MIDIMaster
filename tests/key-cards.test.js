@@ -47,7 +47,7 @@ test('real definitions: the scales of the parts, the rows of the Korg song and c
     assert.equal(m.length, 1, id);
     if (section) assert.equal(m[0].rows.length, count, id);
   }
-  for (const [id, key, tab, count] of [['korg-triton', 'multi', 'RPPR', 72], ['korg-triton', 'multi', 'Patterns', 100], ['korg-triton', 'cuelist', 'Steps', 100], ['korg-krome', 'cue', 'Steps 26', 25], ['korg-m50', 'song', 'Patterns', 100]]) {
+  for (const [id, key, tab, count] of [['korg-triton', 'multi', 'RPPR', 72], ['korg-triton', 'multi', 'Patterns', 100], ['korg-triton', 'cuelist', 'Steps', 100], ['korg-krome', 'cue', 'Steps', 100], ['korg-m50', 'cue', 'Steps', 100], ['korg-m3', 'cue', 'Steps', 100], ['korg-m50', 'song', 'Patterns', 100]]) {
     const o = (await loadDef(id)).objects.find((x) => x.key === key), s = o.sections.find((x) => x.key === tab);
     assert.equal(new Set(o.params.filter((p) => !p.hidden && p.section === tab && s.rows.match.test(p.group)).map((p) => p.group)).size, count, `${id} ${tab}`);
   }

@@ -16,7 +16,7 @@ const FORMATS = {
 };
 const AUDITION = { 0: ['Phrase', 'Audition'], 2: ['Note shift', 'Audition'], 3: ['Velocity shift', 'Audition'] };
 export default motifDevice({
-  id: 'yamaha-motif-es-rack', name: 'Motif ES Rack', model: [0x7f, 0], map: { ...map, formats: FORMATS }, objects: RACK_OBJECTS, anyMode: true, modes: { voice: 0, drum: 0, performance: 1, mixing: 3 }, offClears: true, drumOutput: true, arpTurnsOn: true, wholeOnly: ['407000_34', '467000_34', '300000_34', '360000_34'],
+  id: 'yamaha-motif-es-rack', name: 'Motif ES Rack', model: [0x7f, 0], map: { ...map, formats: FORMATS }, objects: RACK_OBJECTS, anyMode: true, modes: { voice: 0, drum: 0, performance: 1, mixing: 3 }, offClears: true, drumOutput: true, arpTurnsOn: 0x16, wholeOnly: ['407000_34', '467000_34', '300000_34', '360000_34'],
   labels: changedLabels({
     400700: AUDITION, 460600: AUDITION, 407000: NO_ARP_BUTTONS, 300000: NO_ARP_BUTTONS, 467000: { ...NO_ARP_BUTTONS, ...none('38', '39', '3a', '3b', '3d', '4a') },
     360000: { ...NO_ARP_BUTTONS, ...none('35', '37', '38', '39', '3a', '3b', '3d', '47', '48', '49', '4a', '52', '53', '54', '55', '56', '5d') },

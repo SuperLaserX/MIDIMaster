@@ -1,7 +1,7 @@
 // Yamaha MOX and the units after it: the 256 user arpeggios of a card file. Layout from files the MOX's operating system 1.02 saved after its own job
 // "Put Track To Arp" (docs/devices/yamaha-mox6.md). The functions are those of yamaha-motif-arps.js. No DOM.
 //
-// data: an address and 256; 256 x (number, number, main category << 8 | sub category; FFFF none); 76800 bytes for the arpeggios, one after the other,
+// data: an address and 256; 256 x (number, number, main category << 8 | sub category; FFFF none); 76800 bytes (MOXF: 1 MB) for the arpeggios, one after the other,
 // FF where nothing is; 256 x (offset there, length). An arpeggio is a row of chunks (4 letters, length, bytes): PHhd (1, number of tracks, clocks of a
 // quarter note, name), an ATrk for each track, ARPa (name, length, time signature). A track names its fixed notes in a list; its events are those of a
 // MIDI file, but a note is an index with its length: 91 index velocity 00 length.
@@ -12,8 +12,8 @@ import { damaged, meterOf, meterByte, meterTicks, PPQ } from './yamaha-motif-fil
 import { change, retype, takeTrack, TYPES } from './yamaha-motif-arps.js';
 
 const ARPS = 256, ARP_TRACKS = 4, LIST = 16, NAME = 20, MOST_MEASURES = 256;
-const TABLE = 8, POOL = 0x608, POOL_SIZE = 76800, PLACES = POOL + POOL_SIZE;
-export const ARPEGGIOS = PLACES + ARPS * 8;
+const TABLE = 8, POOL = 0x608, REST = POOL + ARPS * 8;
+export const ARPEGGIOS = REST + 76800;
 const MAIN = ['Piano / keyboard', 'Organ', 'Guitar / plucked', 'Guitar for Mega Voice', 'Bass', 'Bass for Mega Voice', 'Strings', 'Brass', 'Reed / pipe', 'Lead', 'Pad / musical effect', 'Chromatic percussion', 'Drum / percussion', 'Sequence', 'Chord', 'Hybrid', 'Control'];
 const SUB = ['rock', 'R&B', 'electronic', 'jazz', 'world', 'general', 'combination', 'zone velocity', 'zone velocity for pads', 'filter', 'expression', 'pan', 'modulation', 'pitch bend', 'assign 1 / 2'];
 const DRUMS = 12, subsOf = (main) => (main === 15 ? [6, 7, 8] : main === 16 ? [9, 10, 11, 12, 13, 14, 5] : [0, 1, 2, 3, 4, 5]);
@@ -105,10 +105,11 @@ function bytesOf(a, unit) {
     ...chunk('ARPa', [0, 0, 0, 0x14, ...nameBytes(a), 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0xe0, 1, ...be(length, 4), 1, 0xe0, num, Math.log2(den), 0, 0, 255, 255, 255, 0, 0])]);
 }
 
-/** The arpeggios of a unit, for yamaha-motif-card.js. arpMemory: where they lie in the unit's memory. */
-export function xsArps({ name, arpMemory }) {
+/** The arpeggios of a unit, for yamaha-motif-card.js. arpMemory: where they lie in the unit's memory, arpeggios: the bytes of the record. */
+export function xsArps({ name, arpMemory, arpeggios: SIZE = ARPEGGIOS }) {
+  const POOL_SIZE = SIZE - REST, PLACES = POOL + POOL_SIZE;
   function readArps(d) {
-    if (d.length !== ARPEGGIOS) throw damaged();
+    if (d.length !== SIZE) throw damaged();
     const out = [];
     for (let no = 0; no < ARPS; no++) {
       const p = PLACES + no * 8, at = w32(d, p), n = w32(d, p + 4);
@@ -119,7 +120,7 @@ export function xsArps({ name, arpMemory }) {
     return out;
   }
   function writeArps(arps) {
-    const d = new Uint8Array(ARPEGGIOS), sorted = [...arps].sort((x, y) => x.no - y.no);
+    const d = new Uint8Array(SIZE), sorted = [...arps].sort((x, y) => x.no - y.no);
     let used = 0;
     d.set([...be(arpMemory, 4), ...be(ARPS, 4)]); d.fill(255, POOL, PLACES);
     for (let no = 0; no < ARPS; no++) d.set([...be(no, 2), ...be(no, 2), 255, 255], TABLE + no * 6);

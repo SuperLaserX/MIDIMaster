@@ -2,7 +2,7 @@
 // Messages and head of a unit: korg-prologue-units.js. logueUnits(T) makes the functions for one unit; T says what differs:
 //   name; product: its model byte; platform: its word in a file; mark: its number in a unit's head; file: the ending of its files; message(channel, fn, ...x);
 //   params(unit): how it shows an oscillator's settings; inTurn: one exchange after the other; tries: how often it is read back until the store is written;
-//   sum: false when the check sum it sends is not that of the unit (the prologue): then a unit is read twice.
+// The check sum a unit sends is not the CRC-32 of its content (read on an NTS-1 1.20: all 35 slots; the prologue's program), so a unit is read twice.
 // Checks: the programs of the NTS-1 1.20 (0x0802AC40) and the prologue 2.10 (0x080145EC), the same in both.
 //   4A module slot, size (4), check sum (4), unit, packed 7 in 8 -> 23 done, 24 busy, 26 + n refused. What a unit sends has one more byte, 0,
 //   after the slot: its own message does not go back as it is.
@@ -15,7 +15,8 @@ import { pack, unpack } from './korg-ms2000.js';
 import { ASK, ANSWER, KINDS, answerOf, headOf, paramsOf, readUnits, unitsOf } from './korg-prologue-units.js';
 
 export const LOAD = 0x4a, DONE = 0x23, BUSY = 0x24;
-const HEAD = 0x400, MODULES = { 1: 'modfx', 2: 'delfx', 3: 'revfx', 4: 'osc' }, upTo = (n) => Array.from({ length: n }, (_, i) => i);
+// REST: zeros after the code, as in every unit that Korg's software loaded (35 of 35 read from an NTS-1)
+const HEAD = 0x400, REST = 132, MODULES = { 1: 'modfx', 2: 'delfx', 3: 'revfx', 4: 'osc' }, upTo = (n) => Array.from({ length: n }, (_, i) => i);
 // for each module: bytes of code and data once loaded, bytes of a whole unit
 const ROOM = { 1: [0x1800, 0x1ff4], 2: [0x3000, 0x3ff0], 3: [0x3000, 0x3ff0], 4: [0x8000, 0x8ff0] };
 // where a module's code runs, its first four letters, and how many functions follow at byte 16
@@ -36,7 +37,7 @@ const equal = (a, b) => a?.length === b?.length && a.every((v, i) => v === b[i])
 
 /** T: see above. -> { readNames, readUnit, fileOf, unitOf, refused, loadMessage, loadUnit } */
 export function logueUnits(T) {
-  const { name: NAME, product: PRODUCT, platform: PLATFORM, mark, file: FILE, message, params = paramsOf, inTurn = (run) => run(), tries = 1, sum = true } = T;
+  const { name: NAME, product: PRODUCT, platform: PLATFORM, mark, file: FILE, message, params = paramsOf, inTurn = (run) => run(), tries = 1 } = T;
   const asker = (g) => async (_api, bytes, fn, module, slot, timeout) => {
     const match = (_m, raw) => !!answerOf(raw, PRODUCT, fn, module, slot), r = await g.client.request(bytes, { timeout, match }); return answerOf(Uint8Array.from(r.raw ?? r), PRODUCT, fn, module, slot);
   };
@@ -47,13 +48,13 @@ export function logueUnits(T) {
   async function readOnce(g, channel, module, slot) {
     const a = await inTurn(() => asker(g)(null, message(channel, ASK.unit, module, slot), ANSWER.unit, module, slot, 25000)); if (a.empty || a.data.length < 8) return null;
     const size = u32(a.data, 0); if (!size) return null; const unit = a.data.slice(8, 8 + size);
-    if (unit.length !== size || (sum && crc32(unit) !== u32(a.data, 4))) throw partly(module, slot);
+    if (unit.length !== size) throw partly(module, slot);
     return unit;
   }
   const partly = (module, slot) => new Error(`${slotLabel(module, slot)} did not arrive whole. Read it again.`);
   /** One whole unit as it lies in the unit; null: the slot is empty. Damaged on the way: an error. */
   async function readUnit(g, channel, module, slot) {
-    const u = await readOnce(g, channel, module, slot); if (u && !sum && !equal(u, await readOnce(g, channel, module, slot))) throw partly(module, slot);
+    const u = await readOnce(g, channel, module, slot); if (u && !equal(u, await readOnce(g, channel, module, slot))) throw partly(module, slot);
     return u;
   }
 
@@ -65,7 +66,7 @@ export function logueUnits(T) {
         params: upTo(n).map((i) => { const o = 36 + 16 * i; return [text(u, o + 3, 13), s8(u[o]), s8(u[o + 1]), u[o + 2] === 2 ? '' : '%']; }),
       },
     };
-    return { name: dir + FILE, bytes: zipBytes([{ name: `${dir}/manifest.json`, bytes: new TextEncoder().encode(JSON.stringify(json, null, 2)) }, { name: `${dir}/payload.bin`, bytes: u.slice(HEAD) }, { name: `${dir}/unit.bin`, bytes: u }]) };
+    return { name: dir + FILE, bytes: zipBytes([{ name: `${dir}/manifest.json`, bytes: new TextEncoder().encode(JSON.stringify(json, null, 2)) }, { name: `${dir}/payload.bin`, bytes: u.slice(HEAD, HEAD + u32(u, HEAD - 4)) }, { name: `${dir}/unit.bin`, bytes: u }]) };
   }
   /** The unit in a file: unit.bin when it is there (saved here), else made from the manifest and the payload. Refused: another platform, a damaged file. */
   async function unitOf(bytes) {
@@ -76,7 +77,7 @@ export function logueUnits(T) {
     let x; try { x = JSON.parse(new TextDecoder().decode(m)).header; } catch { throw damaged(); } x ??= {};
     if (x.platform !== PLATFORM) throw new Error(`This file is for ${FOR[x.platform] ?? 'another unit'}, not for the ${NAME}.`);
     if (whole) return whole;
-    const u = new Uint8Array(HEAD + code.length), module = Number(Object.keys(MODULES).find((k) => MODULES[k] === x.module)), letters = (t, n) => upTo(n).map((i) => String(t).charCodeAt(i) & 127 || 0);
+    const u = new Uint8Array(HEAD + code.length + REST), module = Number(Object.keys(MODULES).find((k) => MODULES[k] === x.module)), letters = (t, n) => upTo(n).map((i) => String(t).charCodeAt(i) & 127 || 0);
     if (!module) throw new Error(`Not a unit for the ${NAME}.`); if ((x.params ?? []).length > 6 || (x.num_param ?? 0) > 6) throw new Error('The file is damaged: too many settings.');
     u.set([module, mark, ...three(x.api), ...le32(Number(x.dev_id) || 0), ...le32(Number(x.prg_id) || 0), ...three(x.version)]); u.set(letters(x.name, 13), 18);
     const ps = module === 4 ? x.params ?? [] : []; u[32] = ps.length; ps.slice(0, 6).forEach(([n, lo, hi, type], i) => { u.set([lo & 255, hi & 255, type === '%' ? (lo < 0 ? 1 : 0) : 2, ...letters(n, 12)], 36 + 16 * i); });
@@ -90,7 +91,7 @@ export function logueUnits(T) {
     if (u[1] < 1 || u[1] > 3) return `It is not made for the ${NAME}.`;
     if (u[4] !== 1 || u[3] > 1) return `It needs a newer system in the ${NAME}.`;
     const [code, whole] = ROOM[module], size = u32(u, HEAD - 4); if (u.length > whole || size > code) return 'It is too big for this slot.';
-    if (size !== u.length - HEAD) return 'The file is damaged: its length is wrong.';
+    const rest = u.length - HEAD - size; if (rest < 0 || rest > REST || u.subarray(HEAD + size).some((b) => b)) return 'The file is damaged: its length is wrong.';
     const n = u32(u, 32); if (n > 6) return 'The file is damaged: too many settings.';
     if (upTo(n).some((i) => { const o = 36 + 16 * i; return s8(u[o]) < -100 || s8(u[o + 1]) > 100 || s8(u[o]) > s8(u[o + 1]) || u[o + 2] > 2; })) return 'The file is damaged: a setting has no valid range.';
     const [base, letters, count] = CODE[module], at = (i) => u32(u, HEAD + 16 + 4 * i);
@@ -140,7 +141,7 @@ export const unitsEntry = (U, wayOut) => ({
 // ---------------------------------------------------------------- demo mode
 /** A unit that is all head and a little of nothing: it passes the checks, and its functions return at once. */
 export function demoUnit(module, name, params = [], code = 64, mark = 3) {
-  const d = new Uint8Array(HEAD + code), text = (t, n) => upTo(n).map((i) => t.charCodeAt(i) || 0); d.set([module, mark, 0, 1, 1, 0]); d.set([0, 0, 1], 14); d.set(text(name, 13), 18); d[32] = params.length;
+  const d = new Uint8Array(HEAD + code + REST), text = (t, n) => upTo(n).map((i) => t.charCodeAt(i) || 0); d.set([module, mark, 0, 1, 1, 0]); d.set([0, 0, 1], 14); d.set(text(name, 13), 18); d[32] = params.length;
   params.forEach(([l, lo, hi, kind], i) => d.set([lo & 255, hi & 255, kind, ...text(l, 12)], 36 + 16 * i)); d.set(le32(code), HEAD - 4);
   const [base, letters, n] = CODE[module]; for (let i = 48; i < code; i++) d[HEAD + i] = i & 1 ? 0x47 : 0x70; // bx lr
   d.set([...text(letters, 4), 0, 1, 1, 0, mark, 0, 0, 0, 0, 0, 0, 0], HEAD); upTo(8).forEach((i) => d.set(le32(i < n ? base + 49 : 0), HEAD + 16 + 4 * i)); return d;
@@ -154,7 +155,7 @@ export function simulatedUnits(T, channel, size) {
     handle(b) {
       const [fn, m, s] = [b[6], b[7], b[8]], kind = kindOf(m), u = units.get(`${m}.${s}`);
       if (fn === ASK.slot) return u ? answer(ANSWER.slot, m, s, 0, ...pack(u.slice(0, size))) : answer(ANSWER.slot, m, s);
-      if (fn === ASK.unit) return u ? answer(ANSWER.unit, m, s, 0, ...pack([...le32(u.length), ...le32(T.sum === false ? 0xc354f1fc : crc32(u)), ...u])) : answer(ANSWER.unit, m, s);
+      if (fn === ASK.unit) return u ? answer(ANSWER.unit, m, s, 0, ...pack([...le32(u.length), ...le32(0xc354f1fc), ...u])) : answer(ANSWER.unit, m, s);
       if (fn !== LOAD) return null;
       const d = unpack(b.slice(9, -1)), x = d.slice(8, 8 + (d[0] | d[1] << 8)); if (!kind) return answer(0x2c); if (s >= KINDS[kind].slots) return answer(0x2d); if (refused(x, m)) return answer(0x29); units.set(`${m}.${s}`, Uint8Array.from(x)); return answer(DONE);
     },

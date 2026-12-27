@@ -38,7 +38,8 @@ export const UX = {
   // true: one value for each key (tunings, scales) is a table with a row for each octave or part (devices/generic/keytable.js);
   // false: a knob or a box for each key
   keyTables: true,
-  // true: the equal cards of a section that says so (sections: {rows: {match, title}}) are one table, a row for each card;
+  // true: twelve or more equal cards of a tab are one table, a row for each card (found by devices/generic/rowtable.js, or a
+  // section says so: rows: {match, title}; rowTable: false keeps its cards);
   // false: a card for each
   rowTables: true,
 };

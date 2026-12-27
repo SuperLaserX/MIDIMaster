@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { ignoresOthers } from './helpers/korg-wrong-header.js';
 import fs from 'node:fs';
 
+import { unpack } from '../js/devices/defs/korg-ms2000.js';
 import * as D from '../js/devices/defs/korg-nts1-data.js';
 import * as U from '../js/devices/defs/korg-nts1-units.js';
 import { demoUnit, simulate } from '../js/devices/defs/korg-nts1-sim.js';
@@ -21,7 +22,9 @@ const u16 = (b, i) => b[2 * i] | b[2 * i + 1] << 8;
 
 test('the slots, names and whole units as the unit sends them', { skip }, async () => {
   for (const [k, u] of simulate().state.units) await put(...k.split('.').map(Number), u);
-  const mine = simulate(), same = async (q) => assert.deepEqual((await said(q)).map(hex), (mine.handle(q) ?? []).map(hex), hex(q));
+  // the check sum it sends is not compared: hardware makes it, and on a real unit it is not that of the content
+  const plain = (m) => { if (m[6] !== 0x4a || m.length < 20) return hex(m); const d = unpack(m.slice(10, -1)); d.fill(0, 4, 8); return hex(m.slice(0, 10)) + hex(d); };
+  const mine = simulate(), same = async (q) => assert.deepEqual((await said(q)).map(plain), (mine.handle(q) ?? []).map(plain), hex(q));
   for (const [m, n] of [[1, 16], [2, 8], [3, 8], [4, 16]]) for (let s = 0; s < n; s++) { await same(U.message(0, 0x19, m, s)); await same(U.message(0, 0x1a, m, s)); } await same(U.message(0, 0x17));
   const found = await U.readNames(g, 0); assert.deepEqual(Object.entries(found).map(([k, l]) => [k, Object.keys(l)]), [['osc', ['0', '2']], ['mod', ['0']], ['delay', ['1']], ['reverb', ['0']]]);
   const r = dice(5), big = demoUnit(4, 'Big', [['A', 0, 100, 0]], 0x5000); for (let i = 0x400; i < big.length; i++) big[i] = r(256); await put(4, 15, big); assert.deepEqual(await U.readUnit(g, 0, 4, 15), big); await put(4, 15, null);

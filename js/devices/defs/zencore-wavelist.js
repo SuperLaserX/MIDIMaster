@@ -2,6 +2,7 @@
 // their other half. Used by the wave browser of the ZEN-Core tone page (zencore-panel.js).
 
 import { WAVES } from './zencore-waves.js';
+import { WAVES as ALL_WAVES } from './zencore-waves-more.js';
 
 const RULES = [ // [category, names]; the first that fits
   ['Drums', /kick|kck|\bBD\b|concertbd|snr|snare|\bSD\b|ambientsn|\bCHH|\bPHH|\bOHH|ClHH|OpHH|PdHH|Cl&Op|tom\b|clop|cym|splash|china|rd edge|626 cup|hihat|classichse|lo-bit stk|rvb s\d|rock roll|s13|metalbt|\bride|crash|rimshot|\brim\b|stick|clap|syn drum|flm\b|cstk|brush|\bRVB K|hihat|909 sn|808 nz/i],
@@ -26,13 +27,14 @@ function ORDER(c) { return ['Piano', 'E.Piano', 'Clav, harpsi', 'Organ', 'Mallet
 
 /** The name of a stereo wave's other half, or null: "StGrand pA L" and "StGrand pA R", "R8 K2 BL" and "BR". */
 const other = (name, side) => (new RegExp(`${side}$`).test(name) ? name.slice(0, -1) + (side === 'L' ? 'R' : 'L') : null);
-let all = null;
-/** [{ id (wave group), n (number), name, category, right: n | null (its right half), left: n | null }] in the engine's order. */
-export function waveList() {
-  if (all) return all;
-  all = [];
-  for (const id of [8, 10, 11]) {
-    const names = WAVES[id];
+const lists = new Map();
+/** [{ id (wave group), n (number), name, category, right: n | null (its right half), left: n | null }] in the engine's order. ids: the wave groups. */
+export function waveList(ids = Object.keys(WAVES).map(Number)) {
+  if (lists.has(String(ids))) return lists.get(String(ids));
+  const all = [];
+  lists.set(String(ids), all);
+  for (const id of ids) {
+    const names = ALL_WAVES[id];
     const at = new Map(names.map((x, i) => [x, i + 1]));
     names.forEach((name, i) => {
       if (!name || /^Dummy/i.test(name)) return;
@@ -43,7 +45,7 @@ export function waveList() {
   return all;
 }
 /** The waves that fit: every word of the search in the name (or its number); pairs: a stereo wave's right half is left out. */
-export function findWaves({ q = '', category = '', pairs = false } = {}) {
+export function findWaves({ q = '', category = '', pairs = false } = {}, ids = undefined) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  return waveList().filter((w) => (!category || w.category === category) && !(pairs && w.left) && words.every((x) => w.name.toLowerCase().includes(x) || String(w.n) === x));
+  return waveList(ids).filter((w) => (!category || w.category === category) && !(pairs && w.left) && words.every((x) => w.name.toLowerCase().includes(x) || String(w.n) === x));
 }

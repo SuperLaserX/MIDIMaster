@@ -38,15 +38,15 @@ test('a unit as a file and back, byte for byte; Korg\'s form without unit.bin to
   for (const [k, u] of sim.state.units) {
     const [m, s] = k.split('.').map(Number), read = await U.readUnit(g, 0, m, s); assert.deepEqual(read, Uint8Array.from(u)); assert.equal(U.refused(read, m), null);
     const f = U.fileOf(read); assert.ok(isZip(f.bytes) && /\.ntkdigunit$/.test(f.name)); assert.deepEqual(await U.unitOf(f.bytes), read);
-    const dir = f.name.replace('.ntkdigunit', ''), text = new TextDecoder().decode(f.bytes), json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); const pack = () => zipBytes([{ name: `${dir}/manifest.json`, bytes: new TextEncoder().encode(JSON.stringify(json)) }, { name: `${dir}/payload.bin`, bytes: read.slice(0x400) }]), korg = pack(); assert.deepEqual(await U.unitOf(korg), read);
+    const dir = f.name.replace('.ntkdigunit', ''), text = new TextDecoder().decode(f.bytes), json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); const pack = () => zipBytes([{ name: `${dir}/manifest.json`, bytes: new TextEncoder().encode(JSON.stringify(json)) }, { name: `${dir}/payload.bin`, bytes: read.slice(0x400, -132) }]), korg = pack(); assert.deepEqual(await U.unitOf(korg), read);
     // one byte of the code changed: the check sum in the file says so; another platform is refused, saved here or not
-    const at = Buffer.from(korg).indexOf(Buffer.from(read.slice(0x400))), bad = Uint8Array.from(korg); bad[at + 50] ^= 1; await assert.rejects(U.unitOf(bad), /damaged/);
+    const at = Buffer.from(korg).indexOf(Buffer.from(read.slice(0x400, -132))), bad = Uint8Array.from(korg); bad[at + 50] ^= 1; await assert.rejects(U.unitOf(bad), /damaged/);
     for (const [p, why] of [['prologue', /for the prologue/], ['minilogue-xd', /for the minilogue xd/], ['x', /another unit/]]) { json.header.platform = p; await assert.rejects(U.unitOf(pack()), why); }
   }
   assert.equal(await U.readUnit(g, 0, 4, 7), null); await assert.rejects(U.unitOf(new Uint8Array(100)), /Not a user unit file/);
 });
-test('a unit damaged on the way is not saved', async () => {
-  const sim = simulate(), { g } = connect({ handle: (b) => sim.handle(b)?.map((r) => { const x = Uint8Array.from(r); if (x[6] === 0x4a) x[200] ^= 1; return x; }) });
+test('a unit damaged on the way is not saved: both readings must be the same', async () => {
+  let n = 0; const sim = simulate(), { g } = connect({ handle: (b) => sim.handle(b)?.map((r) => { const x = Uint8Array.from(r); if (x[6] === 0x4a && ++n === 2) x[200] ^= 1; return x; }) });
   await assert.rejects(U.readUnit(g, 0, 4, 0), /did not arrive whole/);
 });
 test('loading goes through the Load button only: no saved message, no other way', () => {
@@ -57,7 +57,7 @@ test('loading goes through the Load button only: no saved message, no other way'
 });
 test('loading checks, keeps the old unit, asks, reads back and puts back', async () => {
   const sim = simulate(), { g, sent } = connect(sim), u = demoUnit(4, 'New', [['One', -100, 100, 1]], 300), kept = [], o = { keep: (x) => kept.push(x), ask: () => true }, writes = () => sent.filter((m) => m[6] === 0x4a).length;
-  const bad = [[u.slice(0, 900), /too short/], [demoUnit(2, 'Echo'), /delays/], [u.slice(0, -1), /length/], [Object.assign(Uint8Array.from(u), { 3: 2 }), /newer/], [Object.assign(Uint8Array.from(u), { 1: 4 }), /not made/], [demoUnit(4, 'Big', [], 0x8c00), /too big/], [Object.assign(Uint8Array.from(u), { 36: 100, 37: 0 }), /range/],
+  const bad = [[u.slice(0, 900), /too short/], [demoUnit(2, 'Echo'), /delays/], [u.slice(0, -133), /length/], [Uint8Array.from([...u, 0]), /length/], [u.map((b, i) => (i === u.length - 1 ? 1 : b)), /length/], [Object.assign(Uint8Array.from(u), { 3: 2 }), /newer/], [Object.assign(Uint8Array.from(u), { 1: 4 }), /not made/], [demoUnit(4, 'Big', [], 0x8c00), /too big/], [Object.assign(Uint8Array.from(u), { 36: 100, 37: 0 }), /range/],
     [demoUnit(4, 'Other letters').map((b, i) => (i === 0x401 ? 77 : b)), /not that of/], [Object.assign(Uint8Array.from(u), { 0x410: 0x30 }), /cannot run/], [Object.assign(Uint8Array.from(u), { 0x411: 2 }), /cannot run/], [Object.assign(Uint8Array.from(u), { 0x42b: 8 }), /cannot run/]];
   for (const [x, why] of bad) await assert.rejects(U.loadUnit(g, 0, 4, 0, x, o), why); assert.equal(sent.length, 0);
   assert.equal((await U.loadUnit(g, 0, 4, 0, u, { ...o, ask: () => false })).loaded, false); assert.equal(writes(), 0); assert.equal(kept.length, 1);

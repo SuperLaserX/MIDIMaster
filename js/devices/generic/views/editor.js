@@ -251,11 +251,11 @@
 //   groove.ctlLabel / ctlRange, groove.patterns.embedded / window, groove.transport.unit: false   a device page that
 //                                        holds the Pattern page itself (the K2000's Songs: a song's events)
 
-import { h, clear, toast, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu, badge, menuButton, menuRule } from '../../../core/ui/dom.js';
+import { h, clear, toast, confirmDialog, dialog, formDialog, downloadBlob, pickFiles, safeFileName, shortNote, contextMenu, badge, menuButton, menuRule } from '../../../core/ui/dom.js';
 import { icon } from '../../../core/ui/icons.js';
 import { busyBlock } from '../../../core/ui/states.js';
 import { rich, plainIcons } from '../../../core/ui/inline-icons.js';
-import { knob, fader, selectField, numberField, readField, switchField, offOnPair, cellSpan, listSpan, textWidth } from '../../../core/ui/controls.js';
+import { knob, fader, selectField, numberField, textField, readField, switchField, offOnPair, cellSpan, listSpan, listWidth, textWidth } from '../../../core/ui/controls.js';
 import { drawbar, drawbarName } from '../drawbar.js';
 import { copyPart, copiedPart, partFits, pastePart, partAsIn, partTitle, copyValue, copiedValue, valueFits } from '../partcopy.js';
 import { packCards } from '../../../core/ui/pack.js';
@@ -266,6 +266,8 @@ import { keyRanges, readsNotes, valueForNote, valueForText, noteForValue, rangeB
 import { zonePicture } from '../../../core/ui/zones.js';
 import { findEq } from '../eqfind.js';
 import { findKeyTable, keyTable, mergeKeyCards, splitNames, LONG } from '../keytable.js';
+import { findRowSets, LEAST_SCALES } from '../rowtable.js';
+import * as tuned from '../tuning.js';
 import { envelopeGraph, findEnvelopes } from '../../../core/ui/envgraph.js';
 import { eqGraph } from '../../../core/ui/eqgraph.js';
 import { readParam, writeShown, paramRange, formatParam, parseParam, paramScale, controlKind, listOptions, ccOptions, zeroValue } from '../../../core/model/memmap.js';
@@ -546,7 +548,7 @@ export function editorView(root, g, params = {}, obj) {
         const next = control(p0, was.group, was.row, was.low);
         if (was.low) next.dataset.name = el.dataset.name;
         const on = el.parentNode?.classList;
-        if (!on?.contains('pgrid') && !on?.contains('pair')) next.fill?.(); // (a wrapping row: the list whole, cells())
+        if (!was.low && !on?.contains('pgrid') && !on?.contains('pair')) next.fill?.(); // (a wrapping row: the list whole, cells())
         el.replaceWith(next);
         if (on?.contains('pair')) fitPair(next.parentNode); // (the pair is as wide as its two controls are now)
         if (typed && next.retype) next.retype(typed); else if (held) focusIn(next)?.focus?.({ preventScroll: true });
@@ -688,7 +690,8 @@ export function editorView(root, g, params = {}, obj) {
     // a list of a true off / on pair is a lamp switch (controls.js offOnPair): the state is seen without reading, one
     // click changes it. Every other list stays a list, and so does what a definition asks for (control) or only shows.
     const pair = listed === 'select' && !p.control && !p.readOnly ? offOnPair(listOptions(p)) : null;
-    const kind = pair ? 'switch' : low && listed === 'knob' ? 'number' : listed;
+    const asShown = () => { const { min, max } = paramRange(p); return [min, max, value].some((v) => String(formatParam(p, v)) !== `${v}${!p.format && typeof p.unit === 'string' ? p.unit : ''}`); };
+    const kind = pair ? 'switch' : low && listed === 'knob' ? (asShown() ? 'text' : 'number') : listed;
     // the tooltip: what the setting does; the whole name first where the card shows a part of it or may cut it short
     const help = plainIcons(p.help);
     const whole = label !== p.label || label.length > 18;
@@ -709,7 +712,13 @@ export function editorView(root, g, params = {}, obj) {
       // only shown, for good (p0.readOnly; a lock that a setting puts on keeps the list): its text
       el = p0.readOnly ? readField({ label, value, format: (v) => String(opts.find((o) => o.value === v)?.label ?? v) }) : selectField({ label, value, options: opts, readOnly: p.readOnly, lazy: true, onChange: (v) => change(p0, v, el) }); // (whole outside the control grid: cells())
       el.title = tip();
+      if (low && !p0.readOnly) el.querySelector?.('select')?.style?.setProperty?.('width', `${Math.round(Math.max(56, Math.min(210, listWidth(list) + 46)))}px`); // (a column of lists: as wide as the choices, which are not put in yet)
       if (!cell) keep(listSpan(list, cw));
+    } else if (kind === 'text') {
+      const { min, max } = paramRange(p);
+      el = p0.readOnly ? readField({ label, value, format: (v) => String(formatParam(p, v)) }) : textField({ label, value, min, max, readOnly: p.readOnly, format: (v) => formatParam(p, v), parse: (text, cur) => parseParam(p, text, cur), onChange: (v) => change(p0, v, el) });
+      el.title = tip(`${p.label}: ${formatParam(p, min)} to ${formatParam(p, max)}`);
+      if (!cell) keep(2);
     } else if (kind === 'number') {
       const { min, max } = paramRange(p);
       // a unit alone stands in the box ("ms"); a reading of the value (format) under it
@@ -778,7 +787,94 @@ export function editorView(root, g, params = {}, obj) {
   }
 
   /** One value for each key as a table (keytable.js). */
-  const keysTable = (model) => keyTable(model, {
+  function keysTable(model, title) {
+    const table = keyOnly(model), tools = keyTools(model, String(title));
+    if (!tools) return table;
+    table.prepend(tools.note); // (over the table: it is seen where the button was pressed)
+    table.prepend(tools.bar);
+    table.addEventListener('paste', tools.paste);
+    return table;
+  }
+  /** Copy, paste and Scala files for a whole table (tuning.js), and what the last of them had to round or cut. */
+  const keyNotes = new Map(); // the table's name -> {text, data: the bytes it was said about}
+  function keyTools(model, title) {
+    const cells = model.rows.flatMap((row) => row.cells).filter(Boolean), owned = new Map(cells.map((p) => [p, paramByKey.get(p.key)]));
+    if (!cells.length || cells.every((p) => p.readOnly)) return null;
+    const text = (p, v) => String(formatParam(p, v)), now = (p) => readParam(data(), p), tuning = tuned.tuningOf(model, text, title);
+    const note = h('div.small.key-note', { role: 'status' }), noteKey = `${sections ? st.section : ''}\n${title}`, kept = keyNotes.get(noteKey);
+    if (kept && sameBytes(kept.data, data())) note.textContent = kept.text;
+    /** The values as one step of undo; list: [[p, value]]. */
+    const put = (list, said) => {
+      if (!list.length) { toast('No value was found for this table.', 'warn'); return; }
+      const was = Uint8Array.from(data()), next = Uint8Array.from(was);
+      for (const [p, v] of list) if (!p.readOnly) writeShown(next, owned.get(p), v, g.ctx);
+      if (sameBytes(next, was)) { toast('The table has these values already.', 'info'); return; }
+      if (E.compare) { toast('Stop Compare first.', 'warn'); return; }
+      keyNotes.set(noteKey, { text: said, data: next });
+      putPart({ group: title }, next, was, `${title}: ${/^\d+ values? set/.exec(said)[0]}.`);
+      for (const el of body.querySelectorAll?.('.key-note') || []) if (el.dataset.of === noteKey && sameBytes(data(), next)) el.textContent = said;
+    };
+    note.dataset.of = noteKey;
+    const place = (table, at) => {
+      const { cells: found, left } = tuned.placeTable(model, table, at), good = [];
+      let unread = 0;
+      for (const [p, t] of found) {
+        const v = tuning ? tuned.centsIn(model, p, t) : parseParam(p, t, now(p));
+        if (v === null) unread++; else good.push(tuning ? [p, v, tuned.nameOfCell(model, p)] : [p, v]);
+      }
+      const result = tuning ? tuned.fit(tuning, good) : { values: good };
+      put(result.values, tuned.saying(result, tuning, { left, unread }));
+    };
+    const copy = async () => {
+      const t = tuned.tableText(model, (p) => (tuning ? tuned.cellCents(tuning, p, now(p)) : text(p, now(p))));
+      try { await navigator.clipboard.writeText(t); toast('Table copied. Paste it here, in another tuning table or in a spreadsheet.', 'good'); } catch { await askText('Copy table', 'Copy this text.', t, false); }
+    };
+    const askText = (head, words, value, take = true) => { const box = h('textarea.mono', { rows: 10, 'aria-label': words }, value); return dialog(head, h('div.col.wide', h('p', words), box), take ? [{ label: 'Cancel', value: null }, { label: 'Paste', primary: true, value: () => box.value }] : [{ label: 'Close', value: null, primary: true }]); };
+    const paste = async () => {
+      let t = null;
+      try { t = await navigator.clipboard.readText(); } catch { /* the browser does not give it: the person pastes it in a box */ }
+      if (!t?.trim()) t = await askText('Paste table', 'Paste the copied table here.', '');
+      if (t && alive) place(tuned.readTable(t));
+    };
+    const parts = model.rows[0].octave === undefined && model.rows.length > 1, roots = tuned.rootsOf(model);
+    const root = { key: 'root', label: 'First note of the scale', type: 'select', value: tuned.middleOf(model), options: roots }, part = (all) => ({ key: 'row', label: 'Part', type: 'select', value: all ? 'all' : 0, options: [...(all ? [{ value: 'all', label: 'All' }] : []), ...model.rows.map((r, i) => ({ value: i, label: r.name || r.label }))] });
+    const load = async () => {
+      const [file] = await pickFiles('.scl,text/plain');
+      if (!file) return;
+      try {
+        const scale = tuned.parseScl(new TextDecoder().decode(await file.arrayBuffer())), n = scale.cents.length, end = Number(scale.cents[n - 1].toFixed(2));
+        tuned.sclCells(model, scale, { root: root.value }); // (a scale that does not fit this table says so before the questions)
+        const to = await formDialog('Load a Scala scale', [root, { key: 'keep', label: 'Stays at its normal pitch', type: 'select', value: 'root', options: [{ value: 'root', label: 'The first note of the scale' }, { value: 'a', label: 'A' }] }, ...(parts ? [part(true)] : [])], 'Load', `${scale.name || file.name}: ${n} ${n === 1 ? 'note' : 'notes'}, repeats after ${end} cents. ${tuning.says}`);
+        if (!to || !alive) return;
+        const result = tuned.fit(tuning, tuned.sclCells(model, scale, { root: Number(to.root), keep: to.keep, row: !parts || to.row === 'all' ? null : Number(to.row) }).map(([p, c]) => [p, c, tuned.nameOfCell(model, p)]));
+        put(result.values, tuned.saying(result, tuning));
+      } catch (err) { toast(`${file.name}: ${err.message}`, 'bad'); }
+    };
+    const save = async () => {
+      const name = obj.name?.(data()) || title, to = await formDialog('Save a Scala scale', [{ key: 'name', label: 'Name', value: String(name).trim() || title }, root, ...(parts ? [part(false)] : [])], 'Save');
+      if (!to || !alive) return;
+      try {
+        const out = tuned.sclFrom(model, (p) => tuning.cents(p, now(p)), { root: Number(to.root), row: parts ? Number(to.row) : 0, near: tuning.step * 1.01 });
+        downloadBlob(tuned.makeScl(to.name, out.cents, out.from ? [`One note for each key, from ${out.from}`] : []), `${safeFileName(to.name)}.scl`, 'text/plain');
+        toast(out.from ? `Saved with a note for each key. To load it again, choose ${out.from} as the first note.` : 'Scale saved.', 'good');
+      } catch (err) { toast(err.message, 'bad'); }
+    };
+    const btn = (label, name, title_, run) => h('button.btn.small', { type: 'button', title: title_, onclick: run }, icon(name), label);
+    const bar = h('div.row.key-tools', { role: 'group', 'aria-label': `${title}: whole table` },
+      btn('Copy table', 'copy', tuning ? 'Copy all values in cents' : 'Copy all values', copy), btn('Paste table', 'paste', 'Paste a table from here, another device or a spreadsheet. One row alone fills every row.', paste),
+      tuning ? [btn('Load .scl', 'file-import', 'Load a scale from a Scala file', load), btn('Save .scl', 'file-export', 'Save this scale as a Scala file', save)] : null);
+    return { bar, note, paste: (ev) => { // Ctrl+V of more than one value in a cell: a block from that cell
+      const t = ev.clipboardData?.getData?.('text/plain') ?? '';
+      if (!/\t|\n./.test(t.trim())) return;
+      let at = null;
+      model.rows.forEach((row, r) => row.cells.forEach((p, c) => { if (p && shownControls.get(p.key) === ev.target) at = { r, c }; }));
+      if (!at) return;
+      ev.preventDefault();
+      const table = tuned.readTable(t);
+      place(table, table.heads ? null : at);
+    } };
+  }
+  const keyOnly = (model) => keyTable(model, {
     read: (p) => readParam(data(), p), text: (p, v) => String(formatParam(p, v)), parse: (p, t) => parseParam(p, t, readParam(data(), p)),
     change: (p, v, inp) => change(paramByKey.get(p.key), v, inp),
     made: (p, inp, v) => { const p0 = paramByKey.get(p.key); shownControls.set(p.key, inp); shownAs.set(p.key, { sig: sigOf(p, v), v, table: true }); controlOf.set(inp, p0); },
@@ -1059,7 +1155,7 @@ export function editorView(root, g, params = {}, obj) {
       if (keyed.rows.length === 1) keyed.rows[0].name = name;
       wide = true;
       const others = ps.filter((p) => ![...keyed.used].some((x) => x.key === p.key));
-      content = h('div.col', others.length ? cells(others.map((p) => control(p, name))) : null, keysTable(keyed));
+      content = h('div.col', others.length ? cells(others.map((p) => control(p, name))) : null, keysTable(keyed, name));
     }
     else if (info?.pattern) content = stepGrid(info.pattern({ data: data(), params: obj.params, ctx: g.ctx }));
     else if (found) {
@@ -1095,29 +1191,55 @@ export function editorView(root, g, params = {}, obj) {
 
   /**
    * Equal cards ("Row 01", "Row 02") as one card with a table: a row for each, a column for each setting.
-   * spec: the section's rows {match: RegExp of the card names, title, head, note}; list: [[card name, its settings]].
+   * spec: the section's rows {match: RegExp of the card names, title, head, note} or what rowtable.js found (with rest: the
+   * names of the rows); list: [[card name, its settings]].
    */
   function rowsCard(spec, list) {
-    const cols = [...new Set(list.flatMap(([, ps]) => ps.map((p) => p.label)))], { rest } = splitNames(list.map(([name]) => name));
+    const labels = new Map(list.flatMap(([name, ps]) => ps.map((p) => [p, columnOf(p, name)]))), rest = spec.rest ?? splitNames(list.map(([name]) => name)).rest;
+    const cols = spec.cols ?? [...new Set((list.reduce((a, b) => (b[1].length > a[1].length ? b : a))[1].map((p) => labels.get(p))).concat([...labels.values()]))];
     const nameOf = (name) => sectionNames(st.section).find((f) => f.card === name), named = list.some(([name]) => nameOf(name));
     const card = foldable(h('div.card.wide', { 'data-card': spec.title }), spec.title);
     const cell = (p, name) => {
       if (!p) return h('td');
-      const el = whole(control(p, name, undefined, true));
-      el.dataset.name = `${name} ${p.label}`;
+      const el = control(p, name, undefined, true), now = shortLabel(view(p).label, name);
+      el.dataset.name = view(p).label.startsWith(name) ? view(p).label : `${name} ${view(p).label}`;
+      if (now !== shortLabel(p.label, name)) el.classList.add('own-name'); // (this row names it in another way than the heading)
       return h('td', el);
     };
-    card.append(...[spec.note ? shortNote(spec.note) : null, h(`div.table-wrap.rows-table${list.length > LONG ? '.long' : ''}`, h('table.list',
+    card.append(...[spec.note ? shortNote(spec.note) : null, h(`div.table-wrap.rows-table${list.length > LONG ? '.long' : ''}${spec.scales ? '.scales' : ''}`, h('table.list',
       h('thead', h('tr', h('th', spec.head || ''), named ? h('th', 'Name') : null, cols.map((c) => h('th', c)))),
-      h('tbody', list.map(([name, ps], i) => h('tr', h('th', { scope: 'row', 'data-part': name }, rest[i]), named ? h('td', nameOf(name) ? nameBox(nameOf(name), nfs.indexOf(nameOf(name)), { bare: true }) : null) : null, cols.map((c) => cell(ps.find((p) => p.label === c), name)))))))].filter(Boolean));
+      h('tbody', list.map(([name, ps], i) => h('tr', h('th', { scope: 'row', 'data-part': name }, rest[i]), named ? h('td', nameOf(name) ? nameBox(nameOf(name), nfs.indexOf(nameOf(name)), { bare: true }) : null) : null, cols.map((c) => cell(ps.find((p) => labels.get(p) === c), name)))))))].filter(Boolean));
     return card;
+  }
+
+  /** A setting's name in a table of cards: without the card's own name or number ("Pad 3 Note": "Note"; "C#4 Pan": "Pan"). */
+  const columnOf = (p, name) => shortLabel(String(p.label), name).replace(/^ +/, '');
+  /** The equal cards of a tab that become tables (rowtable.js), by what the definition says: they do not come and go with a value. */
+  let rowSets = null; // section -> [set]
+  function rowSetsOf(key) {
+    if (g.host?.shell?.ux?.rowTables === false || obj.rowTable === false) return [];
+    const sec = sections?.find((x) => x.key === key);
+    if (sec?.rows || sec?.rowTable === false) return [];
+    if (!(rowSets ??= new Map()).has(key)) {
+      const cards = new Map(), at = new Map((obj.layout || []).map((l) => [l.group, l]));
+      for (const p of obj.params) {
+        if (p.hidden || (sections && p.section !== undefined && p.section !== key) || inNameField(p) || (obj.layout && !at.has(p.group))) continue;
+        if (!cards.has(p.group)) cards.set(p.group, []);
+        cards.get(p.group).push(p);
+      }
+      const order = obj.layout ? obj.layout.map((l) => l.group).filter((name) => cards.has(name)) : [...cards.keys()];
+      const own = (name, ps) => { const info = obj.groupInfo?.[name]; return ps.some((p) => p.control === 'fader' || p.control === 'drawbar') || !!graphsFor(name, ps, info) || !!stepsOf(ps[0], name, info); };
+      const some = (name) => !!(/\d/.test(name) || name.length < 4);
+      rowSets.set(key, order.length < LEAST_SCALES ? [] : findRowSets(order.filter(some).map((name) => ({ name, labels: cards.get(name).map((p) => columnOf(p, name)), info: obj.groupInfo?.[name], rows: at.get(name)?.rows, own: own(name, cards.get(name)) }))));
+    }
+    return rowSets.get(key);
   }
 
   /** The cards of a tab that hold one value for each key as one table (keytable.js mergeKeyCards). */
   function keysCard(m) {
     const title = m.title ?? sections?.find((x) => x.key === st.section)?.label ?? 'Keys';
     const card = foldable(h('div.card.wide', { 'data-card': title }), title);
-    card.append(keysTable(m));
+    card.append(keysTable(m, title));
     return card;
   }
 
@@ -1623,7 +1745,21 @@ export function editorView(root, g, params = {}, obj) {
     stopRanges();
     // (the picture of the zones is put back as it is: an end that is held keeps the focus)
     const inZones = typeof document !== 'undefined' && zones?.el.contains?.(document.activeElement) ? document.activeElement : null;
+    const back = keepTables();
     try { drawBody(); } finally { if (inZones?.isConnected && document.activeElement !== inZones) inZones.focus?.({ preventScroll: true }); }
+    back();
+  }
+  /** Before the same tab is drawn again (a choice showed or hid settings): where its tables are scrolled to, and the box in use in one. */
+  let drawnTab = null;
+  function keepTables() {
+    const same = drawnTab === st.section, tables = () => [...(body.querySelectorAll?.('.rows-table') || [])], at = same ? tables().map((t) => [t.scrollTop, t.scrollLeft]) : [];
+    const now = same && typeof document !== 'undefined' ? document.activeElement : null, key = now?.closest?.('.rows-table') ? [...shownControls].find(([, el]) => el.contains?.(now))?.[0] : null;
+    return () => {
+      drawnTab = st.section;
+      if (at.some(([y, x]) => y || x)) tables().forEach((t, i) => { if (at[i]) [t.scrollTop, t.scrollLeft] = at[i]; });
+      const el = key ? shownControls.get(key) : null;
+      if (el?.closest?.('.rows-table') && !el.contains(document.activeElement)) focusIn(el)?.focus?.({ preventScroll: true });
+    };
   }
   function drawBody() {
     panel?.sync?.();
@@ -1695,10 +1831,19 @@ export function editorView(root, g, params = {}, obj) {
     const inRows = rowSpec ? layout.map((l) => l.group).filter((name) => groups.get(name) && rowSpec.match.test(name)) : [];
     const merged = g.host?.shell?.ux?.keyTables === false ? [] : mergeKeyCards(layout.filter((l) => groups.get(l.group)).map((l) => ({ name: l.group, params: groups.get(l.group).map(view), info: obj.groupInfo?.[l.group] })));
     const mergedAt = new Map(merged.flatMap((m) => m.names.map((name, i) => [name, i ? null : m])));
-    const cards = layout.map((l) => (mergedAt.has(l.group) ? (mergedAt.get(l.group) ? keysCard(mergedAt.get(l.group)) : null) : inRows.length > 1 && inRows.includes(l.group) ? (l.group === inRows[0] ? rowsCard(rowSpec, inRows.map((name) => [name, groups.get(name)])) : null)
+    const setAt = new Map();
+    for (const s of rowSetsOf(sections ? st.section : undefined)) {
+      const names = s.names.filter((name) => groups.get(name) && !mergedAt.has(name));
+      if (!names.length) continue;
+      let title = s.title ?? sections?.find((x) => x.key === st.section)?.label ?? obj.label;
+      if (groups.has(title)) title = `${s.head || title} settings`; // (another card has this name)
+      names.forEach((name, i) => setAt.set(name, i ? null : { spec: { ...s, title, rest: names.map((n) => s.rest[s.names.indexOf(n)]) }, names }));
+      inRows.push(...names);
+    }
+    const cards = layout.map((l) => (setAt.has(l.group) ? (setAt.get(l.group) ? rowsCard(setAt.get(l.group).spec, setAt.get(l.group).names.map((name) => [name, groups.get(name)])) : null) : mergedAt.has(l.group) ? (mergedAt.get(l.group) ? keysCard(mergedAt.get(l.group)) : null) : rowSpec && inRows.length > 1 && inRows.includes(l.group) ? (l.group === inRows[0] ? rowsCard(rowSpec, inRows.map((name) => [name, groups.get(name)])) : null)
       : groups.get(l.group) ? groupCard(l.group, groups.get(l.group), l.rows, l.wide) : null)).filter(Boolean);
     if (!differNow && (obj.zones?.count || zonesOf(obj).length)) {
-      const list = zoneList(), own = new Set(list.flatMap((z) => [z.low, z.high])), at = list.length > 1 ? cards.findIndex((c) => groups.get(c.getAttribute('data-card'))?.some((p) => own.has(p))) : -1;
+      const list = zoneList(), own = new Set(list.flatMap((z) => [z.low, z.high])), at = list.length > 1 ? cards.findIndex((c) => { const name = c.getAttribute('data-card'), rows = [...setAt.values()].find((x) => x?.spec.title === name); return (rows ? rows.names : [name]).some((n) => groups.get(n)?.some((p) => own.has(p))); }) : -1;
       if (at >= 0) cards.splice(at, 0, zoneCard());
     }
     if (!differNow) cards.push(...nameCards(sections ? st.section : undefined, new Set(inRows.length > 1 ? inRows : [])));
@@ -2068,7 +2213,7 @@ export function editorView(root, g, params = {}, obj) {
     const c = sl.card = {};
     const act = (glyph, cls, run) => h(`button.btn.small${cls}`, { type: 'button', onclick: run }, icon(glyph), h('span'));
     c.title = h('h2');
-    c.bank = h('select', { 'aria-label': 'Bank', onchange: () => { st.bank = c.bankKeys[c.bank.selectedIndex]; keepView({ bank: st.bank }); c.wrap.scrollTop = 0; renderSlots(); autoNames(); } });
+    c.bank = h('select', { 'aria-label': 'Bank', onchange: () => { st.bank = c.bankKeys.find((v) => String(v) === c.bank.value) ?? c.bankKeys[0]; keepView({ bank: st.bank }); c.wrap.scrollTop = 0; renderSlots(); autoNames(); } });
     c.note = h('div.slot-note');
     c.status = h('div.slot-status');
     c.filter = h('input.slot-filter', {

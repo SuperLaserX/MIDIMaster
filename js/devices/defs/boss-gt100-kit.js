@@ -112,8 +112,8 @@ export function gt100Editor(model) {
         const c = 3 + MODEL.length;
         if (raw[c] === 0x11) {
           const a = addrToInt(Array.from(raw.slice(c + 1, c + 5))), size = addrToInt(Array.from(raw.slice(c + 5, c + 9)));
-          if (a === NUMBER) return st.editor ? [U8(say({}, a, [st.number >> 7, st.number & 127]))] : [];
           const at = place(a); if (!at) return [];
+          if (at.kind === 'number') return st.editor ? [U8(say({}, a, [st.number >> 7, st.number & 127]))] : [];
           const src = at.kind === 'system' ? st.system : patchOf(at.key), known = KNOWN[at.kind], end = at.kind === 'system' ? PARTS.map((b) => b.offset + b.size).find((e) => e > at.offset) : SIZE, out = [];
           // the unit sends at most 242 bytes a message and leaves longer unused places out
           for (let o = at.offset; o < Math.min(end, at.offset + size);) { if (!known[o]) { o++; continue; } let n = 0; while (n < 242 && o + n < Math.min(end, at.offset + size) && known.slice(o + n, o + n + 3).some((x) => x)) n++; out.push(U8(say({}, a + o - at.offset, src.slice(o, o + n)))); o += n; }

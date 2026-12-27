@@ -30,12 +30,12 @@ const envelope = (bipolar) => (ps) => {
   return { times: times.slice(1), levels: [by(ps, 'Attack level'), by(ps, 'Decay 1 level'), by(ps, 'Sustain level'), 0], start, sustain: 2 };
 };
 const masterEq = (base) => ({ eq: { range: 12, bands: [['01', '00', '02', 'lowshelf'], ['05', '04', '06', 'peak'], ['09', '08', '0a', 'peak'], ['0d', '0c', '0e', 'peak'], ['11', '10', '12', 'highshelf']].map(([f, g, q, type]) => ({ type, freq: `${base}_${f}`, gain: `${base}_${g}`, ...(type === 'peak' ? { q: `${base}_${q}` } : {}) })) } });
-const GROUPS = (base, insertions) => ({
+const GROUPS = (base, insertions, audio = true) => ({
   'Pitch EG': { envelope: envelope(true) }, 'Filter EG': { envelope: envelope(true) }, 'Amplitude EG': { envelope: envelope(false) }, 'Amplitude EG offset': { envelope: false },
   'LFO user wave steps': { note: 'Each step sets the height of the common LFO\'s own wave at that point (0-127); the wave goes through the steps in turn. Used when Wave is "user".' },
   'Controller sets': { note: 'Each set lets one controller move one setting. In the element pages the lamps choose which elements a set reaches.' },
   Vocoder: { note: 'Works when Insertion connection is "vocoder".' },
-  ...(base ? { 'Master EQ': masterEq(base) } : {}), ...(base && insertions ? { 'Insertion effects': { note: `For up to ${insertions} at once, the A/D input included: switch one off before you switch on another.` } } : {}),
+  ...(base ? { 'Master EQ': masterEq(base) } : {}), ...(base && insertions ? { 'Insertion effects': { note: `For up to ${insertions} ${audio ? 'at once, the A/D input included' : 'parts at once'}: switch one off before you switch on another.` } } : {}),
 });
 
 /** Where the blocks of an object go on its page. */
@@ -54,19 +54,25 @@ function viewOf(key) {
 }
 
 /**
- * spec: as motifDevice takes it (yamaha-motif-device.js), with: map (BLOCKS, WAVES, EFFECTS ...), arps ({ names, table }), insertions (3);
+ * spec: as motifDevice takes it (yamaha-motif-device.js), with: map (BLOCKS, WAVES, EFFECTS ...), arps ({ names, table }), insertions (3); parts: how many parts a performance has (4);
+ * nameLen (20); sectionOf(key, param): another page tab for a setting; kept(key, param): the unit takes it with the whole object only; pageNotes: { object: text };
  * songModes: the words for the notes of the mixing.
  */
 export function xsDevice(spec) {
   const { map, name } = spec, objects = spec.objects ?? OBJECTS;
-  const F = motifFormat({ model: spec.model, map: { ...map, blocks: map.BLOCKS, UNUSED: {}, formats: { ...FORMATS, ...spec.formats } }, labels: spec.labels ?? LABELS, objects, insertions: spec.insertions ?? 3, insertionOff: 0x4c, nameLen: 20, nameBlock: { master: '330000' } });
+  const F = motifFormat({ model: spec.model, product: spec.product, map: { ...map, blocks: map.BLOCKS, UNUSED: {}, formats: { ...FORMATS, ...spec.formats } }, labels: spec.labels ?? LABELS, objects, insertions: spec.insertions ?? 3, insertionOff: 0x4c, nameLen: spec.nameLen ?? 20, nameBlock: { master: '330000' } });
   F.banks = spec.banks;
+  const userWaves = spec.userWaves ? Array.from({ length: spec.userWaves }, (_, i) => [i + 1, `${String(i + 1).padStart(4, '0')} User waveform`]) : null;
+  if (userWaves) {
+    const { inRange } = F, most = userWaves.length;
+    F.inRange = (key, d) => { inRange(key, d); for (const b of F.KIND[key].blocks) if (/^4[17]0000$/.test(b.base) && d[b.at + 1] && (d[b.at + 2] << 7 | d[b.at + 3]) > most) { d[b.at + 2] = most >> 7; d[b.at + 3] = most & 127; } return d; };
+  }
   const effects = effectTypes(map), waves = [];
   effects.mef.options = effects.mef.options.map(([v]) => [v, effects.mef.types.get(v).name]);
   for (const [slot, list] of Object.entries(map.EFFECTS)) for (const [code, x] of Object.entries(list)) { const [msb, lsb] = code.split('.').map(Number); effects[slot].types.get(msb << 8 | lsb).presets = x[4] ?? []; }
   for (const [cat, list] of map.WAVES) for (const w of list) waves.push([waves.length + 1, `${String(waves.length + 1).padStart(4, '0')} ${cat}: ${w}`]);
-  const partNames = (key, n) => (n < (key === 'performance' ? 4 : 16) ? `Part ${n + 1}` : n === 19 ? 'A/D input' : null);
-  const T = xsTranslators({ F, spec, waves, effects }), WORD = { voice: 'Voice', drum: 'Drum voice', performance: 'Performance', mixing: 'Mixing', master: 'Master', remote: 'DAW remote template' }, mixMode = 'Song or Pattern';
+  const partNames = (key, n) => (n < (key === 'performance' ? spec.parts ?? 4 : 16) ? `Part ${n + 1}` : n === 19 && !spec.parts ? 'A/D input' : null);
+  const T = xsTranslators({ F, spec, waves, effects }), WORD = { voice: 'Voice', drum: 'Drum voice', performance: 'Performance', mixing: 'Mixing', master: 'Master', remote: 'DAW remote template' }, mixMode = 'Song or Pattern', whole = spec.parts === 16; // a performance of 16 parts is the unit's multitimbral sound too
   const core = motifCore(spec, { F, WORD, mixMode }), { read, readSystem, send, slots, select, modeNote, buildSystem } = core;
 
   /** What the unit's own Initialize gives beside the start values of the blocks: the first element or part on, each part on its channel. */
@@ -74,24 +80,26 @@ export function xsDevice(spec) {
     const put = (base, off, i, v) => { d[F.blockAt(key, base, i).at + off] = v; };
     for (const b of F.KIND[key].blocks) if (slotOf(b.base) === 'mef') startEffect(effects, 'mef', d, b.at); // its table has the values of another type
     if (key === 'voice') for (let i = 1; i < ELEMENTS; i++) put('410000', 0, i, 0);
-    if (key === 'performance') for (let i = 0; i < 4; i++) { if (i) put('310000', 0, i, 0); put('340000', 2, i, i); }
+    if (key === 'performance' && whole) for (let i = 0; i < 16; i++) { put('370000', 4, i, i); put('380000', 2, i, i); }
+    else if (key === 'performance') for (let i = 0; i < 4; i++) { if (i) put('310000', 0, i, 0); put('340000', 2, i, i); }
     if (key === 'mixing') for (let i = 0; i < 16; i++) { put('370000', 4, i, i); put('380000', 2, i, i); }
     if (key === 'master') for (let i = 1; i < 4; i++) put('320000', 0, i, 0);
     if (key === 'remote') [74, 71, 73, 72, 7, 10, 93, 91, 16, 17, 18, 19].forEach((cc, i) => { const at = F.blockAt(key, '011000', i).at; `204143dffCC#=${String(cc).padStart(3, '0')}`.split('').forEach((c, k) => { d[at + k] = c.charCodeAt(0); }); d[at + 24] = cc; d[at + 25] = cc === 10 ? 1 : 0; });
     return d;
   }
   function object(key, o) {
-    const params = xsParams({ F, effects, spec: { ...spec, waves, parts: partNames }, key, view: viewOf(key) }).map((p) => ({ ...p, section: p.section(p.group) }));
+    const params = xsParams({ F, effects, spec: { ...spec, waves, userWaves, parts: partNames }, key, view: viewOf(key) }).map((p) => ({ ...p, section: spec.sectionOf?.(key, p) ?? p.section(p.group) }));
     const byte = (p, d, ctx, n) => F.change(ctx, [p.pc[0], p.pc[1], p.pc[2] + n], [d[p.offset + n]]);
-    const sendParam = (p, v, d, ctx) => (p.both ? [byte(p, d, ctx, 0), byte(p, d, ctx, 1), byte(p, d, ctx, 2)] : F.sendParam(p, v, d, ctx)); // a bank counts when the program follows
-    return core.object(key, o, { params, sendParam, init: () => starting(key, keepEffects(effects, F, key, F.init(key))), startEffect: (slot, d, at) => startEffect(effects, slot, d, at), groups: GROUPS(o.eqBase, F.insertions) });
+    const sendParam = (p, v, d, ctx) => (spec.kept?.(key, p) ? F.toMessages(key, ctx, d, F.KIND[key].header) : p.both ? [byte(p, d, ctx, 0), byte(p, d, ctx, 1), byte(p, d, ctx, 2)] : F.sendParam(p, v, d, ctx)); // a bank counts when the program follows
+    return core.object(key, o, { params, sendParam, init: () => starting(key, keepEffects(effects, F, key, F.init(key))), startEffect: (slot, d, at) => startEffect(effects, slot, d, at), groups: GROUPS(o.eqBase, F.insertions, !whole) });
   }
   const has = (key) => !!objects[key], page = (key, o) => (has(key) ? object(key, o()) : null);
 
+  const more = (key) => (spec.pageNotes?.[key] ? ` ${spec.pageNotes[key]}` : '');
   const VOICE = page('voice', () => ({
-    page: 'Voice', icon: '◆', label: 'Voice', autoLoad: true, sectionLabel: 'Page', sections: tabs(['common', 'Common'], ['arpeggio', 'Arpeggio'], ['controllers', 'Controllers'], ['lfo', 'Common LFO'], ['effects', 'Effects'], ...Array.from({ length: ELEMENTS }, (_, n) => [`el${n + 1}`, `Element ${n + 1}`])),
-    fetch: (api) => read(api, 'voice', F.KIND.voice.header, 'Voice'), category: T.category, note: `Live over MIDI. ${modeNote('Voice', 'voice')}`,
-    sendAll: { label: `Send to ${name}`, title: 'Send the whole voice to what plays now (Voice mode, about 0.8 s); no memory is changed', memory: false, build: send('voice') },
+    page: 'Voice', icon: '◆', label: 'Voice', autoLoad: true, sectionLabel: 'Page', sections: tabs(['common', 'Common'], ['arpeggio', 'Arpeggio'], ['controllers', 'Controllers'], ['lfo', 'Common LFO'], ['effects', 'Effects'], ['part', 'Part settings'], ...Array.from({ length: ELEMENTS }, (_, n) => [`el${n + 1}`, `Element ${n + 1}`])),
+    fetch: (api) => read(api, 'voice', F.KIND.voice.header, 'Voice'), category: T.category, note: `Live over MIDI. ${modeNote('Voice', 'voice')}${more('voice')}`,
+    sendAll: { label: `Send to ${name}`, title: `Send the whole voice to what plays now (${whole ? 'the part of this editor\'s channel' : 'Voice mode, about 0.8 s'}); no memory is changed`, memory: false, build: send('voice') },
     slots: slots('voice', spec.voices, 'Voice', { label: 'Voice', note: 'Play selects the voice on the unit (Bank Select and Program Change on).', own: { recall: select(spec.banks.filter((b) => b.object === 'voice')) } }), toCommon: T.voice.toCommon, fromCommon: T.voice.fromCommon,
   }));
   const keyList = Array.from({ length: KEYS }, (_, i) => ({ note: 24 + i, label: keyText(i) })), byKey = new Map();
@@ -103,28 +111,29 @@ export function xsDevice(spec) {
       columns: [['on', 'Key'], ['wave', 'Wave'], ['level', 'Level'], ['pan', 'Pan'], ['coarse', 'Coarse'], ['fine', 'Fine'], ['cutoff', 'LPF cutoff'], ['decay', 'Decay 2 time'], ['ins', 'Insertion'], ['rev', 'Reverb'], ['cho', 'Chorus'], ['group', 'Alternate group']].map(([key, label]) => ({ key, label, ...(key === 'on' ? { dims: true } : {}) })),
       param: (_m, col, note) => byKey.get(`k${note - 24}_470000_${cell[col]}`) ?? null,
     },
-    sections: tabs(['keys', 'All keys'], ['common', 'Common'], ['arpeggio', 'Arpeggio'], ['controllers', 'Controllers'], ['effects', 'Effects'], ...keyList.map((k, i) => [`k${i}`, `Key ${k.label}`])),
-    fetch: (api) => read(api, 'drum', F.KIND.drum.header, 'Voice'), category: () => 'drums', note: `Live over MIDI. ${modeNote('Voice', 'drum')} A drum voice must be selected there.`,
-    sendAll: { label: `Send to ${name}`, title: 'Send the whole drum voice to what plays now (Voice mode with a drum voice selected, about 1.7 s); no memory is changed', memory: false, build: send('drum') },
+    sections: tabs(['keys', 'All keys'], ['common', 'Common'], ['arpeggio', 'Arpeggio'], ['controllers', 'Controllers'], ['effects', 'Effects'], ['part', 'Part settings'], ...keyList.map((k, i) => [`k${i}`, `Key ${k.label}`])),
+    fetch: (api) => read(api, 'drum', F.KIND.drum.header, 'Voice'), category: () => 'drums', note: `Live over MIDI. ${modeNote('Voice', 'drum')} A drum voice must be selected there.${more('drum')}`,
+    sendAll: { label: `Send to ${name}`, title: `Send the whole drum voice to what plays now (${whole ? 'the part of this editor\'s channel' : 'Voice mode'} with a drum voice selected, about 1.7 s); no memory is changed`, memory: false, build: send('drum') },
     slots: slots('drum', spec.drums, 'Voice', { label: 'Drum voice', note: 'Play selects the drum voice on the unit.', own: { recall: select(spec.banks.filter((b) => b.object === 'drum')) } }), toCommon: T.drum.toCommon, fromCommon: T.drum.fromCommon,
   }));
   for (const p of DRUM?.params ?? []) byKey.set(p.key, p);
 
   const partTabs = (n) => Array.from({ length: n }, (_, i) => [`part${i + 1}`, `Part ${i + 1}`]);
+  const multi = (note) => ({
+    label: 'Parts', count: 16, section: (i) => `part${i + 1}`, partLabel: (i) => `Part ${i + 1}`, channels: Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]),
+    columns: [{ label: 'Voice', params: ['Bank', 'Program'], role: 'patch' }, { label: 'Channel', params: ['Receive channel'], role: 'channel' }, { label: 'Volume', params: ['Volume'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Reverb', params: ['Reverb send'] }, { label: 'Chorus', params: ['Chorus send'] }], note,
+  });
   const PERFORMANCE = page('performance', () => ({
-    page: 'Performance', icon: '◫', label: 'Performance', sectionLabel: 'Page', eqBase: '301000', namesFrom: ['voice', 'drum'], sections: tabs(['common', 'Common'], ['arpeggio', 'Arpeggio'], ['effects', 'Effects'], ...partTabs(4), ['audio', 'A/D input']),
-    fetch: (api) => read(api, 'performance', F.KIND.performance.header, 'Performance'), category: T.performanceCategory, note: `Up to four voices together. Live over MIDI. ${modeNote('Performance', 'performance')}`,
-    sendAll: { label: `Send to ${name}`, title: 'Send the whole performance to what plays now (Performance mode, about 0.5 s); no memory is changed', memory: false, build: send('performance') },
-    slots: slots('performance', spec.performances, 'Performance', { label: 'Performance', note: 'Play sends the performance to what plays now.', playEdit: true }), toCommon: T.performance.toCommon, fromCommon: T.performance.fromCommon,
+    page: 'Performance', icon: '◫', label: 'Performance', sectionLabel: 'Page', eqBase: whole ? '361000' : '301000', namesFrom: ['voice', 'drum'], sections: tabs(['common', 'Common'], ['arpeggio', 'Arpeggio'], ['effects', 'Effects'], ...partTabs(spec.parts ?? 4), ...(whole ? [] : [['audio', 'A/D input']])),
+    fetch: (api) => read(api, 'performance', F.KIND.performance.header, 'Performance'), category: T.performanceCategory, note: whole ? `16 parts, each with its voice; the keyboard plays part 1, or parts 1 and 2 layered or split.${more('performance')} Live over MIDI.` : `Up to four voices together. Live over MIDI. ${modeNote('Performance', 'performance')}`,
+    sendAll: { label: `Send to ${name}`, title: `Send the whole performance to what plays now (${whole ? 'about 0.9 s' : 'Performance mode, about 0.5 s'}); no memory is changed`, memory: false, build: send('performance') },
+    slots: slots('performance', spec.performances, 'Performance', { label: 'Performance', note: 'Play sends the performance to what plays now.', playEdit: true }), ...(whole ? { multi: multi(`The 16 parts of the performance that plays on the ${name}.`) } : {}), toCommon: T.performance.toCommon, fromCommon: T.performance.fromCommon,
   }));
   const MIXING = page('mixing', () => ({
     page: 'Song / pattern mixing', icon: '▥', label: 'Mixing', sectionLabel: 'Page', eqBase: '361000', namesFrom: ['voice', 'drum'], sections: tabs(['common', 'Common'], ['arpeggio', 'Arpeggio'], ['effects', 'Effects'], ...partTabs(16), ['audio', 'A/D input']), name: undefined, setName: undefined, nameField: undefined,
     fetch: (api) => read(api, 'mixing', F.KIND.mixing.header, mixMode), note: `The 16 parts of the song or pattern selected on the unit. Live over MIDI. ${modeNote(mixMode, 'mixing')} Store the song or pattern there to keep it.`,
     sendAll: { label: `Send to ${name}`, title: 'Send the whole mixing to the song or pattern selected on the unit (about 1.1 s); it is kept when the song or pattern is stored there', memory: false, build: send('mixing') },
-    multi: {
-      label: 'Parts', count: 16, section: (i) => `part${i + 1}`, partLabel: (i) => `Part ${i + 1}`, channels: Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]),
-      columns: [{ label: 'Voice', params: ['Bank', 'Program'], role: 'patch' }, { label: 'Channel', params: ['Receive channel'], role: 'channel' }, { label: 'Volume', params: ['Volume'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Reverb', params: ['Reverb send'] }, { label: 'Chorus', params: ['Chorus send'] }], note: `The mixing of the song or pattern selected on the ${name}.`,
-    },
+    multi: multi(`The mixing of the song or pattern selected on the ${name}.`),
     toCommon: T.mixing.toCommon, fromCommon: T.mixing.fromCommon,
   }));
   const MASTER = page('master', () => ({
@@ -144,19 +153,19 @@ export function xsDevice(spec) {
       textField('remote', '010000', 0, 0, 13, { label: 'Name on the display', card: 'Plug-in', section: undefined }), textField('remote', '010000', 0, 13, 12, { label: 'Name the DAW reports', card: 'Plug-in' }),
       ...Array.from({ length: 12 }, (_, i) => [textField('remote', '011000', i, 9, 15, { label: `Knob ${i + 1} text`, card: 'Knob texts' }), textField('remote', '011000', i, 0, 9, { label: `Knob ${i + 1} parameter number`, card: 'Plug-in parameter numbers', help: 'As the DAW counts the plug-in\'s parameters, 9 digits (0-9, a-f).' })]).flat(),
     ],
-    fetch: (api) => read(api, 'remote', F.KIND.remote.header, 'any'), note: `What the knobs do in DAW Remote mode for one plug-in: 50 templates. Live over MIDI, in every mode.`,
+    fetch: (api) => read(api, 'remote', F.KIND.remote.header, 'any'), note: `What the knobs do in DAW Remote mode for one plug-in: 50 templates. Live over MIDI${whole ? '' : ', in every mode'}.`,
     sendAll: { label: `Send to ${name}`, title: 'Send the template to the one in use now; no memory is changed', memory: false, build: send('remote') },
     slots: slots('remote', spec.remotes, 'any', { label: 'Template', note: 'Play sends the template to the one in use now.', playEdit: true }),
   }));
   const quick = (i) => textField('system', '005000', i, 0, 8, { label: `Quick setup ${i + 1} name`, card: 'Name', section: `quick${i + 1}`, help: '8 characters.' });
   const SYSTEM = page('system', () => ({
-    page: 'System', icon: '⚙', label: 'System', sectionLabel: 'Page', autoLoad: true, mainlib: false, eqBase: '002000', sections: tabs(['common', 'Settings'], ['controllers', 'Controllers'], ['sequencer', 'Sequencer'], ['creator', 'Performance Creator'], ['audio', 'Voice mode A/D input'], ['effects', 'Voice mode EQ and effect'], ...[1, 2, 3, 4, 5, 6].map((n) => [`quick${n}`, `Quick setup ${n}`])),
-    fetch: readSystem, note: `Live over MIDI, in every mode. Store the settings on the unit (${spec.systemStore ?? 'UTILITY, STORE'}) to keep them.`,
-    groupInfo: { 'Master EQ': { ...masterEq('002000'), note: 'For Voice mode; performances and mixings have their own.' } }, ...(F.BLOCK['005000'] ? { nameField: [0, 1, 2, 3, 4, 5].map(quick) } : {}),
+    page: 'System', icon: '⚙', label: 'System', sectionLabel: 'Page', autoLoad: true, mainlib: false, ...(F.BLOCK['002000'] ? { eqBase: '002000' } : {}), sections: tabs(['common', 'Settings'], ['controllers', 'Controllers'], ['sequencer', 'Sequencer'], ['creator', 'Performance Creator'], ['audio', 'Voice mode A/D input'], ['effects', 'Voice mode EQ and effect'], ...[1, 2, 3, 4, 5, 6].map((n) => [`quick${n}`, `Quick setup ${n}`])),
+    fetch: readSystem, note: `Live over MIDI${whole ? '' : ', in every mode'}. Store the settings on the unit (${spec.systemStore ?? 'UTILITY, STORE'}) to keep them.${more('system')}`,
+    groupInfo: !F.BLOCK['002000'] ? {} : { 'Master EQ': { ...masterEq('002000'), note: 'For Voice mode; performances and mixings have their own.' } }, ...(F.BLOCK['005000'] ? { nameField: [0, 1, 2, 3, 4, 5].map(quick) } : {}),
     sendAll: { label: `Send to ${name}`, title: 'Send all system settings, except which connection carries MIDI', memory: true, build: buildSystem },
   }));
   const conn = SYSTEM.params.find((p) => p.label === 'MIDI connection');
   if (conn) conn.help = 'Another connection than the one in use cuts this editor off.';
   const NAMED = Object.fromEntries([['voice', spec.voices, 'Voices'], ['drum', spec.drums, 'Drum voices'], ['performance', spec.performances, 'Performances'], ['master', spec.masters, 'Masters'], ['remote', spec.remotes, 'DAW remote templates']].filter(([k, b]) => has(k) && b).map(([k, b, t]) => [k, [b, t]]));
-  return core.definition({ NAMED, objects: [VOICE, DRUM, PERFORMANCE, MIXING, MASTER, REMOTE, SYSTEM], simulate: () => motifSimulator({ F, spec, effects, startEffect, slotOf: (_e, base) => slotOf(base), demo: demoSounds({ F, effects, startEffect, fresh: (key) => starting(key, keepEffects(effects, F, key, F.init(key))) }) }) });
+  return core.definition({ NAMED, objects: [VOICE, DRUM, PERFORMANCE, MIXING, MASTER, REMOTE, SYSTEM], simulate: () => motifSimulator({ F, spec, effects, startEffect, slotOf: (_e, base) => slotOf(base), demo: demoSounds({ waves: spec.demoWaves, F, effects, startEffect, fresh: (key) => starting(key, keepEffects(effects, F, key, F.init(key))) }) }) });
 }

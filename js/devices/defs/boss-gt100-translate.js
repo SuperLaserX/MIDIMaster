@@ -15,7 +15,8 @@ const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g
 // the types of FX1 and FX2 that change the sound in time: [type, common name, keys of rate, depth and level]
 const MODS = [['FLANGER', 'Flanger', 'rate', 'depth', 'effect_level'], ['PHASER', 'Phaser', 'rate', 'depth', 'effect_level'], ['VIBRATO', 'Vibrato', 'rate', 'depth'], ['2X2 CHORUS', 'Chorus', 'low_rate', 'low_depth', 'low_level'], ['TREMOLO', 'Tremolo', 'rate', 'depth'], ['PAN', 'Auto pan', 'rate', 'depth'], ['UNI-V', 'Uni-V', 'rate', 'depth'], ['ROTARY 1', 'Rotary', 'rate_fast', 'depth'], ['ROTARY 2', 'Rotary', 'rate_fast', 'depth'], ['ROTARY', 'Rotary', 'rate_fast', 'depth'], ['2X2CHORUS', 'Chorus', 'low_rate', 'low_depth', 'low_level'], ['CHORUS', 'Chorus', 'rate', 'depth', 'effect_level'], ['AUTO WAH', 'Wah', 'rate', 'depth', 'effect_level']];
 
-export function gt100Translator(P, D, { family, model }) {
+/** maxDelay: the longest time of the delay in ms. */
+export function gt100Translator(P, D, { family, model, maxDelay = 2000 }) {
   const K = P.byKey, get = (d, key) => (K.has(key) ? P.read(d, key) : 0), text = (d, key) => (K.has(key) ? P.textOf(K.get(key), get(d, key)) : '');
   const slot = (f) => P.FX.find((x) => x.key === f), kindNo = (f, name) => slot(f).kinds.indexOf(name), all = P.FX.map((x) => x.key);
   /** The FX (fx1, fx2 ...) that is on with this type. */
@@ -96,7 +97,7 @@ export function gt100Translator(P, D, { family, model }) {
     const pitch = live(fx.pitch), shift = pitch && useFx('PITCH SHIFTER', 'pitch', 'Pitch');
     if (shift) { const cents = Math.max(-2400, Math.min(2400, num(pitch.cents) ? pitch.cents : num(pitch.semitones) ? 100 * pitch.semitones : 0)), semis = Math.round(cents / 100); put(shift('ps1_pitch', 'pitch'), semis + 24); put(shift('ps1_fine', 'fine'), cents - 100 * semis + 50); put(shift('ps1_level', 'effect_level'), num(pitch.level) ? pc(pitch.level) : 50); }
     const delay = live(fx.delay);
-    if (delay) { use('dly', 'delay', 'Delay'); const t = Math.round(delay.ms ?? (num(delay.time) && delay.time <= 1 ? 1000 * delay.time : NaN)); if (t > 2000) r.approximated.push(`Delay ${t} ms -> 2000 ms`); if (num(t)) put('dly_delay_time', Math.min(2000, Math.max(1, t)), 'Delay time'); put('dly_feedback', pc(delay.feedback ?? 0), 'Feedback'); put('dly_effect_level', pc(delay.level), 'Delay level'); }
+    if (delay) { use('dly', 'delay', 'Delay'); const t = Math.round(delay.ms ?? (num(delay.time) && delay.time <= 1 ? 1000 * delay.time : NaN)); if (t > maxDelay) r.approximated.push(`Delay ${t} ms -> ${maxDelay} ms`); if (num(t)) put('dly_delay_time', Math.min(maxDelay, Math.max(1, t)), 'Delay time'); put('dly_feedback', pc(delay.feedback ?? 0), 'Feedback'); put('dly_effect_level', pc(delay.level), 'Delay level'); }
     const reverb = live(fx.reverb);
     if (reverb) {
       use('rev', 'reverb', 'Reverb'); const t = String(reverb.type ?? ''), sec = reverb.seconds ?? (num(reverb.time) && reverb.time <= 1 ? 10 * reverb.time : NaN), o = K.get('rev_type').options, like = (re) => o.find(([, n]) => re.test(n))?.[0];

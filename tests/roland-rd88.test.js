@@ -71,12 +71,14 @@ test('tones: the banks have the printed sizes; a choice sends bank and program t
   assert.deepEqual(T.GROUPS.map((g) => g.count), [9, 15, 38, 239, 459, 128, 1109, 896, 837, 128, 11]);
   for (const g of T.GROUPS) { if (g.names) assert.equal(g.names.length, g.count, g.name); for (const i of [0, g.count - 1]) assert.deepEqual([toneAt(toneBytes(g, i)).group, toneAt(toneBytes(g, i)).i], [g, i]); }
   assert.equal(toneAt([87, 93, 111]), null, 'PR-A ends at 0239');
+  const own = (n) => T.GROUPS.find((g) => g.name === n).names;
+  assert.deepEqual([own('SN PR-A').length, own('SN PR-B')[0], own('RD-88')[37], own('EXZ001')], [9, '1975 Tine', 'Breathy Bubbles', null]);
   const d = sceneInit(), bank = T.GROUPS.findIndex((g) => g.name === 'PR-D');
   assert.deepEqual(change(scene, d, 'lower_tone_bank', bank).map((m) => [addr(m), data(m)]), [['01 00 12 00', [87, 69, 0]]]);
   assert.deepEqual(change(scene, d, 'lower_tone', 1108).map((m) => [addr(m), data(m)]), [['01 00 12 00', [87, 77, 84]]]);
   d.set([12, 34, 56], T.TONES[2].off); // a bank that is not in the document stays as it is
   const p = view(par(scene, 'lower_tone_bank'), d); assert.equal(p.options.find(([v]) => v === readParam(d, p))[1], 'Bank 12 / 34');
-  assert.match(view(par(scene, 'upper1_tone'), d).help, /Sound List/);
+  const last = T.GROUPS.findIndex((g) => g.name === 'EXZ001'); d.set(toneBytes(T.GROUPS[last], 0), T.TONES[0].off); assert.match(view(par(scene, 'upper1_tone'), d).help, /Sound List/);
 });
 
 test('effects: 91 multi-effects, 10 choruses and 8 reverbs, as the document counts them', () => {

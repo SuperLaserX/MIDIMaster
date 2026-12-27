@@ -1382,10 +1382,21 @@ label.check input { margin-top: 2px; }
 :is(.rows-table, .key-table).long { max-height: max(320px, calc(100vh - 380px)); } /* (its headings stay in view) */
 .rows-table > table.list :is(th, td) { padding: 3px 5px; vertical-align: middle; }
 .rows-table > table.list tbody th { position: sticky; left: 0; z-index: 1; background: var(--panel); color: var(--muted); font-weight: 500; white-space: nowrap; }
-.rows-table .pfield { min-width: 0; }
+:is(.rows-table, .key-table) > table.list thead th { z-index: 2; }
+:is(.rows-table, .key-table) > table.list thead th:first-child { left: 0; z-index: 3; } /* (the row names go under it, both ways) */
+.rows-table .pfield { position: relative; min-width: 0; } /* (its hidden name stays inside the table) */
 .rows-table .pfield > .p-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.rows-table .pfield select { width: auto; min-width: 0; max-width: 160px; }
+.rows-table .pfield.own-name > .p-label { position: static; width: auto; height: auto; clip-path: none; font-size: var(--fs-2xs); }
+.rows-table .pfield select { width: auto; min-width: 0; max-width: 210px; }
+.rows-table .btn.toggle.switch { min-width: 4.5em; align-self: flex-start; }
+.rows-table.scales > table.list :is(th, td) { padding-inline: 2px; }
+.rows-table.scales > table.list th:first-child { padding-inline: 6px; }
+.rows-table.scales .pfield select { width: 76px !important; padding-inline: 6px 16px; background-position-x: right 4px; font-size: var(--fs-xs); } /* (twelve lists side by side) */
+.rows-table .pfield.typed input { min-width: 0; font-variant-numeric: tabular-nums; }
+.rows-table .pfield.typed input.error { border-color: var(--bad); }
 /* one value for each key: the notes side by side, a row for each octave or part */
+.key-tools { gap: 6px; flex-wrap: wrap; }
+.key-note:empty { display: none; }
 .key-table { max-height: none; }
 .key-table > table.list { width: 100%; }
 .key-table > table.list :is(th, td) { padding: 2px 1px; text-align: center; vertical-align: middle; }

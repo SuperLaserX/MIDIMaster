@@ -3,6 +3,7 @@
 //   kinds   {perf, prog}: {magic (4 bytes), type (the message), label, size (every sound's data is at least this long)}
 //   init()  {perf, info, prog, progInfo}: the starting sounds, message and ObjectInfo bytes
 //   voice   the message of a patch ("DwxModel")
+//   held    (optional) (holder, hex) -> the message its data bytes hold, before voice and the effect types are asked
 //   codes   the parameter keys' short codes ("code=field name" ...)
 //   fx      {effect type uuid: Effect message (base64)}: a new effect's data
 //   desc, fxTypes, int (optional; createSound takes them too)  the instrument's own value descriptors {id: descriptor},
@@ -226,6 +227,8 @@ export function createModel(C) {
   const segsOfKey = (key) => segsOf(longKey(key).replace(/#(type|count)$/, ''));
   /** The message type a data<Type> holder holds now (null: none, or another one). */
   function heldType(holder) {
+    const own = holder && C.held?.(holder, hex); // an instrument with several voice messages, or data<Type> places of its own
+    if (own) return own;
     if (holder?.$t === 'VoiceModelPatch') return C.voice;
     if (holder?.$t === 'Effect') return FX_TYPE[hex(holder.type_uuid)] || null;
     return null;

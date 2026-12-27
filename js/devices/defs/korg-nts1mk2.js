@@ -62,6 +62,14 @@ const program = {
   toCommon, fromCommon,
 };
 
+/** A program file as the Branch Library keeps it. */
+const fileKind = {
+  kind: 'korg-nts1mk2-file', label: `${NAME} program file`, accept: FILE, ext: FILE,
+  identify: (raw, name) => { const d = raw instanceof Uint8Array ? raw : new Uint8Array(raw); return D.isProgram(d) ? { name: D.nameAt(d) || 'Program', notes: `${NAME} program, from ${name || 'a file'}` } : null; },
+  actions: [{ label: 'Open', title: 'Into the Program page, and to the unit when it is connected', run: (api, e) => { const d = Uint8Array.from(new Uint8Array(e.bytes)); api.g.setObjectData('program', d); if (api.g.connected) api.send(whole(d, api.ctx)); api.g.nav?.('program'); } }],
+  patches: async (b) => { const d = Uint8Array.from(b); return D.isProgram(d) ? [{ object: 'program', name: D.nameAt(d), data: d, tags: [] }] : []; },
+};
+
 // ---------------------------------------------------------------- global settings
 const globalObj = {
   key: 'global', page: 'Global', label: 'Global', icon: '⚙', size: D.GLOBAL_SIZE, cols: 3, autoLoad: true, mainlib: false, notLive: true, noName: true, generator: false, needs: READ, params: D.GLOBAL, init: D.initGlobal,
@@ -98,6 +106,7 @@ export default {
   connectTasks: [{ label: 'Reading the user units', needs: READ, enabled: (ctx) => !ctx.settings?.logueUnits, run: names }],
   libraryItems: (l) => l.map((m, i) => { const p = programOf(m), g = p ? null : globalOf(m), d = p ?? g; return { key: String(i), label: p ? 'Program' : g ? 'Global settings' : describe(m) ?? `Message ${i + 1}`, name: p ? D.nameAt(p) : '', ...(d ? { object: p ? 'program' : 'global', data: d } : {}), msgs: [m] }; }),
   objects: [program, globalObj], pages: [unitsEntry(UNITS, 'then take its power off and on, and choose another type.')],
+  files: [fileKind],
   readFile: async (_name, bytes) => (D.isProgram(bytes) ? [{ object: 'program', data: Uint8Array.from(bytes), name: D.nameAt(bytes) }] : null),
   requests: [{ label: 'Program', bytes: (ctx) => M.programReq(ch(ctx)), needs: READ }, { label: 'Global settings', bytes: (ctx) => M.globalReq(ch(ctx)), needs: READ }],
   fullDump: [step('Global settings', M.globalReq, globalOf), step('Program', M.programReq, programOf)],

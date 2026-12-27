@@ -128,7 +128,7 @@ export function m50Songs(T, M, talk, { first, onSent = () => {} }) {
     { key: 'cu_t', label: 'Tempo', section: 'Cue list', group: 'Cue list', offset: 24, size: 2, min: 4000, max: 30000, format: (v) => (v / 100).toFixed(2) },
     { key: 'cu_m', label: 'Tempo Mode', section: 'Cue list', group: 'Cue list', offset: 26, min: 0, max: 1, options: [[0, 'Manu'], [1, 'Auto']], help: 'Auto: the tempo of each song. Manu: the tempo set here.' },
     ...list(CUE_STEPS, (k) => {
-      const at = 28 + 4 * k, base = { section: `Steps ${pad(25 * Math.floor(k / 25) + 1, 2)}`, group: `Step ${pad(k + 1, 2)}` };
+      const at = 28 + 4 * k, base = { section: 'Steps', group: `Step ${pad(k + 1, 2)}` };
       return [
         { ...base, key: `cu${k}s`, label: 'Song', offset: at, min: 0, max: 255, options: songNames(null), dynamic: (_d, ctx) => ({ options: songNames(ctx) }) },
         { ...base, key: `cu${k}r`, label: 'Repeat', offset: at + 1, shift: 0, bits: 7, min: 0, max: 127, options: repeats, ...(k ? {} : { help: 'How often the song plays. FS: until the foot switch is pressed.' }) },
@@ -138,7 +138,7 @@ export function m50Songs(T, M, talk, { first, onSent = () => {} }) {
   ];
   const cue = {
     key: 'cue', page: 'Cue lists', icon: '☰', label: 'Cue list', size: CUE_SIZE, cols: 4, params, init: () => emptyCue(unit.cue), name: (d) => text(d), setName: (d, n) => putText(d, 0, n), mainlib: false, namesFrom: ['song'],
-    sections: ['Cue list', 'Steps 01', 'Steps 26', 'Steps 51', 'Steps 76'].map((key) => ({ key, label: key.replace(/ (\d\d)$/, (_m, n) => ` ${n}-${pad(Number(n) + 24, 2)}`), rows: { match: /^Step \d/, title: 'Steps', head: 'Step' } })),
+    sections: [{ key: 'Cue list', label: 'Cue list' }, { key: 'Steps', label: 'Steps', rows: { match: /^Step \d/, title: 'Steps', head: 'Step' } }],
     target: { label: 'Cue list', title: 'The cue list that Send replaces', options: () => list(CUES, (n) => [n, `C${pad(n, 2)}`]), value: () => unit.cue, set: (v) => { unit.cue = Number(v); } },
     nameField: nameBox(0, 'Name', null), sendParam: () => [],
     note: `The ${NAME} takes cue lists but does not send them, so this page cannot show its own. Nothing goes out before Send. The list ends at the first End.`,

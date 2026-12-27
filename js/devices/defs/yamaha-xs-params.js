@@ -38,15 +38,16 @@ export function keepEffects(effects, F, key, d) {
 const USER_ARP = 8192;
 function arpChoice(arps, p) {
   const groups = arps.table.map(([a, b, name], i) => [i + 1, name, a + 1, b + 1]), user = groups.length + 1, of = (v) => (v === 0 ? 0 : v >= USER_ARP ? user : groups.find(([, , a, b]) => v >= a && v <= b)?.[0] ?? 0);
+  const own = p.max >= USER_ARP; // some have no user arpeggios
   const lists = new Map(), list = (g) => { if (!lists.has(g)) lists.set(g, g === user ? Array.from({ length: 256 }, (_, i) => [USER_ARP + i, `User ${number3(i)}`]) : Array.from({ length: groups[g - 1][3] - groups[g - 1][2] + 1 }, (_, i) => { const v = groups[g - 1][2] + i; return [v, `${String(v).padStart(4, '0')} ${arps.names[v - 1]}`]; })); return lists.get(g); };
   const get = (d) => readValue(d, p.offset, 1), start = (g) => (g === 0 ? 0 : g === user ? USER_ARP : groups[g - 1][2]);
   return [
-    { ...p, key: `${p.key}c`, label: `${p.label} category`, min: 0, max: user, options: [[0, 'off'], ...groups.map(([i, name]) => [i, name]), [user, 'User']], get: (d) => of(get(d)), set: (d, g) => { if (of(get(d)) !== g) writeValue(d, p.offset, 1, start(g)); } },
+    { ...p, key: `${p.key}c`, label: `${p.label} category`, min: 0, max: own ? user : user - 1, options: [[0, 'off'], ...groups.map(([i, name]) => [i, name]), ...(own ? [[user, 'User']] : [])], get: (d) => of(get(d)), set: (d, g) => { if (of(get(d)) !== g) writeValue(d, p.offset, 1, start(g)); } },
     { ...p, options: list(1), dynamic: (d) => { const g = of(get(d)); return g ? { hidden: false, options: list(g) } : { hidden: true }; } },
   ];
 }
 
-/** The parameters of object `key` of format F. spec: banks ([{ msb, lsb, label, object, bank, count }]), parts (names of the insertion switches), waves ([[number, text]]), arps. */
+/** The parameters of object `key` of format F. spec: banks ([{ msb, lsb, label, object, bank, count }]), parts (names of the insertion switches), waves ([[number, text]]), arps; reach: { dest, lfoDest, drum }: the only destinations a unit has; single: one insertion effect; patterns: rhythm patterns [[number, text]]. */
 export function xsParams({ F, effects, spec, key, view }) {
   const all = F.params(key, view), out = [], banks = spec.banks;
   const at = (base, off, i) => { const b = F.blockAt(key, base, i); return b ? b.at + off : -1; };
@@ -58,20 +59,23 @@ export function xsParams({ F, effects, spec, key, view }) {
   };
   /** The settings a controller or an LFO box reaches by the number of a setting: with the names of the chosen effect types. */
   const reach = (p, names, first) => (d) => ({ options: names.map((t, i) => {
-    const n = i - first;
+    const n = i - first, only = spec.reach?.[first ? (key === 'drum' ? 'drum' : 'dest') : 'lfoDest'];
+    if (only && !only.includes(i)) return [-1, t];
     if (key === 'drum' && (n > 66 || (n > 31 && n < 64))) return [-1, t]; // no vocoder, and no elements
     if (n < 0 || n > 63) return [i, t];
     const s = n < 16 ? '03' : n < 32 ? '04' : '05', block = `${b0(p).slice(0, 2)}${s}00`, k = n < 32 ? n % 16 : n - 32, row = effects[slotOf(block)].types.get(readValue(d, at(block, 0, 0), 6))?.params.get(k);
-    return [i, row ? `${s === '05' ? 'Vocoder' : `Insertion ${s === '03' ? 'A' : 'B'}`}: ${row.label}` : t];
+    return [i, row ? `${s === '05' ? 'Vocoder' : spec.single ? 'Insertion' : `Insertion ${s === '03' ? 'A' : 'B'}`}: ${row.label}` : spec.single ? t.replace(/^Insertion A/, 'Insertion') : t];
   }).filter(([i]) => i >= 0 && i <= p.max) });
+  const knobs = ['knobUp', 'knobLow'].map((id, i) => [...F.text(id).options(0, 2), ...(spec.knobs?.[key] ? [[3, spec.knobs[key][i]]] : [])]);
   const b0 = (p) => p.block.base, HIDE = { hidden: true };
   const connect = key === 'voice' ? at('400000', 0x4d, 0) : key === 'drum' ? at('460000', 0x45, 0) : -1;
   for (const p of all) {
     const { block: b, off, extra } = p, own = (o) => b.at + o;
     // ------------------------------------------------ switches and halves of a byte
     if (extra.knobs) {
-      out.push({ ...p, key: `${p.key}u`, label: 'Upper knob function', min: 0, max: 2, options: F.text('knobUp').options(0, 2), get: (d) => d[p.offset] & 15, set: (d, v) => { d[p.offset] = (d[p.offset] & 0x70) | v; } });
-      out.push({ ...p, key: `${p.key}l`, label: 'Lower knob function', min: 0, max: 2, options: F.text('knobLow').options(0, 2), get: (d) => d[p.offset] >> 4, set: (d, v) => { d[p.offset] = (d[p.offset] & 15) | v << 4; } });
+      const pair = (v, other, join) => join(v, v === 3 ? 3 : other === 3 ? 0 : other); // the levels take both rows
+      out.push({ ...p, key: `${p.key}u`, label: 'Upper knob function', min: 0, max: knobs[0].length - 1, options: knobs[0], get: (d) => d[p.offset] & 15, set: (d, v) => { d[p.offset] = pair(v, d[p.offset] >> 4, (u, l) => l << 4 | u); } });
+      out.push({ ...p, key: `${p.key}l`, label: 'Lower knob function', min: 0, max: knobs[1].length - 1, options: knobs[1], get: (d) => d[p.offset] >> 4, set: (d, v) => { d[p.offset] = pair(v, d[p.offset] & 15, (l, u) => l << 4 | u); } });
       continue;
     }
     if (extra.zone) out.push({ ...p, key: `${p.key}c`, label: 'MIDI channel', min: 0, max: 15, options: Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]), get: (d) => d[p.offset] & 15, set: (d, v) => { d[p.offset] = (d[p.offset] & ~15) | v; } });
@@ -93,8 +97,11 @@ export function xsParams({ F, effects, spec, key, view }) {
     }
     // ------------------------------------------------ sounds
     if (extra.sub) { const t = extra.sub === 'voice' ? VOICE_CATEGORIES : PERFORMANCE_CATEGORIES, main = own(0x18); out.push({ ...p, options: subOptions(t, 0), dynamic: (d) => { const l = subOptions(t, d[main]); return { options: l.some(([v]) => v === d[p.offset]) ? l : [...l, [d[p.offset], 'none']] }; } }); continue; }
+    if (extra.wave && spec.userWaves) { const bank = out.findLast((x) => x.offset === p.offset - 1); bank.get = (d) => d[bank.offset]; bank.set = (d, v) => { d[bank.offset] = v; if (v) writeValue(d, p.offset, 1, Math.min(readValue(d, p.offset, 1), spec.userWaves.length)); }; /* the unit limits the wave too */ const user = (d) => d[p.offset - 1]; out.push({ ...p, options: spec.waves, input: 'number', dynamic: (d) => (user(d) ? { max: spec.userWaves.length, options: spec.userWaves } : { max: p.max, options: spec.waves }) }); continue; }
     if (extra.wave) { out.push({ ...p, options: spec.waves, input: 'number' }); continue; }
     if (extra.arp) { out.push(...arpChoice(spec.arps, p)); continue; }
+    if (extra.pattern) { out.push({ ...p, options: spec.patterns, loads: true, help: 'The pattern brings its kit and its arpeggio to part 10; the page reads them again.' }); continue; }
+    if (extra.start) { const list = (ctx) => Array.from({ length: p.max + 1 }, (_, i) => { const n = ctx?.names?.performance?.get?.(`${spec.performances[0][0]}:${i}`); return [i, n ? `${number3(i)} ${n}` : number3(i)]; }); out.push({ ...p, options: list(null), dynamic: (_d, ctx) => ({ options: list(ctx) }) }); continue; }
     if (extra.bank) {
       const master = b.base === '330000', get = (d) => d[p.offset] << 8 | d[p.offset + 1], options = codes('voice'), kind = (d) => (master ? d[own(0x19)] : 0);
       out.push({ ...p, size: 2, min: 0, max: 0x7f7f, options, get, set: (d, v) => { d[p.offset] = v >> 8; d[p.offset + 1] = v & 127; }, both: true, loads: /^3[17]0000$/.test(b.base),
@@ -107,12 +114,23 @@ export function xsParams({ F, effects, spec, key, view }) {
       continue;
     }
     if (b.base === '330000' && off === 0x19) { out.push({ ...p, set: (d, v) => { if (d[p.offset] === v) return; d[p.offset] = v; d[own(0x1c)] = 0; if (v < 2) { d[own(0x1a)] = 63; d[own(0x1b)] = v ? 64 : 0; } }, get: (d) => d[p.offset] }); continue; }
-    if (extra.dest) { out.push({ ...p, options: DESTINATIONS.map((t, i) => [i, t]).filter(([i]) => i <= p.max && (key !== 'drum' || i < 33 || (i > 64 && i < 68))), dynamic: reach(p, DESTINATIONS, 1) }); continue; }
-    if (extra.lfoDest) { out.push({ ...p, options: LFO_DESTINATIONS.map((t, i) => [i, t]), dynamic: reach(p, LFO_DESTINATIONS, 0) }); continue; }
+    if (extra.dest) { out.push({ ...p, options: DESTINATIONS.map((t, i) => [i, t]).filter(([i]) => i <= p.max && (spec.reach?.[key === 'drum' ? 'drum' : 'dest'].includes(i) ?? true) && (key !== 'drum' || i < 33 || (i > 64 && i < 68))), dynamic: reach(p, DESTINATIONS, 1) }); continue; }
+    if (extra.lfoDest) { out.push({ ...p, options: LFO_DESTINATIONS.map((t, i) => [i, t]).filter(([i]) => spec.reach?.lfoDest.includes(i) ?? true), dynamic: reach(p, LFO_DESTINATIONS, 0) }); continue; }
     if (/^Break point/.test(p.label)) { const n = Number(p.label.at(-1)); out.push({ ...p, dynamic: (d) => ({ min: n > 1 ? d[p.offset - 1] + 1 : 0, max: n < 4 ? d[p.offset + 1] - 1 : 127 }) }); continue; }
     if (b.base === '006000' || b.base === '007000' || b.base === '005000') { out.push(p); continue; }
+    if (b.base === '380000' && off === 0 && spec.arpParts) { // so many parts play an arpeggio at once
+      const all16 = F.KIND[key].blocks.filter((q) => q.base === '380000');
+      out.push({ ...p, get: (d) => d[p.offset], set: (d, v) => { if (v && all16.filter((q) => d[q.at]).length >= spec.arpParts) return; d[p.offset] = v; }, help: `Up to ${spec.arpParts} parts at once: switch one off before you switch on another.` }); continue;
+    }
     const need = needOf(b, off, own, at);
     out.push(need ? { ...p, dynamic: need } : p);
+  }
+  // another type of the equalizer of an element or key: the unit starts it with these values
+  for (const p of out) {
+    const eq = { 420000: 0x34, 470000: 0x24 }[p.block?.base];
+    if (!eq || p.offset !== p.block.at + eq) continue;
+    p.get = (d) => d[p.offset];
+    p.set = (d, v) => { const was = d[p.offset], put = (o, x, layout) => writeValue(d, p.offset + o, layout, x); d[p.offset] = v; if (v === was || v > 1) return; put(1, 0, 0); put(2, v ? 157 : 54, 1); put(4, 64, 0); if (!v) { put(6, 231, 1); put(8, 64, 0); } };
   }
   return out;
 }

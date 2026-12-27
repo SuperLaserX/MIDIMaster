@@ -358,7 +358,7 @@ const def = {
   identity: { family: REPLY.slice(1), model: IDENTITY.slice(0, 2) },
   describeIdentity: (raw) => (raw[1] === 0x7e && raw[3] === 6 && raw[4] === 2 && [...REPLY, ...IDENTITY.slice(0, 2)].every((v, i) => raw[5 + i] === v) ? `${UNIT} (OS ${String.fromCharCode(...raw.slice(10, 14))})` : null),
   minGap: 10, gapAfter: (b) => ({ [IO.LOAD]: 40, [IO.SAVE]: 300 }[ioOf(b)] ?? 0), // a SAVE writes flash
-  speedTest: { read: { probe: { label: 'Object request', bytes: (ctx) => build.ask(dev(ctx), IO.DIR, T.PROGRAM, 1), match: (raw) => ioOf(raw) === IO.INFO } } },
+  speedTest: { only: true, read: { probe: { label: 'Object request', bytes: (ctx) => build.ask(dev(ctx), IO.DIR, T.PROGRAM, 1), match: (raw) => ioOf(raw) === IO.INFO } } },
   recognise: (raw) => { if (isMaster(raw)) return true; if (!isLoad(raw)) return false; const m = parse(raw); return !!m?.ok && (!!RAW[m.type] || !!decode(raw)); },
   prefer: (msgs) => (msgs.some((m) => isLoad(m) || isMaster(m)) ? 2 : 0),
   isOwn,
@@ -408,7 +408,7 @@ const def = {
     { ...common('chain'), page: 'Effects chains', icon: '✶', params: X.chainParams(), namesFrom: ['chain', 'preset'], sections: [{ key: 'boxes', label: 'Effects' }, { key: 'mods', label: 'Modulation' }, { key: 'ctl', label: 'FXLFO, FXASR, FXFUN' }], groupInfo: noCurve, actions: [...boxActions, usePreset, initAction('chain')], note: `Up to 16 effects one after another. Programs and ${SETUP}s select a chain by its number.`, ...O.fx.chain },
     page('preset', '✷', X.presetParams(), { note: 'One effect with its values, to put into chains.', ...O.fx.preset }),
     patterns('shift', '▦', true), patterns('velpattern', '▥', false), ...(O.more ?? []),
-    ...(KINDS.qa ? [page('qa', '☰', X.qaParams(), { namesFrom: ['program', 'setup', 'qa'], note: 'What the ten number buttons select in Quick Access mode.' })] : []),
+    ...(KINDS.qa ? [page('qa', '☰', X.qaParams(), { namesFrom: ['program', 'setup', 'qa'], note: extra.qaNote ?? 'What the ten number buttons select in Quick Access mode.' })] : []),
     page('velocity', '↗', X.mapParams()), ...(KINDS.pressure ? [page('pressure', '↗', X.mapParams())] : []), ...(KINDS.intonation ? [page('intonation', '♯', X.intonationParams(), { note: 'How far each note of the scale is from equal temperament.' })] : []),
     {
       ...common('master'), page: 'Global and MIDI', icon: '⚙', params: X.masterParams(), namesFrom: ['program', 'setup', 'chain'], groupInfo: noCurve,

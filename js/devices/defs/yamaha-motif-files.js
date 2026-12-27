@@ -165,9 +165,9 @@ const ownNo = (t, no, i) => (t === 'PTN' ? 0x1000000 : 0) + no * 256 + (i & 15);
  * unit: { names: the bytes of a name in the lists (16), voiceName: the letters of a sound's name (10), categoryAt: the byte of a sound with its category (12), endings: the digits of its files' endings (7, 8: a second file with the sound),
  *   scenes, sceneLevels, mixer: as itemForms takes them, arpeggios: the bytes of that record, name, product: 5 characters at the start of a file, letter: of its endings (W: .W7A, .W8A), all: { product, letter } where the file with
  *   everything has others, parts: { kind of file: its lists }, sizes: records with other sizes, system: size of the system record, templates: mixing templates in it, arpMemory: where
- *   the arpeggios lie in the unit's memory, chainFill: what an empty song chain holds, firstCategory(data): the category of the first user arpeggio, where the record is another }
+ *   the arpeggios lie in the unit's memory, chainFill: what an empty song chain holds, firstCategory(data): the category of the first user arpeggio, where the record is another, plainRoot: the root has the numbers of the records without banks and categories, box: another box of the files (yamaha-ysfc.js) }
  */
-export function motifFiles({ names = 16, voiceName = 10, categoryAt = 12, endings = [7, 8], scenes = SCENES, sceneLevels = scenes, mixer: mixerSize = MIXER, arpeggios = ARPEGGIOS, name, product, letter, all = { product, letter }, parts = PARTS, sizes: other = {}, system, templates = 0, arpMemory = 0, chainFill = 0x7e, firstCategory = null }) {
+export function motifFiles({ names = 16, voiceName = 10, categoryAt = 12, endings = [7, 8], scenes = SCENES, sceneLevels = scenes, mixer: mixerSize = MIXER, arpeggios = ARPEGGIOS, name, product, letter, all = { product, letter }, parts = PARTS, sizes: other = {}, system, templates = 0, arpMemory = 0, chainFill = 0x7e, firstCategory = null, plainRoot = false, box = null }) {
   const { readItem, readChainOf, chainRecord, writeBlocks, newHead, setupOut, placeAt } = itemForms({ scenes, sceneLevels, mixer: mixerSize }), row = names + 16;
   /** A name as the lists of a file hold it. */
   const label = (t) => { const b = new Uint8Array(names).fill(32); put(b, 0, t.slice(0, names)); return b; }, soundLabel = (t) => zeros(t.slice(0, voiceName).padEnd(voiceName), names);
@@ -176,10 +176,11 @@ export function motifFiles({ names = 16, voiceName = 10, categoryAt = 12, ending
   const extensions = (kind) => endings.map((n) => `${headOf(kind).letter}${n}${EXTENSIONS[kind]}`);
   const FILE_NAMES = KINDS.map((k) => `.${extensions(k)[0]}`).join(', ').replace(/, ([^,]*)$/, ' or $1');
 
-  const isBox = (b) => b.length > 0x200 && ascii(b, 0x30, 4) === 'YSFC' && PRODUCTS.includes(ascii(b, 0, 5));
+  const isBox = box ? box.isBox : (b) => b.length > 0x200 && ascii(b, 0x30, 4) === 'YSFC' && PRODUCTS.includes(ascii(b, 0, 5));
   /** 'all' | 'voices' | 'songs' | 'patterns' | 'arpeggios' | 'waves' | 'sound' (a second file) | null */
   function fileKind(b) {
     if (!isBox(b)) return null;
+    if (box) return box.kindOf(b);
     const t = text(b.subarray(6, 16));
     return t === WAVES ? 'sound' : t === EDITOR ? 'voices' : KINDS.find((k) => HEADS[k] === t) ?? null;
   }
@@ -217,11 +218,12 @@ export function motifFiles({ names = 16, voiceName = 10, categoryAt = 12, ending
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), kind = fileKind(b);
     if (kind === 'sound') throw new Error(`This file holds only the sound of waveforms. Open the .${letter}7 file of the same name first.`);
     if (!kind) throw new Error(`Not a ${name} file (${FILE_NAMES}).`);
-    const box = readRecords(b, names), get = (t) => box.get(t) ?? [], bank = (t) => { const l = get(t); if (l.some((r) => r.data.length !== sizes[t])) throw damaged(); return l; };
+    const lists = box ? box.read(b) : readRecords(b, names), get = (t) => lists.get(t) ?? [], bank = (t) => { const l = get(t); if (l.some((r) => r.data.length !== sizes[t])) throw damaged(); return l; };
     const out = { kind, voices: bank('NVC'), drums: bank('DVC'), plugins: bank('PVC'), performances: bank('PFM'), masters: bank('MST'), multis: bank('MLT'), remotes: bank('RMT'), arpeggios: get('ARP')[0] ?? null, songChain: get('SCH')[0] ?? null, playChain: get('SQC')[0] ?? null, system: get('SYS')[0] ?? null };
     if ((out.arpeggios && out.arpeggios.data.length !== arpeggios) || (out.system && out.system.data.length !== system) || (out.playChain && out.playChain.data.length !== PLAY_CHAIN) || (out.songChain && out.songChain.data.length !== SONG_CHAIN)) throw damaged();
-    out.songs = get('SNG').map((r) => readItem('SNG', 'SMT', 'PST', r, box, SONG_SETUP));
-    out.styles = get('PTN').map((r) => { const { tracks, ...x } = readItem('PTN', 'PMT', 'PPT', r, box, STYLE_SETUP); return { ...x, phrases: tracks, chain: readChainOf(linked(r, 'PCH')[0] ?? find(get('PCH'), r.no)) }; });
+    out.songs = get('SNG').map((r) => readItem('SNG', 'SMT', 'PST', r, lists, SONG_SETUP));
+    out.styles = get('PTN').map((r) => { const { tracks, ...x } = readItem('PTN', 'PMT', 'PPT', r, lists, STYLE_SETUP); return { ...x, phrases: tracks, chain: readChainOf(linked(r, 'PCH')[0] ?? find(get('PCH'), r.no)) }; });
+    if (box) { out.flash = [...get('WFM'), ...get('WIM')]; out.samples = []; return out; } // waveforms of a flash module: kept as they are
     out.samples = get('WFM').map((r) => ({ no: r.no, name: text(r.label.subarray(4, 14)), category: Number(ascii(r.label, 0, 3)) || 0, row: w32(r.links[0], 0), elements: null }));
     return out;
   }
@@ -230,7 +232,7 @@ export function motifFiles({ names = 16, voiceName = 10, categoryAt = 12, ending
   const ROOT_BANK = { DVC: 0x280000, PFM: 0x400000, MLT: 0x410000 };
   /** The category of the first user arpeggio, FE: it is empty. Its head lies where the fifth address says (yamaha-motif-arps.js). */
   const firstArp = (d) => { const at = w32(d, 16); return at ? d[at - arpMemory] ?? 0xfe : 0xfe; };
-  const rootNo = (t, r) => (t === 'ARP' ? (firstCategory ?? firstArp)(r.data) * 0x1000000 : (r.no | (ROOT_BANK[t] ?? 0)) + (t === 'NVC' || t === 'DVC' || t === 'PFM' ? r.data[categoryAt] * 0x1000000 : 0)) >>> 0;
+  const rootNo = (t, r) => (plainRoot ? r.no : t === 'ARP' ? (firstCategory ?? firstArp)(r.data) * 0x1000000 : (r.no | (ROOT_BANK[t] ?? 0)) + (t === 'NVC' || t === 'DVC' || t === 'PFM' ? r.data[categoryAt] * 0x1000000 : 0)) >>> 0;
 
   /**
    * Write such a file. f: as readFile gives it. usesOf(record) -> the numbers of the user waveforms a voice plays.
@@ -262,7 +264,7 @@ export function motifFiles({ names = 16, voiceName = 10, categoryAt = 12, ending
         let phrases = x.tracks ?? x.phrases;
         if (t === 'PTN') { const c = add('PCH', chainRecord(x, new Uint8Array(names).fill(0x2a), rec)); main.links.push({ kind: 'PCH', no: x.no, label: label(''), to: c }); }
         main.data = writeBlocks(t, head, x.no, name, phrases, joined(setupOut(t, setup), ...seq));
-        add(table, rec(table, '', x.no, x.table ?? new Uint8Array(TABLE).fill(255)));
+        if (has.has(table)) add(table, rec(table, '', x.no, x.table ?? new Uint8Array(TABLE).fill(255)));
         for (const v of x.own ?? []) { const c = { ...v, no: ownNo(t, x.no, v.no), links: usesOf(v).flatMap(toWave) }; kinds.get('MXV').push(c); main.links.push({ kind: 'MXV', no: c.no, label: new Uint8Array(names), to: c }); }
         const table16 = x.table ?? new Uint8Array(0); // the sample voices of the song or pattern: one link each
         for (let i = 0; i < 128 && i * 2 < table16.length; i++) for (const l of toWave(word(table16, i))) main.links.push({ ...l, no: i });
@@ -275,6 +277,7 @@ export function motifFiles({ names = 16, voiceName = 10, categoryAt = 12, ending
     if (has.has('WFM')) for (const w of wfm) add('WFM', w);
     if (has.has('SYS')) { if (!f.system) throw new Error('System settings are missing.'); add('SYS', f.system); }
     if (has.has('RMT')) for (const r of f.remotes) add('RMT', r);
+    if (box) return box.write(new Map([...kinds, ...(kind === 'all' ? ['WFM', 'WIM'].map((t) => [t, (f.flash ?? []).filter((r) => r.kind === t)]) : [])]));
     const inside = new Set(['SMT', 'PMT', 'PCH', 'MXV']); // reached through their song or pattern
     const played = new Set([...kinds.values()].flat().flatMap((r) => r.links.map((l) => l.to))); // a waveform some voice plays is reached through it
     const root = rec('ROT', 'root', 0, new Uint8Array(0), parts[kind].filter((t) => !inside.has(t)).flatMap((t) => kinds.get(t).filter((r) => t !== 'WFM' || !played.has(r)).map((r) => ({ kind: t, no: rootNo(t, r), label: t === 'WFM' ? joined(r.label.slice(4), label('').slice(0, 4)) : r.label, to: r }))));

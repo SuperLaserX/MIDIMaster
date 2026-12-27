@@ -4,13 +4,13 @@
 import { HEAD, FOOT } from './yamaha-motif-format.js';
 import { loadObject } from '../generic/objects.js';
 
-const MODE = [0x0a, 0, 1], TIMEOUT = 4000, BURST = 16, MODE_GAP = 400, PLAY_GAP = 300;
+const MODE = [0x0a, 0, 1], PART = [0x0d, 0, 0], TIMEOUT = 4000, BURST = 16, MODE_GAP = 400, PLAY_GAP = 300;
 export const number3 = (i) => String(i + 1).padStart(3, '0');
 export const tabs = (...list) => list.map(([key, label]) => ({ key, label }));
 
 /**
  * spec: as motifDevice takes it (its banks, modes, unitSetup ...), with needsMode: objects whose memories answer in their mode only, on a unit where
- * the others answer in every mode; port: the place of the MIDI connection in the system settings. WORD: what the unit calls each object;
+ * the others answer in every mode; toPart: a unit without modes whose voice messages reach the part selected before; port: the place of the MIDI connection in the system settings. WORD: what the unit calls each object;
  * mixMode: the name of the mode of the mixing.
  */
 export function motifCore(spec, { F, WORD, mixMode }) {
@@ -20,7 +20,7 @@ export function motifCore(spec, { F, WORD, mixMode }) {
   const isFoot = (raw) => { const x = F.parseBulk(raw); return !!x && x.addr[0] === FOOT; };
   /** The message that puts the unit in the mode of an object, on units that take one. */
   const recall = ([msb, lsb], i, ctx) => [[0xb0 | ctx.channel, 0, msb], [0xb0 | ctx.channel, 32, lsb], [0xc0 | ctx.channel, i]];
-  const toMode = (key, ctx, modes = spec.modes) => (modes?.[key] === undefined ? [] : [F.change(ctx, MODE, [modes[key]])]), readModes = { ...spec.modes, ...spec.readModes };
+  const toMode = (key, ctx, modes = spec.modes) => (spec.toPart ? (key === 'voice' || key === 'drum' ? [F.change(ctx, PART, [(ctx.channel ?? 0) & 15])] : []) : modes?.[key] === undefined ? [] : [F.change(ctx, MODE, [modes[key]])]), readModes = { ...spec.modes, ...spec.readModes };
   async function read(api, key, header, mode) {
     opened(api);
     const now = header === F.KIND[key].header, change = now || !any(key) ? toMode(key, api.ctx, readModes) : [];
@@ -35,7 +35,7 @@ export function motifCore(spec, { F, WORD, mixMode }) {
         for (const m of change) await api.send(m);
         r = await request(TIMEOUT);
       }
-    } catch (err) { throw new Error(now && key === 'drum' ? `No answer: select a drum voice on the ${name} and try again. (${err.message})` : any(key) && !now ? `No answer from the ${name}. (${err.message})` : `No answer: put the ${name} in ${mode} mode and try again. (${err.message})`); }
+    } catch (err) { throw new Error(spec.toPart && now && key !== 'performance' && key !== 'remote' ? `No answer: part ${(api.ctx.channel & 15) + 1} of the ${name} has to play a ${key === 'drum' ? 'drum' : 'normal'} voice. (${err.message})` : now && key === 'drum' ? `No answer: select a drum voice on the ${name} and try again. (${err.message})` : any(key) && !now ? `No answer from the ${name}. (${err.message})` : `No answer: put the ${name} in ${mode} mode and try again. (${err.message})`); }
     const o = F.objectsIn(r.messages.map((m) => m.raw ?? m)).find((x) => x.key === key);
     if (!o?.whole) throw new Error('The dump arrived incomplete.');
     return o.data;
@@ -73,7 +73,7 @@ export function motifCore(spec, { F, WORD, mixMode }) {
    * settings of an effect whose type changed on the unit, groups: notes and graphs of the groups }.
    */
   function object(key, o, more) {
-    const { params, sendParam } = more, header = F.KIND[key].header, whole = (d, ctx) => F.toMessages(key, ctx, d, header), used = new Set(params.map((p) => p.section));
+    const { params } = more, part = spec.toPart && toMode(key, {}).length > 0, sendParam = !part ? more.sendParam : (p, v, d, ctx) => { const m = more.sendParam(p, v, d, ctx); return [...toMode(key, ctx), ...(Array.isArray(m[0]) ? m : [m])]; }, header = F.KIND[key].header, whole = (d, ctx) => F.toMessages(key, ctx, d, header), used = new Set(params.map((p) => p.section));
     return {
       key, size: F.KIND[key].size, cols: 3, init: more.init, params,
       sendParam: (p, v, d, ctx) => { if (p.loads) readAgain(ctx, key); return sendParam(p, v, d, ctx); },
@@ -85,7 +85,7 @@ export function motifCore(spec, { F, WORD, mixMode }) {
         if (t && (n[b.at] !== d[b.at] || n[b.at + 1] !== d[b.at + 1])) more.startEffect(t.effectType, n, b.at);
         return n;
       },
-      ...(header ? { name: F.nameOf(key), setName: F.setName(key), nameField: { length: F.nameLen, label: `${o.label} name`, get: F.nameOf(key), set: F.setName(key), help: `${F.nameLen} characters: letters, digits, signs and spaces.`, send: F.nameChanges(key) } } : {}),
+      ...(header ? { name: F.nameOf(key), setName: F.setName(key), nameField: { length: F.nameLen, label: `${o.label} name`, get: F.nameOf(key), set: F.setName(key), help: `${F.nameLen} characters: letters, digits, signs and spaces.`, send: !part ? F.nameChanges(key) : (d, ctx, before) => { const l = F.nameChanges(key)(d, ctx, before); return l.length ? [...toMode(key, ctx), ...l] : l; } } } : {}),
       ...o, sections: o.sections.filter((s) => used.has(s.key) || s.key === o.kit?.section), groupInfo: { ...more.groups, ...o.groupInfo },
     };
   }
@@ -103,18 +103,18 @@ export function motifCore(spec, { F, WORD, mixMode }) {
         return read(api, key, F.KIND[key].header, mode);
       }, store: (b, i, ctx, d) => F.toMessages(key, ctx, d, at(b, i)),
       ...(more.playEdit ? { play: async (api, b, i) => { const d = await read(api, key, at(b, i), mode); await api.send(send(key)(d, api.ctx)); } } : {}), // no program change: the memory into the edit buffer
-      note: () => `${any(key) ? '' : `Reading ${toMode(key, {}).length ? 'puts the unit in' : 'needs'} ${mode} mode${toMode(key, {}).length ? '' : ' on the unit'}; Store works in every mode. `}${banks.some((b) => b[6]) ? `The ${name} sends a preset only while it plays: reading one selects it there, and a sound edited there and not stored is lost. ` : ''}${more.note ?? ''}`.trim(), ...more.own,
+      note: () => `${any(key) ? '' : `Reading ${toMode(key, {}).length ? 'puts the unit in' : 'needs'} ${mode} mode${toMode(key, {}).length ? '' : ' on the unit'}; Store works in every mode. `}${banks.some((b) => b[6]) ? `The ${name} sends a ${banks.every((b) => b[4] || b[6]) ? 'preset' : `sound of ${banks.filter((b) => b[6]).map((b) => b[1]).join(' and ')}`} only while it plays: reading one selects it there, and a sound edited there and not stored is lost. ` : ''}${more.note ?? ''}`.trim(), ...more.own,
     };
   }
   const select = (list) => (b, i, ctx) => { const x = list.find((q) => q.bank === b); return recall([x.msb, x.lsb], i, ctx); };
-  const modeNote = (mode, key) => (spec.modes?.[key] !== undefined ? `Read and Send put the ${name} in ${mode} mode${spec.keepEdits ? '; a sound edited there and not stored is lost' : ''}.` : `The ${name} takes and sends it in ${mode} mode only.`);
+  const modeNote = (mode, key) => (spec.toPart ? (key === 'voice' || key === 'drum' ? `It is the voice of the part with the number of this editor's channel; Read and Send select that part on the ${name}.` : '') : spec.modes?.[key] !== undefined ? `Read and Send put the ${name} in ${mode} mode${spec.keepEdits ? '; a sound edited there and not stored is lost' : ''}.` : `The ${name} takes and sends it in ${mode} mode only.`);
   /** The system settings as they go whole: the connection in use stays. */
   const buildSystem = (d, ctx) => { const out = Uint8Array.from(d), was = ctx?.data && PORT.get(ctx.data); if (was !== undefined) out[port] = was; return F.toMessages('system', ctx, out, null); };
 
   /** The definition. NAMED: { object: [its banks, their word] }; simulate() a simulated unit. */
   function definition({ NAMED, objects, simulate }) {
     // ---------------------------------------------------------------- dumps and files
-    F.memories = Object.fromEntries(Object.entries(NAMED).map(([k, [banks]]) => [k, banks])); // for the file pages
+    F.id = spec.id; F.memories = Object.fromEntries(Object.entries(NAMED).map(([k, [banks]]) => [k, banks])); // for the file pages
     const mine = (raw) => !!F.parseBulk(raw), feet = (n) => (got) => got.filter(isFoot).length >= n;
     const steps = [], more = (spec.moreBlocks ?? []).map(([label, addrs]) => ({ label, addrs, has: (x) => addrs.some((a) => a.join() === x.addr.join()) })); // blocks without an editor: kept as they are
     F.KIND.system.blocks.forEach((b) => steps.push({ label: `System ${b.base}`, group: 'System', entry: 'System', seconds: 0.1, expect: 1, retry: 1, timeout: TIMEOUT, bytes: (ctx) => F.ask(ctx, b.addr), accept: (raw) => F.parseBulk(raw)?.addr.join() === b.addr.join() }));
@@ -157,11 +157,11 @@ export function motifCore(spec, { F, WORD, mixMode }) {
 
     return {
       coverage: spec.coverage, sysex: { manufacturer: [0x43], deviceIdDefault: 0 }, minGap: 2,
-      gapAfter: (raw) => (raw[0] === 0xf0 && (raw[2] & 0xf0) === 0x10 && raw[F.H] === MODE[0] ? MODE_GAP : raw[0] === 0xf0 && raw[F.H + 2] === FOOT && memories.includes(raw[F.H + 3]) && !(raw[2] & 0xf0) ? 40 : 0), // a sound just stored
+      gapAfter: (raw) => (raw[0] === 0xf0 && (raw[2] & 0xf0) === 0x10 && raw[F.H] === MODE[0] && !spec.toPart ? MODE_GAP : raw[0] === 0xf0 && raw[F.H + 2] === FOOT && memories.includes(raw[F.H + 3]) && !(raw[2] & 0xf0) ? 40 : 0), // a sound just stored
       unitSetup: spec.unitSetup, recognise: isOwn, isOwn, isRequest: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x43 && [0x20, 0x30].includes(raw[2] & 0xf0) && F.model.every((v, i) => raw[3 + i] === v),
       simulate,
       requests: [
-        ...F.KIND.system.blocks.slice(0, 1).map((b) => ({ label: 'System', bytes: (ctx) => F.ask(ctx, b.addr) })), ...[['voice', 'Voice'], ['drum', 'Voice'], ['performance', 'Performance'], ['mixing', mixMode], ['master', 'Master']].filter(([k]) => F.KIND[k]).map(([k, mode]) => ({ label: `Current ${WORD[k].toLowerCase()} (${mode} mode)`, bytes: (ctx) => F.ask(ctx, [HEAD, ...F.KIND[k].header]) })),
+        ...F.KIND.system.blocks.slice(0, 1).map((b) => ({ label: 'System', bytes: (ctx) => F.ask(ctx, b.addr) })), ...[['voice', 'Voice'], ['drum', 'Voice'], ['performance', 'Performance'], ['mixing', mixMode], ['master', 'Master']].filter(([k]) => F.KIND[k]).map(([k, mode]) => ({ label: `Current ${WORD[k].toLowerCase()}${spec.toPart ? '' : ` (${mode} mode)`}`, bytes: (ctx) => F.ask(ctx, [HEAD, ...F.KIND[k].header]) })),
       ],
       fullDump: steps, libraryItems, objects: objects.filter(Boolean), format: F,
       pages: spec.pages, readFile: spec.readFile,

@@ -497,7 +497,7 @@ export function mainLibraryView(root, shell) {
     const dev = deviceSelect(st.importDevice, { first: ['', 'from: detect the device'], onchange: (v) => { st.importDevice = v; } });
     dev.title = 'The device the files are from. Detect reads it from the data. If you select a device, SysEx that no editor reads is kept as data of that device, and a new sub-library gets that device.';
     clear(controls).append(
-      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.aif,.aiff,.json,.j8k,.pat,.pfm,.qpat,.qpre,.wtrs,.map,.pro,.pgdata,.wt,.op6program,.op6all,.op6lib,.nlas,.nlap,.nlab,.nl4s,.nl4p,.nl4b,.mnfbank,.skt,.svz,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Select files...'),
+      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.aif,.aiff,.json,.j8k,.pat,.pfm,.qpat,.qpre,.wtrs,.map,.pro,.pgdata,.wt,.op6program,.op6all,.op6lib,.nlas,.nlap,.nlab,.nl4s,.nl4p,.nl4b,.mnfbank,.skt,.mmp,.fav,.mnlgxdprog,.mnlgxdlib,.nts1mkiiprog,.svz,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Select files...'),
       canPickFolders ? h('button.btn', { disabled: st.busy, title: 'Import every supported file in a folder and its sub-folders', onclick: guard(async () => { const r = await pickFolderFiles(); if (r) await runImport(r.files, into.value, r.name); }, 'Import') }, 'Select a folder...') : null,
       into, split, dev,
       h('span.grow'));
@@ -505,7 +505,7 @@ export function mainLibraryView(root, shell) {
   }
   function renderImport() {
     renderImportControls();
-    const drop = h('div.dropzone', { title: 'SysEx (.syx, .mid), Kurzweil .krz/.k25/.k26, .wav, .aif, .json, Quantum / Iridium .qpat .qpre .wtrs .map, 3rd Wave .pro .pgdata .wt .bin, JP-8000/8080 .pat .pfm .j8k, V-Synth XT .p00 .p02 .P10, opsix .op6program .op6all .op6lib, Nord Lead A1 .nlas .nlap .nlab, Nord Lead 4 .nl4s .nl4p .nl4b, MiniFreak .mnfbank, Alesis Strike .skt, ZEN-Core .svz and .bin banks, .zip archives, and disk or CD images (.iso, .bin with its .cue, .img)' }, st.busy ? 'Importing...' : 'Drop patch files, folders, archives or disk images here');
+    const drop = h('div.dropzone', { title: 'SysEx (.syx, .mid), Kurzweil .krz/.k25/.k26, .wav, .aif, .json, Quantum / Iridium .qpat .qpre .wtrs .map, 3rd Wave .pro .pgdata .wt .bin, JP-8000/8080 .pat .pfm .j8k, V-Synth XT .p00 .p02 .P10, opsix .op6program .op6all .op6lib, Nord Lead A1 .nlas .nlap .nlab, Nord Lead 4 .nl4s .nl4p .nl4b, MiniFreak .mnfbank, Alesis Strike .skt, Moog Muse .mmp,.fav, minilogue xd .mnlgxdprog .mnlgxdlib, NTS-1 mkII .nts1mkiiprog, ZEN-Core .svz and .bin banks, .zip archives, and disk or CD images (.iso, .bin with its .cue, .img)' }, st.busy ? 'Importing...' : 'Drop patch files, folders, archives or disk images here');
     drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
     drop.addEventListener('drop', guard(async (e) => {

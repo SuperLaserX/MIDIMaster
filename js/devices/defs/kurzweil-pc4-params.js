@@ -2,12 +2,12 @@
 // is new is here: FM layers, the step arpeggiator, the CC sequencer, pads that play notes, and a multi's zones with their controllers.
 // Where each value sits was found by setting it on the unit's own pages in the emulator (docs/devices/kurzweil-pc4.md).
 
-import * as D from './kurzweil-pc4-data.js';
-import { FX, FX_TEXTS } from './kurzweil-pc4-fx.js';
+import * as DATA from './kurzweil-pc4-data.js';
+import { FX as FXS, FX_TEXTS } from './kurzweil-pc4-fx.js';
 import * as K from './kurzweil-pc4-model.js';
 import { vastParams } from './kurzweil-vast-params.js';
 
-const { M, Q, Z, A, CC, CTL, SW, PAD, LIST, r32, put32 } = K, { HEAD, T, P, S, u16, s16, put16, layersOf, layerAt, zonesOf, zoneAt, isKb3 } = M;
+const { Q, Z, A, CC, CTL, SW, PAD, LIST, r32, put32 } = K, { HEAD, T, P, u16, s16, put16, layersOf, layerAt, zonesOf, zoneAt, isKb3 } = K.M;
 const range = (a, n) => Array.from({ length: n }, (_, i) => a + i);
 // bits of a layer's byte 11h
 const DOWN = 1, UP = 2, ON3 = 4, RESONANCE = 8;
@@ -24,8 +24,10 @@ export const SWITCHES = {
 };
 export const DUR = 167, ARPS = 168, TUNING = 173, CCSEQ = 174;
 
-/** The parameters for one of the units; N: the names of its factory objects. */
-export function pc4Params(N) {
+/** The parameters for one of the units; N: the names of its factory objects. V: what a follower (kurzweil-forte-def.js) has in place of the PC4's:
+ *  data, effects, model, controls and switches; edit(page, parameters, tools): the last word on a page's parameters. */
+export function pc4Params(N, V = {}) {
+  const { D = DATA, FX = FXS, M = K.M, controls = CONTROLS, switches = SWITCHES, edit = (_page, list) => list } = V, { S } = M;
   const X = vastParams({ D, N, FX, FX_TEXTS, M, setupWord: 'Multi', qaFirst: true }), { value, count, table, OFF_ON, CHANNELS, SEND_WORDS, SEND, CURVES, NOTE, fxValues } = X.tools, { choicesOf, textOf, view, shownLayer, shownZone } = X;
   Object.assign(X.FACTORY, { [DUR]: table(N.DUR_PATTERNS), [ARPS]: table(N.ARPS), [TUNING]: table(N.TUNINGS), [CCSEQ]: table(N.CC_SEQS) });
   const none = (type, text = 'None') => (ctx, now) => choicesOf(type, ctx, now, [[0, text]]);
@@ -136,6 +138,7 @@ export function pc4Params(N) {
   const entryAt = (d, a, cc) => { for (let i = 0; i < u16(d, a + 2); i++) if (s16(d, a + 4 + 4 * i) === cc) return a + 4 + 4 * i; return -1; };
   function setEntry(d, a, cc, v) {
     let at = entryAt(d, a, cc); const n = u16(d, a + 2);
+    if (v < 0 && at >= 0 && V.exits && d[at + 3] !== 255) { d[at + 2] = 255; return; }
     if (v < 0) { if (at >= 0) { d.copyWithin(at, at + 4, a + 4 + 4 * n); d.fill(0, a + 4 * n, a + 4 + 4 * n); put16(d, a + 2, n - 1); } return; }
     if (at < 0) { if (n >= K.ENTRIES) return; at = a + 4 + 4 * n; put16(d, a, 1); put16(d, a + 2, n + 1); put16(d, at, cc & 0xffff); d[at + 3] = 255; }
     d[at + 2] = v & 127;
@@ -143,8 +146,16 @@ export function pc4Params(N) {
   const ctlAt = (a, k) => a + Z.CTL + 8 + k * CTL, swAt = (a, k) => a + Z.SW + 8 + k * SW;
   /** Entry volume and pan: in the list, and at the controllers that send them. */
   const entryParam = (a, cc) => ({
-    get: (d) => { const e = entryAt(d, a + Z.VPS, cc); return e < 0 ? -1 : d[e + 2]; },
+    get: (d) => { const e = entryAt(d, a + Z.VPS, cc); return e < 0 || d[e + 2] === 255 ? -1 : d[e + 2]; },
     set: (d, v) => { setEntry(d, a + Z.VPS, cc, v); for (let k = 0; k < Math.min(K.CTLS, r32(d, a + Z.CTL + 4)); k++) { const c = ctlAt(a, k); if (!d[c + 2] && s16(d, c + 3) === cc) d[c + 0x14] = v & 255; } },
+  });
+  /** What a zone sends of volume or pan when another multi is chosen. */
+  const exitParam = (a, cc) => ({
+    get: (d) => { const e = entryAt(d, a + Z.VPS, cc); return e < 0 || d[e + 3] === 255 ? -1 : d[e + 3]; },
+    set: (d, v) => {
+      let e = entryAt(d, a + Z.VPS, cc); if (e < 0) { if (v < 0) return; setEntry(d, a + Z.VPS, cc, 0); e = entryAt(d, a + Z.VPS, cc); if (e < 0) return; d[e + 2] = 255; }
+      d[e + 3] = v & 255; if (v < 0 && d[e + 2] === 255) setEntry(d, a + Z.VPS, cc, -1);
+    },
   });
   const DEST = [1, 3, 5, 7, 2, 4, 6, 0].map((v) => [v, ['None', 'Local', 'MIDI', 'Local+MIDI', 'USB MIDI', 'Local+USB', 'MIDI+USB', 'Local+MIDI+USB'][v]]);
   const SENDS = [[0xffff, '[P] Program\'s'], ...range(0, 101).map((v) => [v, `${v}%`])], ALL_KEYS = NOTE.map((t, i) => [i, t]);
@@ -169,7 +180,7 @@ export function pc4Params(N) {
     own.push(...fxValues((d) => ({ id: u16(d, base + 0xf9), a: base + 0xfd }), { section: 'masterfx', group: 'Equaliser', key: 'eq.', count: 15 }), ...fxValues((d) => ({ id: u16(d, base + 0x123), a: base + 0x127 }), { section: 'masterfx', group: 'Compressor', key: 'comp.', count: 26 }));
     return own;
   }
-  const RIFF = (o) => Z.RIFF + o, ALL_SWITCHES = Object.values(SWITCHES).flat();
+  const RIFF = (o) => Z.RIFF + o, ALL_SWITCHES = Object.values(switches).flat();
 
   function setupParams() {
     const out = [], put = (section, group, key, at, label, o) => out.push(value(at, { key, section, group, label, ...o })), G = (group, key, o, label, more) => put('common', group, key, HEAD + o, label, more), CHAN = CHANNELS.map(([v, t]) => [v - 1, t]);
@@ -194,14 +205,15 @@ export function pc4Params(N) {
       W('Velocity', 'vlow', 0x1f, 'Low Velocity', { lo: 1, hi: 127, input: 'number' }); W('Velocity', 'vhigh', 0x20, 'High Velocity', { lo: 1, hi: 127, input: 'number' }); W('Velocity', 'vmode', 0x22, 'Velocity Mode', { disp: 199, hi: 2, relayout: true }); W('Velocity', 'vfixed', 0x23, 'Fixed Velocity', { lo: 0, hi: 127, hide: (d) => d[a + 0x22] !== 1 });
       W('Velocity', 'vscale', 0x1b, 'Velocity Scale', { n: 2, disp: 21, lo: -300, hi: 300 }); W('Velocity', 'voffset', 0x1d, 'Velocity Offset', { n: 2, lo: -128, hi: 127 }); W('Velocity', 'vcurve', 0x21, 'Velocity Curve', { choices: CURVES });
       for (const [key, cc, label] of [['vol', 7, 'Entry Volume'], ['pan', 10, 'Entry Pan']]) out.push({ key: `${section}.${key}`, section, group: 'Volume and pan', label, control: 'list', options: range(-1, 129).map((v) => [v, v < 0 ? 'None' : String(v)]), ...entryParam(a, cc), dynamic: (d) => (off(d) ? { hidden: true } : {}) });
+      if (V.exits) for (const [key, cc, label] of [['xvol', 7, 'Exit Volume'], ['xpan', 10, 'Exit Pan']]) out.push({ key: `${section}.${key}`, section, group: 'Volume and pan', label, control: 'list', help: 'Sent when another multi or program is chosen.', options: range(-1, 129).map((v) => [v, v < 0 ? 'None' : String(v)]), ...exitParam(a, cc), dynamic: (d) => (off(d) ? { hidden: true } : {}) });
       W('Pitch bend', 'bust', 6, 'Bend Up', { disp: 77, lo: -1, hi: 88, help: 'Prog: the program\'s own range.' }); W('Pitch bend', 'buct', 7, 'Bend Up Cents', { disp: 148, lo: -1, hi: 100 }); W('Pitch bend', 'bdst', Z.TAIL + 2, 'Bend Down', { disp: 77, lo: -1, hi: 88 }); W('Pitch bend', 'bdct', Z.TAIL + 3, 'Bend Down Cents', { disp: 148, lo: -1, hi: 100 });
       W('Pitch bend', 'aux1u', 8, 'Aux Bend Up', { disp: 14, hi: 60 }); W('Pitch bend', 'aux1d', 9, 'Aux Bend Down', { disp: 14, hi: 60 });
       W('Sent program change', 'entry', 0x0e, 'Entry Program Change', { choices: OFF_ON, help: 'Sends the zone\'s program change when the multi is selected.' }); W('Sent program change', 'bankmode', 0x0f, 'Bank Mode', { disp: 73, hi: 4 }); W('Sent program change', 'bank', 0x0b, 'MIDI Bank', { n: 2, lo: -1, hi: 16383, input: 'number', help: '-1: none.' }); W('Sent program change', 'pc', 0x0d, 'MIDI Program', { lo: 0, hi: 127, input: 'number' });
     }
     // the rest of a zone, for the zone chosen on the page
     const zone = (d) => zoneAt(shownZone(d)), chooser = (section) => out.push({ key: `zone@${section}`, section, group: 'Zone', label: 'Show zone', view: true, relayout: true, control: 'list', options: [[0, '1 of 1']], get: (d) => shownZone(d), set: (_d, v) => { view.zone = v; }, dynamic: (d, ctx) => ({ options: range(0, zonesOf(d)).map((z) => { const n = X.nameFor(T.PROGRAM, u16(d, zoneAt(z) + Z.TAIL), ctx); return [z, `${z + 1} of ${zonesOf(d)}${n ? ` (${n})` : ''}`]; }) }) });
-    const CTRL = { n: 2, disp: 194, lo: -1, hi: 186 };
-    for (const [section, list] of Object.entries(CONTROLS)) {
+    const CTRL = { n: 2, choices: range(-1, 188).map((v) => [v, textOf(194, v)]) };
+    for (const [section, list] of Object.entries(controls)) {
       chooser(section);
       for (const [g, k] of list) {
         const at = (d) => ctlAt(zone(d), k), none = (d) => k >= r32(d, zone(d) + Z.CTL + 4), closed = (d) => none(d) || d[at(d) + 2] === 0xff, C = (key, o, label, more = {}) => put(section, g, `${g}.${key}`, (d) => at(d) + o, label, { hide: closed, ...more });
@@ -292,5 +304,5 @@ export function pc4Params(N) {
   }
   Object.assign(view, { sw: 8, pad: 0 });
 
-  return { ...X, programParams, setupParams, masterParams, durationParams, arpParams, ccParams, tuningParams, sharedFx, arpRows, ccRows, setSteps, stepsIn, KEYS, ALL_KEYS, DEST, setEntry, entryAt, openControl, openSwitch };
+  return { ...X, programParams: () => edit('program', programParams(), X.tools), setupParams: () => edit('setup', setupParams(), X.tools), masterParams: () => edit('master', masterParams(), X.tools), durationParams, arpParams, ccParams, tuningParams, sharedFx, arpRows, ccRows, setSteps, stepsIn, KEYS, ALL_KEYS, DEST, setEntry, entryAt, openControl, openSwitch };
 }

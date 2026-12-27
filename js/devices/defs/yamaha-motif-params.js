@@ -65,6 +65,19 @@ function startEq(d, at, type) {
   [q, ...(type === 0 ? [0, 54, 64, 1, 103, 64] : type === 1 ? [1, 29, 64, 0, 0, 0] : [0, 0, 0, 0, 0, 0])].forEach((v, i) => { d[at + 1 + i] = v; });
 }
 
+const PEAK_LOW = 10, lowBand = (b, off) => /^(002000|3[06]1000)$/.test(b.base) && (off === 1 || off === 3);
+/** What else the unit changes in object d with a setting (block b, offset off, its byte before): the low band of a master equalizer starts at 63 Hz when it is a peak;
+ * in the racks the arpeggio plays on one channel and its common switch (at spec.arpTurnsOn) goes on with a part's; two insertion slots never hold the same part. */
+export function follow(F, spec, key, d, b, off, was) {
+  if (lowBand(b, off) && d[b.at + 3] === 1) d[b.at + 1] = Math.max(PEAK_LOW, d[b.at + 1]);
+  if (spec.arpTurnsOn && /^3[17]0000$/.test(b.base) && (off === 3 || off === 0x1f) && d[b.at + 0x1f] & 2) {
+    const other = key === 'mixing' ? F.KIND[key].blocks.filter((y) => y.base === b.base && d[y.at + 0x1f] & 2 && d[y.at + 3] !== d[b.at + 3]) : [];
+    if (off === 3 && other.length) d[b.at + 0x1f] &= ~2;
+    if (off === 0x1f && !(was & 2)) { d[F.blockAt(key, key === 'mixing' ? '360000' : '300000').at + spec.arpTurnsOn] = 1; for (const y of other) d[y.at + 0x1f] &= ~2; }
+  }
+  if (spec.partSlots?.includes(off) && b.base === '360000' && spec.partSlots.some((o) => o !== off && d[b.at + o] === d[b.at + off])) d[b.at + off] = 127;
+}
+
 /**
  * The parameters of object `key` of format F. spec: banks (what a bank select byte pair means: [{ msb, lsb, label, object, bank, count }]),
  * parts (names of the 28 insertion switches: (n) -> text or null), waves ([[number, text]]).
@@ -98,7 +111,7 @@ export function motifParams({ F, map, effects, spec, key, view }) {
       const type = p.type, has = bits.filter(([n]) => 2 ** n <= p.max), read = (d) => readValue(d, p.offset, type);
       // (a unit whose common arpeggio switch goes on with a part's)
       const arp = spec.arpTurnsOn && /^3[17]0000$/.test(b.base) && off === 0x1f ? at(b.base === '310000' ? '300000' : '360000', 0x16, 0) : null;
-      for (const [n, label, group] of has) out.push({ ...p, key: `${p.key}_b${n}`, label, group: group ?? p.group, min: 0, max: 1, options: OFF_ON, control: 'switch', get: (d) => Math.floor(read(d) / 2 ** n) & 1, set: (d, v) => { const now = read(d), was = Math.floor(now / 2 ** n) & 1; if (v && !was && extra.bits === 'parts' && now.toString(2).replace(/0/g, '').length >= F.insertions) return; writeValue(d, p.offset, type, now + (v - was) * 2 ** n); if (arp !== null && n === 1 && v && !was) d[arp] = 1; } });
+      for (const [n, label, group] of has) out.push({ ...p, key: `${p.key}_b${n}`, label, group: group ?? p.group, min: 0, max: 1, options: OFF_ON, control: 'switch', get: (d) => Math.floor(read(d) / 2 ** n) & 1, set: (d, v) => { const now = read(d), was = Math.floor(now / 2 ** n) & 1; if (v && !was && extra.bits === 'parts' && now.toString(2).replace(/0/g, '').length >= F.insertions) return; writeValue(d, p.offset, type, now + (v - was) * 2 ** n); follow(F, spec, key, d, b, off, now); } });
       continue;
     }
     // ------------------------------------------------ effects
@@ -191,6 +204,12 @@ export function motifParams({ F, map, effects, spec, key, view }) {
       out.push({ ...p, dynamic: (d) => ({ options: p.options.filter(([v]) => v !== 127 || d[p.offset] === 127 || bankOf(d[own(0)] << 8 | d[own(1)])?.object === 'drum') }) });
       continue;
     }
+    // ------------------------------------------------ what changes others, or depends on them
+    if (lowBand(b, off) || (spec.arpTurnsOn && b.base === '370000' && off === 3)) {
+      out.push({ ...p, get: (d) => d[p.offset], set: (d, v) => { const was = d[p.offset]; d[p.offset] = v; follow(F, spec, key, d, b, off, was); }, ...(off === 1 ? { dynamic: (d) => ({ min: d[own(3)] === 1 ? PEAK_LOW : p.min }) } : {}) });
+      continue;
+    }
+    if (spec.partSlots?.includes(off) && b.base === '360000') { out.push({ ...p, dynamic: (d) => ({ options: p.options.filter(([v]) => v === 127 || v === d[p.offset] || !spec.partSlots.some((o) => d[own(o)] === v)) }) }); continue; }
     // ------------------------------------------------ what other settings hide
     const need = needOf(b.base, off, own, map);
     out.push(need ? { ...p, dynamic: need } : p);

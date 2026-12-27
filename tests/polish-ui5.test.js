@@ -213,6 +213,8 @@ test('kit: the note and the instrument columns are marked to stay in view', asyn
   assert.ok(draw({ places: true }).findAll((e) => e.tagName === 'TR').every((r) => r.childNodes[0].classList.contains('kit-inst')));
   const first = (more) => draw(more).findAll((e) => e.tagName === 'TH')[0].textContent;
   assert.deepEqual([first({ places: true }), first({ places: 'Voice' }), first()], ['Pad', 'Voice', 'Note'], 'a text names the column of the places');
+  const none = { maps: () => [{ key: 'a', label: 'Map A', kit: { label: 'Kit', notes: [] } }] }, words = (more) => draw({ ...none, ...more }).findAll((e) => e.tagName === 'TD').map((e) => e.textContent);
+  assert.deepEqual([words(), words({ places: true })], [['No instruments. Tick Show all notes.'], ['No instruments.']], 'an empty table says so');
   assert.match(css, /\n\.kit-table \.kit-inst \{ position: sticky; left: var\(--note-w\);/);
 });
 

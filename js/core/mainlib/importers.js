@@ -18,7 +18,7 @@
 //   .svz (.bin)       ZEN-Core sound files and software banks (devices/defs/zencore-files.js)
 //   other formats     a definition's readFile(name, bytes) hook, sync or async (the JP-8000's WinJPLib .pat/.pfm, the
 //                     V-Synth XT's .p00 patch files, VC-2 .p02 patch files and VC-1 .P10 bank files, the
-//                     .svd files of the Fantom-G and the GAIA SH-01)
+//                     .svd files of the Fantom-G and the GAIA SH-01, the .mmp patch files of the Moog Muse)
 //   .iso .bin .img (+ .cue)  disk and CD images: every importable file inside is imported
 //   .zip              archives: every importable file inside (Mac resource forks skipped)
 //
@@ -44,10 +44,10 @@ import { isZip } from '../disk/zip.js';
 import { isSvz } from '../../devices/defs/zencore-svz.js';
 import { PackSet, PACK_FILE, importPackFile, isMultisample, packOrder } from './packs/index.js';
 
-export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|nlas|nlap|nlab|nl4s|nl4p|nl4b|mnfbank|svz|svd|zip|iso|bin|img|ima|cue)$/i;
-const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|svz|svd|zip)$/i;
+export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|nlas|nlap|nlab|nl4s|nl4p|nl4b|mnfbank|mmp|fav|mnlgxdprog|mnlgxdlib|nts1mkiiprog|svz|svd|zip|iso|bin|img|ima|cue)$/i;
+const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|mmp|fav|mnlgxdprog|mnlgxdlib|nts1mkiiprog|svz|svd|zip)$/i;
 // inside a ZIP: the same, disk images too (one level of archives inside archives)
-const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|op6program|op6all|op6lib|nlas|nlap|nl4s|nl4p|mnfbank|svz|svd|zip|iso|img|ima)$/i;
+const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|op6program|op6all|op6lib|nlas|nlap|nl4s|nl4p|mnfbank|mmp|fav|mnlgxdprog|mnlgxdlib|nts1mkiiprog|svz|svd|zip|iso|img|ima)$/i;
 
 // A File (or Blob) has a bytes() method in current browsers, so test for Blob first.
 const isBlob = (f) => typeof Blob !== 'undefined' && f instanceof Blob;
@@ -404,7 +404,11 @@ async function importOne(name, getBytes, src, opts) {
   if (/\.aiff?$/.test(lower)) return importWav(aiffToWav(bytes), name, opts);
   if (PACK_FILE.test(lower) || isMultisample(bytes)) return importPackFile(name, bytes, opts.pack, opts);
   if (/\.json$/.test(lower)) return importJson(bytes, name);
-  if (/\.zip$/.test(lower) || isZip(bytes)) return importZip({ name, bytes }, opts);
+  if (/\.zip$/.test(lower) || isZip(bytes)) {
+    // some editors' own files are ZIP archives under another ending (.mnlgxdprog): the definitions come first
+    const own = /\.zip$/.test(lower) ? null : await importByDefs(bytes, name, opts.device);
+    return own || importZip({ name, bytes }, opts);
+  }
   const sx = { file: name, hint: opts.hint, device: opts.device };
   if (/\.(mid|midi)$/.test(lower) || isSmf(bytes)) return importSysex(smfSysex(bytes), sx);
   if (bytes[0] !== 0xf0) {

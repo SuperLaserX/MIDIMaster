@@ -5,7 +5,11 @@
 //   const A = zencoreAreas(Z, { name: 'AX-Edge', areas: [...] })
 //     area: { key, label | (i) -> label, base, step, count, L, object (its page's key, or null), entry (of the complete dump),
 //             seconds, dump: false (left out of the complete dump), init }
-//     areas may not overlap; L is a layout of zencore-layout.js or zencore-scene.js
+//     L is a layout of zencore-layout.js or zencore-scene.js. Areas may not overlap, unless all have `regions`
+//     regions: [offset, ...]: the object's blocks lie in several address ranges, each with the area's step (GAIA 2: a user
+//     tone's settings at 40 xx, its model at 50 xx). An address then belongs to an area only inside one of its blocks, and
+//     two areas may share blocks (the effects of the GAIA 2 and SH-101 pages)
+//     name(data): the name of an object without a page, for the lists of a dump
 //   A.find(address) -> { area, i, base, label } | null         A.address(key, i)
 //   A.live(L, base)                                            fetch, receive, sendParam, toSyx of a page
 //   A.messages: requests, fullDump, afterFullDump, libraryItems, describe, recognise, isOwn, isRequest for the definition
@@ -26,16 +30,27 @@ export function zencoreAreas(Z, { name: N, areas, definition }) {
   const byKey = new Map(AREAS.map((a) => [a.key, a]));
   const labelOf = (a, i) => (typeof a.label === 'function' ? a.label(i) : a.label);
   const address = (key, i = 0) => { const a = byKey.get(key); return a.base + i * a.step; };
-  function find(x) {
+  /** All the areas an address belongs to. */
+  function findAll(x) {
+    const out = [];
     for (const a of AREAS) {
+      if (a.regions) {
+        for (const r of a.regions) {
+          const i = a.step ? Math.floor((x - a.base - r) / a.step) : 0;
+          const base = a.base + i * a.step;
+          if (i >= 0 && i < a.count && a.L.blocks.some((b) => x >= base + b.addr && x < base + b.addr + b.size)) { out.push({ area: a, i, base, label: labelOf(a, i) }); break; }
+        }
+        continue;
+      }
       const i = a.step ? Math.floor((x - a.base) / a.step) : 0;
       const base = a.base + i * a.step;
-      if (i >= 0 && i < a.count && x >= base && x < base + a.L.span) return { area: a, i, base, label: labelOf(a, i) };
+      if (i >= 0 && i < a.count && x >= base && x < base + a.L.span) out.push({ area: a, i, base, label: labelOf(a, i) });
     }
-    return null;
+    return out;
   }
+  const find = (x) => findAll(x)[0] ?? null;
   /** The base of the object of one area kind that an address lies in, or null. */
-  const baseIn = (keys) => (x) => { const f = find(x); return f && keys.includes(f.area.key) ? f.base : null; };
+  const baseIn = (keys) => (x) => findAll(x).find((f) => keys.includes(f.area.key))?.base ?? null;
   const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x41 && MODEL.every((b, i) => raw[3 + i] === b);
   const op = (raw) => raw[3 + MODEL.length];
 
@@ -103,13 +118,26 @@ export function zencoreAreas(Z, { name: N, areas, definition }) {
     for (const m of msgs) {
       const p = parseDt1(m, MODEL);
       if (!p?.ok) continue;
-      const f = find(addrToInt(p.addr));
-      const key = f ? `${f.area.key}${f.i}` : 'other';
-      if (!items.has(key)) items.set(key, { key, f, msgs: [] });
-      items.get(key).msgs.push(m);
+      const found = findAll(addrToInt(p.addr));
+      for (const f of found.length ? found : [null]) {
+        const key = f ? `${f.area.key}${f.i}` : 'other';
+        if (!items.has(key)) items.set(key, { key, f, msgs: [] });
+        items.get(key).msgs.push(m);
+      }
     }
-    return [...items.values()].map(({ key, f, msgs: list }) => {
-      if (!f?.area.object) return { key, object: null, label: f?.label ?? 'Other data', name: '', msgs: list };
+    // areas with common blocks: only those stay whose own blocks came too
+    const list0 = [...items.values()];
+    const shared = list0.filter((x) => x.f?.area.regions && !x.f.area.step);
+    const whole = new Set(shared.filter((x) => !missing(x.f.area.L, haveOf({ L: x.f.area.L, base: x.f.base }, x.msgs)).length));
+    const kept = list0.filter((x) => !shared.includes(x) || whole.has(x) || !shared.some((y) => y !== x && (whole.has(y) || y.msgs.length > x.msgs.length) && x.msgs.every((m) => y.msgs.includes(m))));
+    return kept.map(({ key, f, msgs: list }) => {
+      if (!f?.area.object) {
+        const it = { key, object: null, label: f?.label ?? 'Other data', name: '', msgs: list };
+        if (!f?.area.name || missing(f.area.L, haveOf({ L: f.area.L, base: f.base }, list)).length) return it;
+        const data = f.area.L.init();
+        for (const m of list) Z.place(f.area.L, f.base, m, data);
+        return { ...it, name: f.area.name(data) };
+      }
       const L = f.area.L;
       const have = haveOf({ L, base: f.base }, list);
       const it = { key, object: f.area.object, label: f.label, name: '', msgs: list };
@@ -143,7 +171,14 @@ export function zencoreAreas(Z, { name: N, areas, definition }) {
     const mem = S.state.mem;
     const put = (L, base, d) => S.addObject(L, base, d);
     const block = (L, base) => Uint8Array.from(L.blocks.flatMap((b) => Array.from(mem.get(base + b.addr))));
-    const ensure = (a) => { const f = find(a); if (f && !mem.has(f.base + f.area.L.blocks[0].addr)) put(f.area.L, f.base, f.area.init ? f.area.init(f.i) : f.area.L.init()); };
+    const ensure = (a) => {
+      for (const f of findAll(a)) {
+        const lost = f.area.L.blocks.filter((b) => !mem.has(f.base + b.addr));
+        if (!lost.length) continue;
+        const d = f.area.init ? f.area.init(f.i) : f.area.L.init();
+        for (const b of lost) S.add(f.base + b.addr, d.subarray(b.off, b.off + b.size));
+      }
+    };
     for (const [a, bytes] of extra) S.add(a, bytes);
     return { state: S.state, put, block, ensure, handle: (m) => {
       if (m[0] !== 0xf0) return (m[0] & 0xf0) === 0xb0 || (m[0] & 0xf0) === 0xc0 ? [] : null;
@@ -157,7 +192,7 @@ export function zencoreAreas(Z, { name: N, areas, definition }) {
   }
 
   return {
-    AREAS, find, address, baseIn, live, write, read, readBytes, fromSyx, simulator,
+    AREAS, find, findAll, address, baseIn, live, write, read, readBytes, fromSyx, simulator,
     messages: {
       requests, fullDump: requests.map((r) => r.label), afterFullDump, libraryItems, describe, isOwn,
       recognise: (raw) => !!parseDt1(raw, MODEL)?.ok, isRequest: (raw) => isOwn(raw) && op(raw) === 0x11,

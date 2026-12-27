@@ -7,7 +7,7 @@ import def300L, { _test as T300L } from '../js/devices/defs/lexicon-300l.js';
 import * as F from '../js/devices/defs/lexicon-300-format.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 
-const list = (m) => (m == null ? [] : typeof m[0] === 'number' ? [m] : [...m]), same = (a, b, t) => { const x = [...a].flatMap((v, i) => (v === b[i] ? [] : [`${i}: ${v} not ${b[i]}`])); assert.equal(a.length, b.length, t); assert.equal(x.join(', '), '', t); }, U8 = (m) => Uint8Array.from(m);
+const list = (m) => (m == null ? [] : typeof m[0] === 'number' ? [m] : [...m]), same = (a, b, t = 'bytes') => { const x = [...a].flatMap((v, i) => (v === b[i] ? [] : [`${i}: ${v} not ${b[i]}`])); assert.equal(a.length, b.length, t); assert.equal(x.join(', '), '', `${t}: ${x.slice(0, 8).join(', ')}`); }, U8 = (m) => Uint8Array.from(m);
 const BOTH = [['300', def300, T300], ['300L', def300L, T300L]], both = (name, f) => { for (const x of BOTH) test(`${x[0]}: ${name}`, () => f(...x)); };
 function open(def, T) {
   const sim = def.simulate(), toasts = [], ctx = { channel: 0, data: {} }, sent = [], send = (m) => { sent.push(m); return sim.handle(U8(m)) ?? []; }; T.unit.undo = [];
@@ -52,7 +52,8 @@ both('Edit in the lists: what suits the configuration plays, the rest is only re
   const u = open(def, T), A = O(def, 'effectA'), S = O(def, 'setup'); u.api.send(S.sendAll.build(F.startSetup(T.m, 0, 'S'), u.ctx)); await assert.rejects(O(def, 'effectB').fetch(u.api), /no effect B/);
   const hall = await A.slots.fetch(u.api, 0, 0); assert.equal(hall[13], 0); same(await T.askLive(u.api, 'A'), hall); const seven = await A.slots.fetch(u.api, 0, 7); assert.equal(seven[13], 7); assert.match(u.toasts.at(-1), /dual or cascade/); same(await T.askLive(u.api, 'A'), hall);
   const s = await S.slots.fetch(u.api, 0, 1); same(await T.askLive(u.api, 'setup'), s); assert.ok(u.g.data.effectA && u.g.data.effectB); await assert.rejects(S.slots.fetch(u.api, 0, 40), /empty/);
-  if (name === '300L') { await assert.rejects(S.slots.fetch(u.api, 1, 140), /LARC/); const c = F.configOf(u.st.setup) > 0, n = T.m.algs.findIndex((a, i) => i > 127 && a > 4 === c); if (n > 0) assert.equal(F.nameOf(await A.slots.fetch(u.api, 1, n)), T.m.effectNames[n]); }
+  if (name === '300L') { await assert.rejects(S.slots.fetch(u.api, 1, 140), /LARC/); const n = T.m.algs.findIndex((a, i) => i > 127 && a > 4); assert.equal(F.nameOf(await A.slots.fetch(u.api, 1, n)), T.m.effectNames[n]); }
+  { const d = F.startEffect(T.m, 4, 'PITCH'), up = P(A, 'a4n13'); writeParam(d, up, 30); assert.equal(F.word(d, F.settingAt(12)), name === '300' ? 298 : 192); writeParam(d, P(A, 'a4n14'), 8); assert.equal(readParam(d, up), name === '300' ? 28 : 30); } // the 300 holds interval, fine and glide as one value
   const names = []; await A.slots.scanBank(u.api, 1, (i, x) => { names[i] = x; }); assert.deepEqual(names, T.m.effectNames);
 });
 both('program map, event list and settings', async (_n, def, T) => {

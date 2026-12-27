@@ -332,7 +332,8 @@ function programParams() {
 }
 const CATEGORIES = count(['None', 'Piano', 'E.Piano', 'Clavier', 'Organ', 'Leads', 'Pads', 'Synth', 'SynBass', 'Strings', 'Brass', 'Winds', 'Ensemble', 'Guitar', 'Bass', 'Drums', 'Perc', 'Voices', 'Mallets', 'Hybrid', 'Misc']);
 // two lists whose stored numbers have gaps: the shapes of an LFO, and its slowest rate, which can follow the tempo
-const SHAPES = [...range(0, 29), ...range(40, 12), 54, 55, 58, 59].map((v, i) => [v, textOf(26, i)]);
+// 29 is a shape only where the list has Smp+Hold (PC4)
+const SHAPES = [...range(0, textOf(26, 29) === 'Smp+Hold' ? 30 : 29), ...range(40, 12), 54, 55, 58, 59].map((v, i) => [v, textOf(26, i)]);
 const MIN_RATES = [185, 186, 187, 188, ...range(0, 185)].map((v) => [v, textOf(146, v > 184 ? v - 189 : v)]);
 const PERCENT = range(0, 101).map((v) => [v, `${v}%`]);
 const SEND = range(0, 121).map((v) => [v, v ? `${v - 96}dB` : 'off']);

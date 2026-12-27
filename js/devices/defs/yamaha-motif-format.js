@@ -25,23 +25,24 @@ export const writeValue = (d, at, type, v) => valueBytes(v, type).forEach((b, i)
 
 /** Bytes no page shows and the unit gives back as 0. */
 export const UNUSED = { 400600: [0xc, 0xf, 0x12], 430000: [4, 9], 490000: [5], 300000: [0x10], 360000: [0x10] };
-/** One member of the line. model: the bytes after the device number (two, one on the S90); map: its blocks and value texts; objects: which blocks make what; insertions: how many parts may use their insertion effects at once,
+/** One member of the line. model: the bytes after the device number (two, one on the S90); product: the byte each address starts with on the MOXF and later; map: its blocks and value texts; objects: which blocks make what; insertions: how many parts may use their insertion effects at once,
  * their switches at insertionOff; nameLen, nameBlock: the characters of a name and { object: the block it starts, when not the first }. */
-export function motifFormat({ model = [0x7f, 0], map, labels, objects, insertions = 8, insertionOff = 0x60, nameLen = NAME_LEN, nameBlock = {} }) {
-  const H = 3 + model.length, unused = map.UNUSED ?? UNUSED; // H: where the message goes on after the model
+export function motifFormat({ model = [0x7f, 0], product, map, labels, objects, insertions = 8, insertionOff = 0x60, nameLen = NAME_LEN, nameBlock = {} }) {
+  const sub = product === undefined ? [] : [product], P = sub.length, M = 3 + model.length, H = M + P, unused = map.UNUSED ?? UNUSED; // H: where the message goes on after the model
   const text = (id) => map.formats?.[id] ?? SHOW[id] ?? null;
   // ---------------------------------------------------------------- messages
-  const ask = (ctx, a) => [0xf0, YAMAHA, 0x20 | dev(ctx), ...model, ...a, 0xf7];
-  const change = (ctx, a, bytes) => [0xf0, YAMAHA, 0x10 | dev(ctx), ...model, ...a, ...bytes, 0xf7];
-  const bulk = (ctx, a, data) => { const b = [data.length >> 7, data.length & 127, ...a, ...data]; return [0xf0, YAMAHA, dev(ctx), ...model, ...b, checksum(b), 0xf7]; };
+  const ask = (ctx, a) => [0xf0, YAMAHA, 0x20 | dev(ctx), ...model, ...sub, ...a, 0xf7];
+  const change = (ctx, a, bytes) => [0xf0, YAMAHA, 0x10 | dev(ctx), ...model, ...sub, ...a, ...bytes, 0xf7];
+  // with a product byte the count takes in the address, and the checksum leaves the count out
+  const bulk = (ctx, a, data) => { const n = data.length + (P ? 4 : 0), b = [...sub, ...a, ...data], c = [n >> 7, n & 127]; return [0xf0, YAMAHA, dev(ctx), ...model, ...c, ...b, checksum(P ? b : [...c, ...b]), 0xf7]; };
   const own = (r) => r?.[0] === 0xf0 && r[1] === YAMAHA && model.every((v, i) => r[3 + i] === v) && r[r.length - 1] === 0xf7;
   function parseBulk(r) {
-    if (!own(r) || r[2] & 0xf0 || r.length < H + 7) return null;
-    const n = r[H] << 7 | r[H + 1];
-    if (r.length !== n + H + 7 || checksum(Array.from(r.slice(H, r.length - 2))) !== r[r.length - 2]) return null;
+    if (!own(r) || r[2] & 0xf0 || r.length < H + 7 || (P && r[M + 2] !== product)) return null;
+    const n = (r[M] << 7 | r[M + 1]) - (P ? 4 : 0);
+    if (r.length !== n + H + 7 || checksum(Array.from(r.slice(P ? M + 2 : M, r.length - 2))) !== r[r.length - 2]) return null;
     return { addr: Array.from(r.slice(H + 2, H + 5)), data: Uint8Array.from(r.slice(H + 5, H + 5 + n)) };
   }
-  const parseChange = (r) => (own(r) && (r[2] & 0xf0) === 0x10 && r.length > H + 4 ? { addr: Array.from(r.slice(H, H + 3)), bytes: Array.from(r.slice(H + 3, r.length - 1)) } : null);
+  const parseChange = (r) => (own(r) && (r[2] & 0xf0) === 0x10 && (!P || r[M] === product) && r.length > H + 4 ? { addr: Array.from(r.slice(H, H + 3)), bytes: Array.from(r.slice(H + 3, r.length - 1)) } : null);
 
   // ---------------------------------------------------------------- objects
   const BLOCK = Object.fromEntries(Object.entries(map.blocks).map(([base, [n, len, rows]]) => [base, { base, n, len, rows, addr: [0, 2, 4].map((i) => parseInt(base.slice(i, i + 2), 16)) }]));
@@ -148,5 +149,5 @@ export function motifFormat({ model = [0x7f, 0], map, labels, objects, insertion
     for (let i = 0; i < nameLen; i++) if (!before || before[nameAt(key) + i] !== d[nameAt(key) + i]) out.push(change(ctx, [a[0], a[1], a[2] + i], [d[nameAt(key) + i]]));
     return out;
   };
-  return { text, KIND, BLOCK, LENGTHS, insertions, inRange, write: writeValue, ask, change, bulk, own, parseBulk, parseChange, blockAt, init, toMessages, objectsIn, receive, params, sendParam, nameOf, setName, nameChanges, nameLen, model, H };
+  return { text, KIND, BLOCK, LENGTHS, insertions, inRange, write: writeValue, ask, change, bulk, own, parseBulk, parseChange, blockAt, init, toMessages, objectsIn, receive, params, sendParam, nameOf, setName, nameChanges, nameLen, model, sub, H };
 }

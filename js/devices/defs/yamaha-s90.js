@@ -5,26 +5,23 @@ import { motifDevice } from './yamaha-motif-device.js';
 import { S90_OBJECTS } from './yamaha-motif-family.js';
 import { choice, DESTINATIONS as ES_DESTINATIONS } from './yamaha-motif-show.js';
 import { LABELS, changedLabels } from './yamaha-motif-labels.js';
+import { S90_FORMATS, COMMON, SOUND } from './yamaha-s90-common.js';
 
 const hx = (n) => n.toString(16), each = (list, f) => Object.assign({}, ...list.map(f));
 // ------------------------------------------------------------------ value texts
-const KEYS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'], from = (n) => [...KEYS.slice(n), ...KEYS.slice(0, n)];
-const TUNINGS = ['Equal temperament', ...KEYS.map((k) => `Pure major ${k}`), ...from(9).map((k) => `Pure minor ${k}`), 'Werckmeister', 'Kirnberger', 'Vallotti & Young', '1/4 shift', '1/4 tone', '1/8 tone', 'Indian'];
 const EQ = ['low', 'low mid', 'mid', 'high mid', 'high'].map((b) => (w) => `EQ ${b} ${w}`);
 /** What Assign A and B can move, by number (the unit leaves the others without a name). */
 const MOVES = { 0: 'Off', 1: EQ[0]('gain'), 2: EQ[0]('frequency'), ...each([1, 2, 3], (b) => ({ [3 * b + 1]: EQ[b]('gain'), [3 * b + 2]: EQ[b]('frequency'), [3 * b + 3]: EQ[b]('Q') })), 13: EQ[4]('gain'), 14: EQ[4]('frequency'),
   19: 'Effect HPF', 20: 'Effect LPF', 23: 'Reverb: early / reverb balance', 25: 'Reverb: feedback level', 26: 'Reverb return', 27: 'Reverb pan', 28: 'Chorus: LFO speed', 29: 'Chorus: LFO depth', 30: 'Chorus: feedback level', 32: 'Chorus: EQ low frequency', 33: 'Chorus: EQ low gain', 34: 'Chorus: EQ high frequency', 35: 'Chorus: EQ high gain', 38: 'Chorus return', 39: 'Chorus pan', 40: 'Chorus to reverb', 41: 'Chorus control',
   42: 'Arpeggio type', 43: 'Arpeggio unit multiply', 44: 'Arpeggio velocity', 45: 'Arpeggio gate time', 46: 'Tempo', 47: 'Amp EG attack', 48: 'Amp EG decay', 49: 'Amp EG sustain', 50: 'Amp EG release', 51: 'Filter EG attack', 52: 'Filter EG decay' };
-const FILTERS = ['LPF24D', 'LPF24A', 'LPF18', 'LPF18s', 'LPF12', 'LPF6', 'HPF24D', 'HPF12', 'BPF12D', 'BPF12s', 'BPF6', 'BPFw', 'BEF12', 'BEF6', 'Dual LPF', 'Dual HPF', 'Dual BPF', 'Dual BEF', 'LPF12 + HPF12', 'LPF12 + BPF6', 'HPF12 + BPF6', 'thru'];
 const list = (pairs) => ({ options: (min, max) => pairs.filter(([v]) => v >= min && v <= max) });
 const OUTPUTS = [[0, 'L&R'], [8, 'assignable L&R'], [10, 'outputs 1&2'], [11, 'outputs 3&4'], [64, 'assignable L'], [65, 'assignable R'], [68, 'output 1'], [69, 'output 2'], [70, 'output 3'], [71, 'output 4']];
 const channels = Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]);
 const FORMATS = {
   output: list(OUTPUTS), partOutput: list([...OUTPUTS, [127, 'as the drum voice']]),
-  sliders90: choice(['Pan', 'Tone', 'Assign', 'Master EQ', 'Volume']), zoneSliders90: choice(['Pan', 'Tone', 'Assign', 'Master EQ', 'Zone', 'Volume']), arpBank90: choice(['Preset 1', 'Preset 2', 'User']), tuning90: choice(TUNINGS), portaTime90: choice(['rate', 'time']),
-  dest90: { options: (min, max) => DESTINATIONS.map((t, i) => [i, t]).filter(([v]) => v >= min && v <= max) }, assign90: list(Object.entries(MOVES).map(([v, t]) => [Number(v), t])), filter90: choice(FILTERS), power90: list([[0, 'Performance'], [1, 'Voice (user)'], [2, 'Voice (preset 1)'], [3, 'GM voice'], [5, 'Master']]),
+  sliders90: choice(['Pan', 'Tone', 'Assign', 'Master EQ', 'Volume']), zoneSliders90: choice(['Pan', 'Tone', 'Assign', 'Master EQ', 'Zone', 'Volume']), arpBank90: choice(['Preset 1', 'Preset 2', 'User']), ...S90_FORMATS,
+  dest90: { options: (min, max) => DESTINATIONS.map((t, i) => [i, t]).filter(([v]) => v >= min && v <= max) }, assign90: list(Object.entries(MOVES).map(([v, t]) => [Number(v), t])), power90: list([[0, 'Performance'], [1, 'Voice (user)'], [2, 'Voice (preset 1)'], [3, 'GM voice'], [5, 'Master']]),
   audioFrom90: choice(['analog', 'mLAN']), gain90: choice(['0 dB', '+6 dB', '+12 dB', '+18 dB']), device90: list([...channels, [16, 'all'], [127, 'off']]), plgPort90: choice(['off', '1', '2', '3']), masterMode: list([[0, 'Voice'], [1, 'Performance'], [3, 'Multi / sequence play']]),
-  source: { options: () => ['Pitch bend', 'Mod wheel', null, 'Aftertouch', 'Foot controller 2', 'Footswitch', 'Foot controller 1', 'Breath', 'Assign 1', 'Assign 2'].map((t, i) => [i, t]).filter(([, t]) => t) },
   fxPart: list([...channels.map(([v, t]) => [v, `Part ${t}`]), [64, 'A/D input'], [96, 'Plug-in part 1'], [97, 'Plug-in part 2'], [98, 'Plug-in part 3'], [127, 'off']]), basic: { options: () => [...channels, [16, 'all (omni)'], [127, 'off']] },
 };
 /** As the Motif ES's, with 10 settings of insertion A; the depth of LFO box 3 came last. */
@@ -32,15 +29,6 @@ const fine = ES_DESTINATIONS.slice(36).filter((t) => t !== 'Common LFO depth 3' 
 const DESTINATIONS = [...ES_DESTINATIONS.slice(0, 14), ...ES_DESTINATIONS.slice(20, 36), ...fine, 'Filter resonance', 'HPF cutoff', 'Common LFO depth 3'];
 
 // ------------------------------------------------------------------ labels
-const OFFSETS = { 39: ['Attack', 'Amplitude EG offset'], 27: ['Decay', 'Amplitude EG offset'], 28: ['Sustain', 'Amplitude EG offset'], '3a': ['Release', 'Amplitude EG offset'], 37: ['Cutoff', 'Filter offset'], 38: ['Resonance', 'Filter offset'], '2d': ['EG depth', 'Filter offset'], 29: ['EG attack', 'Filter offset'], '2a': ['EG decay', 'Filter offset'], '2b': ['EG release', 'Filter offset'] };
-const COMMON = {
-  13: ['Bank', 'Arpeggio'], 14: ['Type', 'Arpeggio'], 15: ['Switch', 'Arpeggio'], 16: ['Hold', 'Arpeggio'], 22: ['Tempo', 'Arpeggio'], '1c': ['Key mode', 'Arpeggio'], '1d': ['Velocity mode', 'Arpeggio'],
-  18: ['Note limit low', 'Arpeggio limits'], 19: ['Note limit high', 'Arpeggio limits'], '1a': ['Velocity limit low', 'Arpeggio limits'], '1b': ['Velocity limit high', 'Arpeggio limits'],
-  17: ['Unit multiply', 'Arpeggio play effects'], '1e': ['Velocity rate', 'Arpeggio play effects'], 20: ['Gate time rate', 'Arpeggio play effects'],
-  24: ['Control slider function', 'Control sliders'], 25: ['Pan', 'Level'], 26: ['Chorus control', 'Control sliders'], '2e': ['Assign A', 'Control sliders'], '2f': ['Assign B', 'Control sliders'], 35: ['Assign 1', 'Control sliders'], 36: ['Assign 2', 'Control sliders'], ...OFFSETS,
-  31: ['Low', 'Equalizer'], 32: ['Low mid', 'Equalizer'], 33: ['High mid', 'Equalizer'], 34: ['High', 'Equalizer'],
-};
-const SOUND = { c: ['Main category', 'Category'], d: ['Sub category', 'Category'] };
 const PARTS = {
   ...COMMON, 11: ['Output switch', 'Arpeggio'], 12: ['Transmit channel', 'Arpeggio'], 42: ['Volume', 'Level'], 45: ['Reverb send', 'Level'], 46: ['Chorus send', 'Level'], 44: ['Portamento', 'Level'], 43: ['Portamento time', 'Level'],
   48: ['Assign 1', 'Controllers'], 49: ['Assign 2', 'Controllers'], '4a': ['Breath', 'Controllers'], '4b': ['Foot controller 2', 'Controllers'], '4c': ['Foot controller 1', 'Controllers'], '4d': ['Insertion effects of', 'Insertion effects'], '4f': ['Plug-in effect of', 'Insertion effects'],

@@ -15,7 +15,7 @@ export function cardPages(card) {
   if (made.has(card)) return made.get(card);
   const { F, S, W, unit } = card, ui = motifUi(card), tracks = motifTracks(card, ui), generalLabel = tracks.GENERAL;
   const { nameField, songPage } = remixSong({ F, S, W, ui, tracks: { ...tracks, more: tracks.songMore }, generalLabel, styleWord: 'Pattern' });
-  const { patternPage, phrasesPage } = remixStyle({ id: unit.def.id, name: W.NAME, F, S, W, X: W.X, PHRASE_CATEGORIES: [], PHRASE_KINDS: [], presetPhrases: () => [], presetPage: false, presets: false, word: 'pattern', nameField,
+  const { patternPage, phrasesPage } = remixStyle({ id: unit.def.format.id, name: W.NAME, F, S, W, X: W.X, PHRASE_CATEGORIES: [], PHRASE_KINDS: [], presetPhrases: () => [], presetPage: false, presets: false, word: 'pattern', nameField,
     ui, tracks: { ...tracks, more: tracks.patternMore }, generalLabel });
   const pages = { ui, tracks, song: songPage, pattern: patternPage, phrases: phrasesPage, arpeggios: motifArpsPage(card, ui, tracks).arpsPage, samples: motifSamplesPage(card, ui).samplesPage, play: motifPlayPage(card, ui).playPage, sounds: ui.soundsPage, disk: ui.filesHome };
   made.set(card, pages);

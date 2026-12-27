@@ -239,7 +239,7 @@ const system = {
   key: 'system', mainlib: false, page: 'System', icon: '⚙', label: 'System settings', size: P.SYSTEM_SIZE, autoLoad: true, cols: 4, namesFrom: ['patch'], notLive: true,
   init: P.initSystem, params: P.SYSTEM_PARAMS, sections: P.SYSTEM_SECTIONS, fetch: fetchSystem,
   note: `Changes stay here until Send to GT-5, with ${LOAD} on the unit's display.`,
-  groupInfo: { 'Manual mode': { note: 'The effect each number pedal switches while MANUAL is on.' }, User1: { note: 'For each note played, the note the harmonist plays with Scale on User and Harm. on User1 (and how many semitones away), in the key of C. The other keys follow.' } },
+  groupInfo: { 'Manual mode': { note: 'The effect each number pedal switches while MANUAL is on.' }, ...Object.fromEntries(Array.from({ length: 29 }, (_, i) => [`User${i + 1}`, { note: 'For each note played, the note the harmonist plays with Scale on User and this scale in Harm. (and how many semitones away), in the key of C. The other keys follow.' }])) },
   actions: [{ label: 'Send to GT-5', title: 'Replaces the settings, custom sounds, scales and the program map, and reads them back', run: sendSystem }],
   toSyx: (d, ctx) => systemMessages(d, ctx).flat(), fromSyx: (msgs) => { const d = gather(msgs, 'system', P.SYSTEM_SIZE); return d && P.fitSystem(d); },
 };

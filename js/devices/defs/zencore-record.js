@@ -7,7 +7,8 @@
 //   needsOf(Z, data, model)    what the tone needs that an instrument may not have: [{ kind, text }]
 
 import { BLOCKS } from './zencore-data.js';
-import { WAVES } from './zencore-waves.js';
+import { WAVES } from './zencore-waves-more.js';
+
 
 export const RECORD_SIZE = 0x660;
 const MFX_AT = 0x40;
@@ -106,7 +107,7 @@ export function needsOf(Z, data, model = 0) {
     if (!l && !r) continue;
     if (type === 1) add('exp', id > 1000 && id < 2000 ? `wave expansion EXZ${String(id - 1000).padStart(3, '0')}` : `wave expansion ${id}`);
     else if (type > 1) add('sample', 'samples of the unit it was made on');
-    else if (!WAVES[id]) add('wave', `waves this editor does not know (group ${id})`);
+    else if (!Z.options.waves.includes(id)) add('wave', `waves this editor does not know (group ${id})`);
     else if (Math.max(l, r) > WAVES[id].length) add('wave', `newer waves (group ${id}, ${Math.max(l, r)})`);
   }
   const mfx = data[Z.tone.block('mfx').off];

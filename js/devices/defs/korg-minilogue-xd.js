@@ -26,7 +26,7 @@ const readEdit = (api) => exchange(api, M.editReq(ch(api.ctx)), (m) => m.fn === 
 const readProgram = (api, n) => exchange(api, M.programReq(ch(api.ctx), n), (m) => m.fn === FN.program && m.n === n);
 
 /** Own oscillators and effects. Whether the check sum it sends is right is not known: a unit is read twice instead. */
-const UNITS = logueUnits({ name: T.name, product: T.product, platform: 'minilogue-xd', mark: 2, file: '.mnlgxdunit', message: (channel, fn, ...x) => Uint8Array.from([0xf0, 0x42, 0x30 | channel, 0, 1, T.product, fn, ...x, 0xf7]), inTurn, tries: 4, sum: false });
+const UNITS = logueUnits({ name: T.name, product: T.product, platform: 'minilogue-xd', mark: 2, file: '.mnlgxdunit', message: (channel, fn, ...x) => Uint8Array.from([0xf0, 0x42, 0x30 | channel, 0, 1, T.product, fn, ...x, 0xf7]), inTurn, tries: 4 });
 async function userUnits(api) {
   let found; try { found = await UNITS.readNames(api.g, ch(api.ctx)); } catch (err) { api.g.error(err, 'Read user units'); return false; }
   if (!found) return false;

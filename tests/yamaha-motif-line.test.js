@@ -126,3 +126,9 @@ test('the Rack: a part\'s arpeggio switched on switches the common one on, as in
     writeShown(d, p, 0, ctx); assert.equal(d[all], def === rack ? 1 : 0);
   }
 });
+
+test('the links of the file pages lead to the unit itself: a definition knows its own id', async () => {
+  for (const id of ['yamaha-motif-es', 'yamaha-motif-es-rack', 'yamaha-mo6', 'yamaha-s90', 'yamaha-s90es', 'yamaha-mox6', 'yamaha-moxf6', 'yamaha-mx49']) {
+    assert.equal((await import(`../js/devices/defs/${id}.js`)).default.format.id, id);
+  }
+});

@@ -16,7 +16,7 @@ const LATER = new Set(['rotary', 'tremolo', 'pan']); // the kinds that go into t
  * the object; toneGet, tonePut, TONE_AT, TONES, WHEELS: its tones; effects: the names of the effect types, amps: those of the second effect;
  * zone(i): the offsets of layer i; fx(n), delay, reverb: the offsets of the effect blocks; fxType(d, n), setFx(d, kind, n, type).
  */
-export function rdTranslator({ family, zones: many, fxZones, size, init, safe, nameOf, setName, toneGet, tonePut, TONE_AT, TONES, WHEELS, effects, amps, zone, fx, delay, reverb, fxType, setFx }) {
+export function rdTranslator({ family, kin = [], zones: many, fxZones, size, init, safe, nameOf, setName, toneGet, tonePut, TONE_AT, TONES, WHEELS, effects, amps, zone, fx, delay, reverb, fxType, setFx }) {
   const ZONES = Array.from({ length: many }, (_, i) => i), names = TONES.map((t) => t.name), plain = (w) => Math.max(0, ...(PLAIN[LIKE[w] ?? w] ?? PLAIN.saw).map((s) => names.indexOf(s)));
 
   function toCommon(d) {
@@ -45,6 +45,10 @@ export function rdTranslator({ family, zones: many, fxZones, size, init, safe, n
     if (c?.extra?.family === family && c.extra.setup) {
       const d = fromBase64(c.extra.setup);
       if (d.length === size) { r.mapped.push('the whole sound (the same instrument)'); return { data: safe(d), report: tidy(r), choices: [] }; }
+    }
+    if (kin.includes(c?.extra?.family) && c.extra.setup) { // the same map in another unit: whole, if this one has the tones
+      const d = fromBase64(c.extra.setup);
+      if (d.length === size && ZONES.every((i) => !d[zone(i).on] || TONE_AT.has(toneGet(d, i)))) { r.mapped.push('the whole sound (the same address map)'); return { data: safe(d), report: tidy(r), choices: [] }; }
     }
     const d = base?.length === size ? safe(base) : init();
     if (c?.name) setName(d, String(c.name).replace(/[^ -~]/g, ' '));

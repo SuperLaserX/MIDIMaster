@@ -24,7 +24,9 @@ function fileLayout(def, order) {
     if (at !== K.size) throw new Error(`file order of ${key}`);
     KIND[key] = { blocks, size: at };
   }
-  const live = def.objects.find((o) => o.key === 'mixing'), place = (o) => { const b = def.format.KIND.mixing.blocks.find((x) => o >= x.at && o < x.at + x.len); return KIND.mixing.blocks.find((x) => x.base === b.base && x.i === b.i).at + o - b.at; };
+  const live = def.objects.find((o) => o.key === 'mixing');
+  if (!live) return { format: { KIND }, objects: [] };
+  const place = (o) => { const b = def.format.KIND.mixing.blocks.find((x) => o >= x.at && o < x.at + x.len); return KIND.mixing.blocks.find((x) => x.base === b.base && x.i === b.i).at + o - b.at; };
   return { format: { KIND }, objects: [{ key: 'mixing', size: live.size, init: () => new Uint8Array(live.size), params: live.params.map((p) => ({ ...p, offset: place(p.offset) })) }] };
 }
 /** The operating system writes only the first byte of a scene's levels (the volume of part 1) into a file and zeros after it. Such a scene gets the levels of the song. */

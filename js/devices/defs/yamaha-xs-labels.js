@@ -124,3 +124,21 @@ export const LABELS = {
   '005000': { 8: f('Audio settings', 'Setup', 'config'), 9: f('MIDI settings', 'Setup', 'config') }, '006000': { 0: f('USB audio mode', 'Audio', 'usbMode'), 1: f('Direct monitor of the A/D input', 'Audio', 'on'), 2: f('Direct monitor of the parts', 'Audio', 'on') },
   '007000': { 0: f('Local control', 'MIDI and sequencer', 'on'), 1: f('MIDI sync', 'MIDI and sequencer', 'clock'), 2: f('Clock out', 'MIDI and sequencer', 'on'), 3: f('Tracks play the unit', 'MIDI and sequencer', 'tracks'), 4: f('Tracks go to MIDI', 'MIDI and sequencer', 'tracks'), 5: f('Arpeggios go to MIDI', 'MIDI and sequencer', 'tracks'), 6: f('Keyboard transmit channel', 'MIDI and sequencer', 'keyboard') },
 };
+/** The MX's: performances of 16 parts with a keyboard mode and a rhythm pattern; one insertion effect; a voice's settings for its part. */
+const KM = 'Keyboard', only = (from, list) => Object.fromEntries(list.map((k) => [k, from[k]]));
+export const MX_LABELS = {
+  ...LABELS, 400000: { ...LABELS[400000], 18: f('Main category', 'Category', 'voiceMain') }, 460000: { ...LABELS[460000], 18: f('Main category', 'Category', 'drumMain') }, 400300: insertion('effect'), 460300: insertion('effect'),
+  360000: {
+    41: f('Keyboard mode', KM, 'keyMode'), 42: f('Split point', KM, 'note'), ...only(COMMON, ['1f', '21', '22', '23', '24', '2a', '2b']), 38: ['Volume', 'Level'], '3b': ['Reverb send', 'Level'], '3c': ['Chorus send', 'Level'],
+    '1e': f('Knobs', 'Knobs', 'knobSet'), 44: f('Knobs move', 'Knobs', 'knobParts'), '2c': f('Assign 1', 'Knobs', '64'), '2d': f('Assign 2', 'Knobs', '64'), 47: ['Pattern', 'Rhythm pattern', { pattern: true }], 49: f('Starts with the first key', 'Rhythm pattern', 'on'), '4c': PARTS['4c'],
+  },
+  '000000': {
+    ...SYSTEM, '1e': ['Start-up performance', 'General', { start: true }], '1d': ['Level of WAV files', IO], 27: ['Level of the DAW (USB)', IO], 10: f('Direct monitor', IO, 'on'), a: f('Basic receive channel', MIDI, 'basic'),
+    ...Object.fromEntries(['2a', '2c', '2d', '2e', '2f', '30', '31', '32'].map((k) => [k, [SYSTEM[k][0], 'Controller numbers', SYSTEM[k][2]]])),
+  },
+};
+/** The MOXF's: waves of the flash module, and drum arpeggios with the bass drum on C1 and the snare drum on D1. */
+export const MOXF_LABELS = {
+  ...LABELS, ...Object.fromEntries(['410000', '470000'].map((b) => [b, { ...LABELS[b], 1: f('Wave bank', OSC, 'waveBank') }])),
+  ...Object.fromEntries([['463000', 12], ['340000', 4], ['380000', 4]].map(([b, at]) => [b, { ...LABELS[b], [at]: f('Bass drum on C1, snare drum on D1', A, 'on') }])),
+};

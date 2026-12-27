@@ -15,7 +15,7 @@ import { sceneBlocks, writeObject, changeObject } from './zencore-scene.js';
 import { zencoreSim } from './zencore-sim.js';
 import { PRESETS } from './zencore-presets.js';
 import { ccName } from './roland-rdgx.js';
-import { RD88 } from './roland-rd88-data.js';
+import { RD88, TONE_NAMES } from './roland-rd88-data.js';
 
 const N = 'RD-88', MODEL = [0, 0, 0, 0x64], IDENTITY = [0xf0, 0x7e, 0x10, 6, 2, 0x41, 0x64, 3, 0, 0, 0, 1, 0, 1, 0xf7]; // as the document prints it
 const at = (aa, bb = 0, cc = 0, dd = 0) => ((aa * 128 + bb) * 128 + cc) * 128 + dd, BB = at(0, 1);
@@ -28,15 +28,15 @@ const Z = zencore({ model: MODEL, mfxTypes: 90, chorusTypes: 9, reverbTypes: 7 }
 const B = sceneBlocks(Z, RD88);
 
 // ------------------------------------------------------------------ tones, by bank select and program change
-/** The banks of the document (it prints PR-B as "RR-B"). names: the same bank and number of tones in other ZEN-Core units. */
+/** The banks of the document (it prints PR-B as "RR-B"). from: the shared list that is equal to the bank in update 1.13. */
 export const GROUPS = [
   ['SN PR-A', 90, 65, 9], ['SN PR-B', 89, 64, 15], ['RD-88', 71, 71, 38], ['PR-A', 87, 92, 239, 'PR-A'], ['PR-B', 87, 64, 459, 'PR-B'], ['PR-C', 87, 68, 128, 'PR-C'],
   ['PR-D', 87, 69, 1109, 'PR-D'], ['PR-E', 87, 78, 896, 'XV-5080'], ['COMMON', 87, 85, 837, 'COMMON'], ['USER', 71, 7, 128], ['EXZ001', 101, 64, 11],
-].map(([name, msb, lsb, count, from], index) => ({ name, msb, lsb, count, index, lsbs: Math.ceil(count / 128), names: from ? PRESETS[from].split('|') : null }));
+].map(([name, msb, lsb, count, from], index) => ({ name, msb, lsb, count, index, lsbs: Math.ceil(count / 128), names: (from ? PRESETS[from] : TONE_NAMES[name])?.split('|') ?? null }));
 export const toneAt = (b, o = 0) => { const g = GROUPS.find((x) => x.msb === b[o] && b[o + 1] >= x.lsb && b[o + 1] < x.lsb + x.lsbs), i = g && (b[o + 1] - g.lsb) * 128 + b[o + 2]; return g && i < g.count ? { group: g, i } : null; };
 export const toneBytes = (g, i) => [g.msb, g.lsb + (i >> 7), i & 127];
 const lists = GROUPS.map((g) => range(g.count, (i) => [i, `${num(i + 1)}${g.names?.[i] ? ` ${g.names[i]}` : ''}`]));
-const NAMED = 'Names are those of the same bank in other ZEN-Core instruments. Not proven for the RD-88.', NUMBERS = 'The names are in the Sound List of the RD-88.';
+const NUMBERS = 'The names are in the Sound List of the RD-88.';
 /** Two lists for three bytes, which go out together. */
 function tonePicker(o, prefix, section) {
   const more = { section, group: 'Tone', offset: o, sendBytes: [o, 3], relayout: true, generator: false }, other = (d) => 1000 + d[o] * 128 + d[o + 1], bankOf = (d) => toneAt(d, o)?.group.index ?? other(d), banks = GROUPS.map((g) => [g.index, g.name]);
@@ -45,7 +45,7 @@ function tonePicker(o, prefix, section) {
       set: (d, v) => { if (v !== bankOf(d) && GROUPS[v]) d.set(toneBytes(GROUPS[v], 0), o); }, dynamic: (d) => (toneAt(d, o) ? {} : { options: [...banks, [other(d), `Bank ${d[o]} / ${d[o + 1]}`]] }) },
     { ...more, key: `${prefix}tone`, label: 'Tone', size: 3, min: 0, max: 1108, default: 0, program: true, options: lists[2], get: (d) => toneAt(d, o)?.i ?? d[o + 2],
       set: (d, v) => { const x = toneAt(d, o); if (x) d.set(toneBytes(x.group, Math.min(v, x.group.count - 1)), o); else d[o + 2] = v & 127; },
-      dynamic: (d) => { const x = toneAt(d, o); return x ? { options: lists[x.group.index], help: x.group.names ? NAMED : NUMBERS } : { options: range(128, (i) => [i, num(i + 1)]) }; } },
+      dynamic: (d) => { const x = toneAt(d, o); return x ? { options: lists[x.group.index], help: x.group.names || x.group.name === 'USER' ? undefined : NUMBERS } : { options: range(128, (i) => [i, num(i + 1)]) }; } },
   ];
 }
 
@@ -199,7 +199,6 @@ const TR = {
 };
 
 // ------------------------------------------------------------------ pages
-const TYPES = { note: 'Type names are those of other ZEN-Core instruments with the same type numbers. Not proven for the RD-88.' };
 const cards = (...groups) => groups.map((group) => ({ group })), wide = (...groups) => groups.map((group) => ({ group, wide: true }));
 const sceneObject = {
   ...live(SCENE, TEMP), key: 'scene', page: 'Scene', icon: '▦', label: 'Scene', cols: 3, autoLoad: true, init: sceneInit,
@@ -209,7 +208,7 @@ const sceneObject = {
     ...wide(...ZONES.map((z) => `MFX ${z}`), 'Insert effect'), ...cards('Chorus', 'Reverb', 'String resonance', 'Input filter', 'Damping', 'Zone out', 'Sent values', 'Sent controllers'),
   ],
   groupInfo: {
-    ...Object.fromEntries(ZONES.map((z, i) => [`Equalizer ${z}`, { eq: eqGraph(`${zoneKey(i)}_`, ['low', 'mid', 'high']) }])), ...Object.fromEntries([...ZONES.map((z) => `MFX ${z}`), 'Insert effect', 'Chorus', 'Reverb'].map((g) => [g, TYPES])),
+    ...Object.fromEntries(ZONES.map((z, i) => [`Equalizer ${z}`, { eq: eqGraph(`${zoneKey(i)}_`, ['low', 'mid', 'high']) }])),
     Tone: { note: 'The inside of a tone cannot be read over MIDI: edit it on the unit.' }, 'Zone out': { note: 'What this zone sends to an external instrument.' }, 'Sent values': { note: 'Sent when the scene is selected. OFF: not sent.' },
   },
   name: nameOf, setName: (d, s) => setName(d, s),
@@ -238,7 +237,7 @@ const systemObject = {
   layout: [...cards('Tuning', 'Tempo', 'MIDI', 'Control sources', 'Scale tuning', 'MIDI out', 'Key touch', 'Wheels', 'Pedals', 'Assignable knobs', 'Chorus', 'Reverb'), ...wide('Master equalizer'), ...cards('Master compressor', 'Compressor: low band', 'Compressor: mid band', 'Compressor: high band'), ...wide('Input equalizer'), ...cards('Input reverb')],
   groupInfo: {
     'Master equalizer': { eq: eqGraph('meq_', ['low', 'mid1', 'mid2', 'mid3', 'high']) }, 'Input equalizer': { eq: eqGraph('ineq_', ['low', 'mid1', 'mid2', 'mid3', 'high']) },
-    Chorus: { note: `Used by scenes with Chorus from: SYS. ${TYPES.note}` }, Reverb: { note: `Used by scenes with Reverb from: SYS. ${TYPES.note}` }, 'Input reverb': TYPES,
+    Chorus: { note: 'Used by scenes with Chorus from: SYS.' }, Reverb: { note: 'Used by scenes with Reverb from: SYS.' },
   },
   sendAll: { label: `Send to the ${N}`, question: () => `Replace the system settings of the ${N}?`, build: (d, ctx) => writeObject(Z, ctx.deviceId, SYSTEM, 0, d) },
   fromSyx: (msgs) => { const r = Z.fromSyx(SYSTEM, msgs, (a) => (a < TEMP ? 0 : null)); return r?.complete ? r.data : null; },
@@ -294,10 +293,10 @@ export default {
     { name: 'Rx Exclusive', value: 'ON', where: 'SYSTEM: MIDI: MIDI RX', need: 'everything this editor reads and sends.', required: true },
     { name: 'Rx PC, Rx Bank', value: 'ON', where: 'SYSTEM: MIDI: MIDI RX', need: 'program changes that select scenes and tones.' },
   ],
-  coverage: 'Edits the scene that plays: three zones, equalizers, effects, resonance and MIDI zones, and the system settings. Reads and stores all 400 scenes. Built from Roland\'s MIDI document alone: the operating system is encrypted. Not checked on hardware. The inside of a tone has no address.',
+  coverage: 'Edits the scene that plays: three zones, equalizers, effects, resonance and MIDI zones, and the system settings. Reads and stores all 400 scenes. Built from Roland\'s MIDI document: the operating system is encrypted. Names of tones and effects are checked against the data in its update. Not checked on hardware. The inside of a tone has no address.',
   midiNotes: [
     'Bank select 85 with 0 to 3 and a program change on the control channel select a scene.', 'On the channel of a zone, bank select and program change select its tone.',
-    'Tones of the banks SN PR-A, SN PR-B, RD-88 and EXZ001 show as numbers: their names are only in the Sound List.', 'Effect type names and most tone names come from other ZEN-Core instruments with the same numbers. They are not proven for the RD-88.',
+    'Tones of the expansion EXZ001 show as numbers: their names are only in the Sound List.',
   ],
   speedTest: { only: true, read: { dump: 'scene' } }, // requests only
   describe, recognise: (raw) => !!parseDt1(raw, MODEL)?.ok, isOwn, isRequest: (raw) => isOwn(raw) && raw[7] === 0x11,

@@ -18,7 +18,7 @@ const MAIN = [[/bass/, 5], [/lead/, 9], [/pad|vox/, 10], [/string|orchestra/, 6]
 const both = (x) => Math.max(-1, Math.min(1, x || 0));
 
 export function motifTranslators({ F, spec, waves, effects, map = {} }) {
-  const FADE = F.BLOCK['440040'].len > 7, VOLUME = map.partsVolume ?? 0x52; // the S90 has no fade of the element LFO, and another place for the volume of all parts
+  const FADE = F.BLOCK['440040'].len > 7, VOLUME = map.partsVolume === undefined ? 0x52 : map.partsVolume, RESO = F.BLOCK['430000'].rows.find((r) => r[0] === 5)[3]; // the S90 has no fade of the element LFO, and another place for the volume of all parts (null: none)
   const FAMILY = 'yamaha-motif-es', isMulti = !!spec.multis, names = waves.map(([, t]) => t.replace(/^\d+ \w+: /, ''));
   const find = (n) => Math.max(1, names.indexOf(n));
   const PLAIN = [[find('Saw2'), 'Saw'], [find('P50-1'), 'Square'], [find('P25-1'), 'Pulse'], [find('TriWv'), 'Triangle'], [find('Sine'), 'Sine'], [find('Noise'), 'Noise']];
@@ -71,7 +71,7 @@ export function motifTranslators({ F, spec, waves, effects, map = {} }) {
         model: COMMON_MODEL, kind: 'patch', name: F.nameOf('voice')(d),
         voice: { mode: d[at('voice', '400000', 3)] ? 'poly' : 'mono', portamento: { on: !!d[at('voice', '400000', 8)], time: unit(d[at('voice', '400000', 9)]) }, bendUp: d[at('voice', '400000', 5)] - 64, bendDown: 64 - d[at('voice', '400000', 6)] },
         osc,
-        filter: { type, slope, cutoff: unit(w('430000', 1), 255), resonance: unit(g('430000', 5)), keyTrack: both((g('430000', 0x22) - 64) / 32), envDepth: both((g('430000', 0x1d) - 64) / 63), lfo1: unit(g('440040', 6)), env: { attack: unit(g('430000', 0xf)), decay: unit(g('430000', 0x10)), sustain: unit(Math.max(0, w('430000', 0x19) - 128)), release: unit(g('430000', 0x12)) } },
+        filter: { type, slope, cutoff: unit(w('430000', 1), 255), resonance: unit(g('430000', 5), RESO), keyTrack: both((g('430000', 0x22) - 64) / 32), envDepth: both((g('430000', 0x1d) - 64) / 63), lfo1: unit(g('440040', 6)), env: { attack: unit(g('430000', 0xf)), decay: unit(g('430000', 0x10)), sustain: unit(Math.max(0, w('430000', 0x19) - 128)), release: unit(g('430000', 0x12)) } },
         pitch: { lfo1: unit(g('440040', 5)) },
         amp: { level: unit(d[at('voice', '400000', 1)]), lfo1: unit(g('440040', 4)), env: { attack: unit(g('410020', 4)), decay: unit(g('410020', 5)), sustain: unit(g('410020', 0xb)), release: unit(g('410020', 7)) } },
         lfo: [{ wave: ['saw', 'triangle', 'square'][g('440040', 0)] ?? 'triangle', rate: unit(g('440040', 3), 63), ...(FADE ? { fade: unit(g('440040', 7)) } : {}) }],
@@ -104,7 +104,7 @@ export function motifTranslators({ F, spec, waves, effects, map = {} }) {
         if (typeof x.velLow === 'number') s('410000', 0xe, Math.max(1, x.velLow), 'Velocity limits'); if (typeof x.velHigh === 'number') s('410000', 0xf, Math.max(1, x.velHigh));
         s('430000', 0, pick < 0 ? 0 : pick, 'Filter type');
         if (f.cutoff !== undefined) { pair('430000', 1, 255 * f.cutoff); r.mapped.push('Cutoff'); }
-        if (f.resonance !== undefined) s('430000', 5, fromUnit(f.resonance), 'Resonance');
+        if (f.resonance !== undefined) s('430000', 5, fromUnit(f.resonance, RESO), 'Resonance');
         if (f.keyTrack !== undefined) s('430000', 0x22, 64 + 32 * both(f.keyTrack), 'Filter key follow');
         s('430000', 0x1d, 64 + 63 * both(f.envDepth), f.envDepth === undefined ? null : 'Filter EG depth');
         if (f.env) { s('430000', 0xf, fromUnit(f.env.attack), 'Filter EG'); s('430000', 0x10, fromUnit(f.env.decay)); s('430000', 0x12, fromUnit(f.env.release)); pair('430000', 0x13, 128); pair('430000', 0x15, 255); [0x17, 0x19].forEach((o) => pair('430000', o, 128 + 127 * (f.env.sustain ?? 1))); }
@@ -172,14 +172,14 @@ export function motifTranslators({ F, spec, waves, effects, map = {} }) {
       return {
         model: COMMON_MODEL, kind: 'performance', name: key === 'mixing' && !isMulti ? '' : F.nameOf(key)(d), keyMode: key === 'mixing' ? 'multi' : 'layer',
         parts: Array.from({ length: count }, (_, p) => ({ on: !!(g(p, 0x1f) & 1), channel: key === 'mixing' ? Math.min(15, g(p, 3)) : 0, program: { msb: g(p, 0), lsb: g(p, 1), number: g(p, 2) }, level: unit(g(p, 0xd)), pan: (g(p, 0xe) - 64) / 63, transpose: g(p, 0x16) - 64, low: g(p, 7), high: g(p, 8), velLow: g(p, 5), velHigh: g(p, 6), reverb: unit(g(p, 0x12)), chorus: unit(g(p, 0x13)) })),
-        amp: { level: unit(d[c + VOLUME]) }, extra: extra(key, field, d),
+        ...(VOLUME === null ? {} : { amp: { level: unit(d[c + VOLUME]) } }), extra: extra(key, field, d),
       };
     },
     fromCommon(c, baseData) {
       const r = emptyReport(), mine = same(key, c, field, r, what);
       if (mine) return mine;
       const d = key === 'mixing' && !isMulti ? F.init(key) : start(key, c, baseData), parts = (c?.parts || []).filter(Boolean), common = at(key, base === '310000' ? '300000' : '360000', 0);
-      if (c?.amp?.level !== undefined) { d[common + VOLUME] = fromUnit(c.amp.level); r.mapped.push('Volume'); }
+      if (c?.amp?.level !== undefined && VOLUME !== null) { d[common + VOLUME] = fromUnit(c.amp.level); r.mapped.push('Volume'); }
       if (parts.length > count) r.dropped.push(`Parts beyond ${count}`);
       parts.slice(0, count).forEach((pt, p) => {
         const s = (off, v) => { d[at(key, base, off, p)] = clamp(v, 0, 127); };

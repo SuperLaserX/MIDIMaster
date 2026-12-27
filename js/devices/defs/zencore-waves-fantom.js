@@ -1,0 +1,62 @@
+// The drum waves and drum instruments that the Fantom family has beside the lists of zencore-waves.js: read from the unit's own
+// data files (Fantom-06/07/08 update 1.50). Offered only by models whose options name them (zencore-layout.js: waves, insts).
+
+/** Wave group 16; the number counts from 1 (0: OFF). */
+export const FANTOM_WAVES = {
+  16: [
+    "WD Kick mf L", "WD Kick mf R", "WD Kick f L", "WD Kick f R", "WD Kick ff L", "WD Kick ff R", "LD Kick mf L", "LD Kick mf R", "LD Kick f L", "LD Kick f R",
+    "LD Kick ff L", "LD Kick ff R", "TY Kick mf L", "TY Kick mf R", "TY Kick f L", "TY Kick f R", "TY Kick ff L", "TY Kick ff R", "SF Kick 1 L", "SF Kick 1 R",
+    "SF Kick 2 L", "SF Kick 2 R", "Reg.Kick p L", "Reg.Kick p R", "Rock Kick p", "Rock Kick f", "Jazz Kick p", "Jazz Kick mf", "Jazz Kick f", "Dry Kick 1",
+    "Dry Kick 2", "R&B Kick L", "R&B Kick R", "Rk CmpKick L", "Rk CmpKick R", "MaxLow Kick", "Dist Kick", "Dance Kick", "HipHop Kick", "TR909 Kick",
+    "SH32 Kick", "Dry Kick 3", "Sweep Bass", "WD Snr p L", "WD Snr p R", "WD Snr mf L", "WD Snr mf R", "WD Snr f L", "WD Snr f R", "WD Snr ff L", "WD Snr ff R",
+    "WD Rim p L", "WD Rim p R", "WD Rim mf L", "WD Rim mf R", "WD Rim f L", "WD Rim f R", "WD Rim ff L", "WD Rim ff R", "LD Snr p L", "LD Snr p R",
+    "LD Snr mf L", "LD Snr mf R", "LD Snr f L", "LD Snr f R", "LD Snr ff L", "LD Snr ff R", "LD Rim mf L", "LD Rim mf R", "LD Rim f L", "LD Rim f R",
+    "LD Rim ff L", "LD Rim ff R", "TY Snr p L", "TY Snr p R", "TY Snr mf L", "TY Snr mf R", "TY Snr f L", "TY Snr f R", "TY Snr ff L", "TY Snr ff R",
+    "TY Rim p L", "TY Rim p R", "TY Rim mf L", "TY Rim mf R", "TY Rim f L", "TY Rim f R", "TY Rim ff L", "TY Rim ff R", "SF Snr p L", "SF Snr p R",
+    "SF Snr mf L", "SF Snr mf R", "SF Snr f L", "SF Snr f R", "SF Snr ff L", "SF Snr ff R", "SF Rim p L", "SF Rim p R", "SF Rim mf L", "SF Rim mf R",
+    "SF Rim f L", "SF Rim f R", "SF Rim ff L", "SF Rim ff R", "Reg.Snr2ff L", "Reg.Snr2ff R", "Amb.Snr1 p L", "Amb.Snr1 p R", "Amb.Snr1 f L", "Amb.Snr1 f R",
+    "Amb.Snr2 p L", "Amb.Snr2 p R", "Amb.Snr2 f L", "Amb.Snr2 f R", "SF SnrGst1 L", "SF SnrGst1 R", "SF SnrGst2 L", "SF SnrGst2 R", "Reg.SnrGst L",
+    "Reg.SnrGst R", "Sft Snr Gst", "Jazz Snr p", "Jazz Snr mf", "Jazz Snr f", "Jazz Rim p", "Jz Brsh Slap", "Jz Brsh Swsh", "Swish&Turn f", "Snr Roll Lp",
+    "Soft Jz Roll", "TR909 Snr 1", "TR909 Snr 2", "TR909 Snr 3", "WD CStk mf L", "WD CStk mf R", "WD CStk f L", "LD CStk mf L", "LD CStk mf R", "LD CStk f L",
+    "LD CStk f R", "TY CStk mf L", "TY CStk mf R", "TY CStk f L", "SF CStk p L", "SF CStk p R", "Reg.Stick L", "Reg.Stick R", "Wild Stick", "LD L.Tom mf",
+    "LD L.Tom f", "LD L.Tom ff", "LD M.Tom mf", "LD M.Tom f", "LD M.Tom ff", "LD H.Tom mf", "LD H.Tom f", "LD H.Tom ff", "TY L.Tom mf", "TY L.Tom f",
+    "TY L.Tom ff", "TY M.Tom mf", "TY M.Tom f", "TY M.Tom ff", "TY H.Tom mf", "TY H.Tom f", "TY H.Tom ff", "RR F.Tom mp", "RR F.Tom f", "RR F.Tom ff",
+    "SF L.Tom mf", "SF L.Tom ff", "SF M.Tom mf", "SF M.Tom f", "SF M.Tom ff", "SF H.Tom mf", "SF H.Tom f", "SF H.Tom ff", "RR FT Flm ff", "SF LT Flm ff",
+    "SF MT Flm f", "SF HT Flm p", "SF HT Flm f", "SF HT Flm ff", "Reg.F.Tom p", "Reg.F.Tom f", "Reg.L.Tom p", "Reg.L.Tom f", "Reg.M.Tom p", "Reg.H.Tom p",
+    "Reg.H.Tom f", "Reg.L.TomFlm", "Reg.M.TomFlm", "Reg.H.TomFlm", "Reg.CHH p", "Reg.CHH 1 mf", "Reg.CHH 1 f", "Reg.CHH 1 ff", "Reg.CHH 2 mf", "Reg.CHH 2 f",
+    "Reg.CHH 2 ff", "Reg.PHH mf", "Reg.PHH f", "Reg.OHH mf", "Reg.OHH f", "Reg.OHH ff", "Rock OHH", "S13 CHH Sft1", "S13 CHH Sft2", "S13 CHH Sft3",
+    "S13 CHH Sft4", "S13 CHH Tip1", "S13 CHH Tip2", "S13 CHH Tip3", "S13 OHH Tip", "S13 OHH TpPS", "S14 CHH Sft1", "S14 CHH Sft2", "S14 CHH Sft3",
+    "S14 CHH Sft4", "S14 CHH Tip1", "S14 CHH Tip2", "S14 CHH Tip3", "S14 OHH Shft", "S14 OHH Tip", "S14 OHH TpPS", "S14 Pedal HH", "Crash Cym p", "Rock Crash",
+    "Splash Cym", "Jazz Crash", "Ride Bell", "Rock Rd Cup", "Jazz Ride p", "S20 RdTipBl1", "S20 RdTipBl2", "S20 Rd TipS1", "S20 Rd TipS2", "K20 Rd Brush",
+    "China Cymbal", "Amb Clap", "Cowbell Lng", "Cowbell Edg", "Cowbell mf", "Cowbell f", "Agogo Hi", "Agogo Low", "Wood Block H", "Wood Block L", "Claves",
+    "Whistle", "Whistle Shrt", "Conga H Op", "Conga H Mt", "Conga H Slp", "Conga L Mt", "Cabasa", "Cabasa Cut", "Shaker", "Guiro Up", "Guiro Fast",
+    "Tamborine p", "Tamborine f", "Cajon 1", "Cajon 2", "Cajon 3", "ConcertBD Lp", "Triangle",
+  ],
+};
+/** Drum instrument group 1; the number counts from 0 (0: Off). */
+export const FANTOM_INSTS = {
+  1: [
+    "Off", "Dry Kick 1", "Dry Kick 2", "Dry Kick 3", "Jazz Kick 3", "Jazz Kick 4", "Old Kick 1", "Old Kick 2", "LD Kick 1", "Power Kick 1", "Power Kick 2",
+    "R&B Kick 1", "R&B Kick 2", "R&B Kick 3", "Reg.Kick 1", "Reg.Kick 2", "Reg.Kick 3", "Reg.Kick 4", "Reg.Kick 5", "Reg.Kick 6", "Reg.Kick 7", "Reg.Kick 8",
+    "Reg.Kick 9", "Reg.Kick 10", "SF Kick 1", "TY Kick", "WD Kick", "Concert BD 3", "Rk Comp Kick 1", "Rk Comp Kick 2", "Rk Comp Kick 3", "Dance Kick",
+    "HipHop Kick 2", "MaxLow Kick", "Mix Kick 5", "TR-909 Kick 5a", "TR-909 Kick 5b", "SH32 Kick", "Sweep Bass", "Amb.Snr 1", "Amb.Snr 2", "Amb.Snr 3",
+    "Reg.Snr 5", "Reg.Snr 6", "Reg.Snr 7", "Reg.Snr 8", "LD Snr", "LD Rim", "SF Snr", "SF Rim", "TY Snr 1", "TY Snr 2", "TY Rim", "WD Snr", "WD Rim",
+    "Reg.Snr Gst1", "Reg.Snr Gst2", "Reg.Snr Gst3", "SF Snr Gst 1", "SF Snr Gst 2", "Soft Snr Gst 1", "Soft Snr Gst 2", "Snr Roll 1", "Snr Roll 2",
+    "Jazz Rim 2", "Jazz Snr 3", "Jz Brush Slap", "Jz Brush Swsh", "Soft Jz Roll", "TR-Mix Snr", "LD Crs Stk", "Reg.Stick1", "Reg.Stick2", "Reg.Stick3",
+    "SF Crs Stk", "TY Crs Stk 2", "WD Crs Stk 2", "Wild Stick", "Bright Clap 2", "Gospel Clap 3", "Gospel Clap 4", "Open Hi-hat 6", "Reg.ClHH 1", "Reg.ClHH 2",
+    "Reg.ClHH 3", "Reg.ClHH 4", "Reg.ClHH 5", "Reg.ClHH 6", "Reg.ClHH 7", "Reg.ClHH 8", "Reg.ClHH 9", "Reg.ClHH 10", "Reg.OpHH 1", "Reg.OpHH 2", "Reg.OpHH 3",
+    "Reg.OpHH 4", "Reg.PHH 1", "Reg.PHH 2", "S13 ClHH 1", "S13 ClHH 2", "S13 OpHH 2", "S13 PHH 3", "S14 ClHH 1", "S14 ClHH 2", "S14 OpHH", "S14 PHH",
+    "Jazz Ride", "Ride Bell 2", "Ride Bell 3", "Ride Edge1", "Ride Edge2", "Rock Ride Cup", "Rock Ride 1", "Rock Ride 2", "Rock Ride 3", "Rock Ride 4",
+    "S20 RideCym 1", "S20 RideCym 2", "Crash Cym 5", "Crash Cym 6", "Crash Cym 7", "Crash Cym 8", "Crash Cym 9", "Crash Cym 10", "Crash Cym 11", "Crash Cym 12",
+    "Crash Cym 13", "Crash Cym 14", "Crash Cym 15", "Crash Cym 16", "Jazz Crash 1", "Jazz Crash 2", "P17 CrashTip 3", "P17 CrashTip 4", "Rock Crash 2",
+    "S18 Crash 2", "SplashCymbal 4", "China Cym 3", "China Cym 4", "China Cym 5", "China Cym 6", "LD L.Tom", "LD M.Tom", "LD H.Tom", "TY L.Tom", "TY M.Tom 1",
+    "TY M.Tom 2", "TY H.Tom", "RR F.Tom 1", "RR F.Tom 2", "RR F.Tom 3", "SF L.Tom Flm", "SF M.Tom", "SF M.Tom Flm", "SF H.Tom", "SF H.Tom Flm", "Reg.F.Tom 1",
+    "Reg.F.Tom 2", "Reg.F.Tom 3", "Reg.F.Tom 4", "Reg.F.Tom 5", "Reg.L.Tom 1", "Reg.L.Tom 2", "Reg.L.Tom 3", "Reg.L.Tom 4", "Reg.M.Tom 1", "Reg.M.Tom 2",
+    "Reg.M.Tom 3", "Reg.M.Tom 4", "Reg.M.Tom Flm 1", "Reg.M.Tom Flm 2", "Reg.H.Tom 1", "Reg.H.Tom 2", "Reg.H.Tom 3", "Reg.H.Tom 4", "Reg.H.Tom Flm 1",
+    "Reg.H.Tom Flm 2", "Conga Lo Op 3", "Conga Hi Op 3", "Conga Hi Slap", "Conga Lo Mt", "Conga Hi Mt 3", "Low Timbale 3", "High Timbale 3", "Cowbell 3",
+    "Cowbell 4", "Cowbell 5", "Cowbell 6", "Cowbell 7", "Cowbell 8", "Cowbell 9", "Cowbell 10", "Cowbell 11", "Cowbell 12", "Agogo Lo 2", "Agogo Hi 2",
+    "Claves 3", "Wood Block 2 Lo", "Wood Block 2 Mid", "Wood Block 2 Hi", "Triangle Op 2", "Triangle Mt 3", "Cajon 1", "Cajon 2", "Cajon 3", "Cabasa 3",
+    "Cabasa 4", "Shaker 3", "Tamborine 4", "Tamborine 5", "Tamborine 6", "Tamborine 7", "Guiro 3", "Guiro 4", "Wind Chime", "Long Whistle 2", "Short Whistle 2",
+    "Cuica Lo 2", "Cuica Hi 2", "Agogo Noise", "Digi Spectrum", "JD Anklungs", "Jazz Doos", "Pop Kick 3", "LD Kick 2", "SF Kick 2",
+  ],
+};

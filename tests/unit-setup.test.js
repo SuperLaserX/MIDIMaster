@@ -9,10 +9,12 @@ import { installFakeDom } from './helpers/fakedom.js';
 // Editors that need nothing set on the unit (or whose settings the editor makes itself over MIDI). A new editor either
 // has a def.unitSetup or is added here after checking its device notes and firmware menus.
 const NONE = new Set([
+  'korg-sv1', // it takes SysEx whatever its MIDI channel; no setting for it
   'roland-ex50', // takes every channel after power-on, seen in its OS; nothing to set on the unit
   'roland-rd700nx', 'roland-rd300nx', // device ID always 17, everything else goes over MIDI
-  'roland-rd800', 'roland-rd2000', // the same
+  'roland-rd800', 'roland-rd2000', 'roland-rd2000ex', // the same
   'oberheim-matrix1000', 'roland-mt32', 'roland-cm32l', 'roland-cm32p', 'roland-tr-8s', 'roland-tr-6s', 'roland-srv2000', 'roland-mv1',
+  'moog-subharmonicon', // MIDI IN only, answers nothing; channel and transport go over MIDI, its panel has no menu for them
   'novation-supernova2', 'novation-nova', 'novation-nova2', // Memory protect: a button on the Global page
   'yamaha-tx7', 'yamaha-dx7s', 'yamaha-tx816',
   'sequential-sixtrak', 'sequential-max', 'sequential-prophet600', 'sequential-prophet600-gligli', 'sequential-prophetvs',
@@ -35,6 +37,7 @@ const NONE = new Set([
   'korg-rk100s', // no Memory Protect; the SysEx filter is on in its OS's own settings and has no known panel setting (docs/devices/korg-rk100s.md)
   'korg-ns5r', // no switch for SysEx; memory protect is on the Global page
   'akai-z4', // answers as it comes; every setting is on the Setup page
+  'akai-s01', // answers as it comes, whatever its SysEx ID
   'akai-s5000', // answers as it comes, whatever its device ID
   'elektron-machinedrum', // answers every SysEx as it comes; controllers, clock and channels are on the Global page
   'roland-ae10', // answers as it comes: a fixed device ID, and no switch for SysEx in its OS

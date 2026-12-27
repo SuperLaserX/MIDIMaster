@@ -73,6 +73,7 @@ export function isDamagedRoland(raw) {
   if (raw[0] !== 0xf0 || raw[1] !== ROLAND || (raw[2] > 0x1f && raw[2] !== 0x7f)) return false;
   let m = 3;
   while (raw[m] === 0 && m < 8) m++;
+  if (raw[m] === 1 && raw[m + 1] < 0x11) m += 2; // model IDs of three bytes: 01 05 xx (GAIA 2, JUNO-D), 01 06 xx (VG-800); commands start at 11
   if (raw[m + 1] !== 0x12 && raw[m + 1] !== 0x42) return false;
   return raw[raw.length - 1] !== 0xf7 || raw.length < m + 7 || checksum(raw.slice(m + 2, -2)) !== raw[raw.length - 2];
 }

@@ -1,4 +1,4 @@
-// MO6, S90 ES, S90 and Motif ES Rack: the editors against the units' own operating systems (1.02, 1.03, 1.04, 1.03) in the project's emulator
+// MO6, S90 ES, S90, Motif ES Rack and MOTIF-RACK: the editors against the units' own operating systems (1.02, 1.03, 1.04, 1.03, 1.02) in the project's emulator
 // (tools/yamaha/motifes_emu.mjs with the images in re/; skipped without them). The wave ROM is not there: messages, memories and screens only. Not a
 // check on hardware.
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ const TOOL = new URL('../tools/yamaha/motifes_emu.mjs', import.meta.url), emu = 
 const ctx = { deviceId: 0, channel: 0, data: {}, names: {}, loaded: new Set() }, list = (out) => (Array.isArray(out[0]) || out[0] instanceof Uint8Array ? out : [out]);
 /** Bytes the unit fills in its own way: those the chosen effect or equalizer type leaves unused, and what has no page. */
 const LOOSE = /^(4[06]0[1-4]00\.0\+|3[06]0[1-4]00\.0\+|3[06]0000\.0\+10|4a0000\.\d+\+3|3[17]6000\.|420000\.\d+\+3|4[06]7000\.0\+34|3[06]0000\.0\+34) ?/;
-const UNITS = [['mo6', 'yamaha-mo6', 'MO6', ['voice', 'performance', 'mixing', 'master', 'system']], ['s90es', 'yamaha-s90es', 'S90 ES', ['voice', 'performance', 'mixing', 'master', 'system']], ['s90', 'yamaha-s90', 'S90', ['voice', 'drum', 'performance', 'mixing', 'master', 'system']], ['mres', 'yamaha-motif-es-rack', 'Motif ES Rack', ['voice', 'drum', 'performance', 'mixing', 'system']]];
+const UNITS = [['mo6', 'yamaha-mo6', 'MO6', ['voice', 'performance', 'mixing', 'master', 'system']], ['s90es', 'yamaha-s90es', 'S90 ES', ['voice', 'performance', 'mixing', 'master', 'system']], ['s90', 'yamaha-s90', 'S90', ['voice', 'drum', 'performance', 'mixing', 'master', 'system']], ['mres', 'yamaha-motif-es-rack', 'Motif ES Rack', ['voice', 'drum', 'performance', 'mixing', 'system']], ['mrack', 'yamaha-motif-rack', 'MOTIF-RACK', ['voice', 'drum', 'mixing', 'system']]];
 let seed = 5;
 const random = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
 
@@ -29,11 +29,11 @@ for (const [unit, id, name, keys] of UNITS) for (const key of keys) {
     };
     const api = { ctx, g: { client: { request } }, send }, at = (i) => { const b = F.KIND[key].blocks.find((q) => i >= q.at && i < q.at + q.len); return `${b.base}.${b.i}+${(i - b.at).toString(16)}`; };
     const differ = (a, b) => Array.from(a).flatMap((v, i) => (v === b[i] ? [] : [`${at(i)} ${v} ${b[i]}`])).filter((t) => unit === 's90' || !LOOSE.test(t));
-    const d = o.init(), kit = unit === 'mres' && key === 'drum';
+    const d = o.init(), kit = /^mr/.test(unit) && key === 'drum';
     if (kit) E.send([[0xb0, 0, 63], [0xb0, 32, 40], [0xc0, 0]], 800); // it answers for a drum voice only while one plays
     send(o.sendAll.build(d, ctx), kit ? 6000 : 500);
     assert.deepEqual(differ(d, await o.fetch(api)), []);
-    const some = o.params.filter((p) => !p.loads && !p.effectType && !p.label.startsWith('Program') && !/_6[0-3]_b/.test(p.key) && !/^b\d_/.test(p.key)).filter((_, i) => i % 13 === 2);
+    const some = o.params.filter((p) => !p.loads && !p.effectType && !p.label.startsWith('Program') && !/^(MIDI connection|Insertion slot)/.test(p.label) && !/_6[0-3]_b/.test(p.key) && !/^b\d_/.test(p.key)).filter((_, i) => i % 13 === 2);
     let n = 0;
     for (const p of some) {
       const v = { ...p, ...(p.dynamic?.(d, ctx) ?? {}) };

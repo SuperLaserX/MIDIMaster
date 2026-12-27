@@ -46,7 +46,9 @@ export default {
   ],
   coverage: `Edits every setting of the ${NAME} that MIDI reaches live, with your own oscillators and effects by name, loads those from files and saves them. The ${NAME} keeps no sounds and does not send its settings.`,
   link, linkNeeds: { reply: 'the USB connection' }, ports: { output: USB, input: USB },
-  isOwn, recognise: (raw) => isOwn(raw), describe, minGap: 4,
+  isOwn, recognise: (raw) => isOwn(raw), describe,
+  identity: (b) => b?.[0] === 0xf0 && b[1] === 0x7e && b[3] === 6 && b[4] === 2 && b[5] === 0x42 && b[6] === PRODUCT && b[7] === 1,
+  describeIdentity: (b) => (b[6] === PRODUCT ? `Korg ${NAME} (${b[10]}.${String(b[12]).padStart(2, '0')})` : null), minGap: 4,
   // requests only: 4A loads code that the unit runs (Load on the page User units asks and checks first), 1B, 1D and 1E delete or swap units, the rest is not known
   skipOnSend: (b) => {
     if (b[0] !== 0xf0 || (b[1] === 0x7e && b[3] === 6)) return null; if (!isOwn(b)) return `not a message of the ${NAME}`;

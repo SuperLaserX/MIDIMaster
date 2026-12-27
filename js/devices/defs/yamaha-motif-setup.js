@@ -27,7 +27,9 @@ const partsOf = (object, place) => Array.from({ length: 19 }, (_, i) => new Map(
 
 /** def: the unit; layout: the unit whose bytes its files have (yamaha-motif-family.js); levels: the bytes of the levels of a scene and how many parts they are for. */
 export function motifSetup({ def, layout = def, levels: { bytes: LEVEL_BYTES, parts: LEVEL_PARTS } = { bytes: 256, parts: 19 } }) {
-  const FORM = fileForm(layout.format, def.format), LIVE = mixingObject(def), FULL = mixingObject(layout), at = (o) => FORM.at('mixing', o);
+  const FORM = fileForm(layout.format, def.format), LIVE = mixingObject(def);
+  if (!LIVE) return { FORM, MIXING: null, MIXING_SIZE: 0, LEVEL_ROWS: 0 }; // a unit without songs and patterns
+  const FULL = mixingObject(layout), at = (o) => FORM.at('mixing', o);
   const PARTS = partsOf(LIVE, at), ALL = layout === def ? PARTS : partsOf(FULL, (o) => o), SIZE = FULL.size;
   /** The mixing of a song or pattern: a view of its bytes. */
   const mixingOf = (setup, isStyle) => setup.subarray(base(isStyle) + MIX, base(isStyle) + MIX + SIZE);

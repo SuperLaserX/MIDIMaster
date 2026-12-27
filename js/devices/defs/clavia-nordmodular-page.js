@@ -1,15 +1,16 @@
 // Nord Modular: the Patch page (modules and cables) and the Controls page (knobs, controllers, morphs), on the shared patchbay.
-import { h, clear, contextMenu, formDialog, confirmDialog, toast, downloadBlob, pickFiles, safeFileName } from '../../core/ui/dom.js';
+import { h, clear, formDialog, confirmDialog, toast, downloadBlob, pickFiles, safeFileName } from '../../core/ui/dom.js';
 import { knob, selectField, switchField } from '../../core/ui/controls.js';
 import * as G from '../../core/ui/patchbay/graph.js';
 import { PatchCanvas, addStyles } from '../../core/ui/patchbay/canvas.js';
+import { editing } from '../../core/ui/patchbay/editing.js';
 import * as D from './clavia-nordmodular-data.js';
 import { Unit } from './clavia-nordmodular-unit.js';
 import { kitFor, fieldsOf, knobsOf, labelOf, textOf, PALETTE, MORPHS, MORPH_KEYS, COLOR_NAMES } from './clavia-nordmodular-kit.js';
 
 const SLOTS = ['A', 'B', 'C', 'D'], AREAS = [{ key: D.POLY, label: 'Voices' }, { key: D.COMMON, label: 'Common' }];
 const at = (t, area, m, n) => t.area === area && t.module === m && t.param === n;
-let clip = null; // copied modules, shared by the slots
+const clips = { now: null }; // copied modules, shared by the slots
 let zoom = 1;
 
 /** A file or library patch, read from .pch text or SysEx. */
@@ -62,41 +63,15 @@ export function patchPage(root, g, model) {
   const host = {
     areas: AREAS, area, say: (t) => toast(t, 'info'),
     change(key, merge, fn, one) { if (one) { u.value(merge, one.area, one.index, one.param, one.value); return; } try { u.change(merge, () => fn(area(key))); } catch (err) { u.slot.history.undo(u.patch); toast(err.message, 'warn'); canvas.refresh(); } },
-    add(key, type, x, y) {
-      if (type === 127 && key === D.POLY) { toast('PolyAreaIn belongs in the common area.', 'warn'); return; }
-      const i = G.freeIndex(area(key), kit); if (i == null) { toast('This area is full (127 modules).', 'warn'); return; }
-      const base = D.typeName(type), used = new Set(area(key).modules.map((m) => m.name)); let n = 1; while (used.has(`${base.slice(0, 16 - String(n).length)}${n}`)) n++;
-      u.change(null, () => G.add(area(key), D.newModule(type, i, x, y, `${base.slice(0, 16 - String(n).length)}${n}`), kit)); canvas.setSelection(key, [i]);
-    },
-    menu, selected: () => inspector(), zoomed: (z) => { zoom = z; zoomText.textContent = `${Math.round(z * 100)}%`; }, key: keys,
+    add: (...a) => edits.add(...a),
+    menu: (...a) => menu(...a), selected: () => inspector(), zoomed: (z) => { zoom = z; zoomText.textContent = `${Math.round(z * 100)}%`; }, key: (...a) => edits.keys(...a),
   };
-  function rename(a, m) { return formDialog('Name of the module', [{ key: 'n', label: 'Name', value: m.name, maxlength: 16 }], 'Rename').then((r) => { if (r) u.change(null, () => { G.moduleAt(area(a), m.index).name = String(r.n).slice(0, 16); }); }); }
-  function menu(ev, w) {
-    if (w.rename) { rename(w.area, w.m); return; }
-    const A = area(w.area);
-    if (w.pin) {
-      const near = G.cablesAt(A, w.pin), chain = G.chainOf(A, w.pin); if (!near.length) { toast('Drag from here to another connector to add a cable.', 'info'); return; }
-      const label = (c) => { const e = G.endsOf(c).find((x) => G.pinKey(x) !== G.pinKey(w.pin)), m = G.moduleAt(A, e.module); return `${m.name || D.typeName(m.type)} ${kit.pins(m.type)[e.out ? 'outs' : 'ins'][e.pin].name}`; };
-      contextMenu(ev, [...near.slice(0, 8).map((c) => ({ label: `Remove the cable to ${label(c)}`, run: () => u.change(null, () => G.disconnect(area(w.area), [c], kit)) })), ...(near.length > 1 ? [{ label: `Remove all ${near.length} cables here`, run: () => u.change(null, () => G.disconnect(area(w.area), near, kit)) }] : []),
-        { label: 'Colour by signal', run: () => u.change(null, () => { for (const c of chain.cables) c.color = 6; G.recolor(area(w.area), w.pin, kit); }) }, ...[4, 5].map((c) => ({ label: `Colour ${COLOR_NAMES[c].toLowerCase()}`, run: () => u.change(null, () => { for (const x of chain.cables) x.color = c; }) }))]); return;
-    }
-    if (w.param != null) { const t = { area: w.area, module: w.m.index, param: w.param }, d = D.paramsOf(w.m.type)[w.param][3]; contextMenu(ev, [{ label: 'Knob, controller, morph…', run: () => assignDialog(u, t) }, { label: `Starting value (${textOf(w.m, w.param, d)})`, run: () => { u.value(null, w.area, w.m.index, w.param, d); } }]); return; }
-    if (w.m) { contextMenu(ev, [{ label: 'Rename…', run: () => rename(w.area, w.m) }, { label: 'Copy', run: copy }, { label: 'Duplicate', run: duplicate }, { label: 'Delete', run: remove }]); return; }
-    contextMenu(ev, [{ label: 'Paste here', run: () => paste(w.area, w.x, w.y) }, { label: 'Select all', run: () => canvas.setSelection(w.area, A.modules.map((m) => m.index)) }]);
-  }
-  const chosen = () => [canvas.sel.area, canvas.sel.modules];
-  function remove() { const [a, s] = chosen(); if (a == null || !s.size) return; u.change(null, (p) => { G.remove(area(a), s, kit); D.sweep(p); }); canvas.setSelection(a, []); }
-  function copy() { const [a, s] = chosen(); if (a != null && s.size) { clip = G.copy(area(a), s); toast(`${s.size} module${s.size > 1 ? 's' : ''} copied.`, 'good', 1500); } }
-  function paste(a = canvas.sel.area ?? D.POLY, x = 0, y = null, from = clip) {
-    if (!from) { toast('Nothing copied yet.', 'info'); return; } let map = null; const A = area(a), low = Math.max(0, ...A.modules.map((m) => m.y + kit.rows(m.type)));
-    u.change(null, () => { map = G.paste(area(a), from, x, y ?? low, kit); }); if (!map) toast('There is no room for that many modules.', 'warn'); else { canvas.setSelection(a, map.values()); canvas.reveal(a, [...map.values()][0]); }
-  }
-  function duplicate() { const [a, s] = chosen(); if (a == null || !s.size) return; const c = G.copy(area(a), s); paste(a, Math.min(...c.modules.map((m) => m.x)), Math.max(...c.modules.map((m) => m.y + kit.rows(m.type))), c); }
-  function keys(ev, a) {
-    const c = ev.ctrlKey || ev.metaKey, k = ev.key.toLowerCase(); if (!c && (k === 'delete' || k === 'backspace')) { remove(); return true; } if (k === 'escape') { canvas.setSelection(null, []); return true; } if (!c) return false;
-    const f = { z: () => u.step(!ev.shiftKey), y: () => u.step(false), c: copy, x: () => { copy(); remove(); }, v: () => paste(a), d: duplicate, a: () => canvas.setSelection(a, area(a).modules.map((m) => m.index)) }[k]; if (!f) return false; f(); return true;
-  }
-  const canvas = new PatchCanvas(kit, host), zoomText = h('span'); canvas.zoom = zoom; zoomText.textContent = `${Math.round(zoom * 100)}%`;
+  const edits = editing({
+    kit, area, change: (merge, fn) => u.change(merge, fn), limit: 127, nameLength: 16, newModule: D.newModule, clips, home: D.POLY, sweep: () => D.sweep(u.patch), undo: (back) => u.step(back), colors: [4, 5].map((c) => [c, COLOR_NAMES[c]]),
+    mayAdd: (key, type) => (type === 127 && key === D.POLY ? 'PolyAreaIn belongs in the common area.' : ''),
+    valueMenu: (a, m, param) => { const d = D.paramsOf(m.type)[param][3]; return [{ label: 'Knob, controller, morph…', run: () => assignDialog(u, { area: a, module: m.index, param }) }, { label: `Starting value (${textOf(m, param, d)})`, run: () => { u.value(null, a, m.index, param, d); } }]; },
+  }), { menu, chosen } = edits;
+  const canvas = new PatchCanvas(kit, host), zoomText = h('span'); canvas.zoom = zoom; edits.attach(canvas); zoomText.textContent = `${Math.round(zoom * 100)}%`;
 
   // the bar above
   const bar = h('div.pb-bar'), meter = (label, percent, title) => h('label', { title }, label, h(`span.pb-load${percent > 100 ? '.over' : ''}`, h('i', { style: { width: `${Math.min(100, percent)}%` } })), `${Math.round(percent)}%`);
@@ -120,31 +95,25 @@ export function patchPage(root, g, model) {
     const names = g.slotNames.patch, r = await formDialog('Store the patch', [{ key: 'n', label: 'Memory', type: 'select', value: '0', options: Array.from({ length: model.banks * 99 }, (_, i) => { const b = Math.floor(i / 99), n = names?.get(`${b}:${i % 99}`); return { value: String(i), label: `${model.banks > 1 ? `${b + 1}:` : ''}${i % 99 + 1}${n ? `  ${n}` : ''}` }; }) }], 'Store', 'This replaces what is there.'); if (!r) return;
     const b = Math.floor(Number(r.n) / 99), i = Number(r.n) % 99; try { await u.store(b, i); g.setSlotName('patch', b, i, u.patch.name); toast(`Stored "${u.patch.name}".`, 'good'); } catch (e) { g.error(e, 'Store'); }
   }
-  // the list of modules
-  const list = h('div'), find = h('input', { type: 'search', placeholder: 'Find a module', 'aria-label': 'Find a module', oninput: palette });
-  function palette() {
-    const q = find.value.trim().toLowerCase(); clear(list).append(...PALETTE.map(([group, types], gi) => { const hit = types.filter((t) => !q || D.typeName(t).toLowerCase().includes(q) || group.toLowerCase().includes(q)); return hit.length ? h('details', { open: !!q || gi < 2 }, h('summary', group), hit.map((t) => h('button.pb-item', { type: 'button', title: `${D.typeName(t)}: ${Math.max(0, D.needsOf([{ type: t }]).percent).toFixed(1)}% of a sound engine. Drag it onto the patch, or click.`, onpointerdown: (ev) => { if (!ev.button) { ev.preventDefault(); canvas.place(ev, t); } }, onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); canvas.addHere(t); } } }, D.typeName(t), h('small', `${D.needsOf([{ type: t }]).percent.toFixed(1)}%`)))) : null; }).filter(Boolean));
-  }
+  const list = edits.palette(PALETTE, (t) => `${D.typeName(t)}: ${Math.max(0, D.needsOf([{ type: t }]).percent).toFixed(1)}% of a sound engine.`);
   // the chosen module, large
   const side = h('div.pb-side.right');
   function inspector() {
     const [a, s] = chosen(), m = s.size === 1 ? G.moduleAt(area(a), [...s][0]) : null; side.shown = m ? `${a}:${m.index}` : ''; clear(side);
     if (!m) { side.append(h('p.small.muted', s.size ? `${s.size} modules selected.` : 'Select a module to see its values here. Drag from a connector to another to add a cable. Right-click for more.')); return; }
-    const pins = kit.pins(m.type), name = h('input', { type: 'text', value: m.name, maxLength: 16, 'aria-label': 'Module name', title: 'Up to 16 characters', onchange: () => u.change(null, () => { G.moduleAt(area(a), m.index).name = name.value; }) });
+    const name = h('input', { type: 'text', value: m.name, maxLength: 16, 'aria-label': 'Module name', title: 'Up to 16 characters', onchange: () => u.change(null, () => { G.moduleAt(area(a), m.index).name = name.value; }) });
     side.controls = new Map(); const values = fieldsOf(m.type).flatMap((f) => f.params.map((n) => {
       const set = (v) => u.value(`${a}:${m.index}:${n}`, a, m.index, n, v), label = labelOf(m.type, n);
       const c = f.kind === 'list' ? selectField({ label, value: m.values[n], options: f.values.map((v) => ({ value: v, label: textOf(m, n, v) })), onChange: set }) : f.kind === 'switch' || f.max === 1 ? switchField({ label, value: m.values[n] ? 1 : 0, options: [[0, textOf(m, n, 0)], [1, textOf(m, n, 1)]], onChange: set }) : knob({ label, value: m.values[n], min: 0, max: f.max, format: (v) => textOf(G.moduleAt(area(a), m.index) || m, n, v), onChange: set });
       c.addEventListener('contextmenu', (ev) => { ev.preventDefault(); menu(ev, { area: a, m, param: n }); }); side.controls.set(n, c); return c;
     }));
-    // wiring without a pointer: the source of every input as a list
-    const outs = area(a).modules.flatMap((x) => kit.pins(x.type).outs.map((o, i) => [`${x.index}:${i}`, `${x.name || D.typeName(x.type)} ${o.name}`]));
-    const wires = pins.ins.map((c, pin) => { const at0 = { module: m.index, out: 0, pin }, src = G.chainOf(area(a), at0).source, sel = h('select', { onchange: () => u.change(null, () => { const A = area(a); G.disconnect(A, G.cablesAt(A, at0), kit); if (sel.value) { const [mi, i] = sel.value.split(':').map(Number); try { G.connect(A, { module: mi, out: 1, pin: i }, at0, kit); } catch (e) { toast(e.message, 'warn'); } } }) }, h('option', { value: '' }, 'Nothing'), outs.map(([v, l]) => h('option', { value: v }, l))); sel.value = src ? `${src.module}:${src.pin}` : ''; return h('div.pfield', h('span.p-label', c.name), sel); });
+    const wires = edits.wires(a, m);
     side.append(h('div.pb-insp', h('b', D.typeName(m.type)), name, h('div.row', values), wires.length ? h('b', 'Inputs') : null, wires));
   }
   const lights = () => canvas.showLights(u.lights()), redraw = () => { top(); canvas.refresh(); lights(); inspector(); };
   // a circuit made to run by itself (a sequencer, an oscillator without an envelope) sounds without a note
-  root.append(h('div.pb-page', bar, h('div.pb-main', h('div.pb-side', find, list), canvas.el, side)));
-  palette(); redraw(); requestAnimationFrame(() => canvas.drawWires());
+  root.append(h('div.pb-page', bar, h('div.pb-main', list, canvas.el, side)));
+  redraw(); requestAnimationFrame(() => canvas.drawWires());
   const offs = [u.on('patch', (i) => { if (i === u.at) redraw(); }), u.on('state', top), u.on('lights', lights), u.on('values', (i, t) => { if (i !== u.at || t.area === 2) return; canvas.showValues(t.area, t.module); if (side.shown === `${t.area}:${t.module}`) side.controls?.get(t.param)?.setValue?.(t.value); }), g.transport.on('connection', () => redraw())];
   // the page is as tall as what is left above the audition keyboard
   const page = root.querySelector('.pb-page'), main = root.closest('main'), fit = () => { if (main) { const top = page.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop; page.style.height = `${Math.max(420, main.clientHeight - top - 14)}px`; } };

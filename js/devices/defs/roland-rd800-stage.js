@@ -1,5 +1,5 @@
-// The Roland RD-800 (2014) and RD-2000 (2017): one address map and one Model ID in two sizes. This module builds the editor of each from
-// its descriptor (roland-rd800.js, roland-rd2000.js) and the tables of their operating systems (roland-rd800-fw.js).
+// The Roland RD-800 (2014), RD-2000 (2017) and RD-2000 EX: one address map and one Model ID in two sizes. This module builds the editor of each from
+// its descriptor (roland-rd800.js, roland-rd2000.js, roland-rd2000ex.js) and the tables of their operating systems (roland-rd800-fw.js).
 // docs/devices/roland-rd800.md
 //
 // RD-800: a live set has four layers for its own sounds and four for MIDI instruments. RD-2000: a program has eight zones of each kind, and
@@ -87,18 +87,18 @@ function looks(U) {
 // ------------------------------------------------------------------ tones: the bank MSB is always 84, the number is bank LSB * 128 + program
 /** 'number~name|name|...' -> [number, name]: a name without a number has the next one. */
 const tonesOf = (s) => { let v = 0; return split(s).map((x) => { const m = /^(\d+)~(.*)$/.exec(x); v = m ? +m[1] : v + 1; return [v, m ? m[2] : x]; }); };
-const MSB = 84, STUDIO_TONES = 2048; // the first of the ten tones S01-S10 of the RD-2000
-const toneNo = (v) => (v >= STUDIO_TONES ? `S${String(v - STUDIO_TONES + 1).padStart(2, '0')}` : num4(v + 1));
+const MSB = 84, STUDIO_TONES = 2048, EXPANSION = 2176; // the first of the tones S01-S17 of the RD-2000, and of its expansions (bank LSB 17 and up)
+const toneNo = (v) => (v >= EXPANSION ? `${v >> 7}-${String((v & 127) + 1).padStart(2, '0')}` : v >= STUDIO_TONES ? `S${String(v - STUDIO_TONES + 1).padStart(2, '0')}` : num4(v + 1));
 /** The tones of the ten TONE buttons of the RD-800, by the number of their first tone. */
 const BUTTON_TONES = [0, 27, 68, 137, 168, 254, 339, 384, 521, 691, 1113], BUTTONS = split('Concert|Studio|Vintage|Modern|Clav|Organ|Strings|Pad / choir|Bass|Other');
 
 /** The editor of a unit. unit: see roland-rd800.js. */
 export function rdStage800(unit) {
-  const big = unit.id === 'rd2000', U = { big, patterns: fw.PATTERNS, ...unit, Own: unit.own.charAt(0).toUpperCase() + unit.own.slice(1), Zone: big ? 'Zone' : 'Layer', MidiZone: big ? 'MIDI zone' : 'MIDI layer' }, { N, id: UNIT, own, Own, zones: ZONES } = U, FX_ZONES = 4, PER_BANK = 20;
+  const big = unit.id !== 'rd800', U = { tables: unit.id, tones: [], kinds: {}, kin: [], big, patterns: fw.PATTERNS, ...unit, Own: unit.own.charAt(0).toUpperCase() + unit.own.slice(1), Zone: big ? 'Zone' : 'Layer', MidiZone: big ? 'MIDI zone' : 'MIDI layer' }, { N, tables: UNIT, own, Own, zones: ZONES } = U, FX_ZONES = 4, PER_BANK = 20;
   const LOOK = looks(U), [MFX, DELAY, REVERB] = fw.FX_OF[UNIT].map((l) => l.flatMap(([a, n]) => fw.TYPES.slice(a, a + n))), FX_NAMES = typeNames(MFX);
   const RESONANCE = MFX.findIndex((t) => t[0] === 'SYM.RESONCE'), AMPS = MFX.flatMap(([s], i) => ((i > 56 && i < 62) || /^(MKS-20|ROTARY Type2)/.test(s) ? [i] : [])), OLD = (i) => i > 56 && i < 77; // the types that the manual does not give for the modulation FX
-  const GROUPS = fw.TONES[UNIT].map(([label, s]) => [label, tonesOf(s).map(([v, name]) => [v, `${toneNo(v)} ${name}`])]);
-  const TONE_AT = new Map(GROUPS.flatMap(([, l], g) => l.map(([v, text]) => [v, { v, g, text, name: text.replace(/^\S+ /, '') }]))), ALL_TONES = GROUPS.flatMap(([, l]) => l), TONES = [...TONE_AT.values()], KINDS = fw.KINDS[UNIT];
+  const GROUPS = [...fw.TONES[UNIT], ...U.tones].map(([label, s]) => [label, tonesOf(s).map(([v, name]) => [v, `${toneNo(v)} ${name}`])]);
+  const TONE_AT = new Map(GROUPS.flatMap(([, l], g) => l.map(([v, text]) => [v, { v, g, text, name: text.replace(/^\S+ /, '') }]))), ALL_TONES = GROUPS.flatMap(([, l]) => l), TONES = [...TONE_AT.values()], KINDS = Object.fromEntries(Object.entries(fw.KINDS[UNIT]).map(([k, l]) => [k, [...l, ...(U.kinds[k] ?? [])]]));
   /** Which settings the unit offers for a tone: '' stands for all tones without a designer of their own. */
   const kindOf = (v) => Object.keys(KINDS).find((k) => KINDS[k].some(([a, n]) => v >= a && v < a + n)) ?? '', WHEELS = KINDS.wheel.flatMap(([a, n]) => range(n, (i) => a + i));
 
@@ -372,7 +372,8 @@ export function rdStage800(unit) {
 
   // ---------------------------------------------------------------- messages in words, files
   const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(' '), isOurs = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x41 && MODEL.every((b, i) => raw[3 + i] === b), WORDS = { setup: `${Own} that plays`, system: 'System' };
-  const ID = [0x75, 0x02, 0x00, big ? 1 : 0, 0x00, big ? 1 : 0, 0x00, 0x00]; // family, family number, version: the two units differ in the family number only
+  const ID = [0x75, 0x02, 0x00, big ? 1 : 0, U.ex ? 1 : 0, big ? 1 : 0, 0x00, 0x00]; // family, family number, version
+  const isEx = (msgs) => msgs.some((m) => { const p = parseDt1(m, MODEL); if (!p?.ok) return false; const from = addrToInt(p.addr); return BUILT.setup.parts.some((b) => { const i = b.row === 'internal' ? b.address + TONE - from : -1; return i >= 0 && i + 2 < p.data.length && p.data[i] === MSB && p.data[i + 1] === 18; }); }); // a tone that only the RD-2000 EX has
   function describe(raw) {
     const p = parseDt1(raw, MODEL);
     if (p) { const k = kindAt(addrToInt(p.addr)); return `${N} DT1 ${hex(p.addr)} (${p.data.length} bytes)${k ? `: ${WORDS[k]}` : ''}${p.ok ? '' : ' checksum error'}`; }
@@ -396,7 +397,7 @@ export function rdStage800(unit) {
 
   // ---------------------------------------------------------------- the definition
   const TR = rdTranslator({
-    family: U.family, zones: ZONES.length, fxZones: FX_ZONES, size: S.size, init: () => defaults('setup'), safe: (d) => safe('setup', d), nameOf: NAME.get, setName: NAME.set, TONE_AT, TONES, WHEELS, effects: FX_NAMES, amps: AMPS, toneGet: (d, i) => toneAt(d, blockOf('internal', i).offset), tonePut: (d, i, v) => tonePut(d, blockOf('internal', i).offset, v),
+    family: U.family, kin: U.kin, zones: ZONES.length, fxZones: FX_ZONES, size: S.size, init: () => defaults('setup'), safe: (d) => safe('setup', d), nameOf: NAME.get, setName: NAME.set, TONE_AT, TONES, WHEELS, effects: FX_NAMES, amps: AMPS, toneGet: (d, i) => toneAt(d, blockOf('internal', i).offset), tonePut: (d, i, v) => tonePut(d, blockOf('internal', i).offset, v),
     zone: (i) => { const z = (s) => at$('internal', i, s); return { on: z('Layer Switch'), low: z('Keyboard Range Lower'), high: z('Keyboard Range Upper'), transpose: z('Layer Transpose'), level: z('Volume'), delay: z('Delay Send Level'), reverb: z('Reverb Send Level'), coarse: z('Coarse Tune'), fine: z('Fine Tune'), mono: z('Mono/Poly'), bend: z('Pitch Bend Range'), porta: z('Portamento Switch'), time: z('Portamento Time'), bars: z(`Harmonic Bar ${FEET[0]}`) }; },
     fx: (n) => blockOf('mfx', n).offset, delay: blockOf('delay').offset, reverb: blockOf('reverb').offset, fxType: (d, n) => fxTypeAt('mfx', d, blockOf('mfx', n).offset), setFx: (d, kind, n, t) => setFx(d, kind, blockOf(kind, n).offset, t),
   });
@@ -415,8 +416,8 @@ export function rdStage800(unit) {
     gapAfter: (raw) => ((raw[0] & 0xf0) === 0xc0 ? WAIT : 0),
     speedTest: { target: { object: 'setup', label: Own } },
     describe, simulate, libraryItems,
-    identity: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x41 && raw[6] === 0x75 && raw[7] === 0x02 && (raw[9] === 1) === big,
-    recognise: (raw) => !!parseDt1(raw, MODEL)?.ok, prefer: (msgs) => (wide(msgs) === big ? 2 : 1), isOwn: isOurs, isRequest: (raw) => isOurs(raw) && raw[6] === 0x11,
+    identity: (raw) => raw?.[0] === 0xf0 && raw[1] === 0x7e && raw[3] === 0x06 && raw[4] === 0x02 && raw[5] === 0x41 && raw[6] === 0x75 && raw[7] === 0x02 && (raw[9] === 1) === big && (raw[10] === 1) === !!U.ex,
+    recognise: (raw) => !!parseDt1(raw, MODEL)?.ok, prefer: (msgs) => (wide(msgs) !== big ? 1 : !big || isEx(msgs) === !!U.ex ? 2 : 1.5), isOwn: isOurs, isRequest: (raw) => isOurs(raw) && raw[6] === 0x11,
     fullDump: [
       { request: WORDS.setup, accept: isData, expect: expect('setup') }, { request: 'System', accept: isData, expect: expect('system') },
       ...range(U.count, (k) => { const bank = Math.floor(k / PER_BANK), i = k % PER_BANK; return { label: `${Own} ${slotNo(bank, i)}`, entry: `${memory}, bank ${slotNo(bank, 0)[0]}`, group: memory, bytes: (ctx) => [...recall(ctx, bank, i), ...askAll('setup')(ctx)], accept: isData, expect: expect('setup'), seconds }; }),

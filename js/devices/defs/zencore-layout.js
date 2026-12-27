@@ -23,7 +23,8 @@ import { addrToInt, intToAddr, dt1, dt1Chunks, parseDt1, rq1 } from '../../core/
 import { noteName } from '../../core/music.js';
 import { writeParam } from '../../core/model/memmap.js';
 import { TEXTS, BLOCKS, MFX, CHORUS, REVERB } from './zencore-data.js';
-import { WAVES, INSTS } from './zencore-waves.js';
+import { WAVES as COMMON_WAVES, INSTS as COMMON_INSTS } from './zencore-waves.js';
+import { WAVES, INSTS } from './zencore-waves-more.js';
 
 export const DEFAULTS = {
   model: null, // SysEx model ID bytes
@@ -34,12 +35,14 @@ export const DEFAULTS = {
   sizeIs: 'data', // an RQ1's size: 'data' = data bytes sent (MV-1, see requestSize), 'span' = the address span asked for
   chunk: 256, // most data bytes in a DT1: the MV-1 sends each block (up to 158 bytes) whole and takes it so
   insts: null, // the group IDs of the drum instruments the model has (null: all of zencore-waves.js)
+  waves: Object.keys(COMMON_WAVES).map(Number), // the group IDs of the waves the model has
   kitPhrase: true, // Drum Kit Common has the phrase settings (reserved on the Fantom-0 and Juno-D)
   // highest value the model takes where it is lower than the engine's: { parameter key without its partial, key or
   // compressor number: value }, found by writing every value and reading back (the MV-1 has no COMP or SUB outputs)
   limits: {},
   mfxTypes: 93, chorusTypes: 9, reverbTypes: 7, // highest type numbers
-  moreChorus: [], moreReverb: [], // types after those of zencore-data.js, in its form
+  moreMfx: [], moreChorus: [], moreReverb: [], // types after those of zencore-data.js, in its form
+  mfxDefaults: {}, // { MFX type: { parameter index: first value } } where they differ from the MV-1's
   junoModes: null, // the JUNO-106 Chorus' modes where the model has more of them than the MV-1
   blockLabels: {}, // names of the chorus and delay blocks' settings that differ on the model's screen
   typeLabels: {}, // { mfx, chorus, delay, reverb: [[stored, text]] }: the type lists where the model's screen numbers them its own way
@@ -205,7 +208,7 @@ export function zencore(options = {}) {
     }
   }
   const juno = (name, rows) => (O.junoModes && name === 'JUNO-106 Chorus' ? rows.map((r) => (r[0] === 'Mode' ? ['Mode', O.junoModes, 0, O.junoModes.split('|').length - 1, r[4]] : r)) : rows);
-  const mfxTypes = MFX.slice(0, O.mfxTypes + 1).map(([name, dest, rows]) => ({ name, dest: dest.split('|'), rows: juno(name, rows) }));
+  const mfxTypes = [...MFX.slice(0, O.mfxTypes + 1), ...O.moreMfx].map(([name, dest, rows], t) => ({ name, dest: dest.split('|'), rows: juno(name, rows).map((r, i) => (O.mfxDefaults[t]?.[i] === undefined ? r : [...r.slice(0, 4), O.mfxDefaults[t][i]])) }));
   const chorusTypes = [...CHORUS.slice(0, O.chorusTypes + 1), ...O.moreChorus].map(([name, rows]) => ({ name, rows: juno(name, rows) }));
   const reverbTypes = [...REVERB.slice(0, O.reverbTypes + 1), ...O.moreReverb].map(([name, rows]) => ({ name, rows }));
   const typeList = (types) => types.map((t, i) => [i, `${String(i).padStart(2, '0')} ${t.name}`]);
@@ -231,6 +234,10 @@ export function zencore(options = {}) {
       fixed: [typeParam('Type', prefix, section, group, base, 0, 16, 32, mfxTypes, 'mfx', O.typeLabels.mfx), sw(`${prefix}switch`, 'Switch', section, group, base + 1),
         amount(`${prefix}cho`, 'Chorus send', section, group, base + 2, 127), amount(`${prefix}rev`, 'Reverb send', section, group, base + 3, 127), ...ctrl],
     });
+  }
+  /** An effect in the 144 bytes of a multi-effect that has no sends and control sources of its own (GAIA 2). types: [{ name, rows }]. */
+  function plainFxParams(base, { types = mfxTypes, prefix, section, group, labels }) {
+    return effect({ types, base, typeAt: 0, first: 16, slots: 32, prefix, section, group, sends: undefined, fixed: [typeParam('Type', prefix, section, group, base, 0, 16, 32, types, 'block', labels), sw(`${prefix}switch`, 'Switch', section, group, base + 1)] });
   }
   /** Chorus-delay (84 bytes) and reverb (83 bytes) blocks of a scene or project. */
   function chorusParams(base, { prefix = 'cho_', section = 'chorus', group = 'Chorus / delay', labels = O.typeLabels.chorus } = {}) {
@@ -332,7 +339,7 @@ export function zencore(options = {}) {
           else if (/^TVA|Pan|Send|Output|^Level|Env(elope)? Mode|Expression|Hold|Damper|Redamper/.test(nm)) x.section = 'amp';
           else if (/Tune|Pitch|Bender|Stereo Detune/.test(nm)) x.section = 'pitch';
           else x.section = 'osc';
-          if (nm === 'Wave Group ID') Object.assign(x, { control: undefined, input: 'number', relayout: true, dynamic: (d) => { const v = id(d); return type(d) === 0 ? { options: [...Object.keys(WAVES).map((k) => [Number(k), `INT ${k}`]), ...(WAVES[v] ? [] : [[v, `INT ${v}`]])], hidden: osc(d) !== OSC.PCM } : { hidden: osc(d) !== OSC.PCM }; } });
+          if (nm === 'Wave Group ID') Object.assign(x, { control: undefined, input: 'number', relayout: true, dynamic: (d) => { const v = id(d); return type(d) === 0 ? { options: [...O.waves.map((k) => [k, `INT ${k}`]), ...(O.waves.includes(v) ? [] : [[v, `INT ${v}`]])], hidden: osc(d) !== OSC.PCM } : { hidden: osc(d) !== OSC.PCM }; } });
           else if (/^Wave Number/.test(nm)) { const v = val(nm, 'partial'); Object.assign(x, { label: nm.replace('Number ', ''), input: 'number', dynamic: (d) => ({ ...waveOptions(type(d), id(d), v(d)), hidden: osc(d) !== OSC.PCM }) }); }
           else if (nm === 'Wave Group Type') Object.assign(x, { relayout: true, dynamic: (d) => ({ hidden: osc(d) !== OSC.PCM }) });
           else if (/^(FXM|Wave Tempo|Gain|Stereo Width)/.test(nm)) x.dynamic = (d) => ({ hidden: osc(d) !== OSC.PCM });
@@ -403,8 +410,8 @@ export function zencore(options = {}) {
   /** A key's instrument: bank, group ID and number as one list. */
   function instParam(b, x) {
     const o = b.off;
-    const known = O.insts ? INST_LIST.filter(([v]) => v === 0 || O.insts.includes(instOf(v)[1])) : INST_LIST;
-    const names = O.insts ? new Map(known) : INST_NAMES;
+    const known = O.insts ? ALL_INSTS.filter(([v]) => v === 0 || O.insts.includes(instOf(v)[1])) : INST_LIST;
+    const names = new Map(known);
     const get = (d) => instCode(d[o + 4], read(d, o + 5, 4), read(d, o, 4));
     return { key: `k${KIT_FIRST + b.part}_inst`, label: 'Instrument', ...x, offset: o, size: 9, options: known, default: 0, control: 'list', get,
       set: (d, v) => { const [bank, id, n] = instOf(v); for (let i = 0; i < 4; i++) { d[o + i] = (n >> (12 - 4 * i)) & 15; d[o + 5 + i] = (id >> (12 - 4 * i)) & 15; } d[o + 4] = bank; },
@@ -492,7 +499,10 @@ export function zencore(options = {}) {
   /** The name (16 characters) as one DT1. */
   const nameMessage = (dev, base, d) => dt1(model, dev, intToAddr(base), Array.from(d.subarray(0, NAME_LENGTH)));
 
-  const Z = { options: O, model, mfxTypes, chorusTypes, reverbTypes, mfxParams, chorusParams, reverbParams, effects, setType, locate, write, change, nameMessage, place, read: readObject, fromSyx };
+  /** An effect block of a model's own, as effect() takes it, with its type list; labels: [[stored, text]]. */
+  const typedParams = ({ labels, fixed = [], ...o }) => effect({ ...o, fixed: [typeParam('Type', o.prefix, o.section, o.group, o.base, o.typeAt, o.first, o.slots, o.types, 'block', labels), ...fixed] });
+
+  const Z = { options: O, model, mfxTypes, chorusTypes, reverbTypes, mfxParams, plainFxParams, chorusParams, reverbParams, typedParams, effects, setType, locate, write, change, nameMessage, place, read: readObject, fromSyx };
   Z.tone = buildTone();
   Z.kit = buildKit();
   return Z;
@@ -524,10 +534,12 @@ export function setName(d, text) {
 
 const instCode = (bank, id, n) => (bank * 16384 + id) * 65536 + n;
 export const instOf = (v) => { const hi = Math.floor(v / 65536); return [Math.floor(hi / 16384), hi % 16384, v % 65536]; };
-const INST_LIST = Object.entries(INSTS).flatMap(([id, names]) => names.map((n, i) => [instCode(0, Number(id), i), n]).slice(Number(id) ? 1 : 0));
-const INST_NAMES = new Map(INST_LIST);
+const instList = (sets) => Object.entries(sets).flatMap(([id, names]) => names.map((n, i) => [instCode(0, Number(id), i), n]).slice(Number(id) ? 1 : 0));
+const INST_LIST = instList(COMMON_INSTS);
+const ALL_INSTS = instList(INSTS);
+const INST_NAMES = new Map(ALL_INSTS);
 /** The name of an instrument code (a kit's "Instrument" parameter). */
 export const instName = (v) => { const [bank, id, n] = instOf(v); return INST_NAMES.get(v) ?? (n === 0 ? 'Off' : `${['Preset', 'User', 'Expansion'][bank] ?? bank} ${id}: ${n}`); };
-/** The code of the instrument with this name, or null. */
+/** The code of the instrument with this name in the lists every model shares, or null. */
 export const instByName = (name) => INST_LIST.find(([, n]) => n === name)?.[0] ?? null;
 export const waveName = (type, id, n) => (type === 0 ? WAVES[id]?.[n - 1] ?? null : null);

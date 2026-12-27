@@ -39,7 +39,7 @@ export function rowOf(def, sysexOf = () => null) {
   if (files.length) row.f = files.map((k) => [k.kind, k.label]);
   const s = def.recognise ? sysexOf(def) : null;
   if (s?.makers.length) { row.s = s.makers; row.m = s.models; } else if (s) row.a = 1;
-  if (def.readFile && def.recognise) row.r = [...new Set((def.files ?? []).flatMap((f) => String(f.accept ?? '').toLowerCase().split(',').map((x) => x.trim()).filter((x) => x.startsWith('.'))))].join() || 1;
+  if (def.readFile) row.r = [...new Set((def.files ?? []).flatMap((f) => String(f.accept ?? '').toLowerCase().split(',').map((x) => x.trim()).filter((x) => x.startsWith('.'))))].join() || 1;
   return row;
 }
 

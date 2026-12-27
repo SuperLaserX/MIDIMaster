@@ -4,7 +4,7 @@ import { HEAD, FOOT } from './yamaha-motif-format.js';
 
 /** demo(key, number, name) -> the bytes of a sound: only for a unit whose blocks are others than the line's. */
 const WAVES = { voice: [1, 36, 80, 130, 300, 420, 500, 560], drum: [1050, 1100, 1160, 1200, 1250] };
-export function motifSimulator({ F, spec, more = [], effects, startEffect, slotOf, demo: own }) {
+export function motifSimulator({ F, spec, more = [], effects, startEffect, slotOf, follow, demo: own }) {
   const demo = own ?? ((key, n, label) => {
     const d = F.setName(key)(F.init(key), label), at = (base, off, i = 0) => F.blockAt(key, base, i).at + off;
     const two = (o, v) => { d[o] = v >> 7; d[o + 1] = v & 127; };
@@ -21,7 +21,7 @@ export function motifSimulator({ F, spec, more = [], effects, startEffect, slotO
     }
     return d;
   });
-  const mem = { edit: {}, store: new Map() }, NAMED = { voice: spec.voices, drum: spec.drums, performance: spec.performances, ...(spec.multis ? { mixing: spec.multis } : {}), ...(spec.masters ? { master: spec.masters } : {}), ...(spec.remotes ? { remote: spec.remotes } : {}) };
+  const mem = { edit: {}, store: new Map() }, NAMED = { voice: spec.voices, drum: spec.drums, ...(spec.performances ? { performance: spec.performances } : {}), ...(spec.multis ? { mixing: spec.multis } : {}), ...(spec.masters ? { master: spec.masters } : {}), ...(spec.remotes ? { remote: spec.remotes } : {}) };
   const WORD = { voice: 'Voice', drum: 'Drums', performance: 'Perf', mixing: 'Multi', master: 'Master', remote: 'Plug-in' };
   for (const key of Object.keys(F.KIND)) mem.edit[key] = F.KIND[key].header ? demo(key, 0, `Demo ${WORD[key] ?? ''}`) : F.init(key);
   const memory = (row) => row[2] ?? 0x100 + row[0]; // (one it sends only while it plays)
@@ -49,7 +49,7 @@ export function motifSimulator({ F, spec, more = [], effects, startEffect, slotO
       }
       if (b[0] !== 0xf0) return null;
       if (b[1] === 0x7e && b[3] === 6 && b[4] === 1) return [spec.identity];
-      if (b[1] !== 0x43 || F.model.some((v, i) => b[3 + i] !== v)) return null;
+      if (b[1] !== 0x43 || F.model.some((v, i) => b[3 + i] !== v) || F.sub.some((v) => b[F.H - 1 + (b[2] & 0xf0 ? 0 : 2)] !== v)) return null;
       const ctx = { deviceId: b[2] & 15 }, a = b.slice(F.H, F.H + 3);
       if ((b[2] & 0xf0) === 0x20) {
         if (a[0] === HEAD) { const k = kindOf(a[1], a[2]); if (!k || k.bank?.[6]) return []; const d = Uint8Array.from(k.edit ? mem.edit[k.key] : stored(a[1], a[2])); if (k.key === 'performance' && !k.edit) for (const q of F.KIND.performance.blocks) if (q.base === '344000') d.fill(0, q.at, q.at + q.len); /* as the unit does */ return F.toMessages(k.key, ctx, d, [a[1], a[2]]); }
@@ -76,7 +76,8 @@ export function motifSimulator({ F, spec, more = [], effects, startEffect, slotO
         const slot = q && slotOf(effects, q.base);
         mem.edit[key] = n;
         if (slot && q.base.slice(4) === '00' && q.rows[0][1] === 6 && (n[q.at] !== was[q.at] || n[q.at + 1] !== was[q.at + 1])) startEffect(effects, slot, n, q.at);
-        if (spec.arpTurnsOn && (key === 'performance' || key === 'mixing')) for (const y of F.KIND[key].blocks) if (/^3[17]0000$/.test(y.base) && n[y.at + 0x1f] & 2 && !(was[y.at + 0x1f] & 2)) n[F.blockAt(key, key === 'mixing' ? '360000' : '300000').at + 0x16] = 1;
+        const w = F.KIND[key].blocks.find((y) => y.addr[0] === m.addr[0] && y.addr[1] === m.addr[1] && m.addr[2] >= y.addr[2] && m.addr[2] < y.addr[2] + y.len), off = w && m.addr[2] - w.addr[2];
+        if (w) follow?.(key, n, w, off, was[w.at + off]); // (what the unit changes along with it)
         repair(key, n);
         break;
       }

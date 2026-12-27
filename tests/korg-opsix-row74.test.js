@@ -74,7 +74,7 @@ test('opsix Program page: every section is listed and draws its cards (the init 
   const { listed, drawn } = await everySection(P.initProgram());
   assert.deepEqual(listed, ['Voice', 'Algorithm', 'User Algorithm', 'OP1', 'OP2', 'OP3', 'OP4', 'OP5', 'OP6', 'Filter', 'EG / LFO', 'Virtual Patch', 'FX1', 'FX2', 'FX3', 'Arpeggiator', 'Sequencer']);
   for (const [label, cards] of Object.entries(EXPECT)) assert.deepEqual(drawn[label], cards, label);
-  assert.equal(drawn['Virtual Patch'].length, 12);
+  assert.deepEqual(drawn['Virtual Patch'], ['Virtual Patch']); // (one table: a row for each patch)
 });
 
 test('opsix Program page: 403 "Certain Doom" shows what the unit holds in the sections that were empty (skipped without the unit\'s copy)', async (t) => {

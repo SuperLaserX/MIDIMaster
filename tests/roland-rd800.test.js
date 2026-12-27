@@ -1,17 +1,18 @@
-// Roland RD-800 and RD-2000: one editor (roland-rd800-stage.js) with its simulator. What the units' own OS does with the messages: roland-rd800-emu.test.js.
+// Roland RD-800, RD-2000 and RD-2000 EX: one editor (roland-rd800-stage.js) with its simulator. What the units' own OS does with the messages: roland-rd800-emu.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { connect, tools } from './helpers/roland-ckp.js';
 import rd800 from '../js/devices/defs/roland-rd800.js';
 import rd2000 from '../js/devices/defs/roland-rd2000.js';
+import ex from '../js/devices/defs/roland-rd2000ex.js';
 import nx from '../js/devices/defs/roland-rd700nx.js';
 import vr760 from '../js/devices/defs/roland-vr760.js';
 
-const UNITS = [['roland-rd800', 'RD-800', rd800], ['roland-rd2000', 'RD-2000', rd2000]], list = (m) => (!m.length ? [] : Array.isArray(m[0]) || m[0] instanceof Uint8Array ? m : [m]);
+const UNITS = [['roland-rd800', 'RD-800', rd800], ['roland-rd2000', 'RD-2000', rd2000], ['roland-rd2000ex', 'RD-2000 EX', ex]], list = (m) => (!m.length ? [] : Array.isArray(m[0]) || m[0] instanceof Uint8Array ? m : [m]);
 
 for (const [uid, model, def] of UNITS) {
-  const T = def._test, { ctx, obj, split, parse, hex, par, shown, fits } = tools(def), S = obj('setup'), Y = obj('system'), big = def === rd2000, zones = big ? 8 : 4, count = big ? 300 : 200;
+  const T = def._test, { ctx, obj, split, parse, hex, par, shown, fits } = tools(def), S = obj('setup'), Y = obj('system'), big = def !== rd800, zones = big ? 8 : 4, count = big ? 300 : 200;
 
   test(`${model}: connecting loads the sound that plays and the system; stored sounds are read by selecting them`, async () => {
     const { g, errors, api } = await connect(def, uid, model), a = api('setup');
@@ -80,7 +81,7 @@ for (const [uid, model, def] of UNITS) {
     assert.equal(open().slice(0, 9).join(' ').replace(/^.*?(?=16')/, '').length > 0, true);
     const bars = S.params.filter((p) => p.control === 'drawbar' && p.section === 'p0'); assert.equal(bars.map((p) => p.label).join(' '), "16' 5-1/3' 8' 4' 2-2/3' 2' 1-3/5' 1-1/3' 1'"); for (const p of bars) { assert.deepEqual([p.min, p.max], [0, 8]); assert.ok(!shown(p, d).hidden); }
     writeParam(d, bars[2], 5); assert.deepEqual([...parse(bars[2].send(5, ctx, d)).data], [69]);
-    if (big) { writeParam(d, t, 2048); assert.ok(open().includes('Lid') && open().includes('Soundboard resonator') && !open().includes('Nuance')); assert.ok(shown(t, d).options.some(([, s]) => /^S01 /.test(s))); }
+    if (big) { writeParam(d, t, 2048); assert.ok(open().includes('Lid') && open().includes('Soundboard resonator') && !open().includes('Nuance')); assert.ok(shown(t, d).options.some(([, s]) => /^S01 /.test(s))); writeParam(d, t, 2064); assert.ok(open().includes('Lid')); assert.match(shown(t, d).options.at(-1)[1], /^S17 /); }
   });
 
   test(`${model}: programs sent to other instruments are a list with Off`, () => {
@@ -106,7 +107,7 @@ for (const [uid, model, def] of UNITS) {
     const items = def.libraryItems([...dump, ...sys]); assert.deepEqual(items.map((x) => x.object), ['setup', 'setup', 'system']); assert.deepEqual([...S.fromSyx(items[1].msgs)], [...T.demo(5)]);
     const two = def.libraryItems([...one, ...split(S.toSyx(T.demo(3), ctx))]); assert.deepEqual(two.map((x) => x.name), ['Second', S.name(T.demo(3))]); assert.deepEqual([...S.fromSyx(two[1].msgs)], [...T.demo(3)]);
     // one Model ID for both units: the wider map decides whose file it is
-    for (const [, , other] of UNITS) { assert.equal(def.prefer(other.objects[0].toSyx(other._test.demo(1), ctx).length ? split(other.objects[0].toSyx(other._test.demo(1), ctx)) : []), other === def ? 2 : 1); assert.equal(other.identity([0xf0, 0x7e, 0x10, 6, 2, 0x41, ...T.ID, 0xf7]), other === def); }
+    for (const [, , other] of UNITS) { assert.equal(def.prefer(other.objects[0].toSyx(other._test.demo(1), ctx).length ? split(other.objects[0].toSyx(other._test.demo(1), ctx)) : []), (other === rd800) !== (def === rd800) ? 1 : def === ex ? 1.5 : 2); assert.equal(other.identity([0xf0, 0x7e, 0x10, 6, 2, 0x41, ...T.ID, 0xf7]), other === def); }
   });
 
   if (big) test(`${model}: the memo is set in a box of its own`, async () => {
@@ -126,3 +127,13 @@ for (const [uid, model, def] of UNITS) {
     assert.equal(S.params.filter((p) => p.label === `${big ? 'Zone' : 'Layer'}` && p.group === 'Layer').length, zones);
   });
 }
+
+test('RD-2000 EX: its tones, its own files, and sounds of the RD-2000 as they are', () => {
+  const S = ex.objects[0], R = rd2000.objects[0], X = ex._test, Q = rd2000._test, { split, ctx } = tools(ex), text = (T, v) => T.TONE_AT.get(v)?.text;
+  assert.equal(text(X, 2304), '18-01 Recital Upright'); assert.equal(text(X, 2317), '18-14 Resonant Closet'); assert.equal(text(X, 2192), '17-17 Low Lifted Cncrt'); assert.equal(text(Q, 2192), '17-17 Low Lifted Cncrt'); assert.equal(text(Q, 2304), undefined);
+  assert.equal(X.TONES.length, Q.TONES.length + 14); assert.equal(rd800._test.TONES.some((t) => t.v >= 2048), false);
+  const d = X.demo(1); X.tonePut(d, X.blockOf('internal', 5).offset, 2310); const file = split(S.toSyx(d, ctx)); assert.equal(ex.prefer(file), 2); assert.equal(rd2000.prefer(file), 1.5); assert.equal(rd800.prefer(file), 1);
+  // the same map: a sound goes over whole when the other unit has its tones, else tone by tone
+  assert.deepEqual([...S.fromCommon(R.toCommon(Q.demo(9)), S.init()).data], [...Q.demo(9)]); assert.deepEqual([...R.fromCommon(S.toCommon(X.demo(9)), R.init()).data], [...X.demo(9)]);
+  X.tonePut(d, X.blockOf('internal', 0).offset, 2310); const over = R.fromCommon(S.toCommon(d), R.init()).data; assert.ok(Q.TONE_AT.has(Q.toneAt(over, Q.blockOf('internal', 0).offset)));
+});

@@ -14,6 +14,7 @@ import { readParam, writeParam } from '../../core/model/memmap.js';
 import { clamp, tidy, nearestName, effectKind, hashBytes, placeFeatureReported, optionFeatures } from './translate-helpers.js';
 import { setName, waveName, instName, instByName, instOf, KIT_FIRST, KIT_KEYS } from './zencore-layout.js';
 import { WAVES, INSTS } from './zencore-waves.js';
+import { needsOf } from './zencore-record.js';
 
 const FAMILY = 'roland-zencore';
 const [PCM, VA, SYNC, SUPERSAW, NOISE] = [0, 1, 2, 3, 4];
@@ -147,7 +148,7 @@ export function zencoreTranslator(Z, { id, model }) {
     const d = Uint8Array.from(base);
     const r = emptyReport();
     const same = exact(c, 'tone', Z.tone);
-    if (same) { d.set(same); r.mapped.push(`all ${d.length} tone bytes (same family: ${c.extra.model})`); return { data: d, report: r }; }
+    if (same) { d.set(same); r.mapped.push(`all ${d.length} tone bytes (same family: ${c.extra.model})`); r.dropped.push(...needsOf(Z, d).filter((x) => x.kind === 'wave').map((x) => `It uses ${x.text}`)); return { data: d, report: r }; }
     const { g, set } = io(T, d, r);
     const oscs = (c.osc || []).filter((o) => o && o.on !== false);
     if (!oscs.length) oscs.push({ wave: 'saw' });

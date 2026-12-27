@@ -124,7 +124,7 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
   const wrap = h('div.table-wrap.kit-wrap', { onscroll: () => { s.scroll = wrap.scrollTop; } },
     h('table.list.kit-table',
       h('thead', h('tr', k.places ? null : h('th.kit-note', 'Note'), h('th.kit-inst', typeof k.places === 'string' ? k.places : k.places ? 'Pad' : 'Instrument'), columns.map((c) => h('th', { title: plainIcons(c.help) || c.label }, c.label)))),
-      h('tbody', rows)));
+      h('tbody', rows.length ? rows : h('tr', h('td.muted', { colspan: columns.length + (k.places ? 1 : 2) }, k.places ? 'No instruments.' : 'No instruments. Tick Show all notes.')))));
   setTimeout(() => { if (s.scroll) wrap.scrollTop = s.scroll; }, 0);
 
   const redraw = () => api?.refresh?.();

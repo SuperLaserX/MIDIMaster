@@ -319,7 +319,7 @@ function tonePanel(e, { Z, base, audition, store }, s) {
       for (const [k, el] of rows) { el.classList.toggle('sel', k === now); el.setAttribute('aria-selected', String(k === now)); }
     }
     function fill() {
-      found = findWaves(w);
+      found = findWaves(w, Z.options.waves);
       rows = new Map(found.map((x) => [key(x), h('div.zen-wave', { role: 'option', title: x.category, onclick: () => pick(x) }, h('span.mono.muted.small', String(x.n)), h('span', w.pairs && x.right ? `${x.name.replace(/\s*L$/, '')} (stereo)` : x.name))]));
       clear(list).append(...rows.values());
       count.textContent = `${found.length} waves`;

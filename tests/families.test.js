@@ -103,6 +103,7 @@ test('families: overlapping ids land in the right family', () => {
   assert.equal(fam('roland-gaia-sh01'), 'va');
   assert.equal(fam('roland-jupiter-x'), 'va');
   assert.equal(fam('roland-ax-edge'), 'va');
+  assert.equal(fam('roland-gaia-2'), 'va');
   assert.equal(fam('roland-system100'), 'analog');
   assert.equal(fam('roland-system8'), 'va');
   assert.equal(fam('roland-system8-system100'), 'va', 'a SYSTEM-8 PLUG-OUT');

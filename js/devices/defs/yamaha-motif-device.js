@@ -4,7 +4,7 @@
 import { motifFormat, writeValue } from './yamaha-motif-format.js';
 import { LABELS } from './yamaha-motif-labels.js';
 import { OBJECTS } from './yamaha-motif-family.js';
-import { motifParams, effectTypes, startEffect, keepEffects, slotOf, keyText } from './yamaha-motif-params.js';
+import { motifParams, effectTypes, startEffect, keepEffects, slotOf, follow, keyText } from './yamaha-motif-params.js';
 import { motifCore, tabs } from './yamaha-motif-core.js';
 import { motifTranslators } from './yamaha-motif-translate.js';
 import { motifSimulator } from './yamaha-motif-sim.js';
@@ -52,13 +52,14 @@ const GROUPS = (base, insertions) => ({
 
 /**
  * spec: { id, name, model, map, banks, performanceBank, voices: [[bank, label, 0E high byte, count]], drums, performances, masters, coverage, unitSetup, identity,
- *   objects, labels (changedLabels): only where they are not the Motif ES's; masters: none when the unit has no masters;
+ *   objects, labels (changedLabels): only where they are not the Motif ES's; masters, performances: none when the unit has none;
  *   multis, multiBank: memories of the mixing, which then is a "Multi" with a name; without them it belongs to a song or pattern;
  *   anyMode: the memories answer in every mode; modes: { object: number }, the mode of each object for the message that sets it;
  *   keepEdits: setting the mode drops an edited sound on the unit: set it to read only when there is no answer and the person asked;
  *   readModes: more of those, to read only (the mixing: Song, when the unit is in neither Song nor Pattern mode);
  *   insertions: how many parts may use their insertion effects at once (8);
- *   offClears: an effect switched off loses its settings there; drumOutput: only a part with a drum voice has its output; arpTurnsOn: a part's arpeggio switched on switches the common one on;
+ *   offClears: an effect switched off loses its settings there; drumOutput: only a part with a drum voice has its output; arpTurnsOn: the offset of the common arpeggio switch, which goes on with a part's (follow in yamaha-motif-params.js);
+ *   partSlots: the offsets of the insertion slots of a mixing, each for one part;
  *   wholeOnly: ['block_offset'] settings the unit takes only with the whole object; knob: what the unit calls the four knobs }
  */
 export function motifDevice(spec) {
@@ -122,7 +123,7 @@ export function motifDevice(spec) {
 
   const audio = !!F.BLOCK['344000'] && F.KIND.performance.blocks.some((b) => b.base === '344000');
   const partTabs = (n) => Array.from({ length: n }, (_, i) => [`part${i + 1}`, `Part ${i + 1}`]), rest = [...[1, 2, 3].map((n) => [`plug${n}`, `Plug-in part ${n}`]), ['audio', 'Audio inputs']];
-  const PERFORMANCE = object('performance', {
+  const PERFORMANCE = spec.performances && object('performance', {
     page: 'Performance', icon: '◫', label: 'Performance', sectionLabel: 'Page', eqBase: '301000', namesFrom: ['voice', 'drum'], sections: tabs(['common', 'Common'], ['arpeggio', 'Arpeggio'], ['effects', 'Effects'], ...partTabs(4), ...rest),
     fetch: (api) => read(api, 'performance', F.KIND.performance.header, 'Performance'), category: T.category(12), note: `Up to four voices together. Live over MIDI. ${modeNote('Performance', 'performance')}`,
     sendAll: { label: `Send to ${name}`, title: 'Send the whole performance to what plays now (Performance mode, about 0.4 s); no memory is changed', memory: false, build: send('performance') },
@@ -156,8 +157,8 @@ export function motifDevice(spec) {
   const conn = SYSTEM.params.find((p) => p.label === 'MIDI connection');
   if (conn) conn.help = 'Another connection than the one in use cuts this editor off.';
 
-  const NAMED = { voice: [spec.voices, 'Voices'], drum: [spec.drums, 'Drum voices'], performance: [spec.performances, 'Performances'], ...(spec.multis ? { mixing: [spec.multis, 'Multis'] } : {}), ...(spec.masters ? { master: [spec.masters, 'Masters'] } : {}) };
-  return core.definition({ NAMED, objects: [VOICE, DRUM, PERFORMANCE, MIXING, MASTER, SYSTEM], simulate: () => motifSimulator({ F, spec, more: spec.moreBlocks ?? [], effects, startEffect, slotOf, writeValue }) });
+  const NAMED = { voice: [spec.voices, 'Voices'], drum: [spec.drums, 'Drum voices'], ...(spec.performances ? { performance: [spec.performances, 'Performances'] } : {}), ...(spec.multis ? { mixing: [spec.multis, 'Multis'] } : {}), ...(spec.masters ? { master: [spec.masters, 'Masters'] } : {}) };
+  return core.definition({ NAMED, objects: [VOICE, DRUM, PERFORMANCE, MIXING, MASTER, SYSTEM], simulate: () => motifSimulator({ F, spec, more: spec.moreBlocks ?? [], effects, startEffect, slotOf, writeValue, follow: (...a) => follow(F, spec, ...a) }) });
 }
 
 const FILE_PAGES = { song: ['Song', '♫'], pattern: ['Pattern', '▦'], phrases: ['Phrases', '♪'], arpeggios: ['Arpeggios', '⋰'], samples: ['Waveforms', '∿'], play: ['Sequence play', '♫'], sounds: ['Sounds in files', '≣'], disk: ['Files', '▣'] };

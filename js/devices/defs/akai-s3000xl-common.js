@@ -118,7 +118,8 @@ function multisOf(msgs) {
 
 const more = (u) => ({ model, cur, T, chan, busy, stateOf }) => {
   const key = { single: u.small ? 5 : 0, multi: u.small ? 17 : 4 }; Object.assign(cur, { fx: 0, rv: 0, pairs: null });
-  const names = (at) => Array.from({ length: COUNT }, (_, i) => nameAt(cur.pairs ?? plain(), PAIR * i + at)), listOf = (at) => names(at).map((n, i) => [i, `${i + 1} ${n}`]);
+  let first = null; // the plain records, made once: 512 lists of the effect choice ask for their names
+  const names = (at) => { const all = cur.pairs ?? (first ??= plain()); return Array.from({ length: COUNT }, (_, i) => nameAt(all, PAIR * i + at)); }, listOf = (at) => names(at).map((n, i) => [i, `${i + 1} ${n}`]);
   const part = async (api, op, item, sel, at, n) => { const r = await ask(api, askPart(op, item, sel, at, n, chan(api.g)), (b) => { const p = partOf(b, op + 1); return !!p && p.sel === sel && p.item === item && p.at === at; }, 4000); if (!r) throw new Error(`The ${model} does not send its ${op === 0x41 ? 'multi' : 'effects'}.`); return partOf(r, op + 1).data; };
   const readAll = async (api) => { await T.ready(api); const d = new Uint8Array(PAIR * COUNT); for (let i = 0; i < COUNT; i += 5) { api.g.setBusy?.(1, `Reading the effects: ${2 * i}%`); d.set(await part(api, 0x2d, i, 2, 0, 5 * PAIR), PAIR * i); } cur.pairs = d; };
   const bank = (o) => {

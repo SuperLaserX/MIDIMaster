@@ -263,13 +263,13 @@ export function makeDefinition({ model, id, unitSetup, coverage, midiNotes }) {
   // ---------------------------------------------------------------- time code events: hours, minutes, seconds, frames, kind, number
   const EVENTS = ['Nothing', 'New event', 'Load a setup', 'Load effect A', 'Load effect B', 'Move a setting of A', 'Move a setting of B', 'Move a setting of the setup'], ALL = range(m.effects + USER).map((n) => [n, effectLabel(n)]);
   const events = {
-    key: 'events', navGroup: 'unit', mainlib: false, page: 'Event list', icon: '⏱', label: 'Event list', size: 300, cols: 6, notLive: true, init: () => new Uint8Array(300),
+    key: 'events', navGroup: 'unit', mainlib: false, page: 'Event list', icon: '≣', label: 'Event list', size: 300, cols: 6, notLive: true, init: () => new Uint8Array(300),
     fetch: async (api) => { const d = new Uint8Array(300); for (const i of range(50)) d.set((await askEvent(api, i)).data, 6 * i); return d; },
     params: range(50).flatMap((i) => {
       const base = { group: `Events ${10 * Math.floor(i / 10) + 1} to ${10 * Math.floor(i / 10) + 10}` }, n = i + 1;
       return [
         { ...base, key: `kind${i}`, label: `${n}: action`, offset: 6 * i + 4, options: EVENTS.map((t, v) => [v, t]), relayout: true, help: 'Over MIDI the unit takes only "Load effect A". Make the others on the unit', dynamic: (d) => { const v = d[6 * i + 4]; return { options: EVENTS.map((t, k) => [k, t]).filter(([k]) => k === 3 || k === v) }; } },
-        ...['hours', 'minutes', 'seconds', 'frames'].map((t, k) => ({ ...base, key: `${t}${i}`, label: `${n}: ${t}`, offset: 6 * i + k, min: 0, max: [23, 59, 59, 29][k], input: 'number' })),
+        ...['hours', 'minutes', 'seconds', 'frames'].map((t, k) => ({ ...base, key: `${t}${i}`, label: `${n}: ${t}`, offset: 6 * i + k, min: 0, max: [23, 59, 59, 29][k], input: 'number', dynamic: (d) => ({ hidden: !d[6 * i + 4] }) })),
         { ...base, key: `eff${i}`, label: `${n}: effect`, offset: 6 * i + 5, options: ALL, control: 'list', dynamic: (d) => (d[6 * i + 4] === 2 ? { options: setupList } : { hidden: d[6 * i + 4] !== 3 && d[6 * i + 4] !== 4 }) },
       ];
     }),
@@ -297,7 +297,7 @@ export function makeDefinition({ model, id, unitSetup, coverage, midiNotes }) {
     key: 'settings', mainlib: false, page: 'Settings', icon: '⚙', label: 'Settings', size: 2 * SET.length, cols: 4, init: () => { const d = new Uint8Array(2 * SET.length); SET.forEach(([n], k) => F.setWord(d, 2 * k, { 25: 1, 44: 100, 45: 100, 46: 100, 47: 100, 5: 1, 6: 1, 7: 2 }[n] ?? 0)); return d; },
     fetch: async (api) => { const d = settings.init(); for (const [k, [n]] of SET.entries()) F.setWord(d, 2 * k, await askValue(api, 0, n)); return d; },
     receive: (raw, d) => { const x = parse(raw), k = SET.findIndex(([n]) => n === x?.n); if (x?.kind !== 'value' || !x.ok || x.form > 1 || x.table || k < 0 || !d) return null; const o = Uint8Array.from(d); F.setWord(o, 2 * k, x.value); return o; },
-    params: SET.map(([n, group, label, options, help = '', readOnly], k) => ({ key: `s${n}`, group, label, offset: 2 * k, size: 2, options, help, lex: [0, n], ...(readOnly ? { readOnly } : {}), ...(n === 11 && L ? { get: (d) => Math.min(2, F.word(d, 2 * k)), set: (d, v) => F.setWord(d, 2 * k, v) } : { get: (d) => F.word(d, 2 * k), set: (d, v) => F.setWord(d, 2 * k, v) }) })),
+    params: SET.map(([n, group, label, options, help = '', readOnly], k) => ({ key: `s${n}`, group, label, offset: 2 * k, size: 2, options, help, lex: [0, n], ...(readOnly ? { readOnly } : {}), ...(n === 38 ? { relayout: true } : {}), ...(n === 42 ? { dynamic: (d) => ({ hidden: F.word(d, 2 * SET.findIndex(([x]) => x === 38)) !== 0 }) } : {}), ...(n === 11 && L ? { get: (d) => Math.min(2, F.word(d, 2 * k)), set: (d, v) => F.setWord(d, 2 * k, v) } : { get: (d) => F.word(d, 2 * k), set: (d, v) => F.setWord(d, 2 * k, v) }) })),
     sendParam: (p, v, _d, ctx) => (p.readOnly || v === UNKNOWN || (p.lex[1] === 43 && v) ? null : value(0, p.lex[1], v, ctx)), note: 'Each change is stored in the unit at once.',
     sendAll: { label: 'Send', title: 'Write the settings of the unit', memory: true, build: (d, ctx) => SET.flatMap(([n], k) => (n === 8 || n === 43 ? [] : [value(0, n, F.word(d, 2 * k), ctx)])) },
     toSyx: (d, ctx) => Uint8Array.from(settings.sendAll.build(d, ctx).flat()),

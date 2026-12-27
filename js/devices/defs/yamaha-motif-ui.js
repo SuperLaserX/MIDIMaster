@@ -9,7 +9,7 @@ import { diskUi, card, button, table, lines, n2 } from './yamaha-disk-ui.js';
 /** card: what yamaha-motif-card.js makes of a unit. */
 export function motifUi({ unit, F, S, W }) {
   const { def } = unit, two = unit.second !== false; // each save makes two files
-  const ID = def.id, NAME = W.NAME, [ALL, ALL2] = F.extensions('all'), has = (kind) => F.KINDS.includes(kind), ext = (kind) => F.extensions(kind)[0], EVERY = F.KINDS.flatMap(F.extensions);
+  const ID = def.format.id, NAME = W.NAME, [ALL, ALL2] = F.extensions('all'), has = (kind) => F.KINDS.includes(kind), ext = (kind) => F.extensions(kind)[0], EVERY = F.KINDS.flatMap(F.extensions), files = `.${ALL}${has('voices') ? ` or .${ext('voices')}` : ''}`;
   const OFFLINE = `Works on files, not live: the ${NAME} has no MIDI message for ${unit.offline}.`;
   const sound = (name) => /\.[a-z]8[a-z]$/i.test(name), stemOf = (name) => name.replace(/\.[^.]*$/, '');
   const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
@@ -76,7 +76,7 @@ export function motifUi({ unit, F, S, W }) {
     const main = diskPage(root, g);
     const more = filesPage(root, g, (box) => {
       const ws = work(g).ws, holds = { voices: ws.voices.length, songs: ws.songs.length, patterns: ws.styles.length, arpeggios: ws.arpeggios.length, waves: ws.samples.length, chain: !!ws.playChain };
-      box.append(card('Save one kind', h('div.row', PART_FILES.map(([kind, name, key, title]) => button(`${name} (.${ext(kind)})`, () => { try { savePart(g, kind, key); refresh(g); } catch (err) { g.error(err, 'Save'); } }, { title: `${title}${unit.waveforms ? `, and the .${F.extensions(kind)[1]} with the sound they use` : ''}`, disabled: !holds[kind] }))),
+      if (PART_FILES.length) box.append(card('Save one kind', h('div.row', PART_FILES.map(([kind, name, key, title]) => button(`${name} (.${ext(kind)})`, () => { try { savePart(g, kind, key); refresh(g); } catch (err) { g.error(err, 'Save'); } }, { title: `${title}${unit.waveforms ? `, and the .${F.extensions(kind)[1]} with the sound they use` : ''}`, disabled: !holds[kind] }))),
         h('p.small.muted', `On the ${NAME} load them with the type of the same name: ${unit.types}.`)),
       ...(has('songs') ? [songChain(g)] : []));
     });
@@ -108,8 +108,8 @@ export function motifUi({ unit, F, S, W }) {
       const w = work(g), ws = w.ws, saved = savedBadge(g, 'sounds'), done = () => { ws.changed = true; mark(g, 'sounds'); render(); };
       const banks = W.SOUNDS.filter((b) => ws[b.list].some((r) => r.no >= b.first && r.no < b.first + b.count));
       box.append(h('div.obj-top', h('div.row', h('h2', 'Sounds in the file'), saved.el, button('Open files', () => openFiles(g)), REAL_DISK()),
-        shortNote(`The user voices, performances${def.format.memories.mixing ? ', Multis' : ''}${def.format.memories.remote ? ', remote templates' : ''} and masters of an open .${ALL} or .${ext('voices')}. "Edit" shows one on its live page; "Take" puts what that page shows back into the file. The Head Library also opens these files.`)));
-      if (!banks.length) { box.append(h('div.empty', `No .${ALL} or .${ext('voices')} is open. `, button('Open files', () => openFiles(g)))); return saved; }
+        shortNote(`The user ${['voices', 'performances', ...[['mixing', 'Multis'], ['remote', 'remote templates'], ['master', 'masters']].filter(([k]) => def.format.memories[k]).map(([, t]) => t)].join(', ').replace(/, ([^,]*)$/, ' and $1')} of an open ${files}. "Edit" shows one on its live page; "Take" puts what that page shows back into the file. The Head Library also opens these files.`)));
+      if (!banks.length) { box.append(h('div.empty', `No ${files} is open. `, button('Open files', () => openFiles(g)))); return saved; }
       box.append(tabs(g, 'sounds', [...banks.map((b) => [b.key, b.label]), ...(ws.system && F.templates ? [['templates', 'Mixing templates']] : []), ...(ws.system ? [['system', 'System']] : [])], render));
       const key = w.tabs.sounds, bank = banks.find((b) => b.key === key);
       const take = (object, label, put) => async () => { if (!(await confirmDialog('Take from the page', `Replace ${label} in the file with what the ${pageOf(object)} page shows?`, 'Replace', true))) return; put(Uint8Array.from(live(g, object))); done(); };

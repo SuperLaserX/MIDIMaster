@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import def from '../js/devices/defs/korg-minilogue-xd.js';
 import mini from '../js/devices/defs/korg-minilogue.js';
 import pro from '../js/devices/defs/korg-prologue.js';
+import { importFiles } from '../js/core/mainlib/importers.js';
 import { readParam, writeShown, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { demoUnit } from '../js/devices/defs/korg-logue-units.js';
 import { programsOf, programFile, fileKind } from '../js/devices/defs/korg-minilogue-xd-files.js';
@@ -131,4 +132,8 @@ test('a store keeps the program it replaces, once', async () => {
   const sim = def.simulate(), { M, parse, P } = def._logue, put = [], api = { ctx: { channel: 0 }, confirm: async () => false, g: { entry: { id: 'x' }, client: { request: async (q, o) => { for (const r of sim.handle(Uint8Array.from(q)) ?? []) if (o.match(null, r)) return { raw: r }; throw new Error('no answer'); } }, host: { library: { put: async (x) => put.push(x) } } } };
   const msgs = [M.program(0, 7, P.initProgram('New'))]; assert.equal(await def.beforeWrite(api, msgs), true); assert.equal(put.length, 1); const m = parse(put[0].bytes); assert.equal(m.n, 7); assert.notEqual(P.nameAt(m.data), 'New'); assert.equal(await def.beforeWrite(api, msgs), true); assert.equal(put.length, 1);
   api.g.loadedKeys = new Set(); api.g.client.request = async () => { throw new Error('no answer'); }; assert.equal(await def.beforeWrite(api, msgs), false); api.g.can = () => false; assert.equal(await def.beforeWrite(api, msgs), true, 'nothing can be read over this connection: the store asked already');
+});
+test('the Head Library reads its files when they are dropped, alone and inside a ZIP', async () => {
+  const one = programFile(P.initProgram('Dropped')), two = zipBytes([4, 9].map((n) => ({ name: `Prog_00${n}.prog_bin`, bytes: P.initProgram(`In ${n}`) }))), drop = async (name, bytes) => { const r = await importFiles([{ name, blob: new Blob([bytes]) }]); return r.patches.map((p) => [p.device.id, p.name]); };
+  const id = 'korg-minilogue-xd'; assert.deepEqual(await drop('a.mnlgxdprog', one), [[id, 'Dropped']]); assert.deepEqual(await drop('b.mnlgxdlib', two), [[id, 'In 4'], [id, 'In 9']]); assert.deepEqual(await drop('all.zip', zipBytes([{ name: 'x/a.mnlgxdprog', bytes: one }, { name: 'x/b.mnlgxdlib', bytes: two }])), [[id, 'Dropped'], [id, 'In 4'], [id, 'In 9']]);
 });

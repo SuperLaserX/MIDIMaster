@@ -512,6 +512,44 @@ export function numberField(opts) {
   return el;
 }
 
+/**
+ * A value typed as it is shown ("-12", "L50", "1.5 ms"), for a table where a dial has no room.
+ * opts: {label, value, min, max, format, parse(text, value) -> value | null, readOnly, onChange}. Up and Down step, with Shift by ten.
+ */
+export function textField(opts) {
+  let value = opts.value, from = '', dropped = false, keepText = false;
+  const text = (v) => String(opts.format(v)), inp = h('input', { type: 'text', spellcheck: false, autocomplete: 'off', disabled: opts.readOnly, 'aria-label': opts.label });
+  const show = () => { inp.value = from = text(value); };
+  inp.style.width = `calc(${Math.min(18, Math.max(4, ...[opts.min, opts.max, Math.round((opts.min + opts.max) / 2), value].map((v) => text(v).length)))}ch + 24px)`;
+  const take = (v) => { const was = value; value = v; show(); if (v !== was) opts.onChange?.(v); };
+  const commit = () => {
+    const typed = inp.value.trim();
+    if (dropped || !typed || typed === from) { if (!dropped) show(); return; }
+    const to = opts.parse(typed, value);
+    if (to == null) { inp.classList.add('error'); setTimeout(() => inp.classList.remove('error'), 1200); show(); return; }
+    take(to);
+  };
+  inp.addEventListener('focus', () => { if (!keepText) inp.select?.(); });
+  inp.addEventListener('change', commit);
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { commit(); inp.select?.(); return; }
+    if (e.key === 'Escape') { if (inp.value !== from) { show(); inp.select?.(); e.stopPropagation?.(); } return; }
+    const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+    if (!by || opts.readOnly || e.ctrlKey || e.altKey || e.metaKey) return;
+    e.preventDefault();
+    commit();
+    take(Math.max(opts.min, Math.min(opts.max, value + by * (e.shiftKey ? 10 : 1))));
+    inp.select?.();
+  });
+  const el = h('div.pfield.typed', labelRow(opts.label, opts.conf), inp);
+  const typingNow = () => hasFocus(inp) && inp.value !== from;
+  el.setValue = (v) => { value = v; if (!typingNow()) show(); };
+  el.typed = () => { if (!typingNow()) return null; dropped = true; return typedIn(inp); };
+  el.retype = (state) => { keepText = true; try { putTyped(inp, state); } finally { keepText = false; } };
+  show();
+  return el;
+}
+
 export function toggleField(opts) {
   const btn = h('button.btn.small.toggle' + (opts.value ? '.on' : ''), {
     disabled: opts.readOnly,
@@ -590,6 +628,10 @@ const widthOfList = new WeakMap(); // a definition's own list of choices: reckon
  */
 export function listSpan(options, cell = CELL) {
   if (!Array.isArray(options) || !options.length) return 3;
+  return cellSpan(listWidth(options) + 46, cell);
+}
+/** The width of the longest choice, in px (no more than the widest cell). */
+export function listWidth(options) {
   let w = widthOfList.get(options);
   if (w === undefined) {
     w = 0;
@@ -601,7 +643,7 @@ export function listSpan(options, cell = CELL) {
     }
     widthOfList.set(options, w);
   }
-  return cellSpan(w + 46, cell);
+  return w;
 }
 
 /**

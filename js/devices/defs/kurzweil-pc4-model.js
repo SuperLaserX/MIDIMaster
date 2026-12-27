@@ -144,7 +144,7 @@ function readMore(b, i, d, a, part = -1) {
 }
 function readSetup(b, M) {
   const n = b[S.COUNT];
-  if (b[0] !== 0x50 || b[1] !== 0x43 || b[3] !== 3 || b[4] !== 14 || n < 1 || n > S.ZONES) return null;
+  if (b[0] !== 0x50 || b[1] !== 0x43 || b[3] !== 3 || b[4] !== 14 || n < 1 || n > M.S.ZONES) return null;
   const d = new Uint8Array(M.SIZE[M.T.SETUP]);
   d.set(b.subarray(0, S.COMMON), HEAD);
   let i = S.COMMON;
@@ -201,6 +201,8 @@ export const MODEL_OF = {
 export const M = vastModel(MODEL_OF);
 /** The same with the messages of another of the three: each answers only to its own number (PC4 1, K2700 2, K2088 7). */
 export const modelFor = (product) => (product === MODEL_OF.model[1] ? M : vastModel({ ...MODEL_OF, model: [MODEL_OF.model[0], product] }));
+/** The model of a unit of another family with the same objects: its own message numbers, zones and global settings (o). */
+export const modelLike = (model, o) => vastModel({ ...MODEL_OF, ...o, model });
 
 // ------------------------------------------------------------------ the parts the edit buffers take, one message each
 const flat = (parts) => Uint8Array.from(parts.flatMap((x) => [...x])), VERSION = [3, 0x1b];

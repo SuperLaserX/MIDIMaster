@@ -26,6 +26,11 @@ export const RACK_OBJECTS = {
   performance: { header: [0x4f, 0], blocks: own('30', SHORT, '10000', 4, [[2, ['316000']]]) }, mixing: { header: [0x5f, 0], blocks: own('36', SHORT, '70000', 16, [[2, ['376000']]]) },
   system: without('system', '002200'),
 };
+/** The MOTIF-RACK: the S90's layout with the Rack's audition; no performances, no masters, two plug-in parts. */
+export const OLD_RACK_OBJECTS = {
+  voice: { header: [0x0f, 0], blocks: [...RACK_OBJECTS.voice.blocks.slice(0, -1), S90_ELEMENTS] }, drum: RACK_OBJECTS.drum,
+  mixing: { header: [0x5f, 0], blocks: own('36', ['0100', '0200', '1000'], '70000', 16, [[2, ['376000']]]) }, system: { header: null, blocks: ['000000', '002000'] },
+};
 /** Units of the line: their objects, and the blocks that are longer than the Motif ES's. */
 const UNITS = { 'yamaha-motif-es': { objects: OBJECTS }, 'yamaha-mo6': { objects: MO_OBJECTS }, 'yamaha-motif-es-rack': { objects: RACK_OBJECTS }, 'yamaha-s90es': { objects: OBJECTS, lengths: { 410000: 30, '410020': 31 } } };
 

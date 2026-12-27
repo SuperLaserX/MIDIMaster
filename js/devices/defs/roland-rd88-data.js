@@ -280,5 +280,11 @@ const BLOCKS = {
     [14,1,0,"EQ Switch","OFF|ON",0,1],
   ]],
 };
+/** The tones of its own banks, as update 1.13 names them (the plain data file beside the program). */
+export const TONE_NAMES = {
+  'SN PR-A': "Concert Grand|Bright Concert|Mellow Concert|Concert Grand 2|Bright Concert 2|Mellow Concert 2|Concert Grand 3|Bright Concert 3|Mellow Concert 3",
+  'SN PR-B': "1975 Tine|1975 Keyoff|75 TremoloEP|75 Mellow EP|75 Chorus EP|75 Phased EP|75 SweetEcho|75 ModDelayEP|75 Driven EP|Tine EP Mk I|Mk I Keyoff|Tine EP Mk II|Tine E.Piano|Chorus Tine EP|Phaser Tine EP",
+  'RD-88': "Slow FullStr|Bright Nylon|JC ST Chorus Gtr|D-Bars 888OOOOOO|D-Bars 8888OOOOO|D-Bars 87OOOOOOO|D-Bars 87OO5OOOO|D-Bars 8OOO8OO3O|D-Bars 8OOO5OO6O|D-Bars 87OOOOO6O|Rock OD Organ|SysCtrlDeepEcho2|X-MOD2 Bass1B|Sine Pluck|Wide Pluck|1Note PhaserEP1|Grassland Pluck|Electropop Keys|Pop Synth Pluck|Pop Synth Pluck2|Singing Mallet|Dreaming Harp|Open Water|Tape Keys PB|X-MOD2 Bass1A|X-MOD2 Bass2A|X-MOD2 Bass2B|Soft Bass|SysCtrlDeepEcho1|Rave Stab2|JUNO Stab|JUNO Stab 2|JUNO Stab 3|Fat Synth Koto|Mirio Key|Flanging Atmos.|Foreboding|Breathy Bubbles",
+};
 /** With the texts in their places, as zencore-scene.js sceneBlocks() takes them. */
 export const RD88 = Object.fromEntries(Object.entries(BLOCKS).map(([name, [size, rows]]) => [name, [size, rows.map(([o, n, bias, label, text, lo, hi]) => [o, n, bias, label, typeof text === 'number' ? TEXTS[text] : text, lo, hi])]]));

@@ -4,6 +4,7 @@
 //
 //   const port = new UsbPort({ vendorId, productId, interfaceNumber })
 //   port.on('data', (bytes) => ...)      one packet as it came
+//   port.on('interrupt', (bytes) => ...) the same from the unit's interrupt pipe; only with { interrupt: true } above (the G2)
 //   port.on('state', (state) => ...)     closed | opening | open | lost (pulled out or switched off)
 //   port.on('back', () => ...)           the same kind of unit is there again after 'lost'
 //   await port.open({ ask: true })       ask: Chrome's own chooser when the user has not allowed the unit yet (needs a click)
@@ -27,9 +28,9 @@ const within = (promise, ms, what) => {
 const denied = (err) => /SecurityError|NetworkError|access/i.test(`${err?.name} ${err?.message}`);
 
 export class UsbPort extends Emitter {
-  constructor({ vendorId, productId, interfaceNumber = 0, usb = globalThis.navigator?.usb, timeout = 2000 }) {
+  constructor({ vendorId, productId, interfaceNumber = 0, usb = globalThis.navigator?.usb, timeout = 2000, interrupt = false }) {
     super();
-    Object.assign(this, { vendorId, productId, interfaceNumber, usb, timeout, state: 'closed', device: null, line: Promise.resolve() });
+    Object.assign(this, { vendorId, productId, interfaceNumber, usb, timeout, interrupt, state: 'closed', device: null, line: Promise.resolve() });
     this.onGone = (e) => { if (e.device === this.device) this.lose(); };
     this.onBack = (e) => { if (this.state === 'lost' && this.mine(e.device)) this.emit('back'); };
     usb?.addEventListener?.('disconnect', this.onGone);
@@ -62,8 +63,8 @@ export class UsbPort extends Emitter {
       if (!d.configuration) await d.selectConfiguration(d.configurations?.[0]?.configurationValue ?? 1);
       const face = d.configuration.interfaces.find((i) => i.interfaceNumber === this.interfaceNumber);
       const alt = face?.alternates.find((a) => a.interfaceClass === 0xff);
-      const pipe = (dir) => alt?.endpoints.find((e) => e.direction === dir && e.type === 'bulk');
-      if (!pipe('in') || !pipe('out')) throw new UsbError('other', 'The unit has no interface for this link.');
+      const pipe = (dir, type = 'bulk') => alt?.endpoints.find((e) => e.direction === dir && e.type === type);
+      if (!pipe('in') || !pipe('out') || (this.interrupt && !pipe('in', 'interrupt'))) throw new UsbError('other', 'The unit has no interface for this link.');
       this.in = pipe('in'); this.out = pipe('out');
       await within(d.claimInterface(this.interfaceNumber), 5000, 'The unit does not answer.');
     } catch (err) {
@@ -76,18 +77,19 @@ export class UsbPort extends Emitter {
     this.line = Promise.resolve();
     this.set('open');
     this.listen(d);
+    if (this.interrupt) this.listen(d, d.configuration.interfaces.find((i) => i.interfaceNumber === this.interfaceNumber).alternates.find((a) => a.interfaceClass === 0xff).endpoints.find((e) => e.direction === 'in' && e.type === 'interrupt'), 'interrupt');
     return this;
   }
 
-  async listen(d) {
+  async listen(d, pipe = this.in, event = 'data') {
     let stalls = 0;
     while (this.device === d && this.state === 'open') {
       try {
-        const r = await d.transferIn(this.in.endpointNumber, this.in.packetSize);
+        const r = await d.transferIn(pipe.endpointNumber, pipe.packetSize);
         if (this.device !== d) return;
-        if (r.status === 'stall') { if (++stalls > 3) return void this.lose(); await d.clearHalt('in', this.in.endpointNumber); continue; }
+        if (r.status === 'stall') { if (++stalls > 3) return void this.lose(); await d.clearHalt('in', pipe.endpointNumber); continue; }
         stalls = 0;
-        if (r.data?.byteLength) this.emit('data', new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength).slice());
+        if (r.data?.byteLength) this.emit(event, new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength).slice());
       } catch { if (this.device === d) this.lose(); return; }
     }
   }

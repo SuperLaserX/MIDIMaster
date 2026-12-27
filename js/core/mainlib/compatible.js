@@ -39,6 +39,7 @@ export const COMPATIBLE = [
   ['roland-alphajuno1', 'roland-alphajuno2', 'roland-hs80', 'roland-mks50'], // the same 36 tone settings and record: docs/devices/roland-alphajuno.md
   ['roland-juno106', 'roland-mks7'], // the same 18-byte sound and messages (MKS-7 melody and chord); noise / dynamics, sub, HPF and chorus differ and are adapted: docs/devices/roland-juno106.md
   ['roland-jx8p', 'roland-jx10', 'roland-mks70'], // the same 44 tone settings and record; patches differ (JX-10 and MKS-70 share theirs): docs/devices/roland-jx10.md
+  ['korg-cx3', 'korg-bx3'], // one system program, the same programs and messages: docs/devices/korg-cx3.md
   ['korg-dw8000', 'korg-ex8000'], // the same programs and messages: docs/devices/korg-dw8000.md
   ['roland-sc55', 'roland-sc155'], // the same tones, kits and limits: docs/devices/roland-sc55.md
   ['roland-sc88', 'roland-sc88vl'], // the same memory, tones and ranges: docs/devices/roland-sc88.md

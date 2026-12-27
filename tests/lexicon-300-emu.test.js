@@ -8,7 +8,7 @@ import * as F from '../js/devices/defs/lexicon-300-format.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 
 const drv = await import('../tools/lexicon/300/driver.mjs').catch(() => null), list = (m) => (m == null ? [] : typeof m[0] === 'number' ? [m] : [...m]);
-const same = (a, b, t) => { const x = [...a].flatMap((v, i) => (v === b[i] ? [] : [`${i}: ${v} not ${b[i]}`])); assert.equal(a.length, b.length, t); assert.equal(x.join(', '), '', t); };
+const same = (a, b, t = 'bytes') => { const x = [...a].flatMap((v, i) => (v === b[i] ? [] : [`${i}: ${v} not ${b[i]}`])); assert.equal(a.length, b.length, t); assert.equal(x.join(', '), '', `${t}: ${x.slice(0, 8).join(', ')}`); };
 const P = (o, k) => o.params.find((p) => p.key === k), O = (def, k) => def.objects.find((o) => o.key === k), U8 = (m) => Uint8Array.from(m);
 for (const [name, def, T, version] of [['300', def300, T300, '300'], ['300L', def300L, T300L, '35L']]) {
   const skip = !drv?.present(version) && 'no ROM files', m = T.m; let shared;
@@ -55,12 +55,14 @@ for (const [name, def, T, version] of [['300', def300, T300, '300'], ['300L', de
   test(`${name}: factory programs, program map, event list, settings`, { skip }, async () => {
     const e = unit(), S = O(def, 'setup'), A = O(def, 'effectA'), M = O(def, 'map'), E = O(def, 'events'), G = O(def, 'settings');
     for (const i of [0, 12]) { const d = await S.slots.fetch(e.api, 1, i); assert.equal(F.nameOf(d), m.setupNames[i]); const now = await S.fetch(e.api); if (name === '300L') now[16] = d[16]; same(now, d, `factory setup ${i}`); }
-    if (name === '300L') { setup(e, 0); const n = m.algs.findIndex((x, i) => i > 127 && x < 4); assert.equal(F.nameOf(await A.slots.fetch(e.api, 1, n)), m.effectNames[n]); }
+    if (name === '300L') { setup(e, 1); const n = m.algs.findIndex((x, i) => i > 127 && x !== 7); assert.equal(F.nameOf(await A.slots.fetch(e.api, 1, n)), m.effectNames[n]); }
     const map = M.init(); for (const i of [0, 5, 127]) map.set([i % 3, 10 + i % 9], 2 * i); const msgs = M.sendAll.build(map, e.ctx).map(U8); for (const i of [0, 5, 6, 127]) e.send(msgs[i]); assert.deepEqual(await def.afterSend(e.api, [0, 5, 6, 127].map((i) => msgs[i])), { lost: [], unread: [] });
     const ev = E.init(); ev.set([1, 2, 33, 14, 3, 21], 12); e.api.send(E.sendAll.build(ev, e.ctx)); same((await E.fetch(e.api)).slice(12, 18), ev.slice(12, 18));
-    const s = await G.fetch(e.api); for (const [k, v] of [['s44', 150], ['s47', 20], ['s11', 2], ['s7', 2], ['s34', 1], ['s42', 2], ['s5', 1]]) set(e, G, s, k, v); same(await G.fetch(e.api), s);
+    const s = await G.fetch(e.api); for (const [k, v] of [['s44', 150], ['s47', 20], ['s11', 2], ['s7', 2], ['s34', 1], ['s38', 0], ['s42', 2], ['s5', 1]]) set(e, G, s, k, v); same(await G.fetch(e.api), s);
   });
   test(`${name}: wrong headers, channels and damaged messages are ignored`, { skip }, async () => {
     const e = unit(), d = F.startEffect(m, 1, 'WRONG'), good = F.storeMessage(d, 12, 0), read = () => String(e.send(F.request(7, 0, 12, 0))[0]), was = read(), put = (i, v) => { const x = good.slice(); x[i] = v; return x; };
     for (const x of [put(1, 7), put(2, 2), put(3, good[3] | 5), put(20, good[20] ^ 1), put(good.length - 2, good.at(-2) ^ 1)]) { e.send(x); assert.equal(read(), was); }
-    e.send(good); assert.notE
+    e.send(good); assert.notEqual(read(), was); assert.equal(e.send(F.request(7, 0, 12, 3)).length, 0); await T.findChannel.run(e.api); assert.equal(e.g.channel, 0);
+  });
+}

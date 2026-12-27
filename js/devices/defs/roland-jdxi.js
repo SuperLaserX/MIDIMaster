@@ -535,6 +535,7 @@ const def = {
       setName: (d, name) => byteName({ at: 0, length: 16 }).set(d, name), toCommon: (d) => TR.programToCommon(d), fromCommon: (c, base) => TR.programFromCommon(c, base),
       sections: [{ key: 'common', label: 'Common' }, ...range(4, (n) => ({ key: `p${n}`, label: PARTS[n].label })), { key: 'fx', label: 'Effects' }, { key: 'vocal', label: 'Vocal effect' }, { key: 'arp', label: 'Arpeggio' }],
       cols: 3, name: nameOf('program'), nameField: nameFieldOf(programBuilt, 16),
+      groupInfo: { 'Scale tune': { note: 'The notes are locked until the type is CUSTOM.' } },
       layout: cardOrder(programBuilt, ['Program', 'Part', 'Keyboard', 'Offsets', 'Effect 1', 'Effect 2', 'Delay', 'Reverb']),
       multi: {
         page: 'MIDI channels', label: 'Parts', count: 4, section: (i) => `p${i}`, partLabel: (i) => PARTS[i].label,

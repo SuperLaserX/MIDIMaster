@@ -41,7 +41,7 @@ export async function entryPatchesOf(g, e) {
   const kind = e.kind && e.kind !== 'sysex' ? (def?.files || []).find((k) => k.kind === e.kind) : null;
   if (!kind) return patchesOfMessages(g, e.name, sysexMessages(e.bytes));
   const out = [];
-  for (const p of (await kind.patches?.(e.bytes)) || []) {
+  for (const p of (await kind.patches?.(e.bytes, e)) || []) {
     const obj = def.objects?.find((o) => o.key === p.object);
     if (obj) out.push(patchFromObject(g.entry, def, obj, p.data, { name: p.name, tags: p.tags || [], source: { file: e.name, ...(p.slot ? { slot: p.slot } : {}) } }));
   }
@@ -345,7 +345,7 @@ export function mainLibraryPanel(g, { sendMessages }) {
     const banks = (typeof s.banks === 'function' ? s.banks(g.ctx) : s.banks).filter(([b]) => s.writable?.(b, g.ctx) !== false);
     if (!banks.length) { toast(`The ${g.entry.model} has no writable ${s.label || c.obj.label} bank.`, 'warn'); return; }
     const bankSel = h('select', banks.map(([v, l]) => h('option', { value: v }, l)));
-    const bankKey = () => banks[bankSel.selectedIndex][0]; // a number or a text
+    const bankKey = () => (banks.find(([v]) => String(v) === bankSel.value) ?? banks[0])[0]; // a number or a text
     const slotSel = h('select');
     const fillSlots = () => {
       const b = bankKey();

@@ -7,6 +7,7 @@ import * as D from '../js/devices/defs/korg-nts1mk2-data.js';
 import { packetsOf, PACKET } from '../js/devices/defs/korg-logue-load2.js';
 import { PLATFORMS, makeUnit2 } from '../js/devices/defs/korg-logue-units2.js';
 import { unpack } from '../js/devices/defs/korg-ms2000.js';
+import { importFiles } from '../js/core/mainlib/importers.js';
 import { readParam, writeShown, formatParam } from '../js/core/model/memmap.js';
 
 const { UNITS: U, M, program, globalObj } = T, P = PLATFORMS.nts1mkii, view = (p, d, ctx) => (p.dynamic ? { ...p, ...p.dynamic(d, ctx) } : p);
@@ -94,4 +95,7 @@ test('a program from a real unit has every value in its range', (t) => {
   const b = JSON.parse(readFileSync(f)).CurrentProgramDataDump[0].match(/data=\(([\d,]+)/)[1].split(',').map(Number), d = T.programOf(Uint8Array.from([0xf0, ...b, 0xf7])); assert.ok(d);
   for (const p of D.PROGRAM) { const v = readParam(d, p); if (p.options) assert.ok(p.options.some(([x]) => x === v), p.key); else assert.ok(v >= p.min && v <= p.max, `${p.key} ${v}`); }
   for (const [kind, name] of [['osc', 'VPM'], ['mod', 'Soft Clip'], ['delay', 'High Pass'], ['reverb', 'Room']]) assert.equal(D.TYPES[kind][D.typeOf(d, kind)], name);
+});
+test('the Head Library reads a .nts1mkiiprog file when it is dropped', async () => {
+  const r = await importFiles([{ name: 'a.nts1mkiiprog', blob: new Blob([D.initProgram('Dropped')]) }]); assert.deepEqual(r.patches.map((p) => [p.device.id, p.name]), [['korg-nts-1-mkii', 'Dropped']]);
 });

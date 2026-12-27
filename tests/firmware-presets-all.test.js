@@ -25,7 +25,7 @@ for (const f of users()) { const d = (await import(new URL(f, DIR))).default; if
 const FILES = {
   'alesis-microverb4': 'Alesis/alesis_microverb-4.zip', 'alesis-quadraverb': 'Alesis/Alesis_QuadraVerb_Firmware_v1.07.zip', 'alesis-quadraverb-plus': 'Alesis/Alesis_QuadraVerb+_Firmware_v2.03.zip',
   'alesis-quadraverb-gt': 'Alesis/Alesis_QuadraVerb_GT_Firmware_v1.03.zip', 'alesis-quadrasynth': 'Alesis/Alesis Quadrasynth v1.04.bin.zip', 'alesis-s4': 'Alesis/Alesis S4 v1.07.zip', 'alesis-sr16': 'Alesis/Alesis SR16 (v1.04) Firmware _ Sound ROMs.zip', 'boss-dr880': 'Boss/DR-880/DR880v2.00.zip',
-  'boss-sy200': 'Boss/SY-200/sy200_sys_v103.zip', 'boss-vf1': 'Boss/Boss VF-1 v1.13 (from Roland Germany).zip', 'cheetah-ms6': 'Cheetah/Cheetah MS-6_v8.zip', 'digitech-dsp128plus': 'DigiTech/digitech_dsp-128plus.zip',
+  'behringer-dsp2024p': 'Behringer/behringer_dsp2024p_virtualizer_pro.zip', 'boss-sy200': 'Boss/SY-200/sy200_sys_v103.zip', 'boss-vf1': 'Boss/Boss VF-1 v1.13 (from Roland Germany).zip', 'cheetah-ms6': 'Cheetah/Cheetah MS-6_v8.zip', 'digitech-dsp128plus': 'DigiTech/digitech_dsp-128plus.zip',
   'digitech-dsp256': 'DigiTech/Digitech DSP_256_1.05.zip', 'digitech-dsp256xl': 'DigiTech/Digitech DSP_256XL_1.08.zip', 'digitech-meq': 'DigiTech/digitech_meq.zip', 'emu-procussion': 'E-mu/E-Mu_ProCussion v1.01.zip',
   'ensoniq-eps16plus': 'Ensoniq/EPS-16 Plus/Ensoniq EPS16+ (v1.00f).zip',
   'eventide-h3000': 'Eventide/Eventide_H3000.zip', 'eventide-h3000se': 'Eventide/Eventide H3000SE 2.16 with SV.zip', 'eventide-h3500': 'Eventide/H3500_DFX.zip',

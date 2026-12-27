@@ -1,17 +1,18 @@
-// The Roland RD-800 and RD-2000 editors against the units' own OS: both processors of each run in tools/roland/rd/rd800.mjs, messages go in and out by the MIDI sockets.
-// RD800_ONLY=rd800|rd2000: one of them.
+// The Roland RD-800, RD-2000 and RD-2000 EX editors against the units' own OS: both processors of each run in tools/roland/rd/rd800.mjs, messages go in and out by the MIDI sockets.
+// RD800_ONLY=rd800|rd2000|rd2000ex: one of them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDt1, addrToInt, rq1 } from '../js/core/midi/roland.js';
+import { parseDt1, addrToInt, intToAddr, rq1 } from '../js/core/midi/roland.js';
 import { valueText } from '../js/devices/defs/roland-rd800-texts.js';
 import rd800 from '../js/devices/defs/roland-rd800.js';
 import rd2000 from '../js/devices/defs/roland-rd2000.js';
+import rd2000ex from '../js/devices/defs/roland-rd2000ex.js';
 import { headerCheck, NO_SUM } from './helpers/roland-header-check.js';
 
 const tool = await import('../tools/roland/rd/rd800.mjs').catch(() => null);
 const gen = await import('../tools/roland/rd/gen800.mjs').catch(() => null);
 const messages = (a) => { const l = []; let m = null; for (const v of a) { if (v >= 0xf8) continue; if (v === 0xf0) m = []; m?.push(v); if (v === 0xf7 && m) { l.push(m); m = null; } } return l; };
-for (const [id, def] of [['rd800', rd800], ['rd2000', rd2000]].filter(([id]) => !process.env.RD800_ONLY || process.env.RD800_ONLY === id)) {
+for (const [id, def] of [['rd800', rd800], ['rd2000', rd2000], ['rd2000ex', rd2000ex]].filter(([id]) => !process.env.RD800_ONLY || process.env.RD800_ONLY === id)) {
   const opts = { skip: tool?.haveRd800(id) ? false : 'needs the OS images under re/roland/sn' }, N = def._test.UNIT.N;
   const T = def._test, ctx = { deviceId: 0x10, channel: 0, data: {}, loaded: new Set(), names: {}, settings: {} }, [S, Y] = def.objects;
   let u = null, fresh = null;
@@ -43,8 +44,8 @@ for (const [id, def] of [['rd800', rd800], ['rd2000', rd2000]].filter(([id]) => 
 
   test(`${N}: the identity, and one answer to every request of the editor`, opts, () => {
     boot();
-    const l = u.send([0xf0, 0x7e, 0x10, 0x06, 0x01, 0xf7]).map((m) => Uint8Array.from(m)), other = id === 'rd800' ? rd2000 : rd800;
-    assert.ok(l.some((m) => def.identity(m))); assert.ok(!l.some((m) => other.identity(m)));
+    const l = u.send([0xf0, 0x7e, 0x10, 0x06, 0x01, 0xf7]).map((m) => Uint8Array.from(m)), others = [rd800, rd2000, rd2000ex].filter((o) => o !== def);
+    assert.ok(l.some((m) => def.identity(m))); assert.ok(!l.some((m) => others.some((o) => o.identity(m))));
     for (const o of [S, Y]) { const d = read(o); assert.deepEqual(differ(o, d, T.safe(o.key, d), (i) => unused(o, d, i)), [], `${o.key}: every value of the unit is one the editor knows`); }
   });
 
@@ -95,6 +96,13 @@ for (const [id, def] of [['rd800', rd800], ['rd2000', rd2000]].filter(([id]) => 
     }
     if (process.env.RD800_SHOW) console.log(id, [...names]);
     assert.ok(new Set(names.values()).size > 1, 'they are not one and the same');
+  });
+  if (id !== 'rd800') test(`${N}: the V-Piano tones and the expansions`, opts, () => {
+    boot(); u.c.scif[5].gap = 64000; const z = T.BUILT.setup.parts.find((p) => p.row === 'internal'), t = S.params.find((p) => p.key === 'p0_tone' || (p.section === 'p0' && p.group === 'Tone' && p.label === 'Tone'));
+    const sound = (v) => { const d = S.init(); T.tonePut(d, z.offset, v); send([list(t.send(v, ctx, d))[0]], 3e7); return send([rq1(T.MODEL, 0x10, intToAddr(z.address + T.TONE_FROM), 3)])[0].slice(11, 14).join(); };
+    const own = T.TONES.filter((x) => x.v >= 2048 && x.v < 2176).map((x) => sound(x.v)); assert.equal(own.length, 17); assert.equal(new Set(own).size, 17); assert.equal(sound(2065), own.at(-1), 'no more than 17');
+    // without the waves of an expansion the unit keeps the tone before
+    for (const v of [2176, 2192, 2304]) assert.equal(sound(v), own.at(-1), String(v));
   });
   test(`${N}: whole messages with a wrong header are ignored`, opts, async () => {
     boot(); u.c.scif[5].gap = 64000; await headerCheck({ model: T.MODEL, obj: Y, lax: NO_SUM, ctx, send: (m) => u.send(Array.from(m), 2e7) });

@@ -34,7 +34,7 @@ const readEdit = (api) => exchange(api, M.editReq(ch(api.ctx)), (m) => m.fn === 
 const readProgram = (api, n) => exchange(api, M.programReq(ch(api.ctx), n), (m) => m.fn === FN.program && m.n === n);
 
 /** Own oscillators and effects. The check sum it sends is wrong: its routine (0x080102F0) never reads the unit. A store is in its flash some time after the answer, so it is read back more than once. */
-const UNITS = logueUnits({ name: T.name, product: T.product, platform: 'prologue', mark: 1, file: '.prlgunit', message: (channel, fn, ...x) => Uint8Array.from([0xf0, 0x42, 0x30 | channel, 0, 1, T.product, fn, ...x, 0xf7]), inTurn, tries: 4, sum: false });
+const UNITS = logueUnits({ name: T.name, product: T.product, platform: 'prologue', mark: 1, file: '.prlgunit', message: (channel, fn, ...x) => Uint8Array.from([0xf0, 0x42, 0x30 | channel, 0, 1, T.product, fn, ...x, 0xf7]), inTurn, tries: 4 });
 /** Their names, for the lists of the Program page. */
 async function userUnits(api) {
   let found;
