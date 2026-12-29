@@ -121,6 +121,7 @@ const libraryItems = (msgs) => msgs.flatMap((raw, k) => {
 export default {
   simulate,
   coverage: 'Edits every setting of a program, reads all 100 programs, stores the 60 user programs and the settings of the unit. Changes are heard at once. Tuning and volume do not go over MIDI.',
+  credits: { text: 'How the processor of this unit works was looked up in the MAME project. No code was copied. Thanks to its authors.', link: 'MAME', href: 'https://www.mamedev.org/' },
   sysex: { manufacturer: [0, 0x20, 0x29] }, deviceId: false, identity: false, minGap: 1,
   // with Poly Mode on it sends back what it takes, and cannot hold more than 32 bytes meanwhile
   gapAfter: (b) => { const m = P.parse(b); return !m ? 0 : m.kind === 'program' || m.kind === 'keyboard' ? (m.bytes.length ? 40 : 0) : m.bytes.length ? 1700 : 0; },

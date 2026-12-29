@@ -104,6 +104,7 @@ const libraryItems = (msgs) => msgs.flatMap((raw, k) => {
 export default {
   simulate,
   coverage: 'Edits every setting of a program and the settings of the unit, reads all of them when the unit sends them from its panel, and stores the 15 user programs. Changes are heard at once.',
+  credits: { text: 'How the processor of this unit works was looked up in the MAME project. No code was copied. Thanks to its authors.', link: 'MAME', href: 'https://www.mamedev.org/' },
   sysex: { manufacturer: [0, 0x20, 0x29] }, deviceId: false, identity: false, minGap: 1, defaultChannel: 9,
   // it may still write a program to its memory when the next program change arrives, and then loads the new one
   gapAfter: (b) => { if ((b[0] & 0xf0) === 0xc0) return 300; const m = P.parse(b); return !m ? 0 : m.kind === 'memory' ? 400 : 20; },

@@ -2285,6 +2285,21 @@ export const CATALOG_EXTRA = [
     id: 'tcelectronic-gsharp', maker: 'TC Electronic', model: 'G-Sharp', type: 'gtr', midi: 'Y', sysex: '00 20 1F',
     cpu: ['DSP563xx'], archives: ['TC Electronic/G-Sharp/g-sharp-windows.zip'], evidence: { added: 'by hand, 2026-12-29; from its update' }, strings: [],
   },
+  // TC Electronic D-Two (docs/devices/tcelectronic-dtwo.md)
+  {
+    id: 'tcelectronic-dtwo', maker: 'TC Electronic', model: 'D-Two', type: 'fx', midi: 'Y', sysex: '00 20 1F',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [],
+  },
+  // TC Electronic M-One (docs/devices/tcelectronic-mone.md)
+  {
+    id: 'tcelectronic-mone', maker: 'TC Electronic', model: 'M-One', type: 'fx', midi: 'Y', sysex: '00 20 1F',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [],
+  },
+  // TC Electronic M5000 (docs/devices/tcelectronic-m5000.md)
+  {
+    id: 'tcelectronic-m5000', maker: 'TC Electronic', model: 'M5000', type: 'fx', midi: 'Y', sysex: '33',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [],
+  },
   // V-Guitar and V-Bass systems: two COSM instruments and two effect chains (docs/devices/roland-vg99.md).
   {
     id: 'roland-vg99', maker: 'Roland', model: 'VG-99', type: 'syn', midi: 'Y', sysex: '41',
@@ -2840,5 +2855,9 @@ export const CATALOG_EXTRA = [
   {
     id: 'polyend-medusa', maker: 'Polyend', model: 'Medusa', type: 'syn', midi: 'Y', sysex: '', // docs/devices/polyend-medusa.md
     cpu: ['MK20DX256 (Cortex-M4)'], archives: ['Polyend/Medusa/Medusa_Firmware_4.0.1.zip'], evidence: { added: 'by hand, 2026-12-29, read from its program' }, strings: [],
+  },
+  {
+    id: 'polyend-synth', maker: 'Polyend', model: 'Synth', type: 'syn', midi: 'Y', sysex: '', // docs/devices/polyend-synth.md
+    cpu: ['i.MX RT (Cortex-M7)'], archives: ['Polyend/Synth/Synth-2.0.1-Update.zip'], evidence: { added: 'by hand, 2026-12-29, read from its program' }, strings: [],
   },
 ];

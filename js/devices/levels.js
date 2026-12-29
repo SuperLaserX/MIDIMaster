@@ -1855,6 +1855,25 @@ export const MISSING = {
     'Only the GS sound part behind MIDI IN: organ voices, rhythms and registrations have no MIDI message',
     'The organ cannot send its settings',
   ],
+  'polyend-synth': [
+    'every setting of a patch, the macros and the controllers are checked with its own OS 2.0.1 in an emulator, not on hardware',
+    'Scene files (tempo, mixer, sends, program change map), the sequencer and the effects are not covered yet',
+  ],
+  'tcelectronic-mone': [
+    'from TC\'s MIDI specification and the manual, not on hardware',
+    'Effects that only the M-One XL has show plain numbers',
+    'Some level numbers and choice names come from its sister units',
+  ],
+  'tcelectronic-dtwo': [
+    'from TC\'s MIDI specification and the manual, not on hardware',
+    'The document does not name the bit of each effect switch: the editor asks the unit',
+  ],
+  'tcelectronic-m5000': [
+    'from TC\'s SysEx document and the manual, not on hardware',
+    'No store over MIDI: the chapter is missing in the document',
+    'SAMPLE-1, PARAM.EQ and REVCORE-1 can only be loaded',
+    'I/O mode, master clock and sample rate show as numbers',
+  ],
   'roland-vt4': [
     'CUE MODE: neither its texts nor Roland\'s documents say what it does',
     'robot variation names: they have no MIDI access',
@@ -2246,6 +2265,10 @@ export const FIRMWARE_NEEDED = {
   'korg-n1': ['Firmware Needed', 'Built from Korg\'s documents. Its own program is not available here.'],
   'korg-n1r': ['Firmware Needed', 'Built from Korg\'s documents. Its own program is not available here.'],
   'roland-at80': ['Firmware Needed', 'Built from Roland\'s manual. Its own program is not available here.'],
+  'polyend-synth': ['Firmware Needed', 'Scenes, sequencer and effects are still to do.'],
+  'tcelectronic-mone': ['Firmware Needed', 'Built from TC\'s documents. Its own program is not available here.'],
+  'tcelectronic-dtwo': ['Firmware Needed', 'Built from TC\'s documents. Its own program is not available here.'],
+  'tcelectronic-m5000': ['Firmware Needed', 'Built from TC\'s documents. Its own program is not available here.'],
   'sequential-evolver': ['Firmware Needed', 'Checked against its factory programs and the Poly Evolver\'s OS. The Evolver\'s own MIDI OS is not published.'],
   'sequential-fourm': ['Firmware Needed', 'Built from Sequential\'s MIDI document, checked on its factory programs. Its main OS is not published.'],
   'sequential-prophet5': ['Firmware Needed', 'Programs and tapes checked against the Rev 3.0 OS. The MIDI kit\'s OS 10.5 is not published.'],

@@ -234,6 +234,7 @@ export function ppgDef(L) {
 
   const def = {
     coverage: `Edits every setting of a program${L.combis ? ' and of a combination' : ''}. With software V8 it reads and stores them; with PPG's own V${evu ? 3 : 6} it sets the 22 knobs of each group of the sound that plays; older software takes four of them.${L.combis ? ' Combination 19 is not in the dump.' : ''} Sequences do not go over MIDI.`,
+    credits: 'The dump of all programs is made for the software V8 by Hermann Seib. It served to check the messages. No code was copied. Thank you!',
     sysex: { manufacturer: [0x29] }, deviceId: false, identity: false, // it does not name itself, and with V8 any other SysEx restarts it
     minGap: 2,
     gapAfter: (b) => (shownG?.demo ? 0 : { dump: L.restart, part: L.restart, request: DUMP_TIME + L.restart }[P.kindOf(b)] ?? ((b[0] & 0xf0) === 0xc0 ? 150 : 0)),

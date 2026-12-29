@@ -99,6 +99,7 @@ const BY_SYNTHESIS = [
   [/^behringer-ub-xa$/, 'analog'],
   [/^behringer-pro-800$/, 'analog'],
   [/^arturia-(polybrute|minibrute)/, 'analog'],
+  [/^polyend-synth$/, 'digital'], // ten engines of different kinds
   [/^polyend-medusa$/, 'analog'], // three analog and three digital oscillators, analog filter
   [/^jomox-sunsyn/, 'analog'], // analog VCOs and filter; two of its four oscillators play wave sets
   [/^jomox-neuronium/, 'analog'], // a net of six analog filters, excited by simple digital waves

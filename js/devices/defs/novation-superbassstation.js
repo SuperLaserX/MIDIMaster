@@ -102,6 +102,7 @@ const libraryItems = (msgs) => msgs.flatMap((raw, k) => {
 export default {
   simulate,
   coverage: 'Edits every setting of a program and the settings of the unit, reads all of them when the unit sends them from its panel, and stores the 150 user programs. Changes are heard at once. Tuning does not go over MIDI.',
+  credits: { text: 'How the processor of this unit works was looked up in the MAME project. No code was copied. Thanks to its authors.', link: 'MAME', href: 'https://www.mamedev.org/' },
   sysex: { manufacturer: [0, 0x20, 0x29] }, deviceId: false, identity: false, minGap: 1,
   // it works out a program after it took it, and loads the selected one again after a memory
   gapAfter: (b) => { const m = P.parse(b); return !m ? 0 : m.kind === 'memory' ? 400 : 20; },

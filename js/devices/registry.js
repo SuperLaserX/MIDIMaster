@@ -790,6 +790,9 @@ const DEFS = {
   'tchelicon-voiceworks': () => import('./defs/tchelicon-voiceworks.js'),
   'tchelicon-voicelive': () => import('./defs/tchelicon-voicelive.js'),
   'tcelectronic-triplec': () => import('./defs/tcelectronic-triplec.js'),
+  'tcelectronic-m5000': () => import('./defs/tcelectronic-m5000.js'),
+  'tcelectronic-mone': () => import('./defs/tcelectronic-mone.js'),
+  'tcelectronic-dtwo': () => import('./defs/tcelectronic-dtwo.js'),
   'tcelectronic-gsharp': () => import('./defs/tcelectronic-gsharp.js'),
   'tcelectronic-gsystem': () => import('./defs/tcelectronic-gsystem.js'),
   'tcelectronic-gnatural': () => import('./defs/tcelectronic-gnatural.js'),
@@ -1154,4 +1157,6 @@ export async function loadModule(id) {
 }
 
 /** The device definition (generic module) of a device, or null. */
-export async function loadDef(id) { return DEFS[id] ? shareLists((await DEFS[id]()).de
+export async function loadDef(id) { return DEFS[id] ? shareLists((await DEFS[id]()).default) : null; }
+
+export const DEF_IDS = Object.keys(DEFS);
