@@ -16,8 +16,9 @@ await atelierTests({
 const TOOL = new URL('../tools/roland/atelier/main.mjs', import.meta.url), tool = existsSync(TOOL) ? await import(TOOL) : null;
 test('the main computer answers the identity request and hands on what the editor sends as it is', tool?.haveFiles() ? {} : { skip: 'the organ\'s OS files or tools/ are not here' }, () => {
   const u = tool.unit(), ctx = { deviceId: 0x10 }, hex = (x) => Buffer.from(x).toString('hex'), list = (x) => (typeof x[0] === 'number' ? [x] : x), all = [];
-  assert.deepEqual(u.send([0xf0, 0x7e, 0x7f, 6, 1, 0xf7], 1e7).out.map(hex), [hex([0xf0, 0x7e, 0x10, 6, 2, 0x41, ...def.identity.family, ...def.identity.model, 1, 1, 0, 0, 0xf7])]);
-  for (const o of def.objects) { const m = list(o.sendAll.build(o.init(), ctx)); all.push(...m.filter((_, i) => i < 6 || i % 40 === 0)); }
+  assert.deepEqual(u.send([0xf0, 0x7e, 0x7f, 6, 1, 0xf7], 1e7).out.map(hex), [hex([0xf0, 0x7e, 0x10, 6, 2, 0x41, ...T.ANSWER.family, ...T.ANSWER.model, 1, 1, 0, 0, 0xf7])]);
+  for (const o of def.objects.filter((x) => x.key !== 'keys')) { // (the Keyboards page is for MODE 2)
+    const m = list(o.sendAll.build(o.init(), ctx)); all.push(...m.filter((_, i) => i < 6 || i % 40 === 0)); }
   for (const m of [...all.map((x) => Array.from(x)), [0x9f, 60, 100], [0xe9, 0, 80], [0xb4, 7, 90]]) {
     const got = u.send(m, 3e6).boards.map(([b, x]) => `${b} ${hex(x)}`);
     if (m[0] >> 4 === 0xb && [0, 32].includes(m[1])) assert.deepEqual(got, []); // bank select waits for the program change

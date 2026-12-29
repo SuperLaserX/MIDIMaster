@@ -127,7 +127,7 @@ export function writeMidi({ name = '', tempo = 120, tempos = [], meters = [], ch
 
 // ---- Reading ------------------------------------------------------------------------------------------------------
 /** The file's tracks with ticks at 480 a quarter note: { format, tracks: [{ name, list: [{ tick, meta, data } | { tick, msg }] }] }. */
-function readChunks(bytes) {
+export function readChunks(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (b.length < 14 || ascii(b, 0, 4) !== 'MThd') throw new Error('Not a Standard MIDI File.');
   const format = u16(b, 8), division = u16(b, 12);
@@ -164,7 +164,7 @@ function readChunks(bytes) {
         q += n;
       } else throw new Error('The MIDI file is damaged.');
     }
-    tracks.push({ name, list });
+    tracks.push({ name, list, last: scale(tick) });
     p = end;
   }
   return { format, tracks };

@@ -187,10 +187,10 @@ export const SYSTEM = [
   { key: 'device', label: 'Device Number', offset: 3, options: [...Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]), [16, 'All']], control: 'list', group: 'MIDI', readOnly: true, help: 'Set on the unit. If it is not All, the SysEx device ID on the Connect page must be one lower: 0 for 1.' },
   { key: 'exclusive', label: 'Exclusive', offset: 4, options: OFF_ON, group: 'MIDI', readOnly: true, help: 'Set on the unit. Off: the TG100 takes no SysEx, so this editor cannot reach it.' },
   {
-    key: 'reverb', label: 'Reverb Type', offset: REVERB_AT, options: REVERBS.map((n, i) => [i, n]), control: 'list', group: 'Reverb', relayout: true, help: 'A type starts with its own time and level.',
+    key: 'reverb', label: 'Reverb Type', offset: REVERB_AT, options: REVERBS.map((n, i) => [i, n]), control: 'list', group: 'Reverb', relayout: true, help: 'A type starts with its own time and level. Reverb time at the start: Hall 1 2.4 s, Hall 2 3.2 s, Room 1 0.6 s, Room 2 0.9 s, Plate 1 3 s, Plate 2 6 s, Delay 1 1.2 s, Delay 2 2 s.',
     get: (d) => d[REVERB_AT], set: (d, v) => { if (v !== d[REVERB_AT]) d.set(REVERB_START[v], REVERB_AT + 1); d[REVERB_AT] = v; },
   },
-  { key: 'time', label: 'Reverb Time', offset: REVERB_AT + 1, min: 3, max: 54, group: 'Reverb', help: 'The TG100 has no page for it. For the halls, rooms and plates a step is about 0.1 seconds; for the delays it sets how long they repeat.' },
+  { key: 'time', label: 'Reverb Time', offset: REVERB_AT + 1, min: 3, max: 54, group: 'Reverb', help: 'The TG100 has no page for it. For the halls a step is 0.1 seconds; for the delays it sets how long they repeat.' },
   { key: 'level', label: 'Reverb Level', offset: REVERB_AT + 2, min: 0x18, max: 0x46, format: (v) => `${v < 64 ? '' : '+'}${v - 64} dB`, group: 'Reverb' },
 ];
 export function sendSystem(p, _v, d, ctx) {
@@ -312,15 +312,15 @@ const PER_ELEMENT = (e) => [
   [e ? 0x0e : 0x0a, 'Pitch Scaling', 'Pitch', { options: e ? SCALING.slice(0, 5) : SCALING, control: 'list', help: 'How far the pitch follows the keys, from the center key.' }],
   [e ? 0x0f : 0x0b, 'Scaling Center Key', 'Pitch', { format: noteText, control: 'list' }],
 ];
-const rate = (n) => [0x19 + n, `Rate ${n}`, 'Pitch EG', { max: 63 }];
+const rate = (n) => [0x19 + n, n === 4 ? 'Release Rate' : `Rate ${n}`, 'Pitch EG', { max: 63 }];
 const ELEMENT_LIST = [
   [0, 'Wave', 'Wave', { wave: true }],
   [0x10, 'Pan', 'Mix', { options: PAN('Voice (center)'), control: 'list' }],
-  [0x23, 'Velocity Sensitivity', 'Mix', { max: 7 }],
+  [0x23, 'Velocity Curve', 'Mix', { options: Array.from({ length: 8 }, (_, i) => [i, `Curve ${i + 1}`]), control: 'list', help: 'In Disk Orchestra every voice plays with curve 8.' }],
   [2, 'EG Attack', 'Amplitude EG', { min: 0x31, max: 0x4f, format: signed, help: 'Added to the wave\'s own envelope. Higher is faster.' }],
   [3, 'EG Release', 'Amplitude EG', { min: 0x31, max: 0x4f, format: signed, help: 'Added to the wave\'s own envelope. Higher is faster.' }],
   ...[1, 2, 3, 4].flatMap((n) => [
-    [3 + n, `Key ${n}`, 'Level scaling', { format: noteText, control: 'list' }],
+    [3 + n, `Break Point ${n}`, 'Level scaling', { format: noteText, control: 'list' }],
     [6 + 2 * n, `Offset ${n}`, 'Level scaling', { pair: [0, 255, { format: signedBy(128) }] }],
   ]),
   [0x16, 'Wave', 'LFO', { options: [[0, 'Triangle'], [1, 'Sample & hold']] }],
@@ -332,7 +332,7 @@ const ELEMENT_LIST = [
   [0x18, 'Velocity', 'Pitch EG', { options: [[0, 'On'], [1, 'Off']], help: 'On: soft notes bend less.' }],
   [0x19, 'Rate Scaling', 'Pitch EG', { max: 7, help: 'Higher keys run the envelope faster.' }],
   [0x1e, 'Level 0', 'Pitch EG', { format: signed }],
-  ...[1, 2, 3, 4].flatMap((n) => [rate(n), [0x1e + n, `Level ${n}`, 'Pitch EG', { format: signed }]]),
+  ...[1, 2, 3, 4].flatMap((n) => [rate(n), [0x1e + n, n === 4 ? 'Release Level' : `Level ${n}`, 'Pitch EG', { format: signed }]]),
 ];
 const voiceParam = (section, at, prefix) => ([a, label, group, { wave, pair: two, ...extra }]) => {
   const o = at + a, name = prefix ? `${prefix} ${group}` : group;
@@ -358,14 +358,28 @@ export const drumAt = (note, k) => 3 * (note - NOTE_LOW) + k;
 export const DRUMS = Array.from({ length: NOTES }, (_, i) => DRUM_COLUMNS.map((c) => ({ key: `n${i + NOTE_LOW}_${c.key}`, label: c.label, offset: 3 * i + c.key, min: 0, max: 127, group: noteText(i + NOTE_LOW), help: c.help, ...DRUM_EXTRA[c.key] }))).flat();
 export const sendDrum = (p, _v, d, ctx) => message(ctx, PLACES.drums + p.offset, [d[p.offset]]);
 
-// The display has no names for drum notes. These are the usual names of the kits these programs stand for (General MIDI and its
-// common extension); the same waves on the same notes in the unit's kits fit them.
-const STANDARD = 'High Q/Slap/Scratch Push/Scratch Pull/Sticks/Square Click/Metronome Click/Metronome Bell/Bass Drum 2/Bass Drum 1/Side Stick/Snare 1/Hand Clap/Snare 2/Low Floor Tom/Closed Hi-Hat/High Floor Tom/Pedal Hi-Hat/Low Tom/Open Hi-Hat/Low-Mid Tom/High-Mid Tom/Crash Cymbal 1/High Tom/Ride Cymbal 1/Chinese Cymbal/Ride Bell/Tambourine/Splash Cymbal/Cowbell/Crash Cymbal 2/Vibraslap/Ride Cymbal 2/High Bongo/Low Bongo/Mute High Conga/Open High Conga/Low Conga/High Timbale/Low Timbale/High Agogo/Low Agogo/Cabasa/Maracas/Short Whistle/Long Whistle/Short Guiro/Long Guiro/Claves/High Wood Block/Low Wood Block/Mute Cuica/Open Cuica/Mute Triangle/Open Triangle/Shaker/Jingle Bell/Bell Tree/Castanets/Mute Surdo/Open Surdo'.split('/');
-const ORCHESTRA = { 27: 'Closed Hi-Hat', 28: 'Pedal Hi-Hat', 29: 'Open Hi-Hat', 30: 'Ride Cymbal', 35: 'Concert Bass Drum 2', 36: 'Concert Bass Drum 1', 38: 'Concert Snare', 39: 'Castanets', 40: 'Concert Snare', 59: 'Concert Cymbal', ...Object.fromEntries(Array.from({ length: 13 }, (_, i) => [41 + i, `Timpani ${KEYS[(5 + i) % 12]}`])) };
+// The display has no names for drum notes; these are the reference manual's drum kit layouts (pages 25-28): [first note, names].
+const toms = (k) => ({ 41: `${k} Low Tom 2`, 43: `${k} Low Tom 1`, 45: `${k} Mid Tom 2`, 47: `${k} Mid Tom 1`, 48: `${k} Hi Tom 2`, 50: `${k} Hi Tom 1` });
+const listed = (first, s) => Object.fromEntries(s.split('/').map((n, i) => [first + i, n]));
+const STANDARD = listed(29, 'Scratch Push/Scratch Pull/Stick/Click Noise/Metronome Click/Metronome Bell/Acoustic Bass Drum/Bass Drum 1/Side Stick/Acoustic Snare/Hand Clap/Electric Snare/Low Floor Tom/Closed Hi-Hat/High Floor Tom/Pedal Hi-Hat/Low Tom/Open Hi-Hat/Low-Mid Tom/Hi-Mid Tom/Crash Cymbal 1/High Tom/Ride Cymbal 1/Chinese Cymbal/Ride Bell/Tambourine/Splash Cymbal/Cowbell/Crash Cymbal 2/Vibraslap/Ride Cymbal 2/High Bongo/Low Bongo/Mute Hi Conga/Open Hi Conga/Low Conga/High Timbale/Low Timbale/High Agogo/Low Agogo/Cabasa/Maracas/Short Whistle/Long Whistle/Short Guiro/Long Guiro/Claves/Hi Wood Block/Low Wood Block/Mute Cuica/Open Cuica/Mute Triangle/Open Triangle/Shaker///Castanets/Taiko Drum High/Taiko Drum Low');
+/** What a kit has in place of the Standard kit's notes (own: all its notes). */
+const KIT_NAMES = {
+  8: toms('Room'),
+  16: { 36: 'MONDO kick', 38: 'Gated SD', ...toms('Room') },
+  24: { 36: 'Elec BD', 38: 'Elec SD', 40: 'Gated SD', 52: 'Reverse Cymbal', ...toms('Elec') },
+  25: { 36: 'Analog Bass Drum', 38: 'Analog Snare Drum', 42: 'Analog CHH', 44: 'Analog CHH', 46: 'Analog OHH', 62: 'Analog Hi Conga', 63: 'Analog Mid Conga', 64: 'Analog Low Conga', 75: 'Analog Claves', ...toms('Analog') },
+  40: { 38: 'Brush Swish', 39: 'Brush Slap', 40: 'Brush Roll' },
+  48: { 27: 'Closed Hi-Hat', 28: 'Pedal Hi-Hat', 29: 'Open Hi-Hat', 30: 'Ride Cymbal', 36: 'Concert BD', 38: 'Concert SD', 39: 'Castanets', 40: 'Concert SD', 57: 'Crash Cymbal', 59: 'Concert Cymbal', ...Object.fromEntries(Array.from({ length: 13 }, (_, i) => [41 + i, `Timpani ${KEYS[(5 + i) % 12]}`])) },
+};
+const OWN_NAMES = {
+  125: listed(30, 'Brush roll//HH closed heavy//Crash cymbal light/BD light/SD + rim heavy/Ride cymbal cup/SD + rim light/Brush cymbal/SD echo 2/BD normal/Rimshot/SD heavy/Brush shot/SD light/HH pedal/SD echo/Tom 4/HH closed normal/Tom 3/HH open/Tom 2/Tom 1/Ride cymbal normal/E. Tom 3/Crash cymbal normal/E. Tom 2/Crash cymbal normal/E. Tom 1/Conga low/Cabasa/Conga high/Metronome/Bongo high/Timbale low/Claves/Timbale high/Castanets/Cuica low/Cowbell/Cuica high/Handclaps/Agogo low//Agogo high/Bongo low/Cuica low/Tambourine/Crash cymbal normal/Triangle closed/Brush roll/Triangle open'),
+  126: listed(27, 'Bass Drum 1/Bass Drum 1/Bass Drum 1/Bass Drum 1/Bass Drum 1/Bass Drum 1/Bass Drum 1/Bass Drum 1/Acoustic Bass Drum/Bass Drum 1/Bass Drum 1/Acoustic Bass Drum/Bass Drum 1/Low Floor Tom/High Floor Tom/Low Tom/Hi-Mid Tom/Acoustic Bass Drum/Bass Drum 1/Side Stick/Low Floor Tom/High Floor Tom/Acoustic Snare/Low Tom/Side Stick/Acoustic Snare/Hi-Mid Tom/Hand Clap/Cowbell//Closed Hi-Hat/Tambourine/Open Hi-Hat/Crash Cymbal 1/Chinese Cymbal/Ride Bell/Ride Cymbal 1/Low Conga/Open Hi Conga/Mute Hi Conga/Low Bongo/High Bongo/Low Timbale/High Timbale///Claves/Low Agogo/High Agogo///Short Whistle//////Electric Snare/Electric Snare/Electric Snare/Acoustic Snare/Acoustic Snare/Acoustic Snare/Acoustic Snare/Acoustic Snare/Acoustic Snare/Acoustic Snare/Acoustic Snare/Electric Snare/Acoustic Snare/Electric Snare/Electric Snare'),
+  127: listed(35, 'Acoustic Bass Drum/Acoustic Bass Drum/Rim Shot/Acoustic Snare Drum/Hand Clap/Electric Snare Drum/Acoustic Low Tom/Closed Hi-Hat/Acoustic Low Tom/Open Hi-Hat 2/Acoustic Mid Tom/Open Hi-Hat 1/Acoustic Mid Tom/Acoustic High Tom/Crash Cymbal/Acoustic High Tom/Ride Cymbal///Tambourine//Cowbell////High Bongo/Low Bongo/Mute Hi Conga/Open Hi Conga/Low Conga/High Timbale/Low Timbale/High Agogo/Low Agogo/Cabasa/Maracas/Short Whistle/Long Whistle/Quijada//Claves'),
+};
 const notesOf = (s) => s.split(' ').flatMap((x) => { const [a, b = a] = x.split('-').map(Number); return Array.from({ length: b - a + 1 }, (_, i) => a + i); });
-/** The notes of a kit with an instrument: [note, name] (the kits RX and Clavinov: the note's name only). */
+/** The notes of a kit with an instrument: [note, name] (the note's own name where the manual has none). */
 export function kitNotes(pgm) {
   const k = kitOf(pgm);
   if (k === null) return [];
-  return notesOf(KIT_NOTES[k] ?? KIT_NOTES[0]).map((n) => [n, k === 126 || k === 125 ? noteText(n) : (k === 48 && ORCHESTRA[n]) || STANDARD[n - NOTE_LOW] || noteText(n)]);
+  return notesOf(KIT_NOTES[k] ?? KIT_NOTES[0]).map((n) => [n, (OWN_NAMES[k] ?? { ...STANDARD, ...KIT_NAMES[k] })[n] || noteText(n)]);
 }

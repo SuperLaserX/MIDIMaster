@@ -76,22 +76,23 @@ export async function change(dr, steps) {
 }
 export async function putBack(dr) { const l = dr?.before; if (!l) return false; dr.before = null; await change(dr, l); dr.before = null; return true; }
 
+const keptText = (kept, old) => (kept === 'library' ? `${old.name} is kept in the Head Library.` : `A copy of ${old.file} was saved on this computer.`);
 /**
  * A unit into its folder: checked, asked, written, read back. old: the entry it replaces, or null.
- * keep(name, bytes): gets the old file first. ask(text) -> yes or no. -> the new file's name, or null.
+ * keep(name, bytes): gets the old file first; it returns 'library' when the Head Library holds it now. ask(text) -> yes or no. -> the new file's name, or null.
  */
 export async function addUnit(dr, kind, bytes, old, { keep, ask }) {
   const [folder, module] = FOLDERS[kind], no = refused2(bytes, P, module); if (no) throw new Error(no);
   const h = readUnit2(bytes, P).head, here = await dr.list(folder), was = old ? await dr.read(`${folder}/${old.file}`) : null; if (old && !was) throw new Error('This file is no longer on the drive. Open the drive again.');
   let file = unitFile(h.name, old?.file); const taken = (f) => here.some((x) => x.name.toLowerCase() === f.toLowerCase() && x.name !== old?.file);
   for (let i = 2; taken(file); i++) file = unitFile(`${h.name}_${i}`, old?.file);
-  if (was) await keep(old.file, was);
-  if (!await ask(was ? `This replaces ${old.name} on the drive with ${h.name} ${h.version}. A copy of ${old.file} was saved on this computer.` : `This adds the ${MODULES[module]} ${h.name} ${h.version} to the drive.`)) return null;
+  const kept = was ? await keep(old.file, was) : null;
+  if (!await ask(was ? `This replaces ${old.name} on the drive with ${h.name} ${h.version}. ${keptText(kept, old)}` : `This adds the ${MODULES[module]} ${h.name} ${h.version} to the drive.`)) return null;
   await change(dr, [...(was && old.file !== file ? [[`${folder}/${old.file}`, null]] : []), [`${folder}/${file}`, bytes]]); return file;
 }
 export async function removeUnit(dr, kind, old, { keep, ask }) {
   const path = `${FOLDERS[kind][0]}/${old.file}`, was = await dr.read(path); if (!was) throw new Error('This file is no longer on the drive. Open the drive again.');
-  await keep(old.file, was); if (!await ask(`This removes ${old.name} from the drive. A copy of ${old.file} was saved on this computer. A program that uses this unit loses it.`)) return false;
+  const kept = await keep(old.file, was); if (!await ask(`This removes ${old.name} from the drive. ${keptText(kept, old)} A program that uses this unit loses it.`)) return false;
   await change(dr, [[path, null]]); return true;
 }
 /** A sound file as a WAV that the unit takes: 16, 24 or 32 bits as it is; others become 16-bit. */

@@ -120,10 +120,13 @@ for (const [def, X, tracks] of [[mc707, T, 8], [mc101, U, 4]]) {
     assert.deepEqual(o.sendParam(P('t1_clip'), 4, d), [[0xc9, 4]]);
     assert.deepEqual(o.sendParam(P('scene'), 17, d), [[0xcf, 17]]);
     assert.deepEqual(o.sendParam(P('t1_channel'), 9, d), []);
+    const pad3 = Uint8Array.from(d); writeParam(pad3, P('scatter'), 3);
+    assert.deepEqual([o.sendParam(P('scatter'), 3, pad3).length, o.sendParam(P('scatter'), 3, pad3).at(-1)], [16, [0x9f, 62, 127]], 'the other pads go off first');
+    assert.ok(o.sendParam(P('scatter'), 0, d).every((m) => m[0] === 0x8f));
     assert.equal(P('scene').options.find(([v]) => v === 17)[1], '3-2');
     d = o.receive([0xb9, 80, 99], d); assert.equal(readParam(d, P('t1_filter')), 99);
     d = o.receive([0xc9, 15], d); assert.equal(readParam(d, P('t1_clip')), 15);
-    assert.equal(o.receive([0xc9, 16], d), null); assert.equal(o.receive([0xb7, 64, 1], d), null);
+    assert.equal(o.receive([0xc9, 16], d), null); assert.equal(o.receive([0xb7, 65, 1], d), null); assert.equal(o.receive([0xb9, 65, 1], d), null);
     // the channels as one MC-101 had them: 10, 2, 3, 4
     S.state.mem.get(0).set([9, 1, 2, 3], 0x0b);
     d = await o.fetch({ ...apiOn(S), data: d });

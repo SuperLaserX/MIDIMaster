@@ -30,7 +30,7 @@ export const instrumentOptions = (l) => [[0, 'I000 None'], ...l.list.map(([n, na
 /** What a unit with these sound banks holds, before it has been read; order: its own numbering, where it is not the banks'. */
 export const layoutFor = (presets, names, banks, order = banks.flatMap((b) => names[b].map((_, i) => b * 256 + i + 1))) => ({ presets, banks: banks.map((b) => [b, names[b].length]), list: order.map((n) => [n, names[n >> 8][(n & 255) - 1]]) });
 /** A preset's number as the unit shows it: Orbit 2.00, Planet Phatt and Carnaval count 128 to a bank, the bank small behind it (130: 002\u00b9). */
-export const presetNumberLabel = (M, l, n) => (M.beats && !isFirst(M, l) ? `${presetLabel(n & 127)}${'\u2070\u00b9\u00b2\u00b3\u2074'[n >> 7] ?? ''}` : presetLabel(n));
+export const presetNumberLabel = (M, l, n) => (M.fx ? `${presetLabel(n & 127)} ${n >> 7}` : M.beats && !isFirst(M, l) ? `${presetLabel(n & 127)}${'\u2070\u00b9\u00b2\u00b3\u2074'[n >> 7] ?? ''}` : presetLabel(n));
 const presetChoices = (M, l, ctx, off) => [...(off ? [[OFF, 'Off']] : []), ...programChoices(ctx, { object: 'preset', count: l.presets, label: (n) => presetNumberLabel(M, l, n), slot: (v) => [v >> 6, v & 63] })];
 const presetList = (M, off = false) => ({ control: 'list', options: presetChoices(M, M.layout, null, off), dynamic: (d, ctx) => ({ options: presetChoices(M, layoutOf(M, ctx), ctx, off) }) });
 
@@ -87,7 +87,7 @@ export function presetParams(M) {
   add(P.centre, 'common', 'Keyboard', 'Center key', { options: KEYS, help: 'Where keyboard modulation is zero' });
   add(P.tuning, 'common', 'Keyboard', 'Tuning', { ...list(FW.TUNINGS), help: 'User: the User tuning page' });
   add(P.curve, 'common', 'Keyboard', 'Velocity curve', { ...list(['Off', '1', '2', '3', '4', 'Global']) });
-  add(P.output, 'common', 'Keyboard', 'Mix output', list(['Main', 'Sub1', 'Sub2']));
+  add(P.output, 'common', 'Keyboard', 'Mix output', M.fx ? { ...list(['Main', 'FxA', 'FxB']), help: 'FxA and FxB: into the effects, on channels whose Output is P' } : list(['Main', 'Sub1', 'Sub2']));
   for (let i = 0; i < 3; i++) {
     const n = P.link + i, off = (d) => word(d, n) < 0;
     add(n, 'common', 'Links', `Link ${i + 1} preset`, { ...presetList(M, true), help: 'Plays together with this preset' });
@@ -202,10 +202,10 @@ export function masterParams(M) {
   }
   for (let c = 0; c < CHANNELS; c++) {
     const g = `Channel ${c + 1}`;
-    add(384 + c, g, 'MIDI', ON); add(259, g, 'Preset', presetList(M), c); add(400 + c, g, 'Preset change', { ...ON, help: 'Takes program changes' });
+    add(384 + c, g, 'MIDI', ON); add(259, g, 'Preset', presetList(M), c); add(400 + c, g, 'Preset change', M.fx ? { options: [[0, 'Off'], [-1, 'Map'], ...[1, 2, 3, 4].map((b) => [b, `Bank${b}`])], help: 'What a program change selects: a preset of a bank of 128 (bank select changes it), or one through the program map' } : { ...ON, help: 'Takes program changes' });
     add(257, g, 'Volume', upto(127), c); add(258, g, 'Pan', { min: -8, max: 7, format: (v) => (v === -8 ? 'P' : signed(7).format(v)), help: 'P: as the preset says' }, c);
     if (M.beats) { add(367 + c, g, 'MIDI bank', { ...list(['0', '1', '2', '3', '4']), help: 'Of the program changes: 1-4 select presets 128, 256, 384, 512 on; 0 goes through the program map. Controller 32 sets it too' }); out.at(-1).dynamic = (_d, ctx) => (isFirst(M, layoutOf(M, ctx)) ? { options: ['0', '1', '2', '3'].map((x, i) => [i, x]) } : {}); }
-    add(416 + c, g, 'Output', { ...list(['Main', 'Sub1', 'Sub2', 'P']), help: 'P: as the preset says' });
+    add(416 + c, g, 'Output', { ...list(M.fx ? ['Main', 'FxA', 'FxB', 'P'] : ['Main', 'Sub1', 'Sub2', 'P']), help: 'P: as the preset says' });
   }
   return out;
 }

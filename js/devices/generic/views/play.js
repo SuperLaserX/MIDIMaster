@@ -21,6 +21,7 @@ export function playView(root, g) {
   const ch = () => g.channel;
   const send = (fn) => { try { fn(); } catch (err) { g.error(err, 'MIDI'); } };
   const c = g.client;
+  const never = g.neverCC || new Set();
 
   // Program and bank
   const msb = h('input', { type: 'number', min: 0, max: 127, placeholder: '-', title: 'Bank select MSB (CC 0). Leave empty to not send it.' });
@@ -44,7 +45,7 @@ export function playView(root, g) {
   }
   function renderCC() {
     const list = showAll ? Array.from({ length: 120 }, (_, i) => i) : COMMON;
-    clear(ccWrap).append(...list.map(ccRow));
+    clear(ccWrap).append(...list.filter((n) => !never.has(n)).map(ccRow));
   }
   const allBtn = h('button.btn.small.toggle', { onclick: () => { showAll = !showAll; allBtn.classList.toggle('on', showAll); renderCC(); } }, 'All controllers');
 
@@ -89,7 +90,7 @@ export function playView(root, g) {
   }, p.label));
 
   // Channel mode and system messages
-  const modeBtn = (label, num, v) => h('button.btn.small', { onclick: () => send(() => c.cc(ch(), num, v)) }, label);
+  const modeBtn = (label, num, v) => never.has(num) ? null : h('button.btn.small', { onclick: () => send(() => c.cc(ch(), num, v)) }, label);
   const sys = [
     ['GM System On', [0xf0, 0x7e, 0x7f, 0x09, 0x01, 0xf7]],
     ['GM System Off', [0xf0, 0x7e, 0x7f, 0x09, 0x02, 0xf7]],
@@ -100,7 +101,7 @@ export function playView(root, g) {
 
   root.append(
     h('h1', 'Controllers'),
-    h('div.sub', `Standard MIDI controllers on channel ${ch() + 1}. The ${g.entry.model} may respond to only some of them.`),
+    h('div.sub', `Standard MIDI controllers on channel ${ch() + 1}. The ${g.entry.model} may respond to only some of them.${never.size ? ` Left out, because they can erase data or stop the unit: ${[...never].join(', ')}.` : ''}`),
     h('div.grid.cols-2',
       h('div.card.col',
         h('h2', 'Program'),

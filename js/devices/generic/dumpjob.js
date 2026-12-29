@@ -18,7 +18,7 @@
 import { toast } from '../../core/ui/dom.js';
 import { describeMessage } from '../../core/midi/describe.js';
 import { runFullDump, fullDumpSteps, estimateSeconds, durationText, dumpEntries } from './fulldump.js';
-import { stepKeys, gapsOf, dumpMeta, dumpFamily, missingOf, missingSteps, addMissing } from './dumpparts.js';
+import { UNSURE, stepKeys, gapsOf, dumpMeta, dumpFamily, missingOf, missingSteps, addMissing } from './dumpparts.js';
 
 export const joinMsgs = (msgs) => {
   const out = new Uint8Array(msgs.reduce((a, m) => a + m.length, 0));
@@ -112,11 +112,14 @@ export async function addToHeadLibrary(g, saved) {
   if (!lib) throw new Error('The Head Library could not be opened.');
   const { addEntriesQuiet } = await import('./views/mainlib-panel.js');
   const r = await addEntriesQuiet(g, lib, saved);
-  if (!r.patches) return 'Head Library: nothing in the dump to add.';
+  // user units are kept once (core/mainlib/logue-units.js)
+  const n = (x) => `${x} user unit${x === 1 ? '' : 's'}`, units = r.units || r.known ? `${r.units ? `${n(r.units)} added` : 'no new user units'}${r.known ? ` (${r.known} there already)` : ''}` : '';
+  if (!r.patches && !units) return 'Head Library: nothing in the dump to add.';
   const where = lib.state === 'connected' ? `in the folder "${lib.folderName}"`
     : lib.state === 'disconnected' ? `in this browser until the folder "${lib.folderName}" has permission again`
       : 'in this browser (no library folder is selected)';
-  return `Head Library: ${r.patches} patch${r.patches === 1 ? '' : 'es'} added as ${r.subs === 1 ? 'one sub-library' : `${r.subs} sub-libraries`}, kept ${where}.`;
+  const sounds = r.patches ? `${r.patches} patch${r.patches === 1 ? '' : 'es'} added as ${r.subs === 1 ? 'one sub-library' : `${r.subs} sub-libraries`}` : '';
+  return `Head Library: ${[sounds, units].filter(Boolean).join('; ')}, kept ${where}.`;
 }
 
 /** The buttons of a saved dump's message. added: the Head Library has it already. */
@@ -168,6 +171,7 @@ function dumpJob(g, steps, title) {
           const left = timed ? (i && doneSec ? Math.max(0, spent * (total / doneSec) - spent) : total) : null;
           update(g, job, { step: { i, n: steps.length, label: s.label }, percent: Math.round((timed ? doneSec / total : i / steps.length) * 100), left });
         },
+        onAgain: (i, s, n) => update(g, job, { step: { i, n: steps.length, label: `${s.label}, ${n === 2 ? 'second' : 'third'} reading` } }),
         onProgress: (n, bytes) => update(g, job, { count: n, bytes }),
       });
       gaps = gapsOf(steps, run.results); // (before the definition works on the results)
@@ -200,26 +204,27 @@ export function startCompleteDump(g, steps, { headLibrary = false } = {}) {
     // requests that the unit answered with a refusal (def.refusal): not saved, and named as that
     const refused = run.results.filter((r) => !r.count && r.refused);
     const refusedText = refused.length ? `the ${model} refused ${refused.length === 1 ? `the request "${refused[0].label}"` : `${refused.length} requests`} (${refused[0].refused})` : '';
+    const unsure = run.results.filter((r) => r.unsure).map((r) => r.label), unsureText = unsure.length ? `not saved, because ${UNSURE}: ${unsure.slice(0, 6).join(', ')}${unsure.length > 6 ? ` and ${unsure.length - 6} more` : ''}` : '';
     if (!results.length) {
-      toast(refused.length ? `${model}: nothing to save: ${refusedText}. Check the mode of the unit and its MIDI settings.`
+      toast(unsure.length ? `${model}: ${unsureText}. Check the cable and the USB connection, then try again.` : refused.length ? `${model}: nothing to save: ${refusedText}. Check the mode of the unit and its MIDI settings.`
         : `${model}: the complete dump got no reply. Check the MIDI ports and the device ID on the Connect page.`, 'bad', 8000);
       return;
     }
     // step.silentOk: answered in some modes only (the TG33's multi edit buffer): its silence is not a gap
-    const empty = run.results.filter((r) => !r.count && !r.refused && !r.step?.silentOk).map((r) => r.label);
+    const empty = run.results.filter((r) => !r.count && !r.refused && !r.unsure && !r.step?.silentOk).map((r) => r.label);
     const when = new Date().toLocaleString();
     const base = cancel ? 'Partial dump' : 'Complete dump';
     try {
-      const saved = await saveDump(g, run.results, { base, when, steps, gaps, notes: `${model} ${base.toLowerCase()}, ${when}${cancel ? ' (stopped early)' : ''}: ${run.results.map((r) => `${r.label} ${r.count ? `${r.count} msg` : r.refused ? `refused (${r.refused})` : 'no reply'}`).join('; ')}` });
+      const saved = await saveDump(g, run.results, { base, when, steps, gaps, notes: `${model} ${base.toLowerCase()}, ${when}${cancel ? ' (stopped early)' : ''}: ${run.results.map((r) => `${r.label} ${r.count ? `${r.count} msg` : r.refused ? `refused (${r.refused})` : r.unsure ? UNSURE : 'no reply'}`).join('; ')}` });
       const n = saved.length;
-      const said = `${model} ${cancel ? 'dump stopped' : 'complete dump finished'} (${took}): saved in the Branch Library as ${n === 1 ? 'one entry' : `${n} entries`}${empty.length ? `; no reply for ${empty.length} request${empty.length === 1 ? '' : 's'}` : ''}${refusedText ? `; ${refusedText}` : ''}.`;
+      const said = `${model} ${cancel ? 'dump stopped' : 'complete dump finished'} (${took}): saved in the Branch Library as ${n === 1 ? 'one entry' : `${n} entries`}${empty.length ? `; no reply for ${empty.length} request${empty.length === 1 ? '' : 's'}` : ''}${refusedText ? `; ${refusedText}` : ''}${unsureText ? `; ${unsureText}` : ''}.`;
       g.emit('library');
       if (!cancel && !g.demo) g.host.device?.update?.({ backupOffer: 'done' }); // the Connect page's "Back up" line is answered
       let added = null;
       if (headLibrary && !cancel) {
         try { added = await addToHeadLibrary(g, saved); } catch (err) { g.error(err, 'Add to Head Library'); }
       }
-      toast(added ? `${said} ${added}` : said, 'good', 12000, { actions: savedActions(g, saved, !!added) });
+      toast(added ? `${said} ${added}` : said, unsure.length ? 'warn' : 'good', 12000, { actions: savedActions(g, saved, !!added) });
     } catch (err) { g.error(err, 'Saving the complete dump'); }
   })());
 }
@@ -281,7 +286,7 @@ export async function keepMissing(g, { family, steps, results, still, took }) {
   }
   g.emit('library');
   const left = missingOf(saved), no = left.find((x) => x.why);
-  const rest = left.length ? ` ${partsText(left.length)} still missing${no ? `: the ${model} refused "${no.label}" (${no.why})` : ''}.` : '';
+  const rest = left.length ? ` ${partsText(left.length)} still missing${!no ? '' : no.why === UNSURE ? `: ${no.label} (${UNSURE})` : `: the ${model} refused "${no.label}" (${no.why})`}.` : '';
   if (added.length) toast(`${model}: ${partsText(added.length)} read and added to the dump (${took}).${rest}`, left.length ? 'warn' : 'good', 12000, { actions: savedActions(g, saved, true) });
   else toast(`${model}: nothing was added.${rest}`, 'warn', 8000);
 }
@@ -299,6 +304,7 @@ const SHORT_LIMIT = 65536;
  * Record SysEx in the background until `quiet` ms pass after the last message, `expect` messages are
  * in (count or (list) => bool), or the user stops it; then save it as one Branch Library entry.
  * requestBytes: messages sent first (a dump request), or null for a dump started on the device.
+ * patience: ms without any message after which it ends and says that nothing came (a unit that has no such dump); null: it waits.
  *
  * def.rebuildDump(shortMsgs, ctx) -> sysex[] | {msgs: sysex[], note} | null (opt-in): a dump that may arrive as short
  * messages: its F0 lost on the way, its data bytes then come under the running status of the last channel message
@@ -308,7 +314,7 @@ const SHORT_LIMIT = 65536;
  * had arrived (counts for `expect`), and `note` (e.g. a byte that had to be guessed) goes into the entry's notes and
  * the saved message. Without the hook nothing but SysEx is listened to.
  */
-export function startCapture(g, { requestBytes = null, name = null, notes = '', text = '', quiet = 2500, expect = null, splitSysex = null }) {
+export function startCapture(g, { requestBytes = null, name = null, notes = '', text = '', quiet = 2500, expect = null, splitSysex = null, patience = null }) {
   const model = g.entry.model;
   const complete = typeof expect === 'function' ? expect : expect ? (list) => list.length >= expect : null;
   const messages = [];
@@ -321,6 +327,8 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
     busy: () => `Recording SysEx: ${job.count} message(s)`,
     stop: (save = true) => finish(save),
   });
+  let waiting = null, late = false; // (patience: nothing at all came)
+  const wait = () => { clearTimeout(waiting); if (patience && !finished) { waiting = setTimeout(() => { late = true; finish(true); }, patience); waiting.unref?.(); } };
   let refusedBy = null; // the text of a refusal that came (def.refusal): not recorded
   function take(d) {
     if (closed) return;
@@ -333,6 +341,7 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
       return;
     }
     messages.push(Uint8Array.from(d));
+    clearTimeout(waiting);
     update(g, job, { count: messages.length, bytes: job.bytes + d.length, last: describeMessage(d, g.def?.describe || g.host.shell?.device?.instance?.decode) });
     clearTimeout(timer);
     if (complete?.(messages)) { finish(true); return; }
@@ -359,6 +368,7 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
   }
   const offShort = rebuild ? g.transport.on('midi', (d) => {
     shorts.push(Uint8Array.from(d));
+    if (!messages.length) wait();
     if (shorts.length > SHORT_LIMIT) shorts.splice(0, shorts.length - SHORT_LIMIT);
     clearTimeout(shortTimer);
     shortTimer = setTimeout(() => { if (!finished) tryRebuild(); }, quiet);
@@ -378,13 +388,14 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
     if (save && rebuild) tryRebuild(); // what is still pending (Stop and save, or the SysEx went quiet first)
     closed = true;
     clearTimeout(timer);
+    clearTimeout(waiting);
     clearTimeout(shortTimer);
     off();
     offShort?.();
     offClose();
     end(g, job);
     if (!save) { if (!g.destroyed) toast('Recording cancelled.', 'warn'); return; }
-    if (!messages.length) { toast(refusedBy ? `${model}: nothing to save: the ${model} refused the request (${refusedBy}).` : `${model}: nothing was received.`, 'warn', refusedBy ? 8000 : undefined); return; }
+    if (!messages.length) { toast(refusedBy ? `${model}: nothing to save: the ${model} refused the request (${refusedBy}).` : late ? `${model}: the recording ended: nothing arrived in ${Math.round(patience / 60000)} minutes. Start the dump on the panel of the unit. If its menus have none, it cannot send its data.` : `${model}: nothing was received.`, 'warn', refusedBy || late ? 10000 : undefined); return; }
     const label = name || 'Recorded dump';
     const when = `${model}, ${new Date().toLocaleString()}`;
     const said = [notes, ...rebuiltNotes].filter(Boolean).join(' ');
@@ -398,6 +409,7 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
       g.emit('library', label);
     } catch (err) { g.error(err, 'Saving the dump'); }
   }
+  wait();
   if (requestBytes) for (const m of splitSysex ? splitSysex(requestBytes) : [requestBytes]) g.client.send(m).catch((err) => g.error(err, 'Dump request'));
   return job;
 }

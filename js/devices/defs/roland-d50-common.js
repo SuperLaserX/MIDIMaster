@@ -11,7 +11,7 @@
 
 import {
   params as VC1_PARAMS, BLOCKS, MODEL, PATCH_SIZE, TEMP, MEMORY, REVERB, patchNo, rq1Msg, nameOf, toneName, writeName,
-  patchDefaults as vc1Defaults, parse, dt1s, assemble, baseOf, libraryItems, describe, receive, vc1NameField, decodeText,
+  patchDefaults as vc1Defaults, ENVELOPES, parse, dt1s, assemble, baseOf, libraryItems, describe, receive, vc1NameField, decodeText,
 } from './roland-vsynthxt-vc1.js';
 import { LISTS, CHARSET } from './roland-vsynthxt-vc1-fw.js';
 import { vc1Translator } from './roland-vsynthxt-vc1-translate.js';
@@ -36,7 +36,6 @@ const STRUCTURES = ['S + S', 'S + S x S', 'P + S', 'P + S x P', 'S + P x S', 'P 
 const TYPES = ['SS', 'SS', 'PS', 'PS', 'SP', 'PP', 'PP'];
 const PCM_ONLY = new Set([0x07]);
 const SYNTH_ONLY = new Set([0x06, 0x08, 0x09, 0x0a, 0x0b, 0x0c, ...Array.from({ length: 22 }, (_, i) => 0x0d + i)]);
-const GROUPS = { 'TVF ENV Time': 'TVF ENV', 'TVF ENV Level': 'TVF ENV', 'TVA ENV Time': 'TVA ENV', 'TVA ENV Level': 'TVA ENV', 'P-ENV Time': 'P-ENV', 'P-ENV Level': 'P-ENV' };
 const SWITCHES = [0x28, 0x29, 0x2a]; // chase, portamento, separate: not in a D-50
 const SWITCH_NAMES = ['chase', 'portamento switch', 'separate switch'];
 const VC1_EXTRA = [0x2b, 0x2c, 0x2d]; // the VC-1's own
@@ -46,7 +45,7 @@ function buildParams({ switches }) {
   for (const p0 of VC1_PARAMS) {
     const off = p0.at & 0x3f;
     if (p0.block === 'pt' && (VC1_EXTRA.includes(off) || (!switches && SWITCHES.includes(off)))) continue;
-    const p = { ...p0, group: GROUPS[p0.group] || p0.group };
+    const p = { ...p0 };
     if (p0.block === 'pt') {
       if (off === 0x1e) p.options = Array.from({ length: 32 }, (_, i) => [i, `${i + 1} ${REVERBS[i] || '(in memory)'}`]);
       if (off === 0x27) p.help = 'The program change the unit sends when the patch is selected. Off: the patch\'s own number.';
@@ -69,19 +68,6 @@ function buildParams({ switches }) {
   }
   return out;
 }
-
-const envelope = (prefix, { start = 0, end, bipolar = false, times = 5, levels }) => (ps) => {
-  const key = (label) => ps.find((p) => p.label === `${prefix} ENV ${label}` || p.label === `${prefix}-ENV ${label}`)?.key;
-  const t = Array.from({ length: times }, (_, i) => key(`Time ${i + 1}`));
-  const l = [...levels.map((x) => key(x)), key(end)];
-  if ([...t, ...l].some((x) => !x)) return false;
-  return { times: t, levels: l, start: typeof start === 'string' ? key(start) : start, sustain: times - 2, bipolar };
-};
-const GROUP_INFO = {
-  'TVF ENV': { envelope: envelope('TVF', { levels: ['Level 1', 'Level 2', 'Level 3', 'Sustain Level'], end: 'End Level' }) },
-  'TVA ENV': { envelope: envelope('TVA', { levels: ['Level 1', 'Level 2', 'Level 3', 'Sustain Level'], end: 'End Level' }) },
-  'P-ENV': { envelope: envelope('P', { times: 4, start: 'Level 0', levels: ['Level 1', 'Level 2', 'Sustain Level'], end: 'End Level', bipolar: true }) },
-};
 
 // ------------------------------------------------------------------ the copy of the unit's memory (D-05: of one user bank)
 // kept by the open device's own data object (g.objectData, ctx.data), so a device opened again starts without one
@@ -277,7 +263,7 @@ export function d50(cfg) {
         { key: 'patch', label: 'Patch' }, { key: 'upper', label: 'Upper tone' }, { key: 'u1', label: 'Upper partial 1' }, { key: 'u2', label: 'Upper partial 2' },
         { key: 'lower', label: 'Lower tone' }, { key: 'l1', label: 'Lower partial 1' }, { key: 'l2', label: 'Lower partial 2' },
       ],
-      cols: 3, groupInfo: GROUP_INFO,
+      cols: 3, groupInfo: ENVELOPES,
       name: nameOf, setName: (d, name) => { if (nameOf(d).trim() !== name.trim()) writeName(d, 0x180, 18, name); }, nameField,
       toCommon, fromCommon,
       note: `Edits the patch the ${model} is playing; changes are heard at once.`,

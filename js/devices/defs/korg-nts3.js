@@ -7,7 +7,8 @@ import { pack, unpack } from './korg-ms2000.js';
 import { korgRefusal } from './korg-refusal.js';
 import { readParam, formatParam } from '../../core/model/memmap.js';
 import { PLATFORMS, makeUnit2, readUnit2 } from './korg-logue-units2.js';
-import { unitsEntry } from './korg-logue-units.js';
+import { crc32, unitsEntry } from './korg-logue-units.js';
+import { unitDump } from './korg-logue-dump.js';
 import { LOAD, logueUnits2, simulatedUnits2 } from './korg-logue-load2.js';
 import { keepBefore } from './korg-logue-keep.js';
 import { nts3Sim } from './korg-nts3-sim.js';
@@ -112,13 +113,14 @@ const DEMO = (param) => [['7.0', makeUnit2(P, 7, 'Demo Freezer', ['Size', 'Tone'
 });
 const ctxOf = (units) => ({ settings: { logueUnits: { fx: Object.fromEntries([...units].map(([at, u]) => [at.split('.')[1], D.slotOf(u.slice(readUnit2(u, P).section.at, readUnit2(u, P).section.at + P.head))])) } } });
 export const simulate = ({ channel = 0, whole: down = false } = {}) => nts3Sim({ channel, whole: down, ctxOf, units: (c) => simulatedUnits2({ P, message, kinds: KINDS, demo: DEMO }, c) });
+const dump = unitDump({ U: UNITS, product: PRODUCT, crc: crc32 });
 export default {
   unitName: NAME, deviceId: false, // the channel in a message (3g) is the MIDI channel
   unitSetup: [
     { name: 'MIDI Channel', value: 'the channel selected here', where: 'power on with EDIT held, then the knob', need: 'everything this editor sends and reads.', required: true },
     { name: 'MIDI RX/short messages', value: 'On', where: 'power on with EDIT held, then the knob', need: 'live changes and opening programs.' },
   ],
-  coverage: 'Edits every program live: the routing, the four effects with their settings, ranges, curves and places on the pad. Reads, stores and dumps all 200 programs, edits the global settings, plays the pad. Shows your user effects by name, loads them from files, saves and removes them. Made from Korg\'s MIDI implementation, not on hardware.',
+  coverage: 'Edits every program live: the routing, the four effects with their settings, ranges, curves and places on the pad. Reads, stores and dumps all 200 programs, edits the global settings, plays the pad. Shows your user effects by name, loads, saves and removes them. Made from Korg\'s MIDI implementation, not on hardware.',
   link: ({ output = '', input = '' } = {}) => ({ key: 'usb', label: `USB (${output || input})`, short: 'USB', can: CAN, note: 'The NTS-3 has a USB socket only. Everything works over it.' }),
   ports: { output: USB, input: USB }, minGap: 2, gapAfter: (b) => (isOwn(b) ? ([FN.edit, FN.program, FN.global].includes(b[6]) ? 80 : 0) : (b[0] & 0xf0) === 0xc0 || ((b[0] & 0xf0) === 0xb0 && b[1] >= 80 && b[1] < 84) ? 100 : 0),
   simulate,
@@ -129,10 +131,10 @@ export default {
   skipOnSend: (b) => (b[0] !== 0xf0 || (b[1] === 0x7e && b[3] === 6) ? null : !isOwn(b) ? `not a message of the ${NAME}` : b[6] === LOAD ? 'user effects are loaded on the page User effects' : REQUESTS.has(b[6]) ? `requests (they ask the ${NAME} for data)` : programOf(b) || globalOf(b) ? null : 'only programs and global settings are sent'),
   beforeWrite: keepBefore({ name: NAME, count: PROGRAMS, storesIn: (msgs) => msgs.map((m) => storedOf(m)?.n).filter((n) => n !== undefined), read: readProgram, label, message: (ctx, n, d) => M.program(ch(ctx), n, d) }),
   connectTasks: [{ label: 'Reading the user effects', needs: READ, enabled: (ctx) => !ctx.settings?.logueUnits, run: names }],
-  libraryItems: (l) => l.map((m, i) => { const e = editOf(m), s = e ? null : storedOf(m), g = e || s ? null : globalOf(m), d = e ?? s?.d ?? g; return { key: String(i), label: e ? 'Program' : s ? `Program ${label(s.n)}` : g ? 'Global settings' : describe(m) ?? `Message ${i + 1}`, name: e || s ? D.nameAt(d) : '', ...(d ? { object: g ? 'global' : 'program', data: d } : {}), msgs: [m] }; }),
+  libraryItems: (l) => dump.items(l, (rest) => rest.map((m, i) => { const e = editOf(m), s = e ? null : storedOf(m), g = e || s ? null : globalOf(m), d = e ?? s?.d ?? g; return { key: String(i), label: e ? 'Program' : s ? `Program ${label(s.n)}` : g ? 'Global settings' : describe(m) ?? `Message ${i + 1}`, name: e || s ? D.nameAt(d) : '', ...(d ? { object: g ? 'global' : 'program', data: d } : {}), msgs: [m] }; })),
   objects: [program, globalObj],
   pages: [{ key: 'pad', label: 'Pad', icon: '▣', view: (root, g) => padPage(root, g, program) }, { ...unitsEntry(UNITS, 'then take its power off and on, and open a program that does not use this slot.'), label: 'User effects' }],
   requests: [{ label: 'Program that plays', bytes: (ctx) => M.editReq(ch(ctx)), needs: READ }, { label: 'Global settings', bytes: (ctx) => M.globalReq(ch(ctx)), needs: READ }],
-  fullDump: [step('Global settings', 'Global settings', M.globalReq, globalOf), ...D.upTo(PROGRAMS).map((n) => step(`Programs ${n < 100 ? '001-100' : '101-200'}`, `Program ${label(n)}`, (c) => M.programReq(c, n), (raw) => storedOf(raw)?.n === n))],
+  fullDump: [step('Global settings', 'Global settings', M.globalReq, globalOf), ...D.upTo(PROGRAMS).map((n) => step(`Programs ${n < 100 ? '001-100' : '101-200'}`, `Program ${label(n)}`, (c) => M.programReq(c, n), (raw) => storedOf(raw)?.n === n)), ...dump.steps],
 };
 export const _test = { UNITS, KINDS, M, pick, editOf, storedOf, globalOf, program, globalObj, arrived };

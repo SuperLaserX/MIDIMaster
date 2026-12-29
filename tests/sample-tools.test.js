@@ -142,3 +142,14 @@ test('the folder: a copy that comes back different is reported, a new broken fil
   const f = new SampleFolder(root); await assert.rejects(f.write('b.wav', W(1)), /not copied right/); assert.deepEqual((await f.list()).files.map((x) => x.name), ['a.wav']);
   await assert.rejects(f.move('a.wav', 'b.wav'), /not copied right/); assert.deepEqual(await f.read('a.wav'), W(1), 'the old one is still there');
 });
+
+test('a unit with fixed rates (exact) takes only those, and a rate between them goes up to the next one', () => {
+  const use = { rates: { min: 11025, max: 48000 }, exact: true, choices: [11025, 22050, 44100, 48000], bits: [16], channels: 2 };
+  const file = (rate) => ({ kind: 'wav', channels: 1, rate, bits: 16, float: false });
+  for (const r of use.choices) assert.equal(refusal(file(r), use), null);
+  for (const r of [8000, 16000, 24000, 32000, 40000, 96000]) assert.ok(refusal(file(r), use), `${r}`);
+  const to = (rate, opts) => target(file(rate), use, opts).rate;
+  assert.deepEqual([16000, 24000, 32000, 40000, 88200, 96000].map((r) => to(r)), [48000, 48000, 44100, 44100, 44100, 48000]);
+  assert.equal(to(44100, { rate: 16000 }), 44100, 'a rate the unit does not take is not used');
+  assert.equal(target(file(44100), use).same, true);
+});

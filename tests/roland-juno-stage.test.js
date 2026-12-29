@@ -65,3 +65,16 @@ test('zones: program numbers count from 1, as on the display', () => {
   const p = obj('performance').params.find((x) => x.block === 'zone' && /program number/i.test(x.label));
   assert.deepEqual([p.options[0], p.options[127], p.options[128]], [[0, '1'], [127, '128'], [128, 'NO-SEND']]);
 });
+
+test('voice reserves: 0 to 63 and FULL, at the addresses of the MIDI Implementation', async () => {
+  const { default: unit } = await import('../js/devices/defs/roland-juno-stage.js');
+  for (const [key, group, at] of [["performance", 16, [33554448, 33554449, 33554450, 33554451, 33554452, 33554453, 33554454, 33554455, 33554456, 33554457, 33554458, 33554459, 33554460, 33554461, 33554462, 33554463]]]) {
+    const list = unit.objects.find((o) => o.key === key).params.filter((p) => p.group === 'Voice reserve' && !p.hidden);
+    assert.deepEqual(list.map((p) => p.address), at);
+    const p = list[0], d = unit.objects.find((o) => o.key === key).init();
+    d[p.offset] = 64;
+    assert.equal(p.read(d), 64);
+    assert.equal(list.length, group);
+    assert.deepEqual([p.min, p.max, p.format ? p.format(64) : p.options.find(([v]) => v === 64)[1]], [0, 64, 'FULL']);
+  }
+});

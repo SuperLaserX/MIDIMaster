@@ -2,7 +2,7 @@
 // what modules there are and how their values read comes from the kit, and every change goes through the host.
 //
 //   kit    graph.js's kit, and: title(m), typeName(type), fields(type) -> [{ kind: 'bar' | 'switch' | 'list' | 'steps', label, params: [n], cols?, max }],
-//          text(m, param) -> shown value, textOf(m, param, value), marks(area, m, param) -> [{ text, title, tone }], cableHidden(color), pins(type) with { name, kind }
+//          text(m, param) -> shown value, textOf(m, param, value), marks(area, m, param) -> [{ text, title, tone }], cableHidden(color), tint?(m) -> CSS colour of its head or '', pins(type) with { name, kind }
 //   host   { areas: [{ key, label }], area(key) -> graph area, change(key, mergeKey, fn(area)), menu(ev, what), selected(sel), say(text) }
 //          fn changes the area; the host keeps undo, tells the device, and calls refresh().
 import { h, svg, clear } from '../dom.js';
@@ -16,15 +16,15 @@ export function addStyles() {
   const link = document.createElement('link'); link.id = 'patchbay-css'; link.rel = 'stylesheet'; link.href = new URL('../../../../css/patchbay.css', import.meta.url).href; link.addEventListener('load', () => { link.done = true; }); document.head.append(link); return link;
 }
 /** How many columns the values of a module need to fit its height. */
-export function columnsFor(fields, rows) {
-  const room = Math.floor((rows * ROW - HEAD - 6 + 1) / LINE), wide = fields.filter((f) => f.kind === 'steps').reduce((n, f) => n + (f.lines || 2), 0), n = fields.filter((f) => f.kind !== 'steps').length;
+export function columnsFor(fields, rows, row = ROW) {
+  const room = Math.floor((rows * row - HEAD - 6 + 1) / LINE), wide = fields.filter((f) => f.kind === 'steps').reduce((n, f) => n + (f.lines || 2), 0), n = fields.filter((f) => f.kind !== 'steps').length;
   return Math.max(n > 1 ? 2 : 1, Math.ceil(n / Math.max(1, room - wide)));
 }
 
 export class PatchCanvas {
   constructor(kit, host) {
     const css = addStyles(); if (css && !css.done) css.addEventListener?.('load', () => this.settle(), { once: true });
-    this.kit = kit; this.host = host; this.zoom = 1; this.panels = new Map(); this.sel = { area: null, modules: new Set() }; this.hot = null;
+    this.kit = kit; this.host = host; this.row = kit.row || ROW; this.zoom = 1; this.panels = new Map(); this.sel = { area: null, modules: new Set() }; this.hot = null;
     this.views = host.areas.map(({ key, label }) => {
       const wires = svg('svg', { class: 'pb-wires' }), sheet = h('div.pb-sheet', wires), sizer = h('div.pb-sizer', sheet), scroll = h('div.pb-scroll', { tabindex: 0, 'aria-label': label }, sizer), el = h('section.pb-area', { dataset: { area: key } }, h('div.pb-label', label), scroll);
       const v = { key, label, wires, sheet, sizer, scroll, el };
@@ -47,10 +47,11 @@ export class PatchCanvas {
         const id = `${v.key}:${m.index}`; let p = this.panels.get(id); seen.add(id);
         if (p && p.type !== m.type) { p.el.remove(); p = null; }
         if (!p) { p = this.build(v, m); this.panels.set(id, p); v.sheet.append(p.el); }
-        p.m = m; p.el.style.left = `${m.x * COL}px`; p.el.style.top = `${m.y * ROW}px`; p.name.textContent = this.kit.title(m); p.el.classList.toggle('on', this.sel.area === v.key && this.sel.modules.has(m.index));
+        p.m = m; p.el.style.left = `${m.x * COL}px`; p.el.style.top = `${m.y * this.row}px`; p.name.textContent = this.kit.title(m); p.el.classList.toggle('on', this.sel.area === v.key && this.sel.modules.has(m.index));
+        const tint = this.kit.tint?.(m) || ''; p.head.style.background = tint; p.head.classList.toggle('tint', !!tint);
         p.fields.forEach((f) => f.show(m)); w = Math.max(w, m.x + 1); t = Math.max(t, m.y + this.kit.rows(m.type));
       }
-      v.size = { w: (w + 1) * COL, h: (t + 6) * ROW }; this.sized(v);
+      v.size = { w: (w + 1) * COL, h: (t + 6) * this.row }; this.sized(v);
     }
     for (const [id, p] of this.panels) if (!seen.has(id)) { p.el.remove(); this.panels.delete(id); }
     this.drawWires();
@@ -59,15 +60,15 @@ export class PatchCanvas {
   /** Only the values of one module (a knob is being turned). */
   showValues(area, index) { const p = this.panels.get(`${area}:${index}`); p?.fields.forEach((f) => f.show(p.m)); }
   build(v, m) {
-    const { kit } = this, pins = kit.pins(m.type), rows = kit.rows(m.type), fields = kit.fields(m.type), cols = columnsFor(fields, rows);
+    const { kit } = this, pins = kit.pins(m.type), rows = kit.rows(m.type), fields = kit.fields(m.type), cols = columnsFor(fields, rows, this.row);
     const jack = (out) => (p, pin) => h(`div.pb-pin.${out ? 'out' : 'in'}`, h('span', p.name), h(`i.pb-jack.k-${p.kind}`, { dataset: { out, pin }, title: `${p.name}: ${out ? 'output' : 'input'}, ${p.kind}`, role: 'button', 'aria-label': `${kit.title(m)} ${p.name}` }));
-    // more connectors than the height holds stand in two columns
-    const lines = Math.max(1, Math.floor((rows * ROW - 3 - HEAD - 4) / 13)), pinBox = (list, out) => (list.length ? h(`div.pb-pins${out ? '.out' : ''}`, { style: list.length > lines ? { display: 'grid', gridTemplateRows: `repeat(${Math.ceil(list.length / 2)}, 1fr)`, gridAutoFlow: 'column', maxWidth: 'none' } : {} }, list.map(jack(out ? 1 : 0))) : null);
+    // more connectors than the height holds stand in more columns
+    const lines = Math.max(1, Math.floor((rows * this.row - 3 - HEAD - 4) / 13)), pinBox = (list, out) => (list.length ? h(`div.pb-pins${out ? '.out' : ''}`, { style: list.length > lines ? { display: 'grid', gridTemplateRows: `repeat(${Math.ceil(list.length / Math.ceil(list.length / lines))}, 1fr)`, gridAutoFlow: 'column', maxWidth: 'none' } : {} }, list.map(jack(out ? 1 : 0))) : null);
     const name = h('b'), p = { type: m.type, m, name, spots: null };
     p.fields = fields.map((f) => this.field(v, p, f));
     const lit = kit.light?.(m.type), box = lit && lit.kind !== 'step' ? h('span.pb-light', { title: lit.title }) : null; p.light = box;
-    p.el = h('div.pb-mod', { dataset: { index: m.index, group: kit.groupOf?.(m.type) ?? 0 }, style: { width: `${COL - 6}px`, height: `${rows * ROW - 3}px` } },
-      h('div.pb-head', name, box, h('small', kit.typeName(m.type))),
+    p.el = h('div.pb-mod', { dataset: { index: m.index, group: kit.groupOf?.(m.type) ?? 0 }, style: { width: `${COL - 6}px`, height: `${rows * this.row - 3}px` } },
+      p.head = h('div.pb-head', name, box, h('small', kit.typeName(m.type))),
       h('div.pb-body', pinBox(pins.ins, 0), h('div.pb-fields', { style: { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } }, p.fields.map((f) => f.el)), pinBox(pins.outs, 1)));
     return p;
   }
@@ -185,31 +186,31 @@ export class PatchCanvas {
   showSelection() { for (const [id, p] of this.panels) p.el.classList.toggle('on', id === `${this.sel.area}:${p.m.index}` && this.sel.modules.has(p.m.index)); this.host.selected(this.sel); }
   moveBy(ev, v) {
     const ghosts = [...this.sel.modules].map((i) => this.panels.get(`${v.key}:${i}`)?.el).filter(Boolean), [x0, y0] = this.at(ev, v); let dx = 0, dy = 0;
-    this.track(ev, v, (e) => { const [x, y] = this.at(e, v); dx = Math.round((x - x0) / COL); dy = Math.round((y - y0) / ROW); for (const g of ghosts) { g.style.transform = `translate(${x - x0}px, ${y - y0}px)`; g.classList.add('moving'); } }, (e, dropped) => {
+    this.track(ev, v, (e) => { const [x, y] = this.at(e, v); dx = Math.round((x - x0) / COL); dy = Math.round((y - y0) / this.row); for (const g of ghosts) { g.style.transform = `translate(${x - x0}px, ${y - y0}px)`; g.classList.add('moving'); } }, (e, dropped) => {
       for (const g of ghosts) { g.style.transform = ''; g.classList.remove('moving'); } if (dropped && (dx || dy)) this.host.change(v.key, null, (A) => G.move(A, this.sel.modules, dx, dy, this.kit));
     });
   }
   box(ev, v) {
     const [x0, y0] = this.at(ev, v), el = h('div.pb-box'), was = ev.ctrlKey || ev.shiftKey ? new Set(this.sel.modules) : new Set(); v.sheet.append(el);
     this.track(ev, v, (e) => { const [x, y] = this.at(e, v), l = Math.min(x, x0), t = Math.min(y, y0), w = Math.abs(x - x0), q = Math.abs(y - y0); Object.assign(el.style, { left: `${l}px`, top: `${t}px`, width: `${w}px`, height: `${q}px` });
-      this.sel = { area: v.key, modules: new Set([...was, ...this.host.area(v.key).modules.filter((m) => m.x * COL < l + w && (m.x + 1) * COL > l && m.y * ROW < t + q && (m.y + this.kit.rows(m.type)) * ROW > t).map((m) => m.index)]) }; this.showSelection(); }, () => el.remove());
+      this.sel = { area: v.key, modules: new Set([...was, ...this.host.area(v.key).modules.filter((m) => m.x * COL < l + w && (m.x + 1) * COL > l && m.y * this.row < t + q && (m.y + this.kit.rows(m.type)) * this.row > t).map((m) => m.index)]) }; this.showSelection(); }, () => el.remove());
     this.select(v, null);
   }
   /** Drags a new module out of a list onto the sheet; without a drag it goes where there is room. */
   place(ev, type) {
-    const ghost = h('div.pb-ghost', { style: { width: `${COL * this.zoom}px`, height: `${this.kit.rows(type) * ROW * this.zoom}px` } }, this.kit.typeName(type)); let moved = false;
+    const ghost = h('div.pb-ghost', { style: { width: `${COL * this.zoom}px`, height: `${this.kit.rows(type) * this.row * this.zoom}px` } }, this.kit.typeName(type)); let moved = false;
     this.track(ev, null, (e) => { if (!moved && Math.hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) > 5) { moved = true; document.body.append(ghost); } ghost.style.left = `${e.clientX - 20}px`; ghost.style.top = `${e.clientY - 8}px`; }, (e, dropped) => {
       ghost.remove(); if (!dropped) return; if (!moved) { this.addHere(type); return; }
       const v = this.views.find((w) => { const r = w.scroll.getBoundingClientRect(); return e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom; }); if (!v) return;
-      const [x, y] = this.at(e, v); this.host.add(v.key, type, clamp(Math.floor((x - 20) / COL + 0.2), 0, this.kit.columns - 1), Math.max(0, Math.round((y - 8) / ROW)));
+      const [x, y] = this.at(e, v); this.host.add(v.key, type, clamp(Math.floor((x - 20) / COL + 0.2), 0, this.kit.columns - 1), Math.max(0, Math.round((y - 8) / this.row)));
     });
   }
   /** Below the chosen module, or at the top of what is in sight. */
   addHere(type, key = this.sel.area ?? this.views[0].key) {
-    const v = this.view(key), A = this.host.area(key), last = A.modules.filter((m) => this.sel.modules.has(m.index)).at(-1), x = last ? last.x : Math.floor(v.scroll.scrollLeft / this.zoom / COL + 0.3), y = last ? last.y + this.kit.rows(last.type) : Math.floor(v.scroll.scrollTop / this.zoom / ROW);
+    const v = this.view(key), A = this.host.area(key), last = A.modules.filter((m) => this.sel.modules.has(m.index)).at(-1), x = last ? last.x : Math.floor(v.scroll.scrollLeft / this.zoom / COL + 0.3), y = last ? last.y + this.kit.rows(last.type) : Math.floor(v.scroll.scrollTop / this.zoom / this.row);
     this.host.add(key, type, x, G.gapAt(A, type, x, y, this.kit));
   }
-  context(ev, v) { ev.preventDefault(); const { m, param, jack } = this.hit(ev, v); if (m && !this.sel.modules.has(m.index)) this.select(v, m.index, null); const [x, y] = this.at(ev, v); this.host.menu(ev, { area: v.key, m, param, pin: jack, x: Math.floor(x / COL), y: Math.floor(y / ROW) }); }
+  context(ev, v) { ev.preventDefault(); const { m, param, jack } = this.hit(ev, v); if (m && !this.sel.modules.has(m.index)) this.select(v, m.index, null); const [x, y] = this.at(ev, v); this.host.menu(ev, { area: v.key, m, param, pin: jack, x: Math.floor(x / COL), y: Math.floor(y / this.row) }); }
   key(ev, v) {
     const f = ev.target.closest?.('[data-param]'), step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[ev.key];
     if (f && step && !f.matches('select, .list')) { const { m, param } = this.hit(ev, v), max = this.panels.get(`${v.key}:${m.index}`).fields.find((x) => x.f.params.includes(param)).f.max; ev.preventDefault(); this.set(v.key, m.index, param, clamp(m.values[param] + step * (ev.shiftKey ? 10 : 1), 0, max)); return; }

@@ -1,7 +1,7 @@
 // What a unit takes and how a sample becomes that (no DOM). A use is one way a unit plays samples:
 //   { key, label, rates: { min, max } , choices: [Hz], bits: [16, 24], float: bool, channels: 2, limit: { seconds, per: 'channel' | 'length', text } }
 // also: [bits it takes too, never written here]; plain: true - no extended WAV header; even: true - no chunk of odd length before the sound;
-// aiff: true - it takes AIFF files too.
+// aiff: true - it takes AIFF files too; exact: true - only the rates in `choices`, nothing between them.
 // `per` says how the unit's memory counts: 'channel' - a stereo second takes two; 'length' - a second is a second.
 
 import { readAudio, wavBytes, formatText } from './file.js';
@@ -9,12 +9,15 @@ import * as E from './edit.js';
 
 const khz = (r) => `${r / 1000} kHz`;
 
+/** Does the unit take this rate? */
+const takesRate = (r, use) => (use.exact ? use.choices.includes(r) : r >= use.rates.min && r <= use.rates.max);
+
 /** Why a file cannot be used this way, or null. info: probe() of file.js. */
 export function refusal(info, use) {
   if (info.problem) return info.problem;
   if (info.kind !== 'wav' && !(use.aiff && info.kind === 'aiff')) return 'Not a WAV file';
   if (info.channels > (use.channels ?? 2)) return `${info.channels} channels`;
-  if (info.rate < use.rates.min || info.rate > use.rates.max) return khz(info.rate);
+  if (!takesRate(info.rate, use)) return khz(info.rate);
   if (info.float ? !use.float : !use.bits.includes(info.bits) && !use.also?.includes(info.bits)) return `${info.bits}-bit${info.float ? ' float' : ''}`;
   if (use.plain && info.extended) return 'extended WAV header';
   if (use.even && info.oddChunk) return 'WAV header it does not read';
@@ -23,7 +26,7 @@ export function refusal(info, use) {
 /** Two uses at once: what both take. */
 export const both = (a, b, more = {}) => ({
   rates: { min: Math.max(a.rates.min, b.rates.min), max: Math.min(a.rates.max, b.rates.max) }, choices: a.choices.filter((r) => b.choices.includes(r)),
-  bits: a.bits.filter((x) => b.bits.includes(x)), float: a.float && b.float, channels: Math.min(a.channels ?? 2, b.channels ?? 2), ...more,
+  bits: a.bits.filter((x) => b.bits.includes(x)), float: a.float && b.float, channels: Math.min(a.channels ?? 2, b.channels ?? 2), ...(a.exact || b.exact ? { exact: true } : {}), ...more,
 });
 
 /**
@@ -31,12 +34,13 @@ export const both = (a, b, more = {}) => ({
  * normalize: null | dB }. -> { rate, bits, float, channels, same: the file can be copied as it is }
  */
 export function target(info, use, opts = {}) {
-  const ok = (r) => r >= use.rates.min && r <= use.rates.max;
+  const ok = (r) => takesRate(r, use);
   let rate = opts.rate && ok(opts.rate) ? opts.rate : info.rate;
   if (!ok(rate)) { // the same family (44.1 or 48 kHz) where there is one, never above the file's own rate when it can be helped
     const fam = use.choices.filter((r) => rate % r === 0 || r % rate === 0);
-    const list = fam.length ? fam : use.choices;
-    rate = list.filter((r) => r <= rate).at(-1) ?? list[0];
+    const list = [...(fam.length ? fam : use.choices)].sort((a, b) => a - b);
+    // exact rates have gaps (16 kHz between 11.025 and 22.05): there the next higher one keeps the whole sound
+    rate = (use.exact && list.find((r) => r >= info.rate)) || (list.filter((r) => r <= rate).at(-1) ?? list[0]);
   }
   let bits; let float = false;
   if (opts.bits === 'float' && use.float) { bits = 32; float = true; } else if (use.bits.includes(opts.bits)) bits = opts.bits;

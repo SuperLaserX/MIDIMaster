@@ -120,6 +120,9 @@ test('translator: the same sound comes back; between the generations all but del
   // both oscillators: the lower is DCO 1; the interval and footages keep the pitches
   const c = { kind: 'patch', osc: [{ wave: 'square', coarse: 7, fine: 0 }, { wave: 'saw', coarse: -12, fine: 0 }], filter: { cutoff: 1, envDepth: -0.5 }, name: 'X' }, r = back(ii, c), get = (key) => readParam(r.data, P.programParams(P.MODELS.ii).find((p) => p.key === key));
   assert.deepEqual([get('wave1'), get('f10'), get('oct1'), get('wave2'), get('interval'), get('f21'), get('oct2'), get('mode'), get('polarity'), get('cutoff')], [1, 1, 1, 0, 7, 1, 1, 1, 0, 99]);
+  // Detune lowers DCO 2, by 20 cents at 3
+  const pair = (coarse, fine) => { const x = back(ii, { osc: [{ wave: 'saw' }, { wave: 'saw', coarse, fine }] }).data; return ['interval', 'detune', 'f11', 'f20', 'f21'].map((k) => P.programParams(P.MODELS.ii).find((p) => p.key === k).get(x)); };
+  assert.deepEqual([pair(0, 0), pair(0, 7), pair(0, -20), pair(7, -13), pair(7, 7)], [[0, 0, 1, 0, 1], [0, 1, 1, 0, 1], [0, 3, 1, 0, 1], [7, 2, 1, 0, 1], [5, 1, 0, 0, 1]]);
   // whole memories
   const m = anyMemory(P.MODELS.mdk), to = (def, x) => def._test.memory.fromCommon(x, def._test.memory.init()), cm = old._test.memory.toCommon(m);
   assert.deepEqual(to(old, cm).data, m); assert.deepEqual(to(ex, cm).data.slice(0x120, 0x660), m.slice(0x120, 0x660)); assert.equal(to(ii, cm).report.approximated.length, 1); assert.equal(to(ex, cm).data[0x10a], 32, 'the bend range of the EX-800 stays'); assert.deepEqual([ii, old, ex].map((d) => d.deviceIds.length), [1, 1, 1]); assert.equal(to(ii, { kind: 'sequence' }).report.dropped.length, 1);

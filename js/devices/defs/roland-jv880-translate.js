@@ -3,15 +3,23 @@
 // A patch has up to four tones, each a wave with its own pitch, filter (TVF) and amplifier (TVA) envelopes and two LFOs.
 // Every tone that is switched on reads as an oscillator (`rom:<wave name>`); the first one's filter, amplifier, pitch envelope
 // and LFOs are the voice's. T1 = attack, T2 + T3 = decay, L3 = sustain, T4 = release. The bytes are kept in `extra` (family
-// "roland-jv80"), so a JV-880 gets its own data back exactly.
+// "roland-jv80"), so a JV-880 gets its own data back exactly. The JV-80, JV-90 and JV-1000 use the same translator; between
+// two of the family the bytes both have are copied block by block (SHAPES: their blocks differ in length).
 
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
+import { JV90_WAVES } from './roland-jv80-docs.js';
 import { clamp, tidy, nearestName, effectKind, hashBytes, optionFeatures, featureIds, placeFeatureReported, ownFeature, ownSynthWaves, romSynthWave, featureChoice } from './translate-helpers.js';
 
 const FAMILY = 'roland-jv80';
-const MODEL_ID = 'roland-jv880';
+/** Bytes of a tone, a part and a rhythm key, the rhythm set's keys, and how many internal waves a model has. */
+const SHAPES = {
+  'roland-jv880': { tone: 116, part: 35, note: 52, low: 36, high: 96, waves: 129 },
+  'roland-jv80': { tone: 115, part: 34, note: 51, low: 36, high: 96, waves: 129 },
+  'roland-jv90': { tone: 117, part: 37, note: 52, low: 28, high: 103, waves: 152 },
+  'roland-jv1000': { tone: 117, part: 37, note: 52, low: 36, high: 96, waves: 152 },
+};
 // The Head Library's table of plain synth waves, filter types and LFO waves lists Roland's names under the JV-2080,
 // which took them over from the JV-880 (JP-8 Saw excepted): the JV-880's own lists are looked up there.
 const NAMING = 'roland-jv2080';
@@ -19,10 +27,15 @@ const KF16 = [-100, -70, -50, -30, -10, 0, 10, 20, 30, 40, 50, 70, 100, 120, 150
 const REVERBS = ['ROOM1', 'ROOM2', 'STAGE1', 'STAGE2', 'HALL1', 'HALL2', 'DELAY', 'PAN-DLY'];
 const TONES = ['t0', 't1', 't2', 't3'];
 
-export function jv880Translator({ patch, perf, rhythm, waves: WAVES }) {
+/** Place of a key in the data of a rhythm set: 36-96 first, then the JV-90's 28-35 and 97-103. */
+const keyPlace = (k) => (k < 36 ? 61 + k - 28 : k > 96 ? 69 + k - 97 : k - 36);
+
+export function jv880Translator({ patch, perf, rhythm, waves: WAVES, modelId: MODEL_ID = 'roland-jv880', unit: UNIT = 'JV-880', keys: KEYS }) {
+  const MINE = SHAPES[MODEL_ID];
+  const [LOW, HIGH] = [Math.min(...KEYS), Math.max(...KEYS)];
   const finder = (params) => {
     const map = new Map(params.map((p) => [`${p.section}|${p.label}`, p]));
-    return (s, l) => { const p = map.get(`${s}|${l}`); if (!p) throw new Error(`JV-880: no parameter ${s} ${l}`); return p; };
+    return (s, l) => { const p = map.get(`${s}|${l}`); if (!p) throw new Error(`${UNIT}: no parameter ${s} ${l}`); return p; };
   };
   const PP = finder(patch); const FP = finder(perf); const RP = finder(rhythm);
   const io = (P, d, r) => ({
@@ -122,12 +135,52 @@ export function jv880Translator({ patch, perf, rhythm, waves: WAVES }) {
     return [chorus, x?.level || 0];
   }
 
-  /** The same family's bytes, kept whole. */
+  /** Copy `src` of a model of shape `from` into `d` of shape `to`: what both have; the rest of `d` stays. */
+  function reshape(field, src, from, d, to) {
+    const copy = (at, n, into, m) => d.set(src.subarray(at, at + Math.min(n, m)), into);
+    if (field === 'rhythm') { for (let k = Math.max(from.low, to.low); k <= Math.min(from.high, to.high); k++) copy(keyPlace(k) * from.note, from.note, keyPlace(k) * to.note, to.note); return; }
+    const [common, n, size, count] = field === 'patch' ? [34, from.tone, to.tone, 4] : [31, from.part, to.part, 8];
+    copy(0, common, 0, common);
+    for (let i = 0; i < count; i++) copy(common + i * n, n, common + i * size, size);
+  }
+  /** The JV-880's bytes of a sound, so that the same sound has the same match on every model. */
+  function matchOf(field, d) {
+    if (MODEL_ID === 'roland-jv880') return hashBytes(field === 'rhythm' ? d : d.subarray(12));
+    const to = SHAPES['roland-jv880'];
+    const x = new Uint8Array(field === 'rhythm' ? 61 * to.note : field === 'patch' ? 34 + 4 * to.tone : 31 + 8 * to.part);
+    reshape(field, d, MINE, x, to);
+    return hashBytes(field === 'rhythm' ? x : x.subarray(12));
+  }
+  /** Internal waves this model does not have become the one with the nearest name. */
+  function placeWaves(d, params, r) {
+    for (const p of params) {
+      if (p.label !== 'Wave' || readParam(d, p) < WAVES.length || d[p.offset - 1] !== 0) continue;
+      const name = JV90_WAVES[readParam(d, p)] || '';
+      const near = Math.max(0, nearestName(name, WAVES));
+      writeParam(d, p, near);
+      r.approximated.push(`Wave ${name || 'unknown'} → ${WAVES[near]}`);
+    }
+  }
+  /** The same family's bytes: whole from the same model, block by block from another. */
   function exact(c, field, d, r, what) {
-    if (c.extra?.family !== FAMILY || !c.extra[field]) return null;
+    const from = SHAPES[c.extra?.model];
+    if (c.extra?.family !== FAMILY || !c.extra[field] || !from) return null;
     const src = fromBase64(c.extra[field]);
-    d.set(src.subarray(0, d.length));
-    r.mapped.push(`all ${Math.min(src.length, d.length)} ${what} bytes (same family: ${c.extra.model})`);
+    if (from === MINE) {
+      d.set(src.subarray(0, d.length));
+      r.mapped.push(`all ${Math.min(src.length, d.length)} ${what} bytes (same family: ${c.extra.model})`);
+      return { data: d, report: r };
+    }
+    reshape(field, src, from, d, MINE);
+    r.mapped.push(`${what}: every setting both units have (same family: ${c.extra.model})`);
+    if (field === 'performance') {
+      const media = (i) => (from.part > 35 ? src[31 + i * from.part + 0x23] : 0);
+      const lost = [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => MINE.part < 36 && media(i));
+      if (lost.length) r.approximated.push(`Patches of part ${lost.map((i) => i + 1).join(', ')} left to choose (from a patch group the ${UNIT} does not have)`);
+      if (from.part < 36 && MINE.part > 35) for (let i = 0; i < 8; i++) d[31 + i * MINE.part + 0x23] = 0;
+      r.approximated.push('Patch numbers are kept: check that the memories hold the same patches');
+    } else placeWaves(d, field === 'patch' ? patch : rhythm, r);
+    if (field === 'rhythm' && (from.low < MINE.low || from.high > MINE.high)) r.dropped.push(`Keys outside ${MINE.low}-${MINE.high}`);
     return { data: d, report: r };
   }
 
@@ -161,7 +214,7 @@ export function jv880Translator({ patch, perf, rhythm, waves: WAVES }) {
       },
       amp: { level: g('common', 'Level') / 127, lfo1: s64('LFO1 TVA depth'), lfo2: s64('LFO2 TVA depth'), env: env4(g, t, 'A'), pan: 'off' },
       lfo: [lfo(1), lfo(2)], effects: effectsOf(g, most('Output chorus send'), most('Output reverb send')),
-      extra: { family: FAMILY, model: MODEL_ID, patch: toBase64(d), match: hashBytes(d.subarray(12)) },
+      extra: { family: FAMILY, model: MODEL_ID, patch: toBase64(d), match: matchOf('patch', d) },
     };
   }
 
@@ -250,7 +303,7 @@ export function jv880Translator({ patch, perf, rhythm, waves: WAVES }) {
         transpose: g(s, 'Tune coarse') - 64, fine: g(s, 'Tune fine') - 64, low: 0, high: 127, rhythm: s === 'p7',
       })),
       effects: effectsOf((s, l) => g(s, l), PARTS.some((s) => g(s, 'Chorus')) ? 1 : 0, PARTS.some((s) => g(s, 'Reverb')) ? 1 : 0),
-      extra: { family: FAMILY, model: MODEL_ID, performance: toBase64(d), match: hashBytes(d.subarray(12)) },
+      extra: { family: FAMILY, model: MODEL_ID, performance: toBase64(d), match: matchOf('performance', d) },
     };
   }
   function perfFromCommon(c, base) {
@@ -280,7 +333,7 @@ export function jv880Translator({ patch, perf, rhythm, waves: WAVES }) {
     });
     for (const s of free) set(s, 'Rx switch', 0);
     if (limits || c.keyMode === 'split') r.dropped.push('Key ranges and split (the parts have none)');
-    if (parts.length) r.approximated.push('Part patches left to choose (another model\'s program numbers do not apply to the JV-880)');
+    if (parts.length) r.approximated.push(`Part patches left to choose (another model's program numbers do not apply to the ${UNIT})`);
     if (typeof c.tempo === 'number') r.dropped.push('Tempo');
     if (c.arpeggio?.on) r.dropped.push('Arpeggio');
     const [chorus, reverb] = effectsInto(set, c.effects, r);
@@ -288,8 +341,7 @@ export function jv880Translator({ patch, perf, rhythm, waves: WAVES }) {
     return { data: d, report: tidy(r) };
   }
 
-  // ------------------------------------------------------------ rhythm set: keys 36-96
-  const KEYS = Array.from({ length: 61 }, (_, i) => 36 + i);
+  // ------------------------------------------------------------ rhythm set
   function rhythmToCommon(d) {
     const { g } = io(RP, d);
     const notes = KEYS.filter((k) => g(`k${k}`, 'Tone switch')).map((k) => {
@@ -299,7 +351,7 @@ export function jv880Translator({ patch, perf, rhythm, waves: WAVES }) {
         muteGroup: g(s, 'Mute group'), sustain: !!g(s, 'ENV mode'), filter: { type: ft || 'lpf', cutoff: ft ? g(s, 'TVF cutoff freq') / 127 : 1, resonance: g(s, 'TVF resonance') / 127 }, env: env4(g, s, 'A'),
       };
     });
-    return { model: COMMON_MODEL, kind: 'rhythm', notes, extra: { family: FAMILY, model: MODEL_ID, rhythm: toBase64(d), match: hashBytes(d) } };
+    return { model: COMMON_MODEL, kind: 'rhythm', notes, extra: { family: FAMILY, model: MODEL_ID, rhythm: toBase64(d), match: matchOf('rhythm', d) } };
   }
   function rhythmFromCommon(c, base) {
     const d = Uint8Array.from(base);
@@ -310,7 +362,7 @@ export function jv880Translator({ patch, perf, rhythm, waves: WAVES }) {
     for (const k of KEYS) set(`k${k}`, 'Tone switch', 0);
     let n = 0;
     for (const nt of (c.notes || []).filter((x) => typeof x?.note === 'number')) {
-      if (nt.note < 36 || nt.note > 96) { r.dropped.push(`Key ${nt.note} (the rhythm set has keys 36-96)`); continue; }
+      if (nt.note < LOW || nt.note > HIGH) { r.dropped.push(`Key ${nt.note} (the rhythm set has keys ${LOW}-${HIGH})`); continue; }
       const s = `k${nt.note}`;
       set(s, 'Tone switch', 1);
       setWave(set, s, nt, nt.note, r, RP);

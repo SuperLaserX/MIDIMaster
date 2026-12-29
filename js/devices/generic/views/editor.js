@@ -110,7 +110,7 @@
 //                                        0..1], start, sustain: index} for multi-stage envelopes; optional
 //                                        time(v, key, stage) -> seconds, level(v, key) -> 0..1, bipolar,
 //                                        label. Cards with knobs labelled Attack and Decay or Release (plus
-//                                        Delay, Hold, Sustain, Sustain Time) get one without it; false: none.
+//                                        Delay, Hold, Sustain, Sustain Time) or Rate 1-4 and Level 1-4 get one without it; false: none.
 //     eq: {bands: [{type, freq, gain, q, on, label}], range, hz, db, qv}  an EQ curve (core/ui/eqgraph.js):
 //                                        type 'lowshelf' | 'peak' | 'highshelf' | 'lowcut' | 'highcut';
 //                                        freq / gain / q: parameter keys or fixed numbers; hz(v, key) ->
@@ -268,7 +268,7 @@ import { findEq } from '../eqfind.js';
 import { findKeyTable, keyTable, mergeKeyCards, splitNames, LONG } from '../keytable.js';
 import { findRowSets, LEAST_SCALES } from '../rowtable.js';
 import * as tuned from '../tuning.js';
-import { envelopeGraph, findEnvelopes } from '../../../core/ui/envgraph.js';
+import { envelopeGraph, findEnvelopes, findStages } from '../../../core/ui/envgraph.js';
 import { eqGraph } from '../../../core/ui/eqgraph.js';
 import { readParam, writeShown, paramRange, formatParam, parseParam, paramScale, controlKind, listOptions, ccOptions, zeroValue } from '../../../core/model/memmap.js';
 import { sysexMessages } from '../../../core/midi/smf.js';
@@ -290,6 +290,7 @@ import { syxBytes } from '../fulldump.js';
 import { rescanButton } from '../../../core/ui/ports.js';
 import { setupItems } from '../unit-setup.js';
 import { canFindDevice } from '../../identify.js';
+import { withArticle } from '../../../core/article.js';
 
 export function editorView(root, g, params = {}, obj) {
   const st = { bank: obj.slots?.banks?.[0]?.[0] ?? 0, section: obj.sections?.[0]?.key, patternView: {}, patternState: {} };
@@ -433,13 +434,35 @@ export function editorView(root, g, params = {}, obj) {
     }),
   ];
   if (obj.receive) {
-    const onMsg = (_msg, raw) => {
-      if (!raw || isEcho(g, raw)) return;
-      const next = obj.receive(raw, data(), g.ctx);
-      if (next) { panel?.received?.(); g.objectData[obj.key] = Uint8Array.from(next); if (E) noteChange(E, g.objectData[obj.key], 'unit', true); arrive(); }
+    const onMsg = (_msg, raw) => { if (take(raw)) arrive(); };
+    const take = (raw, short = false) => {
+      if (!raw || isEcho(g, raw)) return false;
+      const next = obj.receive(raw, short ? Uint8Array.from(data()) : data(), g.ctx); // (a copy: some change what they get)
+      if (!next || (short && sameBytes(next, data()))) return false;
+      panel?.received?.();
+      g.objectData[obj.key] = Uint8Array.from(next);
+      if (E) noteChange(E, g.objectData[obj.key], 'unit', true);
+      return true;
     };
     g.client.on('unsolicited', onMsg);
     offs.push(() => g.client.off?.('unsolicited', onMsg));
+    // Controllers and program changes (a knob turned on the unit) come from the transport: 'unsolicited' carries System
+    // Exclusive only. Each value is taken at once; the page is drawn at most every 80 ms, and not while a control of
+    // it is held. A page that can be read takes none before its first read, and none during a dump.
+    if (g.transport?.on) {
+      let drawnAt = -1e9, timer = null;
+      const draw = () => {
+        timer = null;
+        if (!alive) return;
+        if (root.querySelector?.(':active')) { timer = setTimeout(draw, 80); return; }
+        drawnAt = Date.now(); arrive();
+      };
+      offs.push(g.transport.on('midi', (raw) => {
+        const kind = raw[0] & 0xf0;
+        if ((kind !== 0xb0 && kind !== 0xc0) || g.client?.hold || (canFetch(obj) && !loaded())) return;
+        if (take(raw, true)) timer ??= setTimeout(draw, Math.max(0, 80 - (Date.now() - drawnAt)));
+      }), () => clearTimeout(timer));
+    }
   }
 
   // Values that arrive (a read, a slot, a file, a change made on the unit): the page is drawn again, and each knob and
@@ -601,7 +624,7 @@ export function editorView(root, g, params = {}, obj) {
     if (!E || E.compare || !paramsOf(where).length) return null;
     const d = data(), device = g.entry.id ?? g.entry.model, noun = where.group === undefined ? 'tab' : 'card', x = copiedPart(), asWas = loaded() || E.kept ? `values as ${origin()}` : 'default values';
     const fits = partFits(device, obj, where, d, g.ctx), next = fits ? pastePart(obj, where, d, g.ctx) : null, back = partAsIn(obj, where, E.base, d, g.ctx);
-    const why = !x ? `Copy a ${noun} first.` : x.kind !== noun ? `What you copied is a ${x.kind}.` : x.device !== device || x.object !== obj.key ? 'What you copied is from another device or page.' : `${x.title} has other settings.`;
+    const why = !x ? `Copy ${withArticle(noun)} first.` : x.kind !== noun ? `What you copied is ${withArticle(x.kind)}.` : x.device !== device || x.object !== obj.key ? 'What you copied is from another device or page.' : `${x.title} has other settings.`;
     return [
       { label: `Copy ${noun}`, icon: icon('copy'), title: `Copy the settings of ${partTitle(obj, where)}`, run: () => { const c = copyPart(device, obj, where, data(), g.ctx); toast(`${c.title} copied. Paste it from the menu of another ${noun} with the same settings.`, 'info'); } },
       { label: fits ? `Paste ${x.title}` : `Paste ${noun}`, icon: icon('paste'), disabled: !fits || sameBytes(next, d), title: !fits ? why : sameBytes(next, d) ? 'The settings are the same.' : '', run: () => putPart(where, next, d, `${x.title} pasted in ${partTitle(obj, where)}.`) },
@@ -911,11 +934,12 @@ export function editorView(root, g, params = {}, obj) {
   }
 
   // Envelopes a card holds without a groupInfo.envelope (envgraph.js findEnvelopes: knobs labelled Attack and
-  // Decay or Release, with Delay, Hold, Sustain, Sustain Time)
-  const autoEnvelopes = (group, ps) => findEnvelopes(group, ps.map((p0) => {
-    const p = view(p0);
-    return { key: p.key, label: shortLabel(p.label, group), knob: !p.readOnly && ['knob', 'fader'].includes(controlKind(p)) };
-  }));
+  // Decay or Release, with Delay, Hold, Sustain, Sustain Time;
+  // or numbered stages: Rate 1-4 and Level 1-4)
+  const autoEnvelopes = (group, ps) => {
+    const list = ps.map((p0) => { const p = view(p0); return { key: p.key, label: shortLabel(p.label, group), knob: !p.readOnly && ['knob', 'fader'].includes(controlKind(p)) }; });
+    const found = findEnvelopes(group, list); return found.length || obj.groupInfo?.[group]?.draw ? found : findStages(group, list);
+  };
 
   let litControls = [], litBy = null;
   /** The controls of these settings lit (null: none): the pointer or the focus is on their handle in a graph. */
@@ -2262,6 +2286,8 @@ export function editorView(root, g, params = {}, obj) {
     // the note: drawn again only when its text changes, so an opened "More" stays open
     const note = typeof s.note === 'function' ? s.note(st.bank, g.ctx) : s.note;
     if (c.noteText !== note) { c.noteText = note; clear(c.note); const n = note ? shortNote(note) : null; if (n) c.note.append(n); }
+    const to = s.noteLink?.(g.ctx) || null; // what the list waits for, on another page of the device
+    c.wait?.remove(); c.wait = to ? h('div.small.muted', `${to.text} `, h('a', { href: `#/d/${g.entry.id}/${to.page}` }, to.label)) : null; if (c.wait) c.note.after(c.wait);
     // names still on their way (read in the background when the device connected)
     const pending = (s.autoNames || []).includes(st.bank) && (names.get(count - 1) == null || !!g.namesPending?.(obj.key, st.bank));
     const reading = pending && g.loadingStandard ? h('div.small.c-info', 'Reading names from the unit...') : null;

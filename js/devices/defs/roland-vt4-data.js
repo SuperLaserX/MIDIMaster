@@ -1,6 +1,6 @@
 // Roland VT-4 (operating system 1.03): the values of its memories, with the names of the OS. The names of the types of an effect
-// are Roland's own names of the variations 1-4 or our own; what PARAMETER 1-4 do comes from the OS's signal processing code
-// (docs/devices/roland-vt4.md).
+// and of their four parameters are from Roland's MIDI Implementation 1.02, the texts of the settings from the Owner's Manual; numbers
+// (Hz, ms, dB) come from the OS (docs/devices/roland-vt4.md).
 export const upTo = (n) => Array.from({ length: n }, (_, i) => i);
 export const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const texts = (...t) => t.map((x, i) => [i, x]), OFF_ON = texts('OFF', 'ON');
@@ -52,30 +52,30 @@ export const HARMONY_SIZE = 0x24, HARMONY_NAME = 0x13;
 const NOTE_VALUES = ['1/64.', '1/32', '1/16T', '1/32.', '1/16', '1/8T', '1/16.', '1/8', '1/4T', '1/8.', '1/4', '1/2T', '1/4.', '1/2', '1/1T', '1/2.', '1/1'];
 const p = (label, help, more) => ({ label, help, ...more }), none = p('', '', { unused: true });
 const pick = (label, help, list) => p(label, help, { list });
-const lowCut = p('Low cut', 'Takes the lows out of the reverb, below 20 Hz to 800 Hz.', { format: (v) => hz(20 + 780 * curve(v)) }), highCut = p('High cut', 'Takes the highs out. 0: from 12.5 kHz. 255: from 630 Hz.');
-const PATTERN = 'One of four patterns of the echoes between left and right.', PAN = ['Pattern 1', 'Pattern 2', 'Pattern 3', 'Pattern 4'];
-const hall = [p('Pre-delay', 'Time before the reverb starts.', { format: (v) => `${v} ms` }), p('Level 2', 'A second level of the reverb. The unit has no name for it.'), lowCut, highCut];
-const level = (help) => p('Level', help), time = p('Hold time', 'How long the vocoder holds a sound: 2 ms at 0, 0.8 s at 128, 20 s at 255.');
+const cut = (what) => p('Low Cut', `Takes the lows out of the ${what}, below 20 Hz to 800 Hz.`, { format: (v) => hz(20 + 780 * curve(v)) }), high = (from) => p('High Cut', `Takes the highs out. 0: from ${from}. 255: from 630 Hz.`);
+const ECHOES = pick('Mode', 'One of four patterns of the echoes between left and right.', ['Pattern 1', 'Pattern 2', 'Pattern 3', 'Pattern 4']);
+const hall = [p('Pre Delay', 'Time before the reverb starts.', { format: (v) => `${v} ms` }), p('Feedback', 'How much of the reverb goes back into it.'), cut('reverb'), high('12.5 kHz')];
+const level = p('Effect Level', 'Level of the vocoder voice.'), color = p('OSC Color', 'Color of the sound that carries the voice.'), release = p('Release', 'How long the vocoder holds a sound: 2 ms at 0, 0.8 s at 128, 20 s at 255.');
 export const TYPES = {
   megaphone: {
     title: 'Megaphone',
-    1: ['Megaphone', [p('Drive', 'Distortion of the megaphone.', { format: (v) => db(-30 + 60 * v / 255) }), level('Level of the effect.'), p('Level 2', 'A second level of the effect.'), none]],
-    2: ['Radio', [p('Mix', 'Balance of two signals, equal at 128.'), p('Bandwidth', 'Limit of the highs. 0: 13.9 kHz. 255: 2 kHz.'), p('Filter 1', 'Frequency of a filter, 10 Hz to 5.6 kHz.'), p('Filter 2', 'Frequency of a second filter, 10 Hz to 5.6 kHz.')]],
-    3: ['BBD Chorus', [pick('Mode', 'One of three chorus modes.', ['Mode 1', 'Mode 2', 'Mode 3']), p('Mix', 'Amount of chorus.'), level('Level of the chorus.'), p('Depth', 'Depth of a small movement.')]],
-    4: ['Strobo', [p('Rate', 'Speed of the strobe. It rises faster from 192 on.'), p('Time', 'Length of the effect: 250 ms at 0, 55 ms at 255.'), level('Level of the effect.'), p('Mix', 'Amount of the effect.')]],
+    1: ['Megaphone', [p('Clip Gain', 'Distortion of the megaphone.', { format: (v) => db(-30 + 60 * v / 255) }), p('Direct Level', 'Level of the voice without the effect.'), p('Volume', 'Level of the effect.'), none]],
+    2: ['Radio', [p('Drive', 'Distortion of the radio.'), p('Sampling Rate', 'A low rate takes the highs out. 0: up to 13.9 kHz. 255: up to 2 kHz.'), p('Low Cut', 'Takes the lows out, below 10 Hz to 5.6 kHz.'), p('High Cut', 'Takes the highs out, above 10 Hz to 5.6 kHz.')]],
+    3: ['BBD Chorus', [pick('Mode', 'One of three chorus modes.', ['Mode 1', 'Mode 2', 'Mode 3']), p('Depth', 'Depth of the chorus.'), p('Effect Level', 'Level of the chorus.'), p('Noise Level', 'Level of the noise of an old chorus.')]],
+    4: ['Strobo', [p('Wave Shape', 'Shape of the strobe movement.'), p('Rate', 'Speed of the strobe: 250 ms at 0, 55 ms at 255.'), p('Depth', 'Depth of the strobe.'), p('Level', 'Level of the effect.')]],
   },
   vocoder: {
     title: 'Vocoder',
-    1: ['Advanced', [p('Noise', 'Amount and color of the noise for consonants.'), p('Shape', 'A filter in the vocoder. The unit has no name for it.'), level('Level of one signal of the vocoder.'), p('Level 2', 'Level of the other signal.')]],
-    2: ['VP', [time, p('Tilt', 'Moves the bands down or up. 0: no change.', { format: centre }), p('Level 1', 'Level of one signal of the vocoder.'), p('Level 2', 'Level of the other signal.')]],
-    3: ['Talk Box', [time, p('Tone', 'Strength of a fixed tone curve over the 34 bands.'), p('Level 1', 'Level of one signal of the vocoder.'), p('Level 2', 'Level of the other signal.')]],
-    4: ['Spell Toy', [p('Smoothing', 'Time of a smoothing filter.', { format: (v) => `${(10 * 10 ** (v / 255)).toFixed(1)} ms` }), p('High cut', 'Limit of the highs.', { format: (v) => hz(8000 - 7000 * curve(v)) }), p('Level 1', 'Level of one signal of the vocoder.'), p('Level 2', 'Level of the other signal.')]],
+    1: ['Vintage', [p('Release', 'How long the vocoder holds a sound.'), p('Tone', 'Tone of the vocoder.'), p('Consonant', 'Level of consonants such as s and t.'), level]],
+    2: ['Advanced', [release, p('Tone', 'Moves the bands down or up. 0: no change.', { format: centre }), color, level]],
+    3: ['Talk Box', [release, p('Formant Depth', 'Strength of a fixed tone curve over the 34 bands.'), color, level]],
+    4: ['Spell Toy', [p('Release', 'How long the vocoder holds a sound.', { format: (v) => `${(10 * 10 ** (v / 255)).toFixed(1)} ms` }), p('Tone', 'Limit of the highs.', { format: (v) => hz(8000 - 7000 * curve(v)) }), color, level]],
   },
   reverb: {
     title: 'Reverb',
-    1: ['Reverb 1', hall], 2: ['Reverb 2', hall], 5: ['Reverb 3', hall], 6: ['Reverb 4', hall],
-    3: ['Tempo delay', [pick('Pattern', PATTERN, PAN), pick('Note value', 'Time between the echoes, from the tempo. T: triplet. Dot: dotted note.', NOTE_VALUES), p('Low cut', 'Takes the lows out of the echoes, below 20 Hz to 800 Hz.', { format: lowCut.format }), p('High cut', highCut.help)]],
-    4: ['Dub echo', [pick('Pattern', PATTERN, PAN), p('Feedback', 'How many times the echo repeats.'), p('Low cut', 'Takes the lows out of the echoes, below 20 Hz to 800 Hz.', { format: lowCut.format }), p('High cut', 'Takes the highs out. 0: from 8 kHz. 255: from 630 Hz.')]],
+    1: ['Reverb', hall], 2: ['Echo', hall], 5: ['Deep reverb', hall], 6: ['VT reverb', hall],
+    3: ['Delay', [ECHOES, pick('Sync Note', 'Time between the echoes, from the tempo. T: triplet. Dot: dotted note.', NOTE_VALUES), cut('echoes'), high('12.5 kHz')]],
+    4: ['Dub echo', [ECHOES, p('Feedback', 'How many times the echo repeats.'), cut('echoes'), high('8 kHz')]],
   },
 };
 export const THRU = 0x7f, FX_SIZE = 0x1d, FX_NAME = 0x0c, FX_AT = [1, 3, 5, 7];
@@ -93,15 +93,15 @@ export const EQUALIZER = [
 export const EQ_SIZE = 0x21, EQ_NAME = 0x10, EQ_ON2 = 0x0b;
 export const SYSTEM = [
   [0, 1, 'channel', 'MIDI channel', 'MIDI', { options: [...upTo(16).map((i) => [i + 1, String(i + 1)]), [17, 'All (OMNI)']] }, 17, 'Channel for sending and receiving.'],
-  [8, 1, 'midiInMode', 'MIDI IN MODE', 'MIDI', { options: texts('Mode 1', 'Mode 2') }, 0, 'A setting of the unit without a name for its two values.'],
+  [8, 1, 'midiInMode', 'MIDI IN MODE', 'MIDI', { options: OFF_ON }, 0, 'Robot voice when the MIDI notes stop. OFF: it holds. ON: it stops.'],
   [1, 1, 'gate', 'GATE LEVEL', 'Microphone', { options: texts('OFF', '-51', '-45', '-36') }, 1, 'Closes the input below this level.'],
   [2, 1, 'lowCut', 'LOW CUT', 'Microphone', { options: texts('OFF', '50', '100', '200') }, 1, 'Takes rumble out of the input, below this frequency in Hz.'],
   [3, 1, 'enhancer', 'ENHANCER', 'Microphone', { options: texts('OFF', '1', '2', '3') }, 0, 'Makes the voice clearer.'],
-  [4, 1, 'formantDepth', 'FORMANT DEPTH', 'Voice', { options: texts('0', '1', '2', '3') }, 3, 'Depth of the FORMANT setting.'],
-  [6, 1, 'carrier', 'EXTERNAL CARRIER', 'Voice', { options: OFF_ON }, 0, 'ON: the vocoder uses a carrier from outside the unit.'],
-  [9, 1, 'routing', 'EFX ROUTING', 'Voice', { options: OFF_ON }, 0, 'Another order of the effects.'],
-  [5, 1, 'monitor', 'MONITOR MODE', 'Output', { options: OFF_ON }, 0, 'The monitor mode of the unit.'],
-  [7, 1, 'usbMix', 'USB MIXING', 'Output', 20, 20, 'Level of the sound from USB in the output.'],
-  [10, 1, 'mute', 'MUTE MODE', 'Output', { options: OFF_ON }, 0, 'The mute function of the unit.'], [11, 1, 'cue', 'CUE MODE', 'Output', { options: OFF_ON }, 0, 'The cue function of the unit.'],
+  [4, 1, 'formantDepth', 'FORMANT DEPTH', 'Voice', { options: texts('0', '1', '2', '3') }, 3, 'Range of the FORMANT slider.'],
+  [6, 1, 'carrier', 'EXTERNAL CARRIER', 'Voice', { options: OFF_ON }, 0, 'ON: the sound at the USB channels TO CARRIER (5-6) is the carrier of the vocoder.'],
+  [9, 1, 'routing', 'PITCH & FORMANT ROUTING', 'Voice', { options: OFF_ON }, 0, 'ON: pitch and formants are always converted. OFF: not always.'],
+  [5, 1, 'monitor', 'MONITOR MODE', 'Output', { options: OFF_ON }, 0, 'ON: the VOLUME knob changes only the PHONES jack. The LINE OUT level is fixed.'],
+  [7, 1, 'usbMix', 'USB MIXING', 'Output', 20, 20, 'Balance of the USB sound and the microphone. The manual calls it Playback level.'],
+  [10, 1, 'mute', 'MUTE MODE', 'Output', { options: OFF_ON }, 0, 'What the BYPASS button does. OFF: it turns the effects off. ON: it mutes the sound.'], [11, 1, 'cue', 'CUE MODE', 'Output', { options: OFF_ON }, 0, 'Roland does not describe this setting.'],
 ];
 export const SYSTEM_SIZE = 16;

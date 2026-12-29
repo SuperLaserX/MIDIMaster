@@ -497,7 +497,7 @@ export function fantom(cfg) { // cfg.multisamples: { user, most: how many there 
     mark(api, kind);
     api.send([choice]);
     const n = await loadedName(api, kind, api.g?.demo ? 0 : 3000);
-    if (n === null) throw new Error(`The ${N} did not load ${b.label} ${num3(b.from + i + 1)}.${b.card ? ' Is a memory card with this bank inserted?' : b.board ? ' Is this board installed?' : ''}`);
+    if (n === null) throw new Error(`The ${N} did not load ${b.label} ${num3(b.from + i + 1)}.${b.card ? ' Is a memory card with this bank inserted?' : b.board ? ` Is this ${typeof b.board === 'string' ? 'expansion' : 'board'} installed?` : ''}`);
     return n;
   }
   /** Names of a card or a board: its sounds are selected one after the other; then what was there comes back, with its edits. */
@@ -552,7 +552,7 @@ export function fantom(cfg) { // cfg.multisamples: { user, most: how many there 
     note: (bank) => {
       const b = BANKS[kind][bank];
       const where = kind === 'performance' ? 'in performance mode' : typeof target[kind] === 'number' ? `on part ${target[kind] + 1} of the performance` : SECOND ? `for the ${target[kind] === 'pad' ? SECOND.where : 'keyboard'} in patch mode` : 'in patch mode';
-      return `Play selects it ${where}; Edit also reads it.${b.user ? ` Store writes the editor's sound into this memory${SAVES}.` : b.card ? ' Needs a memory card with this bank.' : b.board ? ' Needs this board in the unit.' : ''}`;
+      return `Play selects it ${where}; Edit also reads it.${b.user ? ` Store writes the editor's sound into this memory${SAVES}.` : b.card ? ' Needs a memory card with this bank.' : b.board ? ` Needs this ${typeof b.board === 'string' ? 'expansion' : 'board'} in the unit.` : ''}`;
     },
   });
   const targetOf = (kind, title) => ({

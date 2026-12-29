@@ -117,14 +117,16 @@ test('memories: 2032 presets by category, 2048 user sounds, 8 projects', async (
   assert.equal(names.get(0), 'Demo 1'); assert.equal(p.name(await p.slots.fetch(api, 0, 1)), 'Demo 2');
 });
 
-test('a complete dump gives the settings, nine projects and the used memories', () => {
-  const { sim } = wire(), msgs = [];
+test('a complete dump gives the settings, nine projects and the used memories', async () => {
+  const { sim, api } = wire(), results = [];
   for (const s of def.fullDump) {
     const out = s.bytes(ctx), got = list(out).flatMap((m) => sim.handle(m));
     assert.ok(got.length && got.every((m) => s.accept(Uint8Array.from(m))), s.label);
     assert.ok(typeof s.expect === 'function' ? s.expect(got) : got.length === s.expect, s.label);
-    assert.ok(s.entry); msgs.push(...got.map((m) => Uint8Array.from(m)));
+    assert.ok(s.entry); results.push({ step: s, count: got.length, messages: got.map((m) => Uint8Array.from(m)) });
   }
+  await def.afterFullDump({ ctx, client: api.g.client, results }); // the places without a sound go
+  const msgs = results.flatMap((r) => r.messages);
   const items = def.libraryItems(msgs), of = (k) => items.filter((x) => x.object === k);
   assert.equal(of('project').length, 9); assert.equal(of('system').length, 1);
   assert.deepEqual([...of('awm'), ...of('dx')].map((x) => [x.bank, x.slot, x.name]), [[100, 0, 'My synth'], [100, 1, 'My DX']]);
@@ -152,4 +154,38 @@ test('sounds translate: exactly at home, and by their common part from other kin
     }
   }
   assert.equal(S.init('awm').length, C.sizeOf('awm'));
+});
+
+test('settings that the unit sets with another one are asked for; a wave of the user memory by name', () => {
+  const asked = (o, key, d = o.init()) => { const p = o.params.find((x) => x.key === key); return list(o.sendParam(p, readParam(d, p), d, ctx)).slice(1).map((m) => { const x = C.parse(m); assert.equal(x.kind, 'request'); return x.at[2]; }); };
+  assert.deepEqual(asked(obj('awm'), 'a0'), [1, 6, 7, 13, 28, 30, 31]);
+  const pad = obj('sampler'), off = pad.params.find((p) => p.offset === C.at('sampler', 0x41, 0) + 8); assert.deepEqual(asked(pad, off.key), [58, 59]);
+  const wave = pad.params.find((p) => p.offset === C.at('sampler', 0x41, 0) + 3), d = pad.init(); d[C.at('sampler', 0x41, 0) + 1] = 1;
+  C.waveNames.clear(); assert.deepEqual([shown(wave, d).options.length, shown(wave, d).options[0]], [392, [0, '1 Female Count 1']]);
+  C.waveNames.set(392, 'Mine'); const o = shown(wave, d).options; assert.equal(o.find(([v]) => v === 392)[1], 'Mine'); assert.equal(o[0][1], '1 Female Count 1'); C.waveNames.clear();
+});
+
+test('SEQTRAK: the contents mode is left and entered again when the unit is silent', async () => {
+  const K = await import('../js/devices/defs/yamaha-seqtrak-contents.js');
+  // as measured: the unit answers only when the mode changes
+  const unit = (mode, dead = false) => {
+    const sent = []; let answer = null;
+    return { sent, send: (b) => { sent.push(b[9]); answer = dead || b[9] === mode ? null : Uint8Array.from(b); mode = b[9]; }, waitFor: (match) => new Promise((r) => { queueMicrotask(() => r(answer && match(answer) ? answer : null)); }) };
+  };
+  const ctx = { deviceId: 0 }, normal = unit(0), stuck = unit(1), dead = unit(0, true);
+  assert.equal(await K.inContents(normal, ctx, async () => 5), 5); assert.deepEqual(normal.sent, [1, 0]);
+  assert.equal(await K.inContents(stuck, ctx, async () => 5), 5); assert.deepEqual(stuck.sent, [1, 0, 1, 0]);
+  await assert.rejects(K.inContents(dead, ctx, async () => assert.fail('must not run')), /did not answer/); assert.deepEqual(dead.sent, [1, 0, 1, 0, 1, 0]);
+});
+
+test('SEQTRAK: what the data list of Yamaha says: wave names, send switches, a synth offset, opening a project', async () => {
+  const { WAVE_NAMES, SAMPLE_NAMES } = await import('../js/devices/defs/yamaha-seqtrak-waves.js');
+  assert.deepEqual([WAVE_NAMES.length, SAMPLE_NAMES.length, WAVE_NAMES[0], WAVE_NAMES[572], WAVE_NAMES[1631], WAVE_NAMES[1632]], [2024, 392, 'CF3 Stretch Sw St', 'Sine', 'Dark Hit 1', 'Female Count 1']); assert.ok(WAVE_NAMES.every((n) => n && n.length < 45));
+  const awm = obj('awm'), d = awm.init(), wave = awm.params.find((p) => p.offset === C.at('awm', 0x41, 0) + 3), set = (n) => { d[wave.offset] = n >> 7; d[wave.offset + 1] = n & 127; };
+  set(41); assert.equal(shown(wave, d).options.find(([v]) => v === 41)[1], '41 EP3 Hard2'); assert.equal(awm.toCommon(d).osc[0].wave, 'rom:EP3 Hard2'); set(3000); assert.equal(shown(wave, d).options.at(-1)[0], 3000);
+  const back = awm.fromCommon({ model: 1, kind: 'patch', osc: [{ wave: 'rom:EP3 Hard2' }] }).data; assert.equal(readParam(back, wave), 41);
+  for (const lo of [11, 15, 19]) assert.deepEqual(obj('system').params.find((p) => p.lo === lo).options.filter(([v]) => [16, 32, 64].includes(v)).map(([, l]) => l), ['Program', 'Bank', 'Control']);
+  const decay = awm.params.find((p) => p.key === 'c0'); d[102] = 1; assert.ok(!shown(decay, d).hidden); d[102] = 0; assert.ok(shown(decay, d).hidden); assert.ok(!obj('dx').params.some((p) => p.label === 'Decay and release'));
+  const open = async (yes) => { const out = []; await obj('project').slots.play({ confirm: async () => yes, send: (m) => out.push(m) }, 0, 5); return out; };
+  assert.deepEqual(await open(false), []); assert.deepEqual(await open(true), [[0xb0, 0, 64], [0xb0, 32, 0], [0xc0, 5]]);
 });

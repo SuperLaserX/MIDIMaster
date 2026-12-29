@@ -113,7 +113,7 @@ test('pieces never cut a value; the question names the time and the risk, "Store
   const u = await unit(), o = obj('live');
   delete u.api.askRisk;
   const run = def.beforeWrite(u.api, asList(o.slots.store(1, 0, u.api.ctx, o.init())));
-  await settle(3);
+  for (let i = 0; i < 100 && !openDialog(); i++) await settle(1);
   const box = openDialog();
   assert.match(box.textContent, /up to 3 minutes\. If the power fails in that time, all 256 user live sets can be lost/);
   assert.equal(box.findAll((e) => e.tagName === 'BUTTON').find((b) => /Store/.test(b.textContent)).disabled, true);

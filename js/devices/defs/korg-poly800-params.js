@@ -48,7 +48,7 @@ function table() {
   });
   P(G.dco, 'mode', 'Mode', ['18', '18'], field(2, 6, 1), { options: opts('1 WHOLE, 8 voices', '2 DOUBLE, 4 voices'), help: 'WHOLE plays DCO 1. DOUBLE plays both, with half the voices.' });
   P(G.dco, 'interval', 'Interval', ['28', '31'], field(3, 0, 4), { max: 12, help: `DCO 2 above DCO 1, in semitones. ${DOUBLE}` });
-  P(G.dco, 'detune', 'Detune', ['38', '32'], field(2, 0, 2), { options: opts('0', '1', '2', '3'), help: `DCO 2 against DCO 1. ${DOUBLE}` });
+  P(G.dco, 'detune', 'Detune', ['38', '32'], field(2, 0, 2), { options: opts('0', '1', '2', '3'), help: `DCO 2 lower than DCO 1, by up to 20 cents. ${DOUBLE}` });
   P(G.dco, 'noise', 'Noise Level', ['37', '33'], field(3, 4, 4), { max: 15, help: 'DEG 3 moves it.' });
   P(G.vcf, 'cutoff', 'Cutoff', ['31', '41'], field(6, 0, 7), { max: 99 });
   P(G.vcf, 'reso', 'Resonance', ['32', '42'], field(20, 2, 4), { max: 15, help: 'Near 15 the filter sounds by itself.' });

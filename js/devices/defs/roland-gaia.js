@@ -32,12 +32,13 @@ export const DO = { init: A('0f 00 06 00'), panel: A('0f 00 06 01'), arpeggio: A
 const userAt = (i) => USER + i * STEP;
 const isUserAddress = (a) => a >= USER && a < USER + USERS * STEP;
 const slot8 = (i) => `${'ABCDEFGH'[(i >> 3) & 7]}-${(i & 7) + 1}`;
-const MSB = 87;
-const BANKS = [{ label: 'User', lsb: 0, from: 0, user: true }, { label: 'Preset', lsb: 64, from: 0, known: FW.PRESETS }, { label: 'USB memory', lsb: 0, from: 64, usb: true }];
-const numberName = (b, i, ctx) => `${slot8(i)} ${b.known?.[i] ?? ctx?.names?.patch?.get?.(`${BANKS.indexOf(b)}:${i}`) ?? ''}`.trim();
+const [MSB, PCM] = [87, 88]; // the bank numbers of the MIDI Implementation 1.01; the PCM sounds are the panel's [PRESET PATCH] + NUMBER [1]-[8]
+const BANKS = [{ label: 'User', msb: MSB, lsb: 0, count: USERS, user: true }, { label: 'Preset', msb: MSB, lsb: 64, count: 64, known: FW.PRESETS }, { label: 'USB memory', msb: MSB, lsb: 32, count: 64 }, { label: 'PCM sounds', msb: PCM, lsb: 64, count: 8, pcm: true }];
+const labelOf = (b, i) => (b.pcm ? String(i + 1) : slot8(i));
+const numberName = (b, i, ctx) => `${labelOf(b, i)} ${b.known?.[i] ?? ctx?.names?.patch?.get?.(`${BANKS.indexOf(b)}:${i}`) ?? ''}`.trim();
 const picker = {
-  banks: () => [[MSB * 128, 'User, USB memory'], [MSB * 128 + 64, 'Preset']],
-  programs: (msb, lsb, now, ctx) => withNow(BANKS.filter((b) => msb === MSB && b.lsb === lsb).flatMap((b) => range(64, (i) => [b.from + i, `${b.usb ? 'USB ' : ''}${numberName(b, i, ctx)}`])), now, (v) => String(v + 1)),
+  banks: () => BANKS.map((b) => [b.msb * 128 + b.lsb, b.label]),
+  programs: (msb, lsb, now, ctx) => withNow(BANKS.filter((b) => b.msb === msb && b.lsb === lsb).flatMap((b) => range(b.count, (i) => [i, numberName(b, i, ctx)])), now, (v) => String(v + 1)),
 };
 
 // ------------------------------------------------------------------ cards: the OS holds no names, these follow the panel
@@ -45,7 +46,7 @@ const strip = (re) => (name) => name.replace(re, '');
 const first = (rules) => (name) => { for (const [re, card, label] of rules) if (re.test(name)) return [typeof card === 'function' ? card(name) : card, typeof label === 'function' ? label(name) : label ?? name]; return undefined; };
 const CARDS = {
   common: first([
-    [/^Tone Level$/, 'Patch', 'Level'], [/^Partial\d Switch$/, 'Tones', (n) => `Tone ${n[7]}`], [/^Partial\d Select$/, 'Tones', (n) => `Tone ${n[7]} selected`], [/^RING/, 'Tones', 'Modulate'],
+    [/^Tone Level$/, 'Patch', 'Level'], [/^Partial\d Switch$/, 'Tones', (n) => `Tone ${n[7]}`], [/^Partial\d Select$/, 'Tones', (n) => `Tone ${n[7]} selected`], [/^RING/, 'Tones', 'Sync/Ring'],
     [/^(Porta|Mono|Pitch Bend|Arpeggio)/, 'Playing', strip(/ Switch$/)], [/^D Beam/, 'D Beam', strip(/^D Beam /)], [/^(Effects|Delay|Distortion|Flanger|Reverb)/, 'Effects', (n) => n.replace(' Select', ' selected')], [/./, 'Patch'],
   ]),
   tone: first([
@@ -84,7 +85,7 @@ const TONE_CC = {
 };
 const FX_CC = { dist: [94, 15], flanger: [93, 14], delay: [92, 13], reverb: [91, 12] };
 const HELP = {
-  Tempo: 'For the arpeggio, the synced LFOs and the synced delay, unless the system sets another clock.', 'RING Switch': 'MODULATE on the panel: oscillator sync or ring modulation of tones 1 and 2.', 'OSC Wave Variation': 'Three forms of each wave.',
+  Tempo: 'For the arpeggio, the synced LFOs and the synced delay, unless the system sets another clock.', 'RING Switch': 'The [MOD] button on the panel: oscillator sync or ring modulation of tones 1 and 2.', 'OSC Wave Variation': 'Three forms of each wave.', 'Pedal Assign': 'BEND MODE: the bend lever moves only the last note, after it went through the centre. TAP TEMPO: as the button.', 'FILTER Env Velocity Sens': 'Works when Keyboard Velocity is REAL. The panel sets 0 to +63 only.', 'AMP Level Velocity Sens': 'Works when Keyboard Velocity is REAL. The panel sets 0 to +63 only.',
   'OSC Pulse Width Mod Depth': 'For the wave PW-SQR only.', 'OSC Pulse Width': 'For the wave PW-SQR only.', 'D Beam Assign': 'What the D Beam changes when ASSIGNABLE is on.', 'Low Boost': 'More bass, as the button on the unit.',
   'Patch Remain': 'ON: held notes sound on when you select another patch.', 'Transmit Edit Data': 'The knobs of the panel send their controllers.', 'Remote Keyboard': 'The keys send notes and do not play the unit.', 'GM Parts Switch': 'ON: the other MIDI channels play too, with GM sounds.',
   'V-LINK Value': 'A number from 0 to 16 for the video unit. No manual names it.', 'MIDI Channel': 'It receives and sends on this channel.', 'Arpeggio Motif': 'L: the lowest key on every beat. L&H: the lowest and the highest. _: all keys in turn.', 'Arpeggio End Step': 'The number of steps that play.',
@@ -180,7 +181,7 @@ function withoutSelect(raw) {
 
 // ------------------------------------------------------------------ selecting a patch
 function selectMsgs(ctx, b, i) {
-  const bytes = [MSB, b.lsb, b.from + i];
+  const bytes = [b.msb, b.lsb, i];
   if (ctx?.loaded?.has('system')) ctx.data.system.set(bytes, patchPick.at);
   return [dt1(MODEL, ctx.deviceId, intToAddr(SYSTEM), bytes)];
 }
@@ -188,6 +189,7 @@ const readName = (api, a, opts) => read(api, a, 12, opts).then((d) => readText(d
 async function selectPatch(api, b, i) {
   const name = b.known ? b.known[i] : b.user ? (await readName(api, userAt(i))).trimEnd() : null;
   api.send(selectMsgs(api.ctx, b, i));
+  if (b.pcm) return ''; // the PCM sound generator: no patch to wait for
   for (let k = 0; k < 15; k++) { // the patch is there when it answers with its name
     await sleep(api.g?.demo ? 0 : 150);
     const n = await readName(api, TEMP, { timeout: 600, retries: 0 }).catch(() => null);
@@ -332,10 +334,10 @@ const syx = (built, kind) => ({
 });
 const ask = (address, size) => (ctx) => rq1(MODEL, ctx.deviceId, intToAddr(address), size);
 const patchSlots = {
-  label: 'Patches', banks: () => BANKS.map((b, i) => [i, b.label]), count: () => 64, slotLabel: (_b, i) => slot8(i), name: nameOf, names: (bank) => BANKS[bank].known ?? null,
+  label: 'Patches', banks: () => BANKS.map((b, i) => [i, b.label]), count: (bank) => BANKS[bank].count, slotLabel: (bank, i) => labelOf(BANKS[bank], i), name: nameOf, names: (bank) => BANKS[bank].known ?? null,
   recall: (bank, i, ctx) => selectMsgs(ctx, BANKS[bank], i),
   play: async (api, bank, i) => { try { await selectPatch(api, BANKS[bank], i); } catch (e) { api.toast(e.message, 'warn'); } },
-  fetch: async (api, bank, i) => { await selectPatch(api, BANKS[bank], i); return fetchParts(api, patchBuilt); },
+  fetch: async (api, bank, i) => { if (BANKS[bank].pcm) throw new Error('A PCM sound has no patch to read. Play selects it.'); await selectPatch(api, BANKS[bank], i); return fetchParts(api, patchBuilt); },
   fetchName: async (api, bank, i) => (BANKS[bank].known ? BANKS[bank].known[i] : BANKS[bank].user ? readName(api, userAt(i)) : ''),
   writable: (bank) => !!BANKS[bank].user,
   store: (_bank, i, ctx, d) => STORE.slotMsgs(writeParts(patchBuilt, d, ctx.deviceId, userAt(i))),
@@ -391,7 +393,7 @@ const def = {
       note: `The ${N} keeps these settings by itself. Patch Number selects the patch.`,
     },
   ],
-  midiNotes: ['One channel for everything (System, MIDI).', 'Patches: bank select 87 / 0 with programs 1 to 64 (user) and 65 to 128 (USB memory), 87 / 64 with 1 to 64 (preset).'],
+  midiNotes: ['One channel for everything (System, MIDI).', 'Patches: bank select 87 / 0 (user), 87 / 32 (USB memory), 87 / 64 (preset), programs 1 to 64. PCM sounds: 88 / 64, programs 1 to 8.'],
 };
 export default def;
 export const _test = { BUILT, BANKS, defaults, place, userAt, slot8, skipOnSend, withoutSelect, isUserAddress, selectMsgs, STORE, SYSTEM, TEMP, blocks, rowsOf, pattern, putIntoFile, userFile, TONE_CC, FX_CC, WHOLE, P };

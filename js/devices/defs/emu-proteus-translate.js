@@ -39,10 +39,17 @@ export function proteusTranslator(M, params) {
   }
 
   function keep(c, d, r, choices) {
-    const from = fromBase64(c.extra.preset), words = Math.min(from.length, d.length) / 2;
+    const mps = (id) => id === 'emu-proteusmps', whole = fromBase64(c.extra.preset);
+    // (behind value 127 the Proteus MPS has effects, the later units portamento and filters: they do not go to each other)
+    const from = c.extra.model !== M.id && (mps(M.id) || mps(c.extra.model)) ? whole.subarray(0, 256) : whole, words = Math.min(from.length, d.length) / 2;
     d.set(from.subarray(0, d.length));
+    if (from !== whole) {
+      const v = (n) => 2 * n < whole.length && P.word(whole, n);
+      if (mps(M.id)) { if (v(130) || v(133)) r.dropped.push('Filter (the unit has none)'); if (v(128) || v(129)) r.dropped.push('Portamento'); if (v(P.P.output)) { P.setWord(d, P.P.output, 0); r.dropped.push('Mix output (the other unit has other outputs)'); } } else if (v(130) || v(142)) r.dropped.push('The two effects of the preset');
+    }
     r.mapped.push(`${from.length === d.length ? 'all ' : ''}${words} values (same family: ${c.extra.model})`);
     if (c.extra.model === M.id) return;
+    if (P.word(d, P.P.output) && !!M.fx !== (c.extra.model === 'emu-proteusfx')) { P.setWord(d, P.P.output, 0); r.dropped.push('Mix output (the other unit has other outputs)'); }
     if (from.length > d.length) { if ([130, 133].some((n) => P.word(from, n))) r.dropped.push('Filter (the unit has none)'); if ([128, 129].some((n) => P.word(from, n))) r.dropped.push('Portamento'); }
     [[PRI, 'Primary'], [SEC, 'Secondary']].forEach(([base, w], k) => {
       const v = P.word(d, base), ch = P.word(d, base + I.chorus);

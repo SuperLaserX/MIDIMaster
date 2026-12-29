@@ -4,7 +4,7 @@ import { ARTIS_SE } from './kurzweil-sp4-model.js';
 import { artisDef } from './kurzweil-artis-def.js';
 
 export const unit = artisDef({
-  UNIT: 'Artis SE', unitId: 'kurzweil-artis-se', N, M: ARTIS_SE, product: 0x17, os: '1.11', letters: '2.50',
+  UNIT: 'Artis SE', unitId: 'kurzweil-artis-se', N, M: ARTIS_SE, product: 0x17, os: '1.11', letters: '2.50', organ: 33,
   unitSetup: [
     { name: 'BankSel', value: '0/32 or 32', where: 'Global button', need: 'selecting programs above 127 from here.', required: true },
     { name: 'MIDI channel', value: 'the channel set here', where: 'the channel whose program you play', need: 'hearing edits at once.', required: true },

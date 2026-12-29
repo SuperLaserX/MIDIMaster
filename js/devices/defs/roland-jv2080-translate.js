@@ -48,6 +48,9 @@ function jvWaveOf(name) {
 const LAYOUT = {
   'roland-jv2080': { patch: [74, 129, 129, 129, 129], performance: [68, ...Array(16).fill(26)], rhythm: [12, ...Array(64).fill(58)] },
   'roland-jv1010': { patch: [74, 129, 129, 129, 129], performance: [66, ...Array(16).fill(25)], rhythm: [12, ...Array(64).fill(58)] },
+  'roland-xp30': { patch: [74, 129, 129, 129, 129], performance: [66, ...Array(16).fill(25)], rhythm: [12, ...Array(64).fill(58)] },
+  'roland-xp50': { patch: [73, 129, 129, 129, 129], performance: [66, ...Array(16).fill(25)], rhythm: [12, ...Array(64).fill(58)] },
+  'roland-xp60': { patch: [73, 129, 129, 129, 129], performance: [66, ...Array(16).fill(25)], rhythm: [12, ...Array(64).fill(58)] },
   'roland-jv1080': { patch: [72, 129, 129, 129, 129], performance: [64, ...Array(16).fill(19)], rhythm: [12, ...Array(64).fill(58)] },
 };
 
@@ -125,7 +128,7 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
     const rom = /^rom:(.*)$/.exec(w);
     if (!t && rom) {
       t = waveNamed(rom[1]);
-      if (t && t[0] === 2) r.approximated.push(`Wave ${rom[1]} is on the SR-JV80-${String(t[1]).padStart(2, '0')} board (it must be installed)`);
+      if (t && t[0] === 2 && !unit.builtIn?.includes(t[1])) r.approximated.push(`Wave ${rom[1]} is on the SR-JV80-${String(t[1]).padStart(2, '0')} board (it must be installed)`);
       if (!t) {
         const i = nearestName(rom[1], ALL_INT);
         if (i >= 0) { t = intWave(i); r.approximated.push(`Wave ${rom[1]} → ${ALL_INT[i]}`); }
@@ -425,7 +428,7 @@ export function jvTranslator(B, unit = { id: MODEL_ID, name: 'JV-2080' }) {
     if (parts.some((p) => typeof p.low === 'number' && (p.low > 0 || p.high < 127)) || c.keyMode === 'split') set('common', 'Key range switch', 1);
     if (parts.length) r.approximated.push(`Part patches left to choose (another model's program numbers do not apply to the ${unit.name})`);
     if (typeof c.tempo === 'number') set('common', 'Tempo', c.tempo, 'Tempo');
-    if (c.arpeggio?.on) r.dropped.push(`Arpeggio (the ${unit.name} has none)`);
+    if (c.arpeggio?.on) r.dropped.push(`Arpeggio (${unit.arpeggio ?? `the ${unit.name} has none`})`);
     fx.into(set, c.effects, r, [], (l) => { const q = FP('common', l); return { dynamic: q.dynamic, data: d, value: readParam(d, q) }; });
     return { data: d, report: tidy(r) };
   }

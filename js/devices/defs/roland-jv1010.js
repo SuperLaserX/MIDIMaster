@@ -26,7 +26,7 @@ function place(a) {
 }
 
 const { def, _test } = jvGen2({
-  name: NAME, blocks: JV1010_BLOCKS, slots: 2, card: false, direct: false, builtIn: [SESSION],
+  name: NAME, blocks: JV1010_BLOCKS, slots: 2, card: false, direct: false, builtIn: [SESSION], deviceIds: ['roland-jv1010', 'roland-xp30'],
   performances: JV1010_PERFORMANCES,
   identity: [0x6a, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00], // 0xD05F30
   boards: { [SESSION]: { ...SRJV80_BOARDS[SESSION], patches: SESSION_PATCHES, patchSource: 'list' } },

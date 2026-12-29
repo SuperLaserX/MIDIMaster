@@ -53,12 +53,13 @@ const simulate = () => { const st = { kit: 0, notes: [] }; return { state: st, h
 } }; };
 
 // ---------------------------------------------------------------- pages
+const PERC_CH = 10, channelOf = (part, g) => (part?.key === 'perc' ? PERC_CH : g?.channel ?? 9); // the percussion part is always on channel 11
 const table = (label, section, columns, notes, param, note, places = true) => ({ label, section, keepOrder: true, places, maps: () => [{ key: section, label, kit: { label: '', notes } }], columns: columns.map(([key, text, help]) => ({ key, label: text, ...(help ? { help } : {}) })), param, channel: () => null, ...(note ? { note } : {}) });
 const HIDDEN_NOTE = { ...NO_CURVE, note: 'The TD-9 keeps this value in its files but does not show it. It is not in the manual.' };
 const kit = {
   key: 'kit', page: 'Kit', icon: '▦', label: 'Kit', size: F.KIT, init: () => F.makeKit(), notLive: true, params: KIT, cols: 3,
   sections: sections([['pads', 'Pads'], ['pad', 'Pad'], ['kit', 'Kit'], ['room', 'Ambience and EQ']]),
-  layout: groups(['Pad', 'Instrument', 'Sound', 'Output', 'Kit', 'Hi-hat and cross stick notes', P.HIDDEN, 'Ambience', 'Equalizer', ...F.PLACES]), groupInfo: { ...plain(['Sound', 'Equalizer']), [P.HIDDEN]: HIDDEN_NOTE },
+  layout: groups(['Pad', 'Instrument', 'Sound', 'Output', 'Kit', 'Hi-hat and cross stick notes', 'Ambience', 'Equalizer', ...F.PLACES]), groupInfo: plain(['Sound', 'Equalizer']),
   kit: table('Pads', 'pads', P.COLUMNS, F.PLACES.map((label, note) => ({ note, label })), (_k, col, p) => kitKey.get(`p${p}.${col}`) ?? null, 'Tuning, muffling, cymbal size and the rest are on the Pad tab.'),
   name: F.kitName, setName: F.setKitName, nameField: [field(F.NAME, F.kitName, F.setKitName), field(F.SUB, F.subName, F.setSubName, { label: 'Sub name' })],
   category: () => 'drums', patchKinds: ['rhythm'], toCommon, fromCommon, generator: false,
@@ -69,7 +70,7 @@ const setup = {
   key: 'setup', page: 'Setup', icon: '⚙', label: 'Setup', size: F.SETUP, init: () => F.makeSetup(), notLive: true, params: SETUP, cols: 3, mainlib: false, generator: false,
   sections: sections([['inputs', 'Triggers'], ['midi', 'MIDI'], ['perc', 'Percussion set'], ['unit', 'Unit']]),
   layout: groups(['Input', 'Basic', 'Rim', 'Advanced', P.HIDDEN, 'Hi-hat pedal', 'Pad as a switch', 'MIDI', 'Hi-hat over MIDI', 'Unit', 'Metronome', 'Songs', ...upTo(128).map((n) => `Note ${n}`)]), groupInfo: { ...plain(['Basic', 'Rim', 'Advanced', 'Metronome', 'Songs']), [P.HIDDEN]: HIDDEN_NOTE },
-  kit: table('Percussion set', 'perc', P.PERC_COLUMNS, upTo(128).map((n) => ({ note: n, label: `${n} ${noteName(n)}` })), (_k, col, n) => setupKey.get(`n${n}.${col}`) ?? null, 'The sounds for notes that no pad stands for: songs and MIDI play them.', 'Note'),
+  kit: table('Percussion set', 'perc', P.PERC_COLUMNS, upTo(128).map((n) => ({ note: n, label: `${n} ${noteName(n)}` })), (_k, col, n) => setupKey.get(`n${n}.${col}`) ?? null, 'Songs play these sounds, and so do notes on MIDI channel 11.', 'Note'),
   name: F.nameOf, setName: F.setName, nameField: field(F.NAME, F.nameOf, F.setName, { label: 'Backup name' }),
   note: 'The setup is part of a backup. Open the setup of a backup on the USB memory page, change it here, save it into the backup and load that on the TD-9.',
   actions: [{ label: 'Save into a backup', title: 'Only the setup and the name of the backup change, its kits stay; read back to check', run: saveSetup }],
@@ -105,9 +106,9 @@ const groove = {
     getTitle: () => 'Read the files again. Your changes stay', note: () => 'Name and beats: Recording settings page.',
   },
   motion: { controls: () => [{ key: 'pedal', cc: 4, label: 'Hi-hat pedal', min: 0, max: 127 }] },
-  audition: (_part, note, vel, ctx) => { const ch = (ctx?.g ?? shown)?.channel ?? 9; return [[0x90 | ch, note, vel], [0x80 | ch, note, 0]]; },
+  audition: (part, note, vel, ctx) => { const ch = channelOf(part, ctx?.g ?? shown); return [[0x90 | ch, note, vel], [0x80 | ch, note, 0]]; },
   transport: { tempo: { min: 20, max: 300, step: 1 } },
-  preview: { label: 'Editor plays', note: 'Editor plays: the recording as it is here, sent as notes. Pads that have other notes in the kit of the TD-9 sound different.', prepare: async () => true, finish: async () => {}, channel: () => shown?.channel ?? 9, knob: (_part, ctl, value, ch) => (ctl === 'pedal' ? [[0xb0 | ch, 4, value & 127]] : []) },
+  preview: { label: 'Editor plays', note: 'Editor plays: the recording as it is here, sent as notes. Pads that have other notes in the kit of the TD-9 sound different.', prepare: async () => true, finish: async () => {}, channel: (part) => channelOf(part, shown), knob: (_part, ctl, value, ch) => (ctl === 'pedal' ? [[0xb0 | ch, 4, value & 127]] : []) },
   ctlLabel: (ctl) => ({ pedal: 'Hi-hat pedal', choke: 'Choke', song: 'Song start or stop' })[ctl] ?? 'Kept as the TD-9 wrote it', ctlRange: () => ({ min: 0, max: 127 }),
   batch: {
     local: true, // files, no unit: Save works without a connection
@@ -124,8 +125,8 @@ const def = {
   deviceId: false, identity: { family: [M.family, 2] },
   unitSetup: [
     { name: 'Software version', value: '2.00', where: 'SETUP, UTIL, UTIL, INFO', need: 'opening its files here. Files of version 1.x are refused.', more: 'They have another length, and the editor cannot check them. Version 2 was an upgrade for the first TD-9. After the upgrade, save a new backup.' },
-    { name: 'USB memory', value: 'SAVE BACKUP DATA', where: 'SETUP, UTIL, USB, SAVE', need: 'opening its kits and setup here.', more: 'A recording: SAVE QUICK REC DATA. Then move the USB memory to this computer. The files are in Roland/TD9.' },
-    { name: 'Rx PC', value: 'ON', where: 'the MIDI setup', need: 'selecting kits from the editor.' },
+    { name: 'USB memory', value: 'SAVE BACKUP DATA', where: 'SETUP, UTIL, USB, SAVE, BACKUP', need: 'opening its kits and setup here.', more: 'A recording: SAVE QUICK REC DATA. Then move the USB memory to this computer. The files are in Roland/TD9.' },
+    { name: 'Rx PC', value: 'ON', where: 'SETUP, MIDI, GLOBAL', need: 'selecting kits from the editor.' },
   ],
   describe: () => null, recognise: () => false, isOwn: () => false, isRequest: () => false, simulate, libraryItems: () => [], groove,
   pages: [{ key: 'td9-usb', label: 'USB memory', icon: '▤', view }],
@@ -138,7 +139,7 @@ const def = {
     } }],
   }],
   objects: [kit, setup, rec],
-  midiNotes: ['Kits, setup and recordings: files on a USB memory (SETUP, UTIL, USB).', 'Notes play the pads that stand on them; other notes play the percussion set. Program changes 1 to 99 select the kits. No bank select.', 'No SysEx but the identity request.'],
+  midiNotes: ['Kits, setup and recordings: files on a USB memory (SETUP, UTIL, USB).', 'Notes on the set channel play the pads that stand on them; notes on channel 11 play the percussion set. With the pads on channel 11 the percussion set is silent. Program changes 1 to 99 select the kits. No bank select.', 'No SysEx but the identity request.'],
 };
 export default def;
 export const _test = { KIT, SETUP, REC, demoKit, demoRec, demoMemory, demoDrive, demoFiles, saveKit, saveSetup, saveRecs, openRecFile, simulate };

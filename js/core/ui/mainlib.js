@@ -11,8 +11,9 @@ import { newSubName, deviceRef } from '../mainlib/format.js';
 import { modeFor } from '../../devices/patches.js';
 import { deviceIndex, rowOf, traitsOfRow } from '../../devices/deviceindex.js';
 import { sameDevice, compatibleIds } from '../mainlib/compatible.js';
+import { withArticle } from '../article.js';
 
-const KIND_LABELS = { patch: 'Patch', performance: 'Performance', program: 'Program', system: 'System', data: 'Data', sample: 'Sample', rhythm: 'Rhythm', motion: 'Motion', combination: 'Combination', global: 'Global', keymap: 'Keymap', setup: 'Setup', 'drum-kit': 'Drum kit', 'velocity-map': 'Velocity map', 'pressure-map': 'Pressure map', 'intonation-table': 'Intonation table', 'qa-bank': 'Quick Access bank', song: 'Song', wavetable: 'Wavetable', multisample: 'Multisample', 'sample-map': 'Sample map', 'module-preset': 'Module preset' };
+const KIND_LABELS = { patch: 'Patch', performance: 'Performance', program: 'Program', system: 'System', data: 'Data', sample: 'Sample', rhythm: 'Rhythm', motion: 'Motion', combination: 'Combination', global: 'Global', keymap: 'Keymap', setup: 'Setup', 'drum-kit': 'Drum kit', 'velocity-map': 'Velocity map', 'pressure-map': 'Pressure map', 'intonation-table': 'Intonation table', 'qa-bank': 'Quick Access bank', song: 'Song', wavetable: 'Wavetable', multisample: 'Multisample', 'sample-map': 'Sample map', 'module-preset': 'Module preset', 'logue-unit': 'Logue unit' };
 export const kindLabel = (k) => KIND_LABELS[k] || (k ? k[0].toUpperCase() + k.slice(1) : '');
 const plural = (n, word) => `${n} ${word.toLowerCase()}${n === 1 ? '' : 's'}`;
 
@@ -197,7 +198,7 @@ export async function chooseSub(lib, title, { allowNew = true, name = '', okLabe
     ...subs.map((s, i) => h('option', { value: s.id, selected: !i && !(allowNew && preferNew) }, subLabel(s))),
   ]);
   const nameInp = h('input', { type: 'text', value: offered });
-  const nameRow = h('label.field', `Name of the new sub-library${device ? ` (a ${device.model} sub-library)` : ''}`, nameInp);
+  const nameRow = h('label.field', `Name of the new sub-library${device ? ` (${withArticle(device.model)} sub-library)` : ''}`, nameInp);
   const sync = () => { nameRow.hidden = sel.value !== ''; };
   sel.addEventListener('change', sync);
   sync();

@@ -6,6 +6,7 @@ import { algorithmCard, algorithmGallery } from './yamaha-dx-draw.js';
 import { ALGORITHMS } from './yamaha-reface-dx-voice.js';
 import * as C from './yamaha-seqtrak-common.js';
 import * as P from './yamaha-seqtrak-params.js';
+import { SAMPLE_NAMES, WAVE_NAMES } from './yamaha-seqtrak-waves.js';
 
 export const THRU = P.typesOf('insert')[0][0], LPHP = P.typesOf('lphp')[0][0];
 const b = (kind, hi, n) => C.at(kind, hi, n * 16);
@@ -17,7 +18,7 @@ function commonParams(kind) {
   const subs = (d) => ({ options: (C.CATEGORIES[d[head + 102]] ?? C.CATEGORIES[1])[1].map((l, i) => [i, l]) });
   const params = [
     ...(kind === 'sampler' ? [] : P.blockParams('head', head, 'h', { section: 'sound', only: (lo) => lo !== 101 || !dx }).map((p) => (p.lo === 103 ? { ...p, dynamic: subs } : p.lo === 102 ? { ...p, readOnly: true, help: 'Set by the sound: drum, synth or DX.' } : { ...p, readOnly: true, help: 'Which elements the unit uses, set by the sound.' }))),
-    ...P.blockParams('common', at, 'c', { section: 'sound', only: (lo) => !dx || ![43, 48, 49, 50, 51, 52].includes(lo) }).map((p) => (kind === 'sampler' && p.lo === 35 ? { ...p, options: p.options.slice(0, 2) } : p)),
+    ...P.blockParams('common', at, 'c', { section: 'sound', only: (lo) => (lo === 0 ? kind === 'awm' : !dx || ![43, 48, 49, 50, 51, 52].includes(lo)) }).map((p) => (kind === 'sampler' && p.lo === 35 ? { ...p, options: p.options.slice(0, 2) } : p.lo === 0 ? { ...p, help: 'Synth sounds only.', dynamic: (d) => (d[head + 102] === 0 ? { hidden: true } : {}) } : p)),
     ...(dx ? P.blockParams('dxCommon', at, 'x', { section: 'sound', block: 'dxCommon' }) : []),
     ...P.effectParams('insert', b(kind, 0x31, 2), 'ia', 'Insertion effect', 'effects', { side: true }),
     ...insertTail(kind),
@@ -62,12 +63,19 @@ function setEq(d, fl, v) {
   d.set([v, 0, low >> 7, low & 127, lowGain, high >> 7, high & 127, highGain], fl + 50);
 }
 const G = (n) => (g) => `E${n} ${g}`;
+/** A wave of the user memory: the samples of the factory, then the recordings and samples of the user by name. */
+function userWave(now) {
+  const help = 'Read the Recordings page for the names of your own samples.', options = [...SAMPLE_NAMES.map((l, i) => [i, `${i + 1} ${l}`]), ...[...C.waveNames].sort(([a], [b]) => a - b).map(([n, l]) => [n, l || `Recording ${n}`])];
+  return { control: undefined, min: 0, options: options.some(([n]) => n === now) ? options : [...options, [now, `Wave ${now}`]], help };
+}
+const PRESET_WAVES = WAVE_NAMES.map((l, i) => [i + 1, `${i + 1} ${l}`]);
+const presetWave = (now) => ({ control: undefined, options: now >= 1 && now <= PRESET_WAVES.length ? PRESET_WAVES : [...PRESET_WAVES, [now, `Wave ${now}`]] });
 function elementParams(kind, i, { sampler = false } = {}) {
   const el = b(kind, 0x41, i), fl = b(kind, 0x42, i), key = `e${i + 1}`, group = sampler ? (g) => `P${i + 1} ${g}` : G(i + 1), section = `el${i + 1}`;
   const boxes = [1, 2, 4].map((bit, n) => ({ offset: el + 42, key: `${key}box${n + 1}`, group: group('Sound LFO'), section, lo: 42, bytes: 1, label: `Destination ${n + 1}`, options: [[0, 'Off'], [1, 'On']], get: (d) => (d[el + 42] & bit ? 1 : 0), set: (d, v) => { d[el + 42] = v ? d[el + 42] | bit : d[el + 42] & ~bit; } }));
   const element = P.blockParams('element', el, `${key}_`, { group, section }).filter((p) => p.lo !== 42);
   const LFO = 39, extended = (d) => d[el + 38] === 1;
-  const own = element.map((p) => (p.lo === 1 && sampler ? { ...p, readOnly: true } : p.lo === 38 ? { ...p, set: (d, v) => setExtended(d, el, fl, v), with: [[el + 39, 2], [fl + 61, 1]] } : p.lo === LFO ? { ...p, label: 'Speed', dynamic: (d) => ({ hidden: !extended(d) }) } : p.lo === 3 ? { ...p, dynamic: (d) => ({ help: d[el + 1] ? 'Number of the wave in user memory.' : 'Number of the wave. Its OS holds no names of waves.' }) } : p));
+  const own = element.map((p) => (p.lo === 1 && sampler ? { ...p, readOnly: true } : p.lo === 38 ? { ...p, set: (d, v) => setExtended(d, el, fl, v), with: [[el + 39, 2], [fl + 61, 1]] } : p.lo === LFO ? { ...p, label: 'Speed', dynamic: (d) => ({ hidden: !extended(d) }) } : p.lo === 3 ? { ...p, dynamic: (d) => (d[el + 1] ? userWave(p.get(d)) : presetWave(p.get(d))) } : p));
   const filter = P.blockParams('filter', fl, `${key}f`, { group, section }).map((p) => (p.lo === 61 ? { ...p, dynamic: (d) => ({ hidden: extended(d) }) } : p.lo === 50 ? { ...p, set: (d, v) => setEq(d, fl, v), with: [[fl + 51, 1], [fl + 52, 2], [fl + 54, 1], [fl + 55, 2], [fl + 57, 1]] } : p.lo === 52 ? { ...p, dynamic: (d) => { const [min, max] = EQ_LOW[d[fl + 50]] ?? EQ_LOW[2]; return { min, max }; } } : p));
   // the unit keeps the four break points in order
   const ordered = (at, first) => (p) => { const i = p.lo - first; return i < 0 || i > 3 ? p : { ...p, dynamic: (d) => { const low = i ? d[at + p.lo - 1] : -1, high = i < 3 ? d[at + p.lo + 1] : 128; return { options: p.options.filter(([v]) => (v > low && v < high) || v === d[at + p.lo]) }; } }; };
@@ -168,6 +176,9 @@ export function sendSetting(kind, address, p, d, ctx, from) {
   const x = C.blockOf(kind, p.offset), first = send(p.offset, p.bytes ?? 1), [hi, mid] = address(x);
   if (p.with) return [first, ...p.with.map(([o, n]) => send(o, n))]; // settings that the unit moves with this one
   if (kind === 'sampler' && hi === 0x41 && p.lo === 3) return [first, ...[95, 96, 102, 106].map((o) => C.request([0x50, mid, o], ctx))]; // the points of the new wave
+  const ask = (...list) => [first, ...list.map((o) => C.request([hi, mid, o], ctx))]; // other settings that the unit sets with this one
+  if (hi === 0x31 && mid >> 4 === 5 && p.lo === 0) return ask(1, 6, 7, 13, 28, 30, 31);
+  if (kind === 'sampler' && hi === 0x41 && p.lo === 8) return ask(58, 59);
   if (!p.effect) return first;
   const places = Array.from({ length: P.FX_PLACES }, (_, i) => P.FX_AT + 2 * i);
   if (p.effect === 'preset' && from === undefined) return [first, ...places.map((o) => C.request([hi, mid, o], ctx))];

@@ -6,6 +6,14 @@
 import { Emitter } from '../emitter.js';
 import { NativeAccess, findNativeLink } from './native.js';
 
+/** `data` without the controllers in `never` (a Set): def.neverCC, controllers that harm the open unit. null = nothing is left to send. */
+export function withoutCC(data, never) {
+  if (!never?.size || (data[0] & 0xf0) !== 0xb0) return data;
+  const keep = [];
+  for (let i = 0; i < data.length; i += 3) if ((data[i] & 0xf0) !== 0xb0 || !never.has(data[i + 1])) keep.push(...data.slice(i, i + 3));
+  return !keep.length ? null : keep.length === data.length ? data : Uint8Array.from(keep);
+}
+
 export class MidiTransport extends Emitter {
   constructor() {
     super();
@@ -142,7 +150,8 @@ export class MidiTransport extends Emitter {
   /** Send now, or at `at` (a performance.now() timestamp) for sample-accurate scheduling. */
   send(bytes, at) {
     if (!this.output) throw new Error('No MIDI output selected');
-    const data = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+    const data = withoutCC(bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes), this.neverCC);
+    if (!data) return;
     if (at !== undefined) this.output.send(data, at); else this.output.send(data);
     this._record('out', data);
   }

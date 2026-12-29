@@ -142,3 +142,12 @@ test('translators and the generator', () => {
   const back = sh.fromCommon({ ...sh.toCommon(d), extra: {} }).data; for (const k of ['VcfCutoff', 'VcoRange', 'MixSubLevel', 'MixSubType', 'MixSawLevel', 'EnvDecay', 'AsgnMode', 'LfoWaveform']) assert.equal(readParam(back, P(sh, k)), readParam(d, P(sh, k)), k);
   const tb = tb03.objects[0], e = tb.init(); writeParam(e, P(tb, 'decay'), 33); assert.equal(readParam(tb.fromCommon({ ...tb.toCommon(e), extra: {} }).data, P(tb, 'decay')), 33);
 });
+
+test('the choices of a patch (SH-01A), a track (TR-09) and a pattern (TR-8)', async () => {
+  for (const [def, label, count, sent] of [[sh01a, 'Patch…', 64, [0xc2, 9]], [tr09, 'Track…', 8, [0xf3, 5]], [tr8, 'Pattern…', 16, [0xc2, 9]]]) {
+    const out = [], names = [], run = (n) => def.objects[0].actions.find((a) => a.label === label).run({ ctx: { channel: 2 }, form: async (_t, [f]) => { names.push(...f.options.map((o) => o.label)); return n === null ? null : { n: String(n) }; }, send: (m) => out.push(m) });
+    await run(null); assert.deepEqual(out, []); assert.equal(names.length, count); assert.equal(new Set(names).size, count); await run(sent[1]); assert.deepEqual(out, [sent]);
+  }
+  const w = sh01a._test.PATCH.by.get('LfoWaveform').options.map(([, n]) => n); assert.deepEqual(w.slice(0, 4), ['Sawtooth', 'Reverse sawtooth', 'Triangle', 'Square']);
+  const o = sh01a.objects[0], d = o.init(), p = o.params.find((x) => x.key === 'LfoWaveform'); for (const v of [0, 1, 2, 3, 4, 5]) { writeParam(d, p, v); assert.equal(readParam(o.fromCommon({ ...o.toCommon(d), extra: {} }).data, p), v); }
+});

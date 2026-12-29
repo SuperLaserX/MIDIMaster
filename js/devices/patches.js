@@ -169,10 +169,11 @@ export function objectFromPatch(entry, def, obj, patch, opts = {}) {
   }
   if (mode === 'native') {
     const raw = fromBase64(patch.native.bytes);
+    // obj.beyond() names what a compatible unit's longer data holds past this object's end
     // obj.anyLength: its data has no fixed length (the 3rd Wave's programs), so it is taken whole
     const data = obj.anyLength ? Uint8Array.from(raw) : obj.init();
     if (!obj.anyLength) data.set(raw.subarray(0, data.length), 0);
-    const report = { mapped: ['all settings (native data)'], approximated: [], dropped: raw.length > data.length ? [`${raw.length - data.length} bytes beyond this object`] : [], same: [] };
+    const report = { mapped: ['all settings (native data)'], approximated: [], dropped: raw.length > data.length ? [obj.beyond?.() ?? `${raw.length - data.length} bytes beyond this object`] : [], same: [] };
     return { data, mode, report, choices: [] };
   }
   if (mode === 'translate') {

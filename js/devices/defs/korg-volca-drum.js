@@ -66,8 +66,8 @@ function describe(raw) {
 const def = {
   simulate,
   unitSetup: [
-    { name: 'MIDI channel', value: 'Split', where: '{power} Switch on holding MEMORY', need: 'the parts on channels 1 to 6.', required: true, more: 'Split from the factory.' },
-    { name: 'MIDI RX ShortMessage', value: 'On', where: '{power} Switch on holding FUNC', need: 'the settings of the kit and program changes.', required: true, more: 'On from the factory.' },
+    { name: 'MIDI channel', value: 'Split', where: '{power} Switch on holding REC', need: 'the parts on channels 1 to 6.', required: true, more: 'Split from the factory: no step button is lit. If one is lit, press it to go back to Split.' },
+    { name: 'MIDI RX ShortMessage', value: 'On', where: '{power} Switch on holding FUNC, step button 7 lit, then REC', need: 'the settings of the kit and program changes.', required: true, more: 'On from the factory.' },
   ],
   coverage: `Edits every setting of a kit live, every step and motion of a program, and writes both into the 16 memories. The ${NAME} has no MIDI OUT: nothing is read back.`,
   minGap: 20, link, linkNeeds: { reply: `a MIDI OUT, which the ${NAME} does not have` }, ports: { output: /volca ?drum/i },

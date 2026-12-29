@@ -20,7 +20,7 @@ export function simulate() {
     [[[0, 4, 8, 12], [2, 6, 10, 14], [3, 11], [7]], [[0, 6, 12], [3, 9, 15], [5]], [[0], [2], [4], [6], [8], [10], [12], [14]]][n].forEach((l, v) => hit(v, ...l));
     d[0x3024] = 40 * n; d[0x3326] = 60; upTo(VOICES).forEach((v) => { d[4 + AT.LANE * v] = 30 + 8 * v; }); return d;
   };
-  const st = { programs: upTo(PROGRAMS).map(demo), global: D.initGlobal(), at: 0, air: 64, notes: [], playing: false, dumps: false }; st.edit = taken(st.programs[0]);
+  const st = { programs: upTo(PROGRAMS).map(demo), global: D.initGlobal(), at: 0, tempo: 64, notes: [], playing: false, dumps: false }; st.edit = taken(st.programs[0]);
   const ch = () => st.global[0x1c], ctx = () => ({ channel: ch() }), say = (fn) => D.M.say(ctx(), fn);
   function one(b) {
     if (b[0] === 0xf0) {
@@ -37,8 +37,8 @@ export function simulate() {
     if (kind === 0xc0 && b[1] < PROGRAMS && !st.global[0x12]) { if (st.dumps) return [D.M.store(ctx(), b[1], st.programs[b[1]])]; st.at = b[1]; st.edit = taken(st.programs[b[1]]); }
     if (kind === 0x90 && b[2]) st.notes.push(b[1]);
     if (kind === 0xb0 && !st.global[0x10]) {
-      if (b[1] === 31) st.air = b[2]; else if (b[1] === 122) st.global[0x16] = b[2] ? 0 : 1;
-      else if (b[1] === 121) { for (const l of D.LANES) if (l.key !== 'shift') st.edit[l.at] = l.voice === undefined ? 0 : l.label === 'Envelope' ? 50 : 63; st.air = 64; }
+      if (b[1] === 31) st.tempo = b[2]; else if (b[1] === 122) st.global[0x16] = b[2] ? 0 : 1;
+      else if (b[1] === 121) { for (const l of D.LANES) if (l.key !== 'shift') st.edit[l.at] = l.voice === undefined ? 0 : l.label === 'Envelope' ? 50 : 63; st.tempo = 64; }
       else st.edit = D.takeCC(st.edit, b[1], b[2]) ?? st.edit;
     }
     return [];

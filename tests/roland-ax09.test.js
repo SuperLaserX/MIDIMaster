@@ -16,10 +16,11 @@ function app(extra = {}) {
 
 test('tones: bank select 87 and the program, on the channel; the numbers the unit shows', () => {
   const p = key(T.TONE, 'tone'), at = (n) => { const d = T.initTone(); writeParam(d, p, n); return tone.sendParam(p, n, d, { channel: 2 }); };
-  assert.deepEqual(at(0), [[0xb2, 0, 87], [0xb2, 32, 0], [0xc2, 0]]); assert.deepEqual(at(149), [[0xb2, 0, 87], [0xb2, 32, 1], [0xc2, 21]]);
-  assert.equal(p.options.length, 150); assert.deepEqual([0, 23, 24, 143, 144, 149].map(F.toneName), ['Group 1, tone 1', 'Group 1, tone 24', 'Group 2, tone 1', 'Group 6, tone 24', 'Special tone 1', 'Special tone 6']);
+  assert.deepEqual(at(0), [[0xb2, 0, 87], [0xb2, 32, 0], [0xc2, 0]]); assert.deepEqual(at(143), [[0xb2, 0, 87], [0xb2, 32, 1], [0xc2, 15]]); assert.deepEqual(at(149), [[0xb2, 0, 87], [0xb2, 32, 64], [0xc2, 5]]);
+  assert.equal(p.options.length, 150); assert.deepEqual([0, 23, 24, 143, 144, 149].map(F.toneName), ['Synth/Pad 1: Saw Lead', 'Synth/Pad 24: Voyager', 'Piano/Keyboard 1: Grand Piano', 'Guitar/Bass 24: Percussion', 'Special 1: Synth 1 (Synth Lead)', 'Special 6: Jazz Scat']);
+  assert.equal(new Set(p.options.map((o) => o[1])).size, 150); assert.ok(p.options.every((o) => !/undefined/.test(o[1])));
   for (const n of upTo(F.TONES)) assert.equal(F.toneOf(...F.bankOf(n)), n);
-  for (const x of [[0, 0, 5], [87, 1, 22], [87, 64, 0], [127, 127, 127]]) assert.deepEqual(F.bankOf(F.toneOf(...x)), x); assert.equal(F.elseName(F.toneOf(87, 64, 0)), 'Other: bank 87 / 64, program 1');
+  for (const x of [[0, 0, 5], [87, 1, 16], [87, 1, 22], [87, 64, 6], [127, 127, 127]]) assert.deepEqual(F.bankOf(F.toneOf(...x)), x); assert.equal(F.elseName(F.toneOf(87, 64, 6)), 'Other: bank 87 / 64, program 7');
 });
 
 test('controls: each its control change; "Send all" is the tone and all of them, and the simulator holds what was sent', () => {
@@ -55,19 +56,22 @@ test('the backup: opened as one, saved with both pages, everything unknown as it
   const { g, api, said, files } = app(); assert.equal(T.saveFile(api), null, 'no backup open'); assert.match(said[0], /Open a backup/);
   await T.openFile({ ...api, pickFiles: async () => [{ arrayBuffer: async () => x.buffer }] }); assert.deepEqual(Object.keys(g.objectData), ['favorites', 'setup']);
   assert.deepEqual(T.saveFile(api), x, 'unchanged'); assert.deepEqual(files[0], ['AX09.SVD', x]);
-  writeShown(g.objectData.favorites, key(T.FAVS, 'f11.tone'), 149, {}); writeShown(g.objectData.favorites, key(T.FAVS, 'f11.cutoff'), -20, {}); writeShown(g.objectData.setup, T.SETTINGS.find((p) => p.label === 'Master tune'), -1000, {});
+  writeShown(g.objectData.favorites, key(T.FAVS, 'f11.tone'), 143, {}); writeShown(g.objectData.favorites, key(T.FAVS, 'f11.cutoff'), -20, {}); writeShown(g.objectData.setup, T.SETTINGS.find((p) => p.label === 'Master tune'), -1000, {});
   const d = T.saveFile(api), diff = upTo(476).filter((i) => d[i] !== x[i]); assert.ok(diff.length && diff.every((i) => i < 66 || (i >= F.FAV_AT + 11 * 24 && i < F.FAV_AT + 11 * 24 + 9)), diff.join());
-  assert.equal(def.files[0].identify(d).name, 'AX-09 backup'); assert.equal(F.favoriteTone(F.favoritesOf(d), 11), 149);
+  assert.equal(def.files[0].identify(d).name, 'AX-09 backup'); assert.equal(F.favoriteTone(F.favoritesOf(d), 11), 143);
 });
 
 test('a favorite plays with its values, and the tone page goes into a favorite', async () => {
   const { g, api, sent, said } = app({ pick: '4' }); T.openBytes(g, T.demoFile());
   await T.fromFavorite(api); assert.equal(api.data[0], 52); assert.deepEqual(sent.slice(0, 3), [[0xb2, 0, 87], [0xb2, 32, 0], [0xc2, 52]]); assert.equal(sent.length, 3 + T.CCS.length);
-  const p = (k) => key(T.TONE, k); writeParam(api.data, p('tone'), 145); writeParam(api.data, p('porta'), 127); writeParam(api.data, p('release'), 30); writeParam(api.data, p('level'), 77);
-  await T.toFavorite(api); const f = g.objectData.favorites; assert.equal(F.favoriteTone(f, 4), 145); assert.deepEqual(['porta', 'release', 'level'].map((k) => readParam(f, key(T.FAVS, `f4.${k}`))), [1, 30, 77]); assert.match(said.at(-1), /Favorite 5/);
+  const p = (k) => key(T.TONE, k); writeParam(api.data, p('tone'), 135); writeParam(api.data, p('porta'), 127); writeParam(api.data, p('release'), 30); writeParam(api.data, p('level'), 77);
+  await T.toFavorite(api); const f = g.objectData.favorites; assert.equal(F.favoriteTone(f, 4), 135); assert.deepEqual(['porta', 'release', 'level'].map((k) => readParam(f, key(T.FAVS, `f4.${k}`))), [1, 30, 77]); assert.match(said.at(-1), /Favorite 5/);
   assert.deepEqual(toTone(f, 4, api.data), api.data); assert.equal(F.favoriteTone(f, 3), 39, 'the others stay');
   // a tone that is in no list of the unit stays as it is and has its own line
-  F.setFavoriteTone(f, 4, F.toneOf(87, 64, 3)); assert.equal(key(T.FAVS, 'f4.tone').dynamic(f).options.at(-1)[1], 'Other: bank 87 / 64, program 4'); await T.fromFavorite(api); assert.match(said.at(-1), /not in the list/);
+  F.setFavoriteTone(f, 4, F.toneOf(87, 64, 3)); assert.equal(key(T.FAVS, 'f4.tone').dynamic(f).options.at(-1)[1], 'Special 4: Violin');
+  F.setFavoriteTone(f, 4, F.toneOf(87, 64, 9)); assert.equal(key(T.FAVS, 'f4.tone').dynamic(f).options.at(-1)[1], 'Other: bank 87 / 64, program 10'); await T.fromFavorite(api); assert.match(said.at(-1), /not in the list/);
+  // the manual: only regular tones can be favorites
+  const was = Uint8Array.from(f); writeParam(api.data, p('tone'), 147); await T.toFavorite(api); assert.match(said.at(-1), /special tone/); assert.deepEqual(g.objectData.favorites, was);
 });
 
 test('definition: no SysEx, no request, no memory over MIDI', () => {

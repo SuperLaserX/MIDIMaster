@@ -1,5 +1,6 @@
 // Roland Lucina AX-09 (2010). Everything here is from its own program (OS 1.10, SH-2A), run in an emulator (tools/roland/sn/ax09.mjs): the MIDI messages it
 // takes, the backup it writes and loads, the names, ranges and texts of its values (roland-ax09-data.js); docs/devices/roland-ax09.md.
+// The tone names, the bank of the special tones and the places on the panel are from the Owner's Manual.
 //
 // It takes MIDI on its USB socket only (the MIDI socket sends). Its OS has a whole set of SysEx messages, but the switch that lets them in is never set: it
 // answers nothing. So tones and their controls go out as program and control changes; favorites and settings are in its backup on a USB memory.
@@ -10,7 +11,7 @@ import * as F from './roland-ax09-file.js';
 const upTo = (n) => Array.from({ length: n }, (_, i) => i), ch = (ctx) => (ctx?.channel ?? 0) & 15, plus = (v) => (v > 0 ? `+${v}` : String(v));
 const groups = (list) => list.map((group) => ({ group })), NO_CURVE = { envelope: false };
 const ONOFF = [[0, 'OFF'], [1, 'ON']], PEDAL = [[0, 'Off'], [127, 'On']];
-const TONE_LIST = upTo(F.TONES).map((n) => [n, F.toneName(n)]);
+const TONE_LIST = upTo(F.TONES).map((n) => [n, F.toneName(n)]), REGULAR_LIST = TONE_LIST.slice(0, F.REGULAR);
 
 // ---------------------------------------------------------------- the tone that plays: what the AX-09 takes on its channel
 const TONE_AT = 0, CCS = [
@@ -21,9 +22,9 @@ const TONE_AT = 0, CCS = [
   ['hold', 'Hold', 'Pedals', 64, 0, PEDAL], ['sost', 'Sostenuto', 'Pedals', 66, 0, PEDAL], ['soft', 'Soft', 'Pedals', 67, 0, PEDAL], ['hold2', 'Hold 2', 'Pedals', 69, 0, PEDAL],
 ];
 const OFFSET = new Set(['cutoff', 'reso', 'attack', 'decay', 'release', 'pan']), TONE_SIZE = 1 + CCS.length, toneMsgs = (n, c) => { const [msb, lsb, pc] = F.bankOf(n); return [[0xb0 | c, 0, msb], [0xb0 | c, 32, lsb], [0xc0 | c, pc]]; };
-const CC_HELP = { cc2: 'What it changes depends on the tone.', cc4: 'What it changes depends on the tone.', cc16: 'What it changes depends on the tone.' };
+const CC_HELP = { mod: 'Vibrato. For Violin and Trombone it is the expression.', cc2: 'What it changes depends on the tone.', cc4: 'What it changes depends on the tone.', cc16: 'What it changes depends on the tone.' };
 const TONE = [
-  { key: 'tone', label: 'Tone', group: 'Tone', offset: TONE_AT, min: 0, max: F.TONES - 1, options: TONE_LIST, control: 'list', help: 'The number is the one the AX-09 shows. It cannot send the names of its tones.' },
+  { key: 'tone', label: 'Tone', group: 'Tone', offset: TONE_AT, min: 0, max: F.TONES - 1, options: TONE_LIST, control: 'list', help: 'The number is the one the AX-09 shows.' },
   ...CCS.map(([key, label, group, cc, , options], i) => ({ key, label, group, cc, offset: 1 + i, min: 0, max: 127, ...(options ? { options } : { control: 'knob' }), ...(OFFSET.has(key) ? { bias: 64, min: -64, max: 63, format: plus } : {}), help: `${CC_HELP[key] ? `${CC_HELP[key]} ` : ''}CC ${cc}.` })),
 ];
 const ccAt = Object.fromEntries(CCS.map(([key], i) => [key, 1 + i])), initTone = () => Uint8Array.from([0, ...CCS.map((x) => x[4])]);
@@ -45,8 +46,8 @@ function param(row, key, base, more = {}) {
 }
 const favTitle = (i) => `Favorite ${i + 1}`;
 const FAVS = upTo(F.FAVORITES).flatMap((i) => [
-  { key: `f${i}.tone`, label: 'Tone', group: favTitle(i), section: `f${i}`, offset: F.FAV * i, min: 0, max: F.ELSE + 2 ** 21 - 1, control: 'list', options: TONE_LIST, get: (d) => F.favoriteTone(d, i), set: (d, v) => F.setFavoriteTone(d, i, v),
-    dynamic: (d) => { const n = F.favoriteTone(d, i); return n < F.TONES ? { options: TONE_LIST } : { options: [...TONE_LIST, [n, F.elseName(n)]] }; }, help: 'The number is the one the AX-09 shows.' },
+  { key: `f${i}.tone`, label: 'Tone', group: favTitle(i), section: `f${i}`, offset: F.FAV * i, min: 0, max: F.ELSE + 2 ** 21 - 1, control: 'list', options: REGULAR_LIST, get: (d) => F.favoriteTone(d, i), set: (d, v) => F.setFavoriteTone(d, i, v),
+    dynamic: (d) => { const n = F.favoriteTone(d, i); return { options: n < F.REGULAR ? REGULAR_LIST : [...REGULAR_LIST, [n, n < F.TONES ? F.toneName(n) : F.elseName(n)]] }; }, help: 'The number is the one the AX-09 shows. A favorite holds a regular tone, not a special one.' },
   ...FAVORITE.slice(3).map((row, k) => param(row, `f${i}.${SAME[k][0]}`, F.FAV * i, { group: favTitle(i), section: `f${i}` })),
 ]);
 
@@ -60,11 +61,11 @@ const PAGE = [
   ['Beam Assign', 0, 'D Beam', 'Assign'], ['Beam Sens', 0, 'D Beam', 'Sensitivity'], ['Beam Range Lower', 0, 'D Beam', 'Range lower'], ['Beam Range Upper', 0, 'D Beam', 'Range upper'],
   ['Kbd Patch Rx/Tx Channel', 0, 'MIDI', 'Channel', { help: 'It plays what comes on this channel. Select the same one in the editor.' }],
   ['Patch Transmit Channel', 0, 'MIDI', 'Transmit channel', { help: 'RX-CH: the channel above.' }],
-  ['Local Switch', 0, 'MIDI', 'Local'], ['Receive Program Change', 0, 'MIDI', 'Receive program change'], ['Receive Bank Select', 0, 'MIDI', 'Receive bank select'],
+  ['Local Switch', 0, 'MIDI', 'Local', { help: 'The AX-09 sets this to ON when you switch it on.' }], ['Receive Program Change', 0, 'MIDI', 'Receive program change'], ['Receive Bank Select', 0, 'MIDI', 'Receive bank select'],
   ['Transmit Program Change Switch', 0, 'MIDI', 'Transmit program change'], ['Transmit Bank Select Switch', 0, 'MIDI', 'Transmit bank select'], ['Transmit Active Sensing', 0, 'MIDI', 'Transmit active sensing'],
   ['USB-MIDI Driver Type', 0, 'MIDI', 'USB driver', { help: 'VENDER: the computer needs the driver from Roland.' }],
   ['Receive Exclusive', 0, 'MIDI', 'Receive exclusive', { help: 'Without effect in OS 1.10: it takes no SysEx either way.' }], ['Device ID', 0, 'MIDI', 'Device ID', { help: 'Only for SysEx, which OS 1.10 does not take.' }],
-  ['Player Style', 0, 'Audio player', 'Play'], ['Count Mode', 1, 'Count', 'Mode'], ['Count Mode', 0, 'Count', 'Tempo'], ['Count Beat', 0, 'Count', 'Beat'], ['Count Mode', 2, 'Count', 'Sound'], ['Count Volume Level', 0, 'Count', 'Level'],
+  ['Player Style', 0, 'Audio player', 'Play'], ['Count Mode', 1, 'Count', 'Mode'], ['Count Mode', 0, 'Count', 'Tempo'], ['Count Beat', 0, 'Count', 'Beat'], ['Count Mode', 2, 'Count', 'Sound', { help: '1 Electronic metronome, 2 Mechanical metronome, 3 Pulse, 4 Beep, 5 Cowbell, 6 Stick.' }], ['Count Volume Level', 0, 'Count', 'Level'],
 ];
 const TABS = [['sound', 'Sound', ['Tuning', 'Output', 'Scale']], ['play', 'Playing', ['Keyboard', 'Controllers', 'D Beam', 'Audio player', 'Count']], ['midi', 'MIDI', ['MIDI']]];
 const SETTINGS = PAGE.map(([name, nth, group, label, more = {}]) => {
@@ -83,7 +84,7 @@ const NONE = 'Open a backup of your AX-09 first. The new file keeps what the edi
 function saveFile(api) {
   const g = api.g, base = baseOf(g); if (!base) { api.toast(NONE, 'warn', 6000); return null; }
   const now = (k, was) => g.objectData?.[k] ?? was, d = F.withParts(base, { favorites: now('favorites', F.favoritesOf(base)), system: now('setup', F.systemOf(base)) });
-  (api.download ?? downloadBlob)(d, F.NAME); inUse.set(g, d); api.toast(`Copy it to ${F.PATH} on the USB memory. Then load it with SYSTEM RESTORE on the AX-09.`, 'info', 9000); return d;
+  (api.download ?? downloadBlob)(d, F.NAME); inUse.set(g, d); api.toast(`Copy it to ${F.PATH} on the USB memory. Then load it in the utility mode of the AX-09 with TONE [4].`, 'info', 9000); return d;
 }
 const FILE_ACTIONS = [
   { label: 'Open backup', title: `${F.PATH} on the USB memory: favorites and settings together`, run: openFile },
@@ -99,6 +100,7 @@ async function fromFavorite(api) {
   const t = toTone(x.d, x.i, api.data); api.setData(t); for (const m of sendTone(t, api.ctx)) await api.send(m);
 }
 async function toFavorite(api) {
+  if (api.data[TONE_AT] >= F.REGULAR) { api.toast('A favorite cannot hold a special tone. Select a regular tone first.', 'warn', 5000); return; }
   const x = await pick(api, 'Put into a favorite', 'Put in'); if (!x) return; api.g.setObjectData('favorites', fromTone(api.data, x.d, x.i));
   api.toast(`${favTitle(x.i)} has this tone and its values. It is on the Favorites page: save the backup there.`, 'good', 5000);
 }
@@ -148,7 +150,7 @@ const def = {
   deviceId: false, minGap: 5, simulate, link, describe, linkNeeds: { reply: 'an answer, which the AX-09 never gives', sysex: 'SysEx, which the AX-09 does not take' }, ports: { output: /AX-?09|lucina/i },
   unitSetup: [
     { name: 'USB COMPUTER', value: 'connected to this computer', where: 'the socket of the AX-09', need: 'playing its tones from here.', more: 'Its MIDI socket only sends.' },
-    { name: 'SYSTEM BACKUP', value: 'to a USB memory', where: 'its utility settings, beside DRIVER SETTING', need: 'its favorites and settings here.', more: `Then move the USB memory to this computer and open ${F.PATH}. SYSTEM RESTORE loads the new file.` },
+    { name: 'Backup', value: 'to a USB memory', where: 'hold FAVORITE [A], [B] and [WRITE] while you switch it on, then TONE [3]', need: 'its favorites and settings here.', more: `Then move the USB memory to this computer and open ${F.PATH}. TONE [4] loads the new file. Do not press TONE [5]: it is the factory reset.` },
   ],
   isOwn: () => false, isRequest: () => false, recognise: () => false, libraryItems: () => [],
   files: [{
@@ -157,7 +159,7 @@ const def = {
     actions: [{ label: 'Open', title: 'On the pages Favorites and System', run: async (api, e) => { openBytes(api.g, e.bytes); api.toast(OPENED, 'good', 3000); } }],
   }],
   objects: [tone, favs, setup],
-  midiNotes: ['MIDI IN is the USB socket only. The MIDI OUT socket sends notes and controllers, and V-LINK.', 'One channel for everything (System, MIDI).', 'Tones: bank select 87 / 0, programs 1 to 128, and 87 / 1, programs 1 to 22.', 'It takes no SysEx and answers no request.'],
+  midiNotes: ['MIDI IN is the USB socket only. The MIDI OUT socket sends notes and controllers, and V-LINK.', 'One channel for everything (System, MIDI).', 'Regular tones: bank select 87 / 0, programs 1 to 128, and 87 / 1, programs 1 to 16. Special tones: 87 / 64, programs 1 to 6.', 'It takes no SysEx and answers no request.'],
 };
 export default def;
 export const _test = { TONE, CCS, FAVS, SETTINGS, SAME, toneMsgs, sendTone, initTone, openBytes, openFile, saveFile, fromFavorite, toFavorite, baseOf, demoFile, simulate, link };

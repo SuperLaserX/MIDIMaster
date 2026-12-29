@@ -5,7 +5,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy as tidyReport, adsr, hashBytes, clamp, effectKind } from './translate-helpers.js';
 import { BY_KEY, SIZE, initProgram, keyName } from './siel-dk80-data.js';
 
-const FAMILY = 'siel-dk80', FEET = [64, 65, 66, 67], TRACK = [0, 0.5, 1], CENT = 2; // about 2 cents for a step of the fine tune
+const FAMILY = 'siel-dk80', FEET = [64, 65, 66, 67], TRACK = [0, 0.5, 1], CENT = 3; // a step of the fine tune lowers voice B by about 3 cents (measured in the unit's program, docs/devices/siel-dk80.md)
 const near = (list, v) => list.reduce((best, x, i) => (Math.abs(x - v) < Math.abs(list[best] - v) ? i : best), 0);
 
 export function toCommon(d) {
@@ -15,7 +15,7 @@ export function toCommon(d) {
   const osc = sounding.map((s) => {
     const saw = g(`${s}62`) === 2, levels = FEET.map((n) => g(`${s}${n}`)), top = saw ? g(`${s}63`) - 1 : levels.indexOf(Math.max(...levels));
     const keys = s === 'a' ? { high: g('a61') } : { low: g('b61') }, split = s === 'a' ? g('a61') < 61 : g('b61') > 0;
-    return { wave: saw ? 'saw' : 'square', coarse: 12 * (top - 1) + (s === 'b' ? g('p21') : 0), fine: s === 'b' ? g('p22') * CENT : 0, level: g(`${s}82`) / 15, ...(split ? { keys: s === 'a' ? `below ${keyName(36 + keys.high)}` : `from ${keyName(36 + keys.low)}` } : {}) };
+    return { wave: saw ? 'saw' : 'square', coarse: 12 * (top - 1) + (s === 'b' ? g('p21') : 0), fine: s === 'b' ? 0 - g('p22') * CENT : 0, level: g(`${s}82`) / 15, ...(split ? { keys: s === 'a' ? `below ${keyName(36 + keys.high)}` : `from ${keyName(36 + keys.low)}` } : {}) };
   });
   if (g('p23')) osc.push({ wave: 'noise', level: g('p23') / 15 });
   const lfo = (n) => (g(`${v}${n}5`) === 2 ? Math.max(u(n * 10 + 2), u(n * 10 + 3)) : u(n * 10 + 3));
@@ -42,7 +42,7 @@ export function fromCommon(c, base) {
   const oscs = (c.osc || []).filter((o) => o?.wave && o.on !== false && o.level !== 0), noise = oscs.find((o) => o.wave === 'noise');
   let [one, two, ...more] = oscs.filter((o) => o.wave !== 'noise');
   const pitchOf = (o) => ({ 'wide-': -24, 'wide+': 24 }[o.coarse] ?? (Number(o.coarse) || 0)) + 12 * (c.voice?.octave || 0) + (Number(o.fine) || 0) / 100;
-  if (one && two) { const up = (x, y) => (((Math.round(pitchOf(y) - pitchOf(x)) % 12) + 12) % 12); if (up(one, two) > 0 && up(two, one) < up(one, two)) [one, two] = [two, one]; if (up(one, two) === 0 && pitchOf(two) < pitchOf(one)) [one, two] = [two, one]; }
+  if (one && two) { const up = (x, y) => (((Math.round(pitchOf(y) - pitchOf(x)) % 12) + 12) % 12); if (up(one, two) > 0 && up(two, one) < up(one, two)) [one, two] = [two, one]; const apart = pitchOf(two) - pitchOf(one); if (up(one, two) === 0 && apart - Math.round(apart) > 0.001) [one, two] = [two, one]; } // voice B can only be the lower one of a detuned pair
   const wave = (s, o, semis) => {
     const square = /square|pulse/.test(o.wave), foot = clamp(Math.floor((semis + 12.01) / 12), 0, square ? 3 : 2);
     set(`${s}62`, square ? 1 : 2, 'oscillator waveforms');
@@ -57,9 +57,9 @@ export function fromCommon(c, base) {
     const off = wave('a', one, pitchOf(one));
     if (Math.abs(off) >= 0.5) r.approximated.push('the tuning of voice A (octaves only)');
     if (two) {
-      const p = pitchOf(two) - off, rest = wave('b', two, Math.floor(p + 0.3)) + (p - Math.floor(p + 0.3)), semi = clamp(rest, 0, 11);
-      set('p21', semi, 'oscillator pitch'); set('p22', Math.max(0, (rest - semi) * 100) / CENT, 'detune');
-      if (Math.abs(rest - semi) > 0.3) r.approximated.push('the pitch of voice B: the nearest interval');
+      const p = pitchOf(two) - off, key = Math.ceil(p - 0.275), rest = wave('b', two, key), semi = clamp(rest, 0, 11), fine = clamp((key - p) * 100 / CENT, 0, 15);
+      set('p21', semi, 'oscillator pitch'); set('p22', fine, 'detune');
+      if (Math.abs(rest - semi) > 0.3 || Math.abs(key - fine * CENT / 100 - p) > 0.04) r.approximated.push('the pitch of voice B: the nearest interval');
     } else { set('b62', 0); set('b61', 61); }
   }
   set('p23', 15 * (noise ? noise.level ?? 1 : 0), noise && 'noise');

@@ -156,3 +156,16 @@ test('files, names and translators: the same sound comes back whole', () => {
   const c = o.toCommon(d); delete c.extra; const r = o.fromCommon(c, o.init()); const e = r.data ?? r;
   assert.deepEqual(['z2_part_level', 'k2_keyboard_range_lower'].map((k) => readParam(e, par(o, k))), [41, 60]);
 });
+
+test('names of the Parameter Guide and the Sound List', () => {
+  const p = (key, label, group) => obj(key).params.find((x) => x.label === label && (!group || x.group === group));
+  const ends = (x) => [x.options.length, x.options[0], x.options.at(-1)];
+  assert.deepEqual(ends(p('scene', 'Rhythm Group')), [30, [0, '001 Pop 1'], [29, '030 Trap']]);
+  assert.deepEqual(ends(p('scene', 'Form', 'Chord memory')), [17, [1, '01 Pop 1'], [17, '17 Scale Set']]);
+  assert.deepEqual(ends(p('scene', 'Key', 'Chord memory')), [12, [-5, 'G'], [6, 'F#']]);
+  assert.deepEqual(ends(p('scene', 'Style', 'Arpeggio part')), [128, [1, '001 SIMPLE'], [128, '128 PLEXI 4']]);
+  const s = obj('scene').slots;
+  assert.deepEqual([0, 1, 2, 3].map((b) => s.names(b)?.length ?? 0), [0, 128, 128, 73]);
+  assert.deepEqual([s.slotLabel(0, 0), s.slotLabel(3, 72), s.names(1)[0], s.names(3)[72]], ['U001', 'C073', 'Studio Piano', 'Step Beat']);
+  assert.ok(def.ports.input.test('JUNO-D') && !def.ports.input.test('JUNO-DS') && !def.ports.input.test('JUNO-Di'));
+});

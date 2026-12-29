@@ -68,7 +68,7 @@ test('programs: read, stored with a copy of the old one, checked, opened', async
   assert.equal(await S.stored(api, 1, 50, d), false); api.send(msgs); assert.equal(await S.stored(api, 1, 50, d), true); assert.equal(await def.beforeWrite(api, msgs), true); assert.equal(put.length, 1, 'the first copy stays');
   const none = connect({ handle: () => [] }); assert.equal(await def.beforeWrite(none.api, S.store(0, 0, ctx, d)), false, 'no copy, no agreement: nothing is stored');
   api.send(S.recall(1, 50, ctx)); assert.equal(sim.state.n, 150); equal(sim.state.edit, d); const seen = []; await S.scanBank(api, 0, (i, n) => { seen[i] = n; }); assert.deepEqual(seen.slice(0, 5), ['Demo Filter', 'Demo Dub', 'Demo Drone', 'Demo Glitch', 'Init']);
-  assert.equal(def.fullDump.length, 201); assert.ok(sent.every((m) => ![0x1d, 0x1e].includes(m[6]) || m[0] !== 0xf0));
+  assert.equal(def.fullDump.length, 201 + 50); assert.ok(sent.every((m) => ![0x1d, 0x1e].includes(m[6]) || m[0] !== 0xf0));
 });
 test('user effects: checks, copy, question, read back, put back; removing', async () => {
   const sim = simulate(), { g, sent } = connect(sim), kept = [], o = { keep: (x) => kept.push(x), ask: () => true }, u = makeUnit2(P, 7, 'New', [['One', 0, 100, 1]]), writes = () => sent.filter((m) => m[6] === 0x4a).length;

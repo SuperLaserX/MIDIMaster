@@ -108,6 +108,7 @@ export function auditionSwitch({ device, lib, redraw, gone, error }) {
     },
     /** Send `row` after a short pause; a later call replaces it (only the last selection is sent). */
     want(row, pause = 250) {
+      if (row?.kind === 'logue-unit') return; // code, no sound: only the page of its instrument loads it
       au.want = row;
       clearTimeout(au.timer);
       au.timer = setTimeout(() => pump().catch((err) => error(err, 'Audition')), pause);

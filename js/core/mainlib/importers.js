@@ -15,6 +15,8 @@
 //                     3rd Wave (packs/): patches with the samples and wavetables they use, the whole file kept
 //   .json             Head Library patch files (one, or an array)
 //   .j8k              SysEx (JP-8000/8080 plug-in banks), as .syx
+//   .prlgunit .mnlgxdunit .ntkdigunit .nts1mkiiunit .nts3unit .drmlgunit   user units of the logue instruments, kind
+//                     'logue-unit' (logue-units.js): the file is kept as it is; the library holds each unit once
 //   .svz (.bin)       ZEN-Core sound files and software banks (devices/defs/zencore-files.js)
 //   other formats     a definition's readFile(name, bytes) hook, sync or async (the JP-8000's WinJPLib .pat/.pfm, the
 //                     V-Synth XT's .p00 patch files, VC-2 .p02 patch files and VC-1 .P10 bank files, the
@@ -38,16 +40,17 @@ import { patchFromObject, dataPatch } from '../../devices/patches.js';
 import { deviceIndex, makerKey, modelKey } from '../../devices/deviceindex.js';
 import { makePatch, isPatch, newId } from './format.js';
 import { categorize } from './categories.js';
+import { LOGUE_FILE, LOGUE_KIND, readUnitFile } from './logue-units.js';
 import { parseWav, aiffToWav } from '../wav.js';
 import { BlobSource, BytesSource } from '../disk/source.js';
 import { isZip } from '../disk/zip.js';
 import { isSvz } from '../../devices/defs/zencore-svz.js';
 import { PackSet, PACK_FILE, importPackFile, isMultisample, packOrder } from './packs/index.js';
 
-export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|nlas|nlap|nlab|nl4s|nl4p|nl4b|mnfbank|mmp|fav|mnlgxdprog|mnlgxdlib|nts1mkiiprog|svz|svd|zip|iso|bin|img|ima|cue)$/i;
-const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|mmp|fav|mnlgxdprog|mnlgxdlib|nts1mkiiprog|svz|svd|zip)$/i;
+export const IMPORTABLE = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|nlas|nlap|nlab|nl4s|nl4p|nl4b|mnfbank|mmp|fav|mnlgxdprog|mnlgxdlib|nts1mkiiprog|prlgunit|mnlgxdunit|ntkdigunit|nts1mkiiunit|nts3unit|drmlgunit|svz|svd|zip|iso|bin|img|ima|cue)$/i;
+const INSIDE_IMAGES = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|mmp|fav|mnlgxdprog|mnlgxdlib|nts1mkiiprog|prlgunit|mnlgxdunit|ntkdigunit|nts1mkiiunit|nts3unit|drmlgunit|svz|svd|zip)$/i;
 // inside a ZIP: the same, disk images too (one level of archives inside archives)
-const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|op6program|op6all|op6lib|nlas|nlap|nl4s|nl4p|mnfbank|mmp|fav|mnlgxdprog|mnlgxdlib|nts1mkiiprog|svz|svd|zip|iso|img|ima)$/i;
+const INSIDE_ZIP = /\.(syx|mid|midi|krz|k25|k26|wav|aif|aiff|json|j8k|pat|pfm|ptn|p00|p02|p10|qpat|qpre|wtrs|map|pro|pgdata|wt|op6program|op6all|op6lib|nlas|nlap|nl4s|nl4p|mnfbank|mmp|fav|mnlgxdprog|mnlgxdlib|nts1mkiiprog|prlgunit|mnlgxdunit|ntkdigunit|nts1mkiiunit|nts3unit|drmlgunit|svz|svd|zip|iso|img|ima)$/i;
 
 // A File (or Blob) has a bytes() method in current browsers, so test for Blob first.
 const isBlob = (f) => typeof Blob !== 'undefined' && f instanceof Blob;
@@ -143,6 +146,8 @@ export async function importSysex(msgs, { file = '', hint = null, device = null 
     const items = def.libraryItems ? def.libraryItems(dm, {}) : dm.map((m, i) => ({ key: String(i), label: `Message ${i + 1}`, msgs: [m] }));
     const out = [];
     for (const it of items) {
+      // an item that makes its own patch (a user unit: it.toPatch(source)), or null: nothing to keep (an empty slot)
+      if (it.toPatch) { const p = await it.toPatch({ file, slot: it.label }); if (p) out.push(p); continue; }
       // an item no object reads may name its own kind (e.g. 'drum-kit'), name, settings and notes (patches.js dataPatch)
       const made = objectPatch(entry, def, it, file) || dataPatch(entry, it.label, it.msgs, { source: { file, slot: it.label }, name: it.name, kind: it.kind, settings: it.settings, notes: it.notes });
       out.push(made);
@@ -395,6 +400,12 @@ function importJson(bytes, file) {
   return { patches: list, samples: [], report: [{ file, device: 'Head Library file', counts: { patch: list.length }, note: list.length ? undefined : 'no Head Library patches in it' }] };
 }
 
+/** A user unit of a logue instrument. */
+async function importUnit(bytes, file) {
+  const p = await readUnitFile(file, bytes);
+  return { patches: [p], samples: [], report: [{ file, device: p.device.model, counts: { [LOGUE_KIND]: 1 } }] };
+}
+
 // ------------------------------------------------------------------ one file, any kind
 async function importOne(name, getBytes, src, opts) {
   const lower = name.toLowerCase();
@@ -404,6 +415,7 @@ async function importOne(name, getBytes, src, opts) {
   if (/\.aiff?$/.test(lower)) return importWav(aiffToWav(bytes), name, opts);
   if (PACK_FILE.test(lower) || isMultisample(bytes)) return importPackFile(name, bytes, opts.pack, opts);
   if (/\.json$/.test(lower)) return importJson(bytes, name);
+  if (LOGUE_FILE.test(lower)) return importUnit(bytes, name);
   if (/\.zip$/.test(lower) || isZip(bytes)) {
     // some editors' own files are ZIP archives under another ending (.mnlgxdprog): the definitions come first
     const own = /\.zip$/.test(lower) ? null : await importByDefs(bytes, name, opts.device);
@@ -424,6 +436,8 @@ async function importZip(f, opts, depth = 0) {
   const { readZip } = await import('../disk/zip.js');
   const zip = await readZip(f.src || (f.blob ? new BlobSource(f.blob, f.name) : new BytesSource(f.bytes, f.name)));
   const files = zip.entries.filter((e) => !e.dir && !/(^|\/)__MACOSX\//.test(e.name) && !/(^|\/)\._/.test(e.name));
+  // a user unit of the first logue instruments is an archive itself (manifest.json and payload.bin), here under the ending .zip
+  if (files.length < 5 && files.some((e) => /(^|\/)payload\.bin$/.test(e.name)) && files.some((e) => /(^|\/)manifest\.json$/.test(e.name))) return importUnit(f.src ? await f.src.read(0, f.src.size) : await bytesOf(f), f.name);
   const wanted = [];
   for (const e of files) {
     if (INSIDE_ZIP.test(e.name)) { if (depth < 1 || !/\.zip$/i.test(e.name)) wanted.push(e); }

@@ -124,6 +124,7 @@ export function la(cfg) {
   const toneNumbers = [...Array(256).keys()].filter((n) => n >> 6 !== rG || (n & 63) < rCount);
   const toneOptions = (ctx) => toneNumbers.map((n) => [n, toneLabel(n, ctx)]);
   const OUTPUT = d110 ? list(['MIX (0)', 'MIX', '1', '2', '3', '4', '5', '6']) : list(['OFF', 'ON']);
+  const reverb = cfg.reverb !== false; // the D-5 has none: those bytes stay 0
   const outputLabel = d110 ? 'Output Assign' : 'Reverb Switch';
   const PAN = Array.from({ length: 15 }, (_, v) => [v, v < 7 ? `${7 - v}>` : v > 7 ? `<${v - 7}` : '><']);
 
@@ -157,7 +158,7 @@ export function la(cfg) {
   const timbreFields = (ctxNames) => [
     [0, 'Tone', { size: 2, options: toneOptions(null), get: (d, at) => d[at] * 64 + d[at + 1], set: (d, v, at) => { d[at] = v >> 6; d[at + 1] = v & 63; }, dynamic: ctxNames }],
     [2, 'Key Shift', { max: 48, format: (v) => signed(v - 24), parse: (t) => Number(t) + 24, default: 24 }], [3, 'Fine Tune', { max: 100, format: (v) => signed(v - 50), parse: (t) => Number(t) + 50, default: 50 }],
-    [4, 'Bender Range', { max: 24, default: 12 }], [5, 'Assign Mode', { options: list(['1', '2', '3', '4']), help: '1 and 2: a repeated key replaces its own note. 3 and 4: it sounds again beside it. When the partials run out, 1 and 3 favour new notes, 2 and 4 held notes.' }], [6, outputLabel, { options: OUTPUT, default: 1 }],
+    [4, 'Bender Range', { max: 24, default: 12 }], [5, 'Assign Mode', { options: list(['1', '2', '3', '4']), help: '1 and 2: a repeated key replaces its own note. 3 and 4: it sounds again beside it. When the partials run out, 1 and 3 favour new notes, 2 and 4 held notes.' }], ...(reverb ? [[6, outputLabel, { options: OUTPUT, default: 1 }]] : []),
   ];
   const fieldParam = (f, at, extra) => {
     const [off, label, o] = f;
@@ -175,9 +176,9 @@ export function la(cfg) {
   const setupParams = [];
   const REVERB = big ? list(['1', '2', '3', '4', '5', '6', '7', '8', 'OFF']) : list(cfg.reverbs ?? ['Room', 'Hall', 'Plate', 'Tap delay']);
   const sysParam = (o) => setupParams.push(make({ section: 'common', send: (_v, ctx, d) => write(devOf(ctx), sysAt(o.offset), d.slice(o.offset, o.offset + 1)), ...o }));
-  sysParam({ key: 'rtype', offset: 10, label: 'Reverb Type', group: 'Reverb', options: REVERB, ...(cfg.reverbHelp ? { help: cfg.reverbHelp } : {}) });
-  sysParam({ key: 'rtime', offset: 11, label: 'Reverb Time', group: 'Reverb', max: 7, format: (v) => String(v + 1), parse: (t) => Number(t) - 1, default: 4 });
-  sysParam({ key: 'rlevel', offset: 12, label: 'Reverb Level', group: 'Reverb', max: 7, default: 3 });
+  if (reverb) sysParam({ key: 'rtype', offset: 10, label: 'Reverb Type', group: 'Reverb', options: REVERB, ...(cfg.reverbHelp ? { help: cfg.reverbHelp } : {}) });
+  if (reverb) sysParam({ key: 'rtime', offset: 11, label: 'Reverb Time', group: 'Reverb', max: 7, format: (v) => String(v + 1), parse: (t) => Number(t) - 1, default: 4 });
+  if (reverb) sysParam({ key: 'rlevel', offset: 12, label: 'Reverb Level', group: 'Reverb', max: 7, default: 3 });
   const CHANNELS = [...Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]), [16, 'OFF']];
   for (let p = 0; p < 9; p++) {
     const section = p < 8 ? `part${p}` : 'rhythm';
@@ -209,7 +210,7 @@ export function la(cfg) {
     rhythmParams.push(make({ key: `k${i}_0`, offset: o, label: 'Tone', group: 'Key', section, options: rhythmNumbers.map((n) => [n, rhythmTone(n)]), default: 127, dynamic: (_d, ctx) => ({ options: rhythmNumbers.map((n) => [n, rhythmTone(n, ctx)]) }), send: live(0) }));
     rhythmParams.push(make({ key: `k${i}_1`, offset: o + 1, label: 'Output Level', group: 'Key', section, max: 100, default: 100, send: live(1) }));
     rhythmParams.push(make({ key: `k${i}_2`, offset: o + 2, label: 'Pan', group: 'Key', section, options: PAN, default: 7, send: live(2) }));
-    rhythmParams.push(make({ key: `k${i}_3`, offset: o + 3, label: outputLabel, group: 'Key', section, options: OUTPUT, default: 1, send: live(3) }));
+    if (reverb) rhythmParams.push(make({ key: `k${i}_3`, offset: o + 3, label: outputLabel, group: 'Key', section, options: OUTPUT, default: 1, send: live(3) }));
   }
 
   const systemParams = [make({ key: 'tune', offset: 0, label: 'Master Tune', group: 'System', section: 'common', options: FW.TUNE.map((t, i) => [i, `${t} Hz`]), default: 64, control: 'list', send: (_v, ctx, d) => write(devOf(ctx), AT.system, d.slice(0, 1)) })];
@@ -417,13 +418,13 @@ export function la(cfg) {
   // the D-10 takes no message that runs over from one tone into the next, so its tones are asked for one by one
   const partTones = d10 || places ? placeNames.map((t, p) => requestOf(toneTitle(t), AT.tone + p * TONE, TONE)) : [requestOf('Tones of the parts', AT.tone, 8 * TONE)];
   // what one unit has beyond the family (the D-10's patches, rhythm patterns and track)
-  const sendAll = (build, title) => ({ label: `Send to the ${model}`, title, build });
+  const sendAll = (build, title) => ({ label: `Send to the ${model}`, title, build, ...(cfg.statesSend ? { memory: false } : {}) });
   const ext = cfg.extend?.({ model, devOf, write, read, request, requestOf, block, imageOf, bankItem, make, cleanBy, blank, receiver, toneOptions, rhythmTone, cleanRhythm, whole85, sendAll, PARTS, target, timbreTarget, toneBase, signed, PAN, CHANNELS, show: (api) => showText(api) }) ?? null;
   if (!blind) requests.push(...(ext?.requests ?? []), ...partTones); // the tones of the parts come last: a part or patch sent after them would load its stored tone
 
   const TR = laTranslator({ cfg, toneParams, pOf, initTone, cleanTone, cleanSetup, cleanRhythm, rhythmParams, setupParams, toneLabel, readText, writeText, STRUCTURES, isPcm, partialAt, PARTS, KEY0, KEYS, keys });
   const nameField = (at, what) => ({ length: 10, help: 'Up to 10 characters: letters, digits, signs and space', get: (d) => readText(d, at), set: (d, s) => writeText(d, at, s), send: (d, ctx) => (toneKnown(ctx) ? write(devOf(ctx), what(), d.slice(at, at + 10)) : writeTone(ctx, d)) });
-  const partSections = [{ key: 'common', label: 'Reverb' }, ...PARTS.map((p) => ({ key: `part${p}`, label: `Part ${p + 1}` })), { key: 'rhythm', label: 'Rhythm part' }];
+  const partSections = [...(reverb ? [{ key: 'common', label: 'Reverb' }] : []), ...PARTS.map((p) => ({ key: `part${p}`, label: `Part ${p + 1}` })), { key: 'rhythm', label: 'Rhythm part' }];
 
   const def = {
     coverage: cfg.coverage,
@@ -460,7 +461,7 @@ export function la(cfg) {
       {
         key: 'timbre', page: words.timbre, icon: '◇', label: words.timbre, size: TIMBRE, mainlib: false, init: initTimbre, params: timbreParams, autoLoad: true,
         fetch: async (api) => { const d = await read(api, partBase(), TIMBRE); d[7] = 0; ext?.timbreRead?.(api, timbreTarget.part, d); return d; }, receive: receiver(() => [[partBase(), 7, 0]]), cols: 3, target: timbrePicker,
-        note: (ctx) => `A ${words.timbre.toLowerCase()} is a tone with its pitch, bender and ${d110 ? 'output' : 'reverb'} settings. You edit the one of the part selected under Edit.${channelNote(ctx)}${BLIND}`,
+        note: (ctx) => `A ${words.timbre.toLowerCase()} is a tone with its pitch, bender and ${d110 ? 'output' : reverb ? 'reverb' : 'voice'} settings. You edit the one of the part selected under Edit.${channelNote(ctx)}${BLIND}`,
         sendAll: sendAll((d, ctx) => { ext?.toneChanged?.(timbreTarget.part, d); return write(devOf(ctx), partBase(), d.slice(0, 7)); }, 'Send it to the part (not stored)'),
         toSyx: (d, ctx) => write(devOf(ctx), AT.timbres, d).flat(), fromSyx: fromSyx('timbre'), slots: timbreSlots,
       },
@@ -477,7 +478,7 @@ export function la(cfg) {
         ...(d110 ? { name: (d) => readText(d, 0), setName: (d, s) => writeText(d, 0, s), nameField: nameField(0, () => AT.system + 0x17), slots: patchSlots } : {}),
         toCommon: TR.setupToCommon, fromCommon: TR.setupFromCommon,
         note: `The eight parts and the rhythm part as they play now. Selecting a tone here replaces the edited tone of that part.${d110 ? ' Store keeps the patch.' : ''}${cfg.partsNote ?? ''}${BLIND}`,
-        sendAll: sendAll((d, ctx) => writeSetup(ctx, d), 'Send reverb, channels and all parts (not stored)'),
+        sendAll: sendAll((d, ctx) => writeSetup(ctx, d), reverb ? 'Send reverb, channels and all parts (not stored)' : 'Send all parts (not stored)'),
         toSyx: (d, ctx) => writeSetup(ctx, d).flat(), fromSyx: fromSyx('performance'),
       },
       {
@@ -486,8 +487,8 @@ export function la(cfg) {
         kit: {
           label: 'Rhythm setup',
           maps: (d, ctx) => [{ key: 'setup', label: 'Rhythm setup', kit: { label: '', notes: Array.from({ length: keys }, (_, i) => ({ note: KEY0 + i, label: rhythmTone(d[i * 4], ctx).replace(/^[ir]\d\d /, '') })) } }],
-          columns: [{ key: 0, label: 'Tone', help: cfg.rhythmFirst ? 'The rhythm sounds r01-r63' : 'i: internal tones, r: rhythm sounds' }, { key: 1, label: 'Output Level' }, { key: 2, label: 'Pan' }, { key: 3, label: outputLabel }],
-          param: (_m, col, note) => rhythmParams[(note - KEY0) * 4 + col] || null,
+          columns: [{ key: 0, label: 'Tone', help: cfg.rhythmFirst ? 'The rhythm sounds r01-r63' : 'i: internal tones, r: rhythm sounds' }, { key: 1, label: 'Output Level' }, { key: 2, label: 'Pan' }, ...(reverb ? [{ key: 3, label: outputLabel }] : [])],
+          param: (_m, col, note) => rhythmParams[(note - KEY0) * (reverb ? 4 : 3) + col] || null,
           channel: (_m, g) => { const c = g.objectData?.performance?.[30] ?? 9; return c > 15 ? null : c; },
         },
         toCommon: TR.rhythmToCommon, fromCommon: TR.rhythmFromCommon,

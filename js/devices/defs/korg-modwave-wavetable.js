@@ -308,6 +308,7 @@ export function modwaveWavetables({ read = null, send = null, slots = null, page
     send: send ? async (g, table, slot) => send(g, writeItem(table), slot, table) : null,
     files: [
       { ext: exts.one, label: `${unit} wavetable`, read: (buf) => readFile(new Uint8Array(buf)), write: (t) => writeFile(t, file) },
+      ...(exts.one === '.korgwavetable' ? [] : [{ ext: '.korgwavetable', label: 'Korg wavetable', read: (buf) => readFile(new Uint8Array(buf)), readOnly: true }]),
       { ext: exts.bundle, label: `${unit} bundle (its wavetables)`, read: (buf) => readFile(new Uint8Array(buf)), write: (t) => writeBundle([t], file), readOnly: false },
       { ext: exts.backup, label: `${unit} backup (its wavetables)`, read: (buf) => readFile(new Uint8Array(buf)), readOnly: true },
     ],

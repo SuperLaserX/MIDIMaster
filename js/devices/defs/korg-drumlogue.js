@@ -65,6 +65,7 @@ export default {
   skipOnSend: (b) => (b[0] !== 0xf0 || (b[1] === 0x7e && b[3] === 6 && b[4] === 1) ? null : `Korg does not say what SysEx does in the ${NAME}`),
   libraryItems: (l) => l.map((m, i) => ({ key: String(i), label: `Message ${i + 1}`, name: '', msgs: [m] })),
   objects: [sound],
+  noDump: `The ${NAME} does not send its data. Save its files on the page Drive.`,
   pages: [
     { key: 'pads', label: 'Pads', icon: '▣', view: (root, g) => padsPage(root, g, sound) },
     { key: 'drive', label: 'Drive', icon: '▦', view: (root, g) => { let v = null, gone = false; import('./korg-drumlogue-page.js').then((m) => { if (!gone) v = m.drivePage(root, g); }).catch((err) => g.error?.(err, 'Drive')); return { destroy: () => { gone = true; v?.destroy?.(); } }; } },

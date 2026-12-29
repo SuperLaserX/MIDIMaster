@@ -310,7 +310,7 @@ export const MULTI_PARAMS = [
         ...['Aftertouch', 'Pitch Bend', 'Mod Wheel', 'Foot Controller', 'Foot Volume', 'Sustain Pedal', 'Foot Switch'].map((label, b) => q(`c${b}`, label, 0x5c + z, bit(0x5c + z, b)))];
     }),
   ]),
-  ...inSection('tracks', seq(0, 16).flatMap((n) => { const at = 0x60 + n, g = `Track ${n + 1}`; return [p(`t${n + 1}ch`, 'Channel', g, at, { options: range(0, 15, (v) => String(v + 1)), ...bits(at, 0, 4) }), p(`t${n + 1}ext`, 'To MIDI OUT', g, at, bit(at, 4)), p(`t${n + 1}int`, 'To the W7', g, at, bit(at, 5))]; })),
+  ...inSection('tracks', seq(0, 16).flatMap((n) => { const at = 0x60 + n, g = `Track ${n + 1}`; return [p(`t${n + 1}ch`, 'Channel', g, at, { options: range(0, 15, (v) => String(v + 1)), ...bits(at, 0, 4) }), p(`t${n + 1}ext`, 'To MIDI OUT', g, at, bit(at, 4)), p(`t${n + 1}int`, 'To the unit', g, at, bit(at, 5))]; })),
   ...effect(1, 'Effect 1', 'effects'), ...inSection('effects', [p('ret1', 'Return', 'Effect 1', 0x13, FULL)]), ...effect(2, 'Effect 2', 'effects'), ...inSection('effects', [p('ret2', 'Return', 'Effect 2', 0x15, FULL)]), ...effect(3, 'Effect 3', 'effects'), ...inSection('effects', [p('ret3', 'Return', 'Effect 3', 0x17, FULL)]),
 ];
 function measure(at) { return { size: 2, get: (d) => ((d[at] << 8) | d[at + 1]) + 1, set: (d, v) => { d[at] = (v - 1) >> 8; d[at + 1] = (v - 1) & 255; } }; }
@@ -319,7 +319,7 @@ export const MULTI_SECTIONS = [['common', 'Song'], ['effects', 'Effects'], ['key
 // ------------------------------------------------------------------ system
 const PUNCHED = 'A measure. Read from the unit it may be 128 too low: the unit cuts it in its dump. What you set here arrives as shown.';
 export const SYSTEM_PARAMS = [
-  p('tune', 'Master Tune', 'Unit', 0x29, CENTRE), p('trans', 'Master Note Shift', 'Unit', 0x28, CENTRE), p('volume', 'Master Volume', 'Unit', 0x33, FULL), p('local', 'Local Control', 'Unit', 0x2c, { ...SWITCH, help: 'off: the keyboard does not play the W7\'s own sounds, only MIDI.' }),
+  p('tune', 'Master Tune', 'Unit', 0x29, CENTRE), p('trans', 'Master Note Shift', 'Unit', 0x28, CENTRE), p('volume', 'Master Volume', 'Unit', 0x33, FULL), p('local', 'Local Control', 'Unit', 0x2c, { ...SWITCH, help: 'off: the keyboard does not play the unit\'s own sounds, only MIDI.' }),
   p('velfix', 'Fixed Velocity', 'Unit', 0x3d, { options: range(0, 127, (v) => (v ? String(v) : 'off')), control: 'list' }), p('velcrv', 'Velocity Curve', 'Unit', 0x3e, { options: list(['normal', 'soft 1', 'soft 2', 'easy', 'wide', 'hard', 'cross 1', 'cross 2']) }), p('confirm', 'Edit Confirm', 'Unit', 0x32, SWITCH),
   p('dev', 'Device Number', 'MIDI', DEVICE_AT, { options: range(0, 17, (v) => (v === 0 ? 'off' : v === 17 ? 'all' : String(v))), help: 'off: the unit takes and sends no System Exclusive, and this editor no longer reaches it.' }), p('protect', 'Bulk Protect', 'MIDI', PROTECT_AT, { ...SWITCH, help: 'on: the unit refuses every dump. It has no page for this setting. This editor switches it off before it sends a dump.' }), p('prog', 'Program Change', 'MIDI', PROGRAM_AT, { options: list(['off', 'without Bank Select', 'on']) }),
   p('cs', 'Slider Sends', 'Controllers', 0x39, { ...CONTROLLER, help: 'The unit shows this as CS Assign.' }), p('fv', 'Foot Volume Sends', 'Controllers', 0x3b, { options: list(['CC 7 Volume', 'CC 11 Expression']) }), p('fc', 'Foot Controller at Start', 'Controllers', 0x3c, FULL), p('reset', 'Controllers at a New Sound', 'Controllers', 0x31, { options: list(['hold', 'reset']) }),

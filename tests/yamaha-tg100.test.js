@@ -104,11 +104,17 @@ test('TG100: Head Library', () => {
 
 test('TG100: the drum page follows the kit of part 10', () => {
   const kit = obj('drums').kit, parts = T.partsInit(), at = 9 * 24 + 1, map = () => kit.maps(null, { data: { parts } })[0];
-  assert.equal(map().kit.notes.find((n) => n.note === 38).label, 'Snare 1');
+  assert.equal(map().kit.notes.find((n) => n.note === 38).label, 'Acoustic Snare');
   parts[at] = 60;
   assert.ok(map().warning);
   assert.equal(map().kit.notes.length, 0);
   assert.equal(kit.param(0, 1, 27).offset, 1);
   assert.equal(kit.param(0, 1, 109), null);
   assert.equal(KEYS.length, def.objects.length);
+});
+
+test('TG100: drum notes have the names of the reference manual', () => {
+  const name = (pgm, n) => T.kitNotes(pgm).find(([x]) => x === n)?.[1];
+  assert.deepEqual([[0, 36], [16, 36], [25, 75], [40, 39], [48, 53], [125, 82], [126, 98], [127, 75], [126, 56]].map(([k, n]) => name(k, n)), ['Bass Drum 1', 'MONDO kick', 'Analog Claves', 'Brush Slap', 'Timpani F', 'Triangle open', 'Electric Snare', 'Claves', T.noteText(56)]);
+  for (const k of [0, 8, 16, 24, 25, 32, 40, 48, 125, 127]) assert.ok(T.kitNotes(k).every(([n, l]) => l && l !== T.noteText(n)), `kit ${k}`);
 });

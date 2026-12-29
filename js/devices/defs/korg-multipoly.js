@@ -49,7 +49,7 @@ PERF.actions = [
 
 // ------------------------------------------------------------------ files (Branch Library entries)
 const { identify, filePatches, readFile } = soundFiles({ unit: 'multi/poly', files: F, soundsOf,
-  exts: /\.(mp\w+|korgscale)$/i, own: /\.(mpperf|mpprog|mpbundle|mpbackup|mpsetlist)$/i });
+  exts: /\.(mp\w+|korgscale|korgwavetable)$/i, own: /\.(mpperf|mpprog|mpbundle|mpbackup|mpsetlist)$/i });
 const openAction = (kind) => ({
   label: kind === 'perf' ? 'Open a performance...' : 'Open a program...',
   title: `One of its ${kind === 'perf' ? 'performances' : 'programs'} into the ${kind === 'perf' ? 'Performance' : 'Program'} page`,
@@ -61,14 +61,14 @@ const FILES = [
   { kind: 'mpbackup', label: 'multi/poly backup', accept: '.mpbackup', ext: '.mpbackup', identify: identify(['Backup']), actions: SOUND_ACTIONS, patches: filePatches },
   { kind: 'mpbundle', label: 'multi/poly bundle', accept: '.mpbundle,.mpsetlist', ext: '.mpbundle', identify: identify(null), actions: SOUND_ACTIONS, patches: filePatches },
   { kind: 'mpsound', label: 'multi/poly sound', accept: '.mpperf,.mpprog', ext: '.mpperf', identify: identify(['SingleItem']), actions: SOUND_ACTIONS, patches: filePatches },
-  // Kaoss Physics, motion sequences, lanes, effects, scales: kept as they are (the Wavetables page opens .mpwavetable files)
+  // Kaoss Physics, motion sequences, lanes, effects, scales: kept as they are (the Wavetables page opens .korgwavetable files)
   { kind: 'mpfile', label: 'multi/poly preset', accept: F.FILE_EXTS.filter((x) => !SOUND_FILES.includes(x)).join(','), ext: '.mpbundle', identify: identify(['SingleItem']), actions: [] },
 ];
 
 export default {
   simulate: MIDI.simulate,
   unitSetup: [
-    { name: 'USB Network', value: 'RNDIS or NCM', where: 'UTILITY, then MIDI & USB', need: 'the USB link page.', more: 'If the link finds no multi/poly, try the other one. Switch the multi/poly off and on after a change.' },
+    { name: 'USB Network', value: 'NCM', where: 'UTILITY, then MIDI & USB', need: 'the USB link page.', more: 'RNDIS is an older protocol. Switch the multi/poly off and on after a change.' },
   ],
   coverage: 'Over MIDI: the performance\'s Mod Knobs, Kaoss Physics, Scale Select, the Set List\'s 64 slots, master volume and tuning. Whole Performances and Programs: from files, or read over the USB link (desktop app or node serve.js). Not on hardware.',
   sysex: { manufacturer: [0x42], deviceIdDefault: 0 },
@@ -92,7 +92,7 @@ export default {
   files: FILES,
   // read only: from the unit over the USB link, and files
   wavetables: modwaveWavetables({ read: LINK.readWavetable, slots: LINK.wavetableSlots, unit: 'multi/poly', file: { product: 'multipoly', version: '1.1.2' },
-    exts: { one: '.mpwavetable', bundle: '.mpbundle', backup: '.mpbackup' } }),
+    exts: { one: '.korgwavetable', bundle: '.mpbundle', backup: '.mpbackup' } }),
   objects: [midi.object, PERF, PROG, MIDI.globalObject()],
   pages: [{ key: 'link', label: 'USB link', icon: '⇄', view: LINK.linkPage }],
 };

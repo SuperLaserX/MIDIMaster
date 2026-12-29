@@ -157,9 +157,11 @@ export function nordEditor({ D, model, banks, perfBanks, count, perfCount = coun
     },
     sendAll: { label: 'Send to the slots', build: (d, ctx) => { L(ctx).focus = d[1]; return editPerf(ctx, d); } },
     receive: (raw, data, ctx) => {
-      if (D.isPerf(raw) && raw[6] === 6 && D.known(raw)) return D.decodePerf(raw);
+      const me = L(ctx);
+      if (D.isPerf(raw) && raw[6] === 6 && D.known(raw)) { const p = D.decodePerf(raw); me.focus = p[1]; return p; }
       if (raw[0] !== (0xb0 | channel(ctx))) return null;
       const d = Uint8Array.from(data), id = Object.keys(perfCC).find((k) => perfCC[k] === raw[1]);
+      if (raw[1] === 119) me.focus = D.fromCC(raw[2], 4); else if (me.focus !== null) d[1] = me.focus;
       if (id != null) { d[2 * id + 1] = D.fromCC(raw[2], { 119: 4, 115: 16, 58: 2 }[raw[1]]); return d; }
       const one = d.subarray(soundAt(d[1]), soundAt(d[1]) + D.BODY);
       return D.applyCC(one, raw[1], raw[2]) ? d : null;
@@ -230,7 +232,11 @@ export function nordEditor({ D, model, banks, perfBanks, count, perfCount = coun
       return { title: 'Store', ok: 'Send', text: `This writes ${[a && `${a} program${a > 1 ? 's' : ''}`, b && `${b} performance${b > 1 ? 's' : ''}`].filter(Boolean).join(' and ')} into the memory, each to its own place.`, more: `Memory Protect must be off (${protectAt}); otherwise the unit ignores them and changes nothing.` };
     },
     fullDump,
-    connectTasks: [{ label: 'Getting ready', run: async (api) => { const me = L(api.ctx); me.api = api; me.focus = null; } }],
+    connectTasks: [{ label: 'Getting ready', run: async (api) => {
+      const me = L(api.ctx); me.api = api; me.focus = null; me.off?.();
+      // the panel can move the slot focus while another page is open
+      me.off = api.g?.transport?.on?.('midi', (raw) => { if (raw[0] === (0xb0 | channel(api.ctx)) && raw[1] === 119) me.focus = D.fromCC(raw[2], 4); });
+    } }],
     objects: [program, performance],
     requests: [{ label: 'The four slots', bytes: () => D.ask(5, 0), needs: 'reply' }],
     coverage, readFile: files.readFile,

@@ -61,7 +61,7 @@ function voiceBytes(v, names, system = null) {
 }
 /** A W7 file: { kind, songs: [{ no, multi, lists }], voices, drums, tones, map, system }. */
 export function readFile(b) {
-  const kind = kindOf(b); if (!kind) throw new Error('This is not a file of the W7.');
+  const kind = kindOf(b); if (!kind) throw new Error('This is not a file of the W5 or W7.');
   if (kind === 'SNG') return { kind, songs: [{ no: 0, ...readSong(b, 0) }] };
   if (kind === 'VCE') return { kind, songs: [], ...readVoices(b, 0, true) };
   if (kind === 'SV') return { kind, songs: [{ no: 0, ...readSong(b, 0) }], ...readVoices(b, songEnd(b, 0), false) };
@@ -187,20 +187,20 @@ export function midiToSong(bytes, multi, name = null) {
   const all = readSmf(bytes), report = [], isCh = (e) => e.bytes && e.bytes[0] < 0xf0, d = Uint8Array.from(multi), lists = new Array(LISTS).fill(null);
   let src = all.filter((l) => l.some(isCh)); if (!src.length) throw new Error('This MIDI file has no notes.');
   if (src.length === 1 && new Set(src[0].filter(isCh).map((e) => e.bytes[0] & 15)).size > 1) src = Array.from({ length: 16 }, (_, ch) => src[0].filter((e) => e.bytes && (isCh(e) ? (e.bytes[0] & 15) === ch : ch === 0)));
-  if (src.length > TRACKS) { report.push(`The file has ${src.length} tracks and the W7 has 16: the last ${src.length - TRACKS} are left out.`); src.length = TRACKS; }
+  if (src.length > TRACKS) { report.push(`The file has ${src.length} tracks and the unit has 16: the last ${src.length - TRACKS} are left out.`); src.length = TRACKS; }
   src.forEach((l, t) => {
     const own = l.filter((e) => e.bytes), chs = [...new Set(own.filter(isCh).map((e) => e.bytes[0] & 15))]; lists[t] = track(t, own); if (!chs.length) return;
     if (chs.length > 1) report.push(`Track ${t + 1} uses ${chs.length} channels: all of it now plays on channel ${chs[0] + 1}.`); d[0x60 + t] = 0x30 | chs[0];
   });
   const metas = all.flat().filter((e) => e.meta !== undefined).sort((a, b) => a.tick - b.tick), tempi = metas.filter((e) => e.meta === 0x51 && e.data.length === 3).map((e) => ({ tick: e.tick, bpm: 6e7 / ((e.data[0] << 16) | w(e.data, 1)) }));
-  const fit = (bpm) => { const v = Math.max(30, Math.min(250, bpm)); if (Math.abs(v - bpm) > 0.05) report.push(`Tempo ${bpm.toFixed(1)} is now ${v}: the W7 plays 30 to 250.`); return Math.round(v * 10); };
+  const fit = (bpm) => { const v = Math.max(30, Math.min(250, bpm)); if (Math.abs(v - bpm) > 0.05) report.push(`Tempo ${bpm.toFixed(1)} is now ${v}: the unit plays 30 to 250.`); return Math.round(v * 10); };
   const start = tempi.filter((e) => e.tick === 0).at(-1), first = start ? fit(start.bpm) : 1200, t0 = Math.round(first / 10), body = []; let at = 0;
   d[0x0a] = d[0x78] = t0 >> 8; d[0x0b] = d[0x79] = t0 & 255; const put = (v) => body.push(0xf5, v & 127, v >> 7); if (first % 10) put(first);
   for (const e of tempi) { if (!e.tick) continue; wait(body, e.tick - at); at = e.tick; put(fit(e.bpm)); } if (body.length) lists[TEMPO_TRACK] = closed(0x1a, body);
   const bars = []; let bar = 0, tick = 0, now = { num: 4, den: 4 };
   for (const e of metas) {
     if (e.meta !== 0x58 || e.data.length < 2) continue; let num = e.data[0], den = 1 << e.data[1]; if (den === 2 && num <= 8) { num *= 2; den = 4; }
-    if (![4, 8, 16].includes(den) || num < 1 || num > 16) { report.push(`Meter ${e.data[0]}/${1 << e.data[1]} is left out: the W7 does not have it.`); continue; }
+    if (![4, 8, 16].includes(den) || num < 1 || num > 16) { report.push(`Meter ${e.data[0]}/${1 << e.data[1]} is left out: the unit does not have it.`); continue; }
     const n = (e.tick - tick) / ticksOf(now), k = Math.round(n); if (k !== n) report.push(`Meter ${num}/${den} started inside a bar: it is now at bar ${bar + k + 1}.`);
     bar += k; tick += k * ticksOf(now); now = { num, den }; if (bars.at(-1)?.bar === bar) bars.pop(); bars.push({ bar, ...now });
   }

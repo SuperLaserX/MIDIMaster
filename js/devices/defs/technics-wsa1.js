@@ -238,9 +238,10 @@ const def = {
   simulate: () => { const s = simulateUnit(); s.use(P.DUMP_PARAMS); Object.assign(unit, { g: null, note: 36, users: null, groups: null, combis: null, combi: 0 }); return s; },
   coverage: 'Edits all settings of a sound, a drum kit and each drum sound, the 32 parts, the system, the effects and the stored combinations. Selects sounds and kits, reads and sends the user memory. Checked with the program of the WSA1R (OS 2) in an emulator, not yet on hardware.',
   sysex: { manufacturer: [0x50], model: [] }, deviceId: false, identity: false, deviceIds: compatibleIds(FAMILY),
-  isOwn: D.isOwn, recognise: D.isOwn,
+  isOwn: D.isOwn, recognise: D.follows,
   unitSetup: [
     { name: 'EXCLUSIVE', value: 'ON', where: 'MIDI > INPUT&OUTPUT FILTER', required: true, need: 'everything that this editor does.' },
+    { name: 'MIDI 1 sockets', value: 'connected to this computer', where: 'Rear panel', required: true, need: 'dumps of the memories.', more: 'MIDI 2 takes no bulk dumps.' },
     { name: 'EDIT SOUND page', value: 'open', where: 'Panel, EDIT SOUND', required: true, need: 'changes to a sound or a drum kit.', more: 'With another page open the unit answers, but it does not take the changes. Parts and system work on every page.' },
     { name: 'SYSEX BULK DUMP page', value: 'open', where: 'MIDI > SYSEX BULK DUMP', when: 'you send user sounds', need: 'Send on the Memories page.' },
     { name: 'MEMORY PROTECT', value: 'OFF', where: 'SYSTEM > MANAGER > MEMORY PROTECT', when: 'you send user sounds', need: 'Send on the Memories page.' },

@@ -379,6 +379,7 @@ function kb3Params() {
 // ------------------------------------------------------------------ setups
 const shownZone = (d) => Math.min(view.zone, zonesOf(d) - 1);
 const CONTROLLERS = [['Pitch Wheel Up', 0x27], ['Pitch Wheel Down', 0x3c], ['Mod Wheel', 0x51], ['Pressure', 0x66], ['Slider A', 0x7b], ['Slider B', 0x90], ['Slider C', 0xa5], ['Slider D', 0xba], ['Slider E', 0x14d], ['Slider F', 0x162], ['Slider G', 0x177], ['Slider H', 0x18c], ['Slider I', 0x1a1],
+  ...range(9, (o.sliders ?? 9) - 9).map((i) => [`Slider ${String.fromCharCode(65 + i)}`, 0xf9 + 0x15 * i]),
   ['CC Pedal 1', 0xcf], ['CC Pedal 2', 0xe4], ['Breath', 0xf9], ['Ribbon 1', 0x10e], ['Ribbon 2', 0x123], ['Ribbon 3', 0x138]];
 const SWITCHES = [['Arp Switch', 0x285], ['Switch', 0x2a0], ['Foot Switch 1', 0x2bb], ['Foot Switch 2', 0x2d6], ['Foot Switch 3', 0x2f1], ...range(0, o.switches ?? 8).map((i) => [`Programmable Switch ${i + 1}`, 0x30c + 0x1b * i])];
 /** The effects a setup and the global settings share: 319 bytes from base. */
@@ -430,7 +431,7 @@ function setupParams() {
   const at = (o) => (d) => zoneAt(shownZone(d)) + o, W = (section, group, key, o, label, more) => put(section, group, key, at(o), label, more);
   const chooser = (section) => out.push({ key: `zone@${section}`, section, group: 'Zone', label: 'Show zone', view: true, relayout: true, control: 'list', options: [[0, '1 of 1']], get: (d) => shownZone(d), set: (_d, v) => { view.zone = v; }, dynamic: (d, ctx) => ({ options: range(0, zonesOf(d)).map((z) => { const n = nameFor(T.PROGRAM, u16(d, zoneAt(z) + 0x4b8), ctx); return [z, `${z + 1} of ${zonesOf(d)}${n ? ` (${n})` : ''}`]; }) }) });
   const CTRL = { n: 2, disp: 102, lo: -1, hi: 178 };
-  for (const [section, from, to] of [['ctl', 0, 3], ['sliders', 4, 12], ['pedals', 13, 18]]) {
+  for (const [section, from, to] of [['ctl', 0, 3], ['sliders', 4, CONTROLLERS.length - 7], ['pedals', CONTROLLERS.length - 6, CONTROLLERS.length - 1]]) {
     chooser(section);
     for (const [g, o] of CONTROLLERS.slice(from, to + 1)) {
       W(section, g, `${g}.to`, o, 'Destination', CTRL); W(section, g, `${g}.scale`, o + 0x0a, 'Scale', { n: 2, disp: 78, lo: -300, hi: 300 }); W(section, g, `${g}.offset`, o + 0x0c, 'Offset', { n: 2, lo: -128, hi: 127 });

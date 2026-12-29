@@ -215,14 +215,14 @@ const read = (k) => (api, n) => readBlock(api.g.client, MODEL, DEV, at4(n === un
 function fileActions(k) {
   const obj = { params: k.params, nameField: k.nameField };
   return [
-    { label: 'Open .PRM', title: 'A file from the backup of the unit', run: async (api) => {
+    { label: 'Open .PRM', title: 'A file from the BACKUP folder of the unit', run: async (api) => {
       const [f] = await (api.pickFiles ?? pickFiles)('.prm', false) ?? []; if (!f) return;
       const text = fileText(new Uint8Array(await f.arrayBuffer()));
       if (fileKind(text, f.name) !== k.key) throw new Error(`"${f.name}" is not a ${fileName(k.key, '')} file of the ${UNIT}.`);
       api.setData(readBackup(text, k.key, obj, k.first)); api.toast(`The file is on this page. Send it to the ${UNIT} to hear it.`, 'good', 4000);
     } },
-    { label: 'Save .PRM', title: 'A file the unit can restore', run: async (api) => {
-      const r = k.count > 1 ? await (api.formDialog ?? formDialog)('Save a backup file', [{ key: 'n', label: 'Number', type: 'select', value: '1', options: upTo(k.count).map((i) => ({ value: two(i), label: two(i) })) }], 'Save', 'The unit restores the file to the memory with this number.') : { n: 1 };
+    { label: 'Save .PRM', title: 'A file for the RESTORE folder of the unit', run: async (api) => {
+      const r = k.count > 1 ? await (api.formDialog ?? formDialog)('Save a backup file', [{ key: 'n', label: 'Number', type: 'select', value: '1', options: upTo(k.count).map((i) => ({ value: two(i), label: two(i) })) }], 'Save', `The ${UNIT} restores the file to the memory with this number. Hold VOCODER while you turn the ${UNIT} on: it is a drive then. Copy the file into its RESTORE folder.`) : { n: 1 };
       if (r) (api.download ?? downloadBlob)(writeBackup(api.data, k.key, obj, readParam), fileName(k.key, r.n));
     } },
   ];
@@ -259,7 +259,7 @@ const FX_NOTE = (what) => `This is the ${what} in use. Changes play at once. Sto
 const robot = page(kinds.robot, { icon: '⚄', layout: [rows(G.robot, ['octave']), rows(G.feedback, ['fdbSwitch', 'fdbResonance', 'fdbLevel'])], note: `${FX_NOTE('robot voice')} ${NO_NAME}` });
 const harmony = page(kinds.harmony, { icon: '⚄', layout: [1, 2, 3].map((n) => rows(G[`h${n}`], [`key${n}`, `level${n}`, `gender${n}`])), note: FX_NOTE('harmony') });
 const typed = ['vocoder', 'megaphone', 'reverb'].map((key) => page(kinds[key], {
-  icon: '◎', layout: [{ ...rows(G.fxOne, ['type'], ['p1', 'p2', 'p3', 'p4']), wide: true }], note: `${FX_NOTE(key)} The unit calls the four settings PARAMETER 1-4. The names here are ours, from a study of its program.`,
+  icon: '◎', layout: [{ ...rows(G.fxOne, ['type'], ['p1', 'p2', 'p3', 'p4']), wide: true }], note: `${FX_NOTE(key)} The unit calls the four settings PARAMETER 1-4. The names here are from Roland's documents.`,
 }));
 const equalizer = page(kinds.equalizer, {
   icon: '⟋', groupInfo: { [G.eq]: { eq: { range: 20, bands: [['lowshelf', 'low', 'Low'], ['peak', 'lowMid', 'Low mid'], ['peak', 'highMid', 'High mid'], ['highshelf', 'high', 'High']].map(([type, k, label]) => ({ type, freq: `${k}F`, gain: `${k}G`, ...(type === 'peak' ? { q: `${k}Q` } : {}), on: 'on', label })) } } },
@@ -293,6 +293,8 @@ export default {
   }],
   objects,
   midiNotes: [
+    'Backup files: connect USB and hold VOCODER while you turn the unit on. Copy files from the BACKUP folder of the drive "VT-4".',
+    'To restore: copy the files into the RESTORE folder and eject the drive. Press MANUAL. When its light goes dark, turn the unit off and on.',
     'Program change 1 is MANUAL, 2 to 9 are the scenes 1-8.',
     'Pitch bend moves PITCH. Controllers: 54 FORMANT, 55 AUTO PITCH, 56 BALANCE, 57 REVERB, 48 KEY, 46 volume, 47 microphone.',
     'Controllers 49 ROBOT, 50 MEGAPHONE, 52 VOCODER and 53 HARMONY switch the effects, 51 is bypass. Above 64 is on.',

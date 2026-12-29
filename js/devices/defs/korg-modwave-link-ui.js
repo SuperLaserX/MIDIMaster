@@ -429,7 +429,7 @@ export async function sendFromDisk(g) {
   const files = await pickFiles(F.FILE_EXTS.join(','), false);
   const f = files?.[0];
   if (!f) return undefined;
-  return sendFile(g, { name: f.name.replace(/\.(mw\w+|korgscale)$/i, ''), bytes: new Uint8Array(await f.arrayBuffer()) });
+  return sendFile(g, { name: f.name.replace(/\.(mw\w+|korgscale|korgwavetable)$/i, ''), bytes: new Uint8Array(await f.arrayBuffer()) });
 }
 
 /** A stored-sound entry of editor data (for sendItems). fresh: give it a new uuid (a sound made or translated here). */

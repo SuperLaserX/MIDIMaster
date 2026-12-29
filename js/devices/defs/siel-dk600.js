@@ -144,6 +144,7 @@ export default {
   ],
   // it stores a program between two rounds of its main loop (up to 92 ms): the next one must wait
   gapAfter: (raw) => (raw[0] === 0xf0 ? 150 : (raw[0] & 0xf0) === 0xc0 ? 120 : 0),
+  neverCC: [124, 126],
   skipOnSend, tidySend, sendQuestion, describe, libraryItems,
   restore: async (g) => {
     const s = g.host?.device?.value?.dk600Programs; Object.assign(unit, { g, live: false, copies: new Map() });

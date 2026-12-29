@@ -31,6 +31,14 @@
 //   1C                   the unit leaves the end of the setup (behind channel 16) unfilled: once it has sent the program map, that
 //                        message's F7 stands in it and cuts every setup after it to 519 bytes. Nothing is lost: both lengths are taken
 //   2C                   multisetups 0-14 and the factory one, 15; past them an error (70)
+// The keyboards PK-6, MK-6, XK-6 and Halo (M.kb) are built from E-mu's "Proteus Family SysEx 2.2" only: no program of them is here. What
+// that text leaves open is asked of the unit, and both kinds of relative are served (docs/devices/emu-p2kkeyboards.md):
+//   setup                read as the dump 60 if the unit has it (its groups say what is in it), the rest number by number; sent by numbers
+//   ROM of a channel     without a dump 60, number 138 answers the same for every channel (OS 2.26): the old dump 1C, whose head says how it is
+//                        laid out, tells each channel's
+//   a channel's preset   a unit with the dump 60 is of the Command Station kind: bank select and program change choose the ROM, then 130 the
+//                        number; one without is of the Proteus 2000 kind: 138 and 130
+//   presets              with or without the controllers M-P: the header of its own dump tells
 import { charRange } from '../generic/namefield.js';
 import { writeParam } from '../../core/model/memmap.js';
 import { p2kTranslator } from './emu-p2k-translate.js';
@@ -69,7 +77,7 @@ export function presetsOf(msgs, M = null) {
       const i = n14(m[7], m[8]) - 1, x = m.subarray(9, m.length - 2), size = cur.data.length, each = packetOf(size);
       if (i !== cur.msgs.length - 1 || i * each + x.length > size) { cur = null; continue; }
       cur.data.set(x, i * each); cur.msgs.push(m);
-      if (cur.msgs.length === PACKETS + 1) { if (each * (PACKETS - 1) + x.length === size) { const d = P.presetIn(cur.data), own = !M || size === P.wireSize(M); out.push({ ...cur, data: own ? d : P.fitPreset(M, d), own }); } cur = null; }
+      if (cur.msgs.length === PACKETS + 1) { if (each * (PACKETS - 1) + x.length === size) { const d = P.presetIn(cur.data), own = !M || size === P.wireSize(M); out.push({ ...cur, data: !M || (own && d.length === P.presetSize(M)) ? d : P.fitPreset(M, d), own }); } cur = null; }
     }
   }
   return out;
@@ -104,7 +112,7 @@ export const demoLayout = (id, cs) => ({ demo: true, user: 512, delay: BASIC_DEL
 function simulate(M, params) {
   const L = M.layout, rom = L.roms[0], find = new Map(params.map((p) => [`${p.num},${p.layer ?? ''}`, p]));
   const sound = (name, i) => { const d = P.initPreset(M, name); P.setPv(d, 1409, i % DEMO.length, 0); if (i % 3 === 1) { P.setPv(d, 1410, -6, 1); P.setPv(d, 1409, (i * 5 + 3) % DEMO.length, 1); } if (i % 4 === 2) { P.setPv(d, 1537, 0, 0); P.setPv(d, 1538, 90 + (i % 8) * 10, 0); P.setPv(d, 1539, 30, 0); } return d; };
-  const cs = !!M.cs, a2k = !!M.a2k, PATTERNS = cs ? Array.from({ length: P.USER_PATTERNS }, (_, i) => (i < 3 ? `Demo pattern ${i + 1}` : P.EMPTY)) : [], SONGS = cs ? Array.from({ length: P.USER_SONGS }, (_, i) => (i ? P.EMPTY : 'Demo song')) : [];
+  const kb = !!M.kb, cs = !!M.cs, a2k = !!M.a2k, PATTERNS = cs ? Array.from({ length: P.USER_PATTERNS }, (_, i) => (i < 3 ? `Demo pattern ${i + 1}` : P.EMPTY)) : [], SONGS = cs ? Array.from({ length: P.USER_SONGS }, (_, i) => (i ? P.EMPTY : 'Demo song')) : [];
   const st = {
     seqs: [PATTERNS, SONGS], seq: P.initSeq(), user: Array.from({ length: 512 }, (_, i) => sound(i < 128 ? `${DEMO[i % 16].slice(0, 3)}:Demo ${String(i).padStart(3, '0')}` : '   :default', i)), rom: Array.from({ length: rom.presets }, (_, i) => sound(`${DEMO[i % 16].slice(0, 3)}:ROM ${String(i).padStart(3, '0')}`, i)),
     setup: P.initSetup(M), setups: [], map: P.initMap(), tunings: P.initTunings(), patterns: Array.from({ length: 100 }, (_, i) => P.setPatternName(P.initPattern(), i ? 'Blank' : 'Demo pattern')), sel: { 897: OFF, 898: 0, 129: 0, 769: 0, 770: 0, ...(cs || a2k ? { 138: 0 } : {}) }, select: [0, 0], edit: null, screen: null, id: 0,
@@ -113,7 +121,7 @@ function simulate(M, params) {
   const OFFSET = (n, i) => P.setupAt(M, n, i), sget = (n, i) => P.wordAt(st.setup, OFFSET(n, i)), bank = (r) => (r === 0 ? st.user : r === rom.id ? st.rom : []), basic = () => sget(139);
   const load = () => { st.edit = Uint8Array.from(bank(sget(138, basic()))[sget(130, basic())] ?? P.initPreset(M, '(not installed)')); }; load();
   const target = () => (st.sel[897] < 0 ? st.edit : st.user[st.sel[897]]);
-  const index = (n) => (n >= 130 && n <= 138 ? st.sel[129] : (n >= 160 && n <= 181 ? st.sel[898] : undefined)), isPreset = (n) => n > 898 && n < 2000;
+  const index = (n) => (n >= 130 && n <= 138 ? st.sel[129] : (n >= 160 && n <= 194 ? st.sel[898] : undefined)), isPreset = (n) => n > 898 && n < 2000;
   const seqAt = (n) => (cs ? P.SEQ_NUMBERS.indexOf(n) : -1);
   const get = (n) => { if (n in st.sel) return st.sel[n]; if (seqAt(n) >= 0) return P.wordAt(st.seq, 2 * seqAt(n)); if (n >= 771 && n <= 787) { const d = st.patterns[st.sel[769]]; return n < 783 ? d[P.PATTERN_NAME + n - 771] : n === 783 ? P.wordAt(d, P.PATTERN_LOOP) : P.wordAt(d, P.PATTERN_DATA + 8 * st.sel[770] + 2 * (n - 784)); } if (isPreset(n)) return n < 915 ? target()[n - 899] : P.pv(target(), n, n > 1408 ? st.sel[898] : undefined); return OFFSET(n, index(n)) < 0 ? 0 : sget(n, index(n)); };
   const set = (n, v) => {
@@ -145,8 +153,8 @@ function simulate(M, params) {
         return null;
       }
       if (m[0] === 0xf0 && m[1] === 0x7f && m[3] === 8 && m[4] === 2) { for (let i = 0; i < m[6]; i++) { const [k, a, b] = m.subarray(7 + 4 * i, 10 + 4 * i); st.tunings.set([a, b & 0x7e, 0], m[5] * P.TUNING_SIZE + 3 * k); } return []; }
-      if (cs && (m[0] & 0xf0) === 0xb0) { if (m[1] === 0) st.select[0] = m[2]; if (m[1] === 32) st.select[1] = m[2]; return []; }
-      if (cs && (m[0] & 0xf0) === 0xc0 && (st.select[0] || st.select[1])) { const c = m[0] & 15; if (sget(137, c)) { P.setWordAt(st.setup, OFFSET(138, c), st.select[0]); P.setWordAt(st.setup, OFFSET(130, c), 128 * st.select[1] + m[1]); if (c === basic()) load(); } return []; }
+      if ((cs || kb) && (m[0] & 0xf0) === 0xb0) { if (m[1] === 0) st.select[0] = m[2]; if (m[1] === 32) st.select[1] = m[2]; return []; }
+      if ((cs || kb) && (m[0] & 0xf0) === 0xc0 && (st.select[0] || st.select[1])) { const c = m[0] & 15; if (sget(137, c)) { P.setWordAt(st.setup, OFFSET(138, c), st.select[0]); P.setWordAt(st.setup, OFFSET(130, c), 128 * st.select[1] + m[1]); if (c === basic()) load(); } return []; }
       if ((m[0] & 0xf0) === 0xc0) { const c = m[0] & 15, o = 2 * m[1]; if (sget(137, c)) { P.setWordAt(st.setup, OFFSET(130, c), P.wordAt(st.map, o)); P.setWordAt(st.setup, OFFSET(138, c), P.wordAt(st.map, 256 + o)); if (c === basic()) load(); } return []; }
       if (!isP2k(m)) return null;
       if (m[3] !== id && m[3] !== 0x7f) return [];
@@ -162,11 +170,11 @@ function simulate(M, params) {
         case CMD.map: st.map = body(m); return [];
         case CMD.askPattern: { const n = a(6), r = a(8), d = Uint8Array.from(st.patterns[r ? 0 : n] ?? P.initPattern()); P.setWordAt(d, 0, n); P.setWordAt(d, 276, r); if (r) P.setPatternName(d, (r === rom.id ? rom.arps[n] : null) ?? '(not instld)'); return [message(id, CMD.pattern, ...d)]; }
         case CMD.pattern: { const d = body(m); if (P.wordAt(d, 0) < 100) st.patterns[P.wordAt(d, 0)] = d; return []; }
-        case CMD.askGroup: if (!cs) return []; P.setWordAt(st.setup, OFFSET(388), id); return [message(id, CMD.group, ...P.csSetup(st.setup))];
+        case CMD.askGroup: if (kb) return st.noGroups ? [] : [message(id, CMD.group, ...kbGroups((n, k) => (n === 388 ? id : sget(n, k))))]; if (!cs) return []; P.setWordAt(st.setup, OFFSET(388), id); return [message(id, CMD.group, ...P.csSetup(st.setup))];
         case CMD.group: { const d = body(m); if (cs && P.isCsSetup(d)) { st.setup = P.csSetup(d); load(); } return []; }
         case CMD.copyPattern: case CMD.copySong: { if (!cs) return []; const type = m[5] === CMD.copyPattern ? NAME.seq : NAME.song, list = st.seqs[type - NAME.seq]; if (a(8) >= 0 && a(8) < list.length) list[a(8)] = a(6) < 0 ? P.EMPTY : named(type, a(6), a(10)); return []; }
-        case CMD.askLcd: { if (cs) return []; const c = basic(), name = P.presetName(st.edit), v = String(sget(131, c)).padStart(3, '0'); const s = `C${P.channelName(M, c)} ${M.arp ? `V${v} P00 A:P` : `Vol${v} Pan00`}`.padEnd(19) + (sget(138, c) ? 'DEMO' : 'User'); return [message(id, CMD.lcd, 1, 2, 24, 8, 0, ...[...(s.padEnd(24) + `000 ${name}`.padEnd(24))].map((x) => x.charCodeAt(0)))]; }
-        case CMD.askSetup: if (cs) return []; P.setWordAt(st.setup, OFFSET(388), id); return [message(id, CMD.setup, ...(st.cut ? st.setup.subarray(0, P.MAP_SIZE) : st.setup))];
+        case CMD.askLcd: { if (cs || kb) return []; const c = basic(), name = P.presetName(st.edit), v = String(sget(131, c)).padStart(3, '0'); const s = `C${P.channelName(M, c)} ${M.arp ? `V${v} P00 A:P` : `Vol${v} Pan00`}`.padEnd(19) + (sget(138, c) ? 'DEMO' : 'User'); return [message(id, CMD.lcd, 1, 2, 24, 8, 0, ...[...(s.padEnd(24) + `000 ${name}`.padEnd(24))].map((x) => x.charCodeAt(0)))]; }
+        case CMD.askSetup: if (kb && st.noGroups) return [message(id, CMD.setup, ...[0, 0, 0, 0, 0, 16, 9].flatMap(w14), ...new Array(16).fill(32), ...Array.from({ length: 144 }, (_, i) => w14(sget(130 + (i % 9), Math.floor(i / 9)))).flat())]; if (cs || kb) return []; P.setWordAt(st.setup, OFFSET(388), id); return [message(id, CMD.setup, ...(st.cut ? st.setup.subarray(0, P.MAP_SIZE) : st.setup))];
         case CMD.setup: { const d = a2k ? P.a2kSetup(body(m)) : body(m); if (d.length === st.setup.length) { st.setup = d; load(); } return []; }
         case CMD.copySetup: { const from = a(6), to = a(8), d = Uint8Array.from(from < 0 ? st.setup : st.setups[from]); if (to < 0) { st.setup = d; if (OFFSET(279) >= 0) P.setWordAt(d, OFFSET(279), from); load(); } else if (to < P.userSetups(M)) st.setups[to] = d; return []; }
         default: return [];
@@ -175,6 +183,11 @@ function simulate(M, params) {
   };
 }
 const OFF = P.OFF;
+/** The demo keyboard's setup dump: some of its groups, as the text describes them. */
+function kbGroups(get) {
+  const GROUPS = [[142, 16, 1], [257, 4, 1], [391, 19, 1], [513, 16, 1], [641, 21, 1], [139, 3, 1], [130, 9, 16]];
+  return [0, 1, 0, 0, 0, 0, 0, ...w14(GROUPS.length), ...GROUPS.flatMap(([n, count, each]) => [n, count, 0, each].flatMap(w14)), ...GROUPS.flatMap(([n, count, each]) => Array.from({ length: each * count }, (_, i) => get(n + (i % count), each > 1 ? Math.floor(i / count) : undefined)).flatMap(w14)), 127];
+}
 
 // ------------------------------------------------------------------ the definition of one model
 const WHAT = { 1: 'parameters', 2: 'request: parameters', 3: 'parameter range', 4: 'request: parameter range', 9: 'sound ROMs', 10: 'request: sound ROMs', 11: 'name', 12: 'request: name', 16: 'preset', 17: 'request: preset', 22: 'program map', 23: 'request: program map', 24: 'arpeggiator pattern', 25: 'request: arpeggiator pattern', 26: 'display', 27: 'request: display', 28: 'setup', 29: 'request: setup', 44: 'copy: multisetup', 45: 'copy: pattern', 46: 'copy: song', 96: 'setup', 97: 'request: setup', 112: 'error' };
@@ -183,15 +196,17 @@ const WHAT = { 1: 'parameters', 2: 'request: parameters', 3: 'parameter range', 
  * M: { id, name, number (the unit's model number), numbers (all it answers with), channels (32 or 16), digital, arp (true: the arpeggiator
  * and beats pages; false: not on this model, shown only if the unit's display has them), rom (ID of its own sound ROM), doc }.
  */
+/** The numbers of the models with an OS here. */
+const OTHERS = new Set([...Array.from({ length: 15 }, (_, i) => i + 2), 21, 22, 24]);
 export function p2kDevice(M) {
   M.layout = demoLayout(M.rom, M.cs); M.numbers ??= [M.number];
   let known = M.layout; // what the unit connected last holds: a complete dump's steps have no other way to know
-  M.known = () => known;
+  M.known = () => known; const KB = !!M.kb;
   const dev = (ctx) => (ctx?.deviceId ?? 0x7f) & 127, lay = (ctx) => P.layoutOf(M, ctx);
   const params = P.presetParams(M), setup = P.setupParams(M), map = P.mapParams(M), tuning = P.tuningParams(), pattern = P.patternParams();
   const TR = p2kTranslator(M, params), groups = (list) => [...new Set(list.filter((p) => !p.hidden).map((p) => p.group))];
-  const A2K_CUT = P.MAP_SIZE + 7, isSetup = (m) => (M.a2k ? isP2k(m, CMD.setup) && [P.setupSize(M) + 7, A2K_CUT].includes(m.length) && P.isA2kSetup(body(m)) : m?.length === P.setupSize(M) + 7 && (M.cs ? isP2k(m, CMD.group) && P.isCsSetup(body(m)) : isP2k(m, CMD.setup))),
-    setupBody = (m) => (M.cs ? P.csSetup(body(m)) : M.a2k ? P.a2kSetup(body(m)) : body(m)), askSetup = (ctx) => (M.cs ? message(dev(ctx), CMD.askGroup, 0, 1, 0, 0, 0, 0, 0) : message(dev(ctx), CMD.askSetup)), presetsIn = (msgs) => presetsOf(msgs, M),
+  const A2K_CUT = P.MAP_SIZE + 7, isSetup = (m) => (KB ? isP2k(m, CMD.group) && !!P.readGroups(body(m)) : M.a2k ? isP2k(m, CMD.setup) && [P.setupSize(M) + 7, A2K_CUT].includes(m.length) && P.isA2kSetup(body(m)) : m?.length === P.setupSize(M) + 7 && (M.cs ? isP2k(m, CMD.group) && P.isCsSetup(body(m)) : isP2k(m, CMD.setup))),
+    setupBody = (m) => (M.cs ? P.csSetup(body(m)) : M.a2k ? P.a2kSetup(body(m)) : body(m)), askSetup = (ctx) => (M.cs || KB ? message(dev(ctx), CMD.askGroup, 0, 1, 0, 0, 0, 0, 0) : message(dev(ctx), CMD.askSetup)), presetsIn = (msgs) => presetsOf(msgs, M),
     isMap = (m) => isP2k(m, CMD.map) && m.length === P.MAP_SIZE + 7, isPattern = (m) => isP2k(m, CMD.pattern) && m.length === P.PATTERN_SIZE + 7;
 
   // -------------------------------------------------------------- reading
@@ -210,7 +225,57 @@ export function p2kDevice(M) {
       return x.data;
     } finally { if (back) await c.send(delaySet(api.ctx, back)); }
   }
-  const readSetup = async (api) => setupBody(await ask(api, askSetup(api.ctx), isSetup));
+  /** The ROM IDs of the channels in the old setup dump 1C, placed by its own head (counts of values, channels, values per channel); null if they are not there. */
+  function channelRoms(m) {
+    if (!isP2k(m, CMD.setup)) return null;
+    const x = body(m); if (x.length < 48) return null;
+    const c = Array.from({ length: 7 }, (_, i) => n14(x[2 * i], x[2 * i + 1])), at = 30 + 2 * (c[0] + c[1] + c[2] + c[3] + c[4]), [count, each] = c.slice(5);
+    if (c.some((v) => v < 0) || count < 1 || each < 9 || x.length < at + 2 * count * each) return null;
+    return Array.from({ length: Math.min(16, count) }, (_, k) => P.wordAt(x, at + 2 * (k * each + 8)));
+  }
+  const askRoms = (ctx) => message(dev(ctx), CMD.askSetup);
+  const askOne = (ctx, n) => message(dev(ctx), CMD.ask, 1, ...w14(n));
+  /** A keyboard's numbers in steps of a few questions: { select, index, nums }, without what the dump has and what the unit does not know. */
+  function kbSteps(l) {
+    const skip = new Set([...(l.groups ? l.inDump ?? [] : []), ...(l.absent ?? []), 388, ...(l.oldDump ? [138] : [])]), by = new Map(), one = [], out = [];
+    for (const [n, k] of P.KB_NUMBERS) { if (skip.has(n)) continue; if (k === undefined) one.push(n); else { const id = `${P.kbSelect(n)}:${k}`; if (!by.has(id)) by.set(id, { select: P.kbSelect(n), index: k, nums: [] }); by.get(id).nums.push(n); } }
+    for (let i = 0; i < one.length; i += 12) out.push({ nums: one.slice(i, i + 12) });
+    return [...out, ...[...by.values()].sort((a, b) => a.select - b.select || a.index - b.index)];
+  }
+  const kbAsk = (ctx, s) => (s.select ? [setMessage(dev(ctx), [[s.select, s.index]]), ...[s.select, ...s.nums].map((n) => askOne(ctx, n))] : s.nums.map((n) => askOne(ctx, n)));
+  /** The setup in what a keyboard sent: a dump 60, and answers in their order (the channel or trigger number comes before its values). */
+  function kbTake(msgs, d) {
+    const sel = {}; let n = 0;
+    for (const m of msgs) {
+      const roms = channelRoms(m); if (roms) { roms.forEach((v, k) => P.setWordAt(d, P.setupAt(M, 138, k), v)); continue; }
+      if (isP2k(m, CMD.group)) { for (const [num, k, v] of P.readGroups(body(m)) ?? []) { const o = P.setupAt(M, num, num >= 130 && num < 139 || (num >= 160 && num < 195) ? k : undefined); if (o >= 0) { P.setWordAt(d, o, v); n++; } } }
+      else if (isP2k(m, CMD.set)) for (const [num, v] of pairsOf(m)) { if (num === 129 || num === 898) { sel[num] = v; continue; } const many = (num >= 130 && num < 139) || (num >= 160 && num < 195), o = P.setupAt(M, num, many ? sel[P.kbSelect(num)] ?? 0 : undefined); if (o >= 0) { P.setWordAt(d, o, v); n++; } }
+    }
+    return n;
+  }
+  /** A keyboard's settings: its dump if it has one, then every number that is not in it, one step at a time. */
+  async function kbReadSetup(api) {
+    const l = lay(api.ctx), d = P.initSetup(M), was = P.sv(M, setupOf(api.ctx) ?? d, 388);
+    if (l.groups) kbTake([await ask(api, askSetup(api.ctx), isSetup)], d);
+    for (const s of kbSteps(l)) {
+      if (s.select) await api.g.client.send(setMessage(dev(api.ctx), [[s.select, s.index]]));
+      const got = await Promise.all(s.nums.map((n) => get(api, n))); s.nums.forEach((n, i) => P.setWordAt(d, P.setupAt(M, n, s.index), got[i]));
+    }
+    if (l.oldDump) kbTake([await ask(api, askRoms(api.ctx), channelRoms)], d);
+    if (!l.groups) P.setWordAt(d, P.setupAt(M, 388), dev(api.ctx) < 0x7f ? dev(api.ctx) : was);
+    return d;
+  }
+  /** What the text leaves open about a keyboard: the parts of its preset dump, whether it has the setup dump, which numbers it answers. */
+  async function kbLearn(api, l) {
+    const r = await api.g.client.request(askPreset(api.ctx, OFF), { collect: (_m, raw) => isPresetPart(raw), complete: (x) => x.length > PACKETS, timeout: 6000 }), head = r.messages.map((m) => Uint8Array.from(m.raw ?? m)).find(isHeader);
+    if (head) l.wire = n14(head[9], head[10]);
+    try { const g = P.readGroups(body(await ask(api, askSetup(api.ctx), isSetup, 2000))); l.groups = true; l.inDump = [...new Set(g.map(([n]) => n))].filter((n) => P.KB_NUMBERS.some(([x]) => x === n)); } catch (err) { if (err?.cancelled) throw err; l.groups = false; }
+    if (l.groups) try { const m = await ask(api, message(dev(api.ctx), 4, ...w14(289)), (raw) => isP2k(raw, 3) && n14(raw[6], raw[7]) === 289, 1500); l.triggers = Math.min(9, n14(m[10], m[11])); } catch (err) { if (err?.cancelled) throw err; }
+    l.oldDump = false; if (!l.groups) try { await ask(api, askRoms(api.ctx), channelRoms, 2000); l.oldDump = true; } catch (err) { if (err?.cancelled) throw err; }
+    l.absent = []; const nums = kbSteps(l).filter((s) => !s.index).flatMap((s) => s.nums);
+    for (let i = 0; i < nums.length; i += 8) await Promise.all(nums.slice(i, i + 8).map(async (n) => { try { await get(api, n); } catch (err) { if (err?.cancelled) throw err; l.absent.push(n); } }));
+  }
+  const readSetup = async (api) => (KB ? kbReadSetup(api) : setupBody(await ask(api, askSetup(api.ctx), isSetup)));
   /** Names of one kind, sixteen questions at a time; ends at the last one the ROM has. */
   async function readNames(api, type, rom, from, count, onName = () => {}) {
     const out = [];
@@ -224,7 +289,7 @@ export function p2kDevice(M) {
   /** The names of a ROM's arpeggiator patterns. Only a Command Station gives them by 0C: the others answer with the user patterns' names
    * whatever the ROM ID, and tell a ROM's only with the patterns. */
   async function patternNames(api, rom, onName = () => {}) {
-    if (M.cs) return readNames(api, NAME.pattern, rom, 0, 1024, onName);
+    if (M.cs) return readNames(api, NAME.pattern, rom, 0, 1024, onName); // (a keyboard: with the patterns, which is right for both kinds)
     const out = [];
     for (let n = 0; n < 1000; n += 8) {
       const one = (i) => ask(api, message(dev(api.ctx), CMD.askPattern, ...w14(n + i), ...w14(rom)), (raw) => isPattern(raw) && n14(raw[6], raw[7]) === n + i && n14(raw[282], raw[283]) === rom, 2000);
@@ -244,7 +309,7 @@ export function p2kDevice(M) {
     const kept = (r) => (old.demo ? null : old.roms.find((x) => x.id === r.id && x.presets === r.presets && x.instruments.length === r.instruments));
     let l = { romArps: true, user: conf.user, arp: old.demo ? undefined : old.arp, delay: BASIC_DELAY, roms: [] }; const fresh = []; // (romArps: kept lists without it have the user patterns' names in the ROMs' place)
     try { l.delay = await get(api, 405) || 0; } catch (err) { if (err?.cancelled) throw err; /* its usual pause */ }
-    if (!M.cs) try {
+    if (KB) await kbLearn(api, l); else if (!M.cs) try {
       const text = lcdText(await ask(api, message(dev(api.ctx), CMD.askLcd, 1), (raw) => isP2k(raw, CMD.lcd), 1500)), s = readScreen(text);
       if (s) { l.arp = s.arp; if (s.rom && !/^(User|\?+)$/.test(s.rom)) { // (????: a ROM the unit has not)
           if (M.a2k) l.screenRom = await romShown(api, s, text); else { await g.client.send(setMessage(dev(api.ctx), [[129, s.channel]])); l.screenRom = [await get(api, 138), s.rom]; } } }
@@ -265,18 +330,37 @@ export function p2kDevice(M) {
   const loaded = (ctx, key) => !!ctx?.loaded?.has?.(key), setupOf = (ctx) => (loaded(ctx, 'setup') ? ctx.data?.setup : null);
   const basic = (ctx) => { const d = setupOf(ctx); return d ? P.sv(M, d, 139) : ctx?.channel ?? 0; };
   const pairs = (p, v, d) => (p.rom === undefined ? [[p.num, v]] : v < 0 ? [[p.num, OFF]] : [[p.rom, P.refRom(v)], [p.num, P.refNum(v)]]); // (a new ROM ID puts the number to 0, so it goes first)
-  const editTo = (ctx, p, l) => setMessage(dev(ctx), [[897, OFF], ...(p?.layer === undefined ? [] : [[898, p.layer]]), ...l]);
+  // (898 also chooses beats triggers, up to 23: past 3 the unit takes no edit of a preset at all, not even of its common part)
+  const editTo = (ctx, p, l) => setMessage(dev(ctx), [[897, OFF], [898, p?.layer ?? 0], ...l]);
   /** Play: chooses a preset on the basic channel. A Command Station takes the ROM from bank select, on its first MIDI input (channels 1-16)
    * with program changes on; bank 0, 0 would go through the program map, so a user preset is reached through 128. For 01B-16B: the setup. */
   const choose = (ctx, b, i) => {
-    const { rom, from } = P.bankParts(b), n = from + i, c = basic(ctx); if (!M.cs) return setMessage(dev(ctx), [[129, c], [138, rom], [130, n], ...(M.a2k ? [[139, c ? 0 : 1], [139, c]] : [])]); // (Audity 2000: the display then shows it)
+    const { rom, from } = P.bankParts(b), n = from + i, c = basic(ctx); if (KB) return kbChoose(ctx, c, rom, n, true); if (!M.cs) return setMessage(dev(ctx), [[129, c], [138, rom], [130, n], ...(M.a2k ? [[139, c ? 0 : 1], [139, c]] : [])]); // (Audity 2000: the display then shows it)
     if (c > 15) { const d = Uint8Array.from(setupOf(ctx)); P.setWordAt(d, P.setupAt(M, 138, c), rom); P.setWordAt(d, P.setupAt(M, 130, c), n); return [setupMessage(ctx, d)]; }
     const bank = (msb, lsb, pc) => [Uint8Array.of(0xb0 | c, 0, msb), Uint8Array.of(0xb0 | c, 32, lsb), Uint8Array.of(0xc0 | c, pc)];
     return [setMessage(dev(ctx), [[129, c], [135, 1], [137, 1]]), ...(rom ? bank(rom, n >> 7, n & 127) : [...bank(0, 1, 0), setMessage(dev(ctx), [[129, c], [130, n]])])];
   };
+  /** A keyboard: a preset on a channel, as its kind takes it (see the head of this file). The bank goes back to 0, for the program map. */
+  function kbChoose(ctx, c, rom, n, on = false) {
+    const d = setupOf(ctx), takes = !d || !!P.sv(M, d, 137, c), cc = (k, v) => Uint8Array.of(0xb0 | c, k, v), one = !rom && n < 128;
+    if (!lay(ctx).groups) return [setMessage(dev(ctx), [[129, c], [138, rom], [130, n]])];
+    return [setMessage(dev(ctx), [[129, c], ...(on ? [[135, 1]] : []), [137, 1]]), cc(0, rom), cc(32, one ? 1 : n >> 7), Uint8Array.of(0xc0 | c, one ? 0 : n & 127), setMessage(dev(ctx), [[129, c], [130, n], ...(takes ? [] : [[137, 0]])]), cc(0, 0), cc(32, 0)];
+  }
+  /** A keyboard's whole setup by numbers (files: without the bank selects), but not the device ID and the number of the multisetup. */
+  function kbSetup(ctx, d, file = false) {
+    const absent = new Set([...(lay(ctx).absent ?? []), 388, 279]), out = [], put = (l) => { for (let i = 0; i < l.length; i += 12) out.push(setMessage(dev(ctx), l.slice(i, i + 12))); };
+    put(P.KB_NUMBERS.filter(([n, k]) => k === undefined && !absent.has(n)).map(([n]) => [n, P.sv(M, d, n)]));
+    const by = new Map(); for (const [n, k] of P.KB_NUMBERS) if (k !== undefined && !absent.has(n)) { const id = `${P.kbSelect(n)}:${k}`; if (!by.has(id)) by.set(id, [[P.kbSelect(n), k]]); by.get(id).push([n, P.sv(M, d, n, k)]); }
+    for (const l of by.values()) {
+      const [[sel, k]] = l, rom = l.find(([n]) => n === 138 || n === 191), bank = sel === 129 && !file && !!lay(ctx).groups; // (a new ROM ID puts the number to 0, so it goes first)
+      out.push(setMessage(dev(ctx), [l[0], ...(rom && !bank ? [rom] : []), ...l.slice(1).filter((x) => x !== rom)]));
+      if (bank) { const rom0 = P.sv(M, d, 138, k), n = P.sv(M, d, 130, k); out.push(...kbChoose({ ...ctx, data: { setup: d }, loaded: new Set(['setup']) }, k, rom0, n)); }
+    }
+    return out;
+  }
   /** The setup as the unit takes it, with the device ID this editor talks to (the message would change it). */
-  const setupMessage = (ctx, d) => { const x = Uint8Array.from(d.subarray(0, P.setupSize(M))), had = setupOf(ctx); P.setWordAt(x, P.setupAt(M, 388), dev(ctx) < 0x7f ? dev(ctx) : had ? P.sv(M, had, 388) : P.sv(M, x, 388)); return message(dev(ctx), M.cs ? CMD.group : CMD.setup, ...x); };
-  const putBack = (api, d) => api.g.client.send(message(dev(api.ctx), M.cs ? CMD.group : CMD.setup, ...d));
+  const setupMessage = (ctx, d) => { if (KB) return kbSetup(ctx, d); const x = Uint8Array.from(d.subarray(0, P.setupSize(M))), had = setupOf(ctx); P.setWordAt(x, P.setupAt(M, 388), dev(ctx) < 0x7f ? dev(ctx) : had ? P.sv(M, had, 388) : P.sv(M, x, 388)); return message(dev(ctx), M.cs ? CMD.group : CMD.setup, ...x); };
+  const putBack = async (api, d) => { if (KB) { for (const m of kbSetup(api.ctx, d)) await api.g.client.send(m); return; } await api.g.client.send(message(dev(api.ctx), M.cs ? CMD.group : CMD.setup, ...d)); };
   const copySetup = (ctx, from, to) => message(dev(ctx), CMD.copySetup, ...w14(from), ...w14(to));
   const patternMessage = (ctx, n, d) => { const x = Uint8Array.from(d); P.setWordAt(x, 0, n); P.setWordAt(x, 276, 0); return message(dev(ctx), CMD.pattern, ...x); };
   const oneNote = (ctx, d, t, n) => Uint8Array.from([0xf0, 0x7f, dev(ctx), 8, 2, t, 1, n, ...d.subarray(t * P.TUNING_SIZE + 3 * n, t * P.TUNING_SIZE + 3 * n + 3), 0xf7]);
@@ -310,7 +394,7 @@ export function p2kDevice(M) {
       })),
       warning: (ctx) => { const d = setupOf(ctx), c = d ? P.sv(M, d, 139) : null; return d && P.sv(M, d, 385) && (c & 15) !== ctx.channel ? `The unit edits the preset of its channel ${P.channelName(M, c)}, the editor plays channel ${ctx.channel + 1}. Set Basic channel on the Setup page.` : null; },
       note: 'The preset of the channel the display shows. Changes are heard at once and lost when another preset is selected: use Store.',
-      sendAll: { label: 'Send to edit buffer', title: 'Send the whole preset (heard at once, not stored)', build: (d, ctx) => presetMessages(dev(ctx), OFF, d, M) },
+      sendAll: { label: 'Send to edit buffer', ...(KB ? { memory: false } : {}), title: 'Send the whole preset (heard at once, not stored)', build: (d, ctx) => presetMessages(dev(ctx), OFF, d, M) },
       toSyx: (d, ctx) => presetMessages(dev(ctx), 0, d, M), fromSyx: (msgs) => presetsIn(msgs)[0]?.data ?? null,
       actions: [
         { label: 'Init', title: 'One layer with the unit\'s own default values', run: (api) => api.setData(P.initPreset(M)) },
@@ -341,10 +425,10 @@ export function p2kDevice(M) {
       params: setup, cols: 4, namesFrom: ['preset', 'pattern', ...(M.cs ? ['seq'] : [])], sections: P.setupSections(M), layout: groups(setup).map((group) => ({ group })),
       groupInfo: M.a2k ? {} : { 'Beats mode': { note: 'Which triggers and channels play the beats, for presets or the master whose Beats are on.' } },
       // (Command Station: a channel's preset from another ROM can only go with the whole setup)
-      sendParam: (p, v, d, ctx, from) => (M.cs && p.num === 130 && !(from && P.sv(M, from, 138, p.index) === P.refRom(v)) ? setupMessage(ctx, d) : setMessage(dev(ctx), [...(p.index === undefined ? [] : [[p.num < 139 ? 129 : 898, p.index]]), ...(M.cs && p.num === 130 ? [[130, P.refNum(v)]] : pairs(p, v, d))])),
+      sendParam: (p, v, d, ctx, from) => (KB && p.num === 130 ? kbChoose(ctx, p.index, P.refRom(v), P.refNum(v)) : M.cs && p.num === 130 && !(from && P.sv(M, from, 138, p.index) === P.refRom(v)) ? setupMessage(ctx, d) : setMessage(dev(ctx), [...(p.index === undefined ? [] : [[p.num < 139 ? 129 : 898, p.index]]), ...(M.cs && p.num === 130 ? [[130, P.refNum(v)]] : pairs(p, v, d))])),
       name: P.setupName, setName: P.setSetupName, nameField: { length: 16, get: P.setupName, set: P.setSetupName, chars: charRange(32, 126), help: 'Up to 16 characters. Kept with the multisetup.', send: (d, ctx) => setMessage(dev(ctx), P.setupChars(d).map((at, i) => [142 + i, d[at]])) },
       sendAll: { label: 'Send', title: 'Send all settings and channels; the unit keeps them at once', build: (d, ctx) => setupMessage(ctx, d) },
-      toSyx: (d, ctx) => setupMessage(ctx, d), fromSyx: (msgs) => { const m = msgs.find(isSetup); return m ? setupBody(m) : null; },
+      toSyx: (d, ctx) => (KB ? kbSetup(ctx, d, true) : setupMessage(ctx, d)), fromSyx: (msgs) => { if (KB) return kbSetupIn(msgs); const m = msgs.find(isSetup); return m ? setupBody(m) : null; },
       note: 'Master, MIDI and channel settings. The unit keeps each change at once; Store puts all of them into a multisetup.',
       slots: {
         label: 'Multisetups', banks: [[0, `User 00-${SETUPS - 1}`], [1, `Factory ${SETUPS}`]], count: (b) => (b ? 1 : SETUPS), slotLabel: (b, i) => two(b * SETUPS + i), name: P.setupName,
@@ -356,7 +440,7 @@ export function p2kDevice(M) {
         },
         scanNote: () => 'The unit has to recall each multisetup to tell its name. The settings it has now are put back after that. Stop playing first.', namesOnOpen: false,
         recall: (b, i, ctx) => copySetup(ctx, b * SETUPS + i, OFF), writable: (b) => b === 0,
-        store: (b, i, ctx, d) => [setupMessage(ctx, d), copySetup(ctx, OFF, i)],
+        store: (b, i, ctx, d) => [setupMessage(ctx, d), copySetup(ctx, OFF, i)].flat(),
         note: 'Play recalls the multisetup, which replaces the settings of now. Then use Get from device.',
       },
       multi: {
@@ -412,6 +496,8 @@ export function p2kDevice(M) {
     },
     ...(M.cs ? [sequencer()] : []),
   ];
+  /** A keyboard's setup in a file: enough of its numbers must be there, so that some edits of a preset are none. */
+  function kbSetupIn(msgs) { const d = P.initSetup(M); return kbTake(msgs, d) >= 64 ? d : null; }
   /** Patterns and songs: listed, chosen and copied; what is in them has no message. */
   function sequencer() {
     const METER = [4245, 4251, 4252];
@@ -460,13 +546,15 @@ export function p2kDevice(M) {
   return {
     simulate: () => simulate(M, params),
     restore: (g) => { known = P.layoutOf(M, { settings: g.host?.device?.value }); },
-    identity: (raw) => raw[5] === 0x18 && raw[6] === 4 && raw[7] === 4 && M.numbers.includes(raw[8]),
-    coverage: `Edits every parameter of the ${M.name}'s presets and layers, the master, MIDI and channel settings (${P.userSetups(M) + 1} multisetups), the program map, user tunings${M.cs ? ', arpeggiators, beats, keys, trigger buttons and knobs. Lists, selects and copies patterns and songs' : M.a2k ? ' and arpeggiators' : ' and, where the unit has them, arpeggiators and beats'}. Reads, names and stores the presets. ${M.doc} Checked with its own OS in an emulator, not on hardware.`,
+    // (no text gives the keyboards' numbers: any that no other model of the family has)
+    identity: (raw) => raw[5] === 0x18 && raw[6] === 4 && raw[7] === 4 && (KB ? !OTHERS.has(raw[8]) : M.numbers.includes(raw[8])),
+    coverage: `Edits every parameter of the ${M.name}'s presets and layers, the master, MIDI and channel settings (${P.userSetups(M) + 1} multisetups), the program map, user tunings${KB ? ', arpeggiators, beats, keys and trigger buttons' : M.cs ? ', arpeggiators, beats, keys, trigger buttons and knobs. Lists, selects and copies patterns and songs' : M.a2k ? ' and arpeggiators' : ' and, where the unit has them, arpeggiators and beats'}. Reads, names and stores the presets. ${M.doc} ${KB ? 'Built from E-mu\'s SysEx text and checked with the OS of its relatives in an emulator, never with its own OS or on hardware.' : 'Checked with its own OS in an emulator, not on hardware.'}`,
+    ...(KB ? { fromDocs: true } : {}),
     sysex: { manufacturer: [0x18], deviceIdDefault: 0x7f, deviceIdMax: 0x7f },
     minGap: 5,
-    gapAfter: (b) => (isPacket(b) && b.length < 240 ? 60 : isP2k(b, CMD.group) ? 400 : isP2k(b, CMD.copyPattern) || isP2k(b, CMD.copySong) ? 300 : M.cs && isP2k(b, CMD.copySetup) ? 700 : M.cs && isP2k(b, CMD.set) && [4245, 4251, 4252].includes(n14(b[7], b[8])) ? 150 : isP2k(b, CMD.copySetup) || isP2k(b, CMD.setup) ? 100 : isP2k(b, CMD.pattern) || isP2k(b, CMD.map) || isTuning(b) ? 40 : 0),
+    gapAfter: (b) => (isPacket(b) && b.length < 240 ? 60 : isP2k(b, CMD.group) ? 400 : isP2k(b, CMD.copyPattern) || isP2k(b, CMD.copySong) ? 300 : (M.cs || KB) && isP2k(b, CMD.copySetup) ? 700 : KB && isP2k(b, CMD.set) ? 10 : KB && (b[0] & 0xf0) === 0xc0 ? 60 : M.cs && isP2k(b, CMD.set) && [4245, 4251, 4252].includes(n14(b[7], b[8])) ? 150 : isP2k(b, CMD.copySetup) || isP2k(b, CMD.setup) ? 100 : isP2k(b, CMD.pattern) || isP2k(b, CMD.map) || isTuning(b) ? 40 : 0),
     deviceIds: [M.id],
-    recognise: (raw) => isP2k(raw) && (![CMD.setup, CMD.group].includes(raw[5]) || isSetup(raw)), // (presets are the same in every model; the setups of 16 and 32 channels are not)
+    recognise: (raw) => isP2k(raw) && (![CMD.setup, CMD.group].includes(raw[5]) || isSetup(raw) || (KB && !!channelRoms(raw))), // (presets are the same in every model; the setups of 16 and 32 channels are not)
     describe(raw) {
       if (isTuning(raw)) return `E-mu ${M.name} user tuning ${raw[5] + 1}`;
       if (!isP2k(raw)) return null;
@@ -477,10 +565,11 @@ export function p2kDevice(M) {
     libraryItems: (msgs, ctx) => {
       const out = presetsIn(msgs).map((x, k) => ({ key: `p${k}`, label: `Preset ${P.romName(known, x.rom)} ${x.n < 0 ? 'edit buffer' : P.presetLabel(x.n)}`, name: P.presetName(x.data), object: 'preset', data: x.data, msgs: x.rom || x.n < 0 || !x.own ? presetMessages(dev(ctx), x.rom ? OFF : x.n, x.data, M) : x.msgs }));
       msgs.forEach((m, k) => {
-        if (isSetup(m)) out.push({ key: `s${k}`, label: 'Setup', name: P.setupName(setupBody(m)), object: 'setup', data: setupBody(m), msgs: [M.a2k ? message(m[3], CMD.setup, ...setupBody(m)) : m] });
+        if (!KB && isSetup(m)) out.push({ key: `s${k}`, label: 'Setup', name: P.setupName(setupBody(m)), object: 'setup', data: setupBody(m), msgs: [M.a2k ? message(m[3], CMD.setup, ...setupBody(m)) : m] });
         else if (isMap(m)) out.push({ key: `m${k}`, label: 'Program map', name: '', object: 'map', data: body(m), msgs: [m] });
         else if (isPattern(m)) out.push({ key: `a${k}`, label: `Pattern ${String(n14(m[6], m[7])).padStart(3, '0')}`, name: P.patternName(body(m)), object: 'pattern', data: body(m), msgs: [m] });
       });
+      if (KB) { const d = kbSetupIn(msgs); if (d) { const i = out.findIndex((x) => x.object === 'setup'), x = { key: 's', label: 'Setup', name: P.setupName(d), object: 'setup', data: d, msgs: kbSetup(ctx, d, true) }; for (let k = out.length - 1; k >= 0; k--) if (out[k].object === 'setup') out.splice(k, 1); out.splice(i < 0 ? out.length : i, 0, x); } }
       const t = msgs.filter((m) => isTuning(m)); if (t.length) out.push({ key: 'tuning', label: 'User tunings', name: '', object: 'tuning', data: tuningFrom(t, P.initTunings()), msgs: t });
       return out;
     },
@@ -494,7 +583,9 @@ export function p2kDevice(M) {
             return { label: `Presets ${P.romName(l, rom)} ${P.presetLabel(n)}-${P.presetLabel(n + each - 1)}`, entry, bytes: (ctx) => [...(delay ? [delaySet(ctx, 0)] : []), ...Array.from({ length: each }, (_x, i) => askPreset(ctx, n + i, rom)), ...(delay ? [delaySet(ctx, delay)] : [])], expect: each * (PACKETS + 1), timeout: 4000, seconds: 0.6 * each, accept: isPresetPart, ...(rom ? { group: 'ROM presets', optional: true } : {}) };
           });
         }),
-        { label: 'Setup', bytes: askSetup, expect: 1, timeout: 3000, seconds: 0.5, accept: isSetup },
+        ...(KB && !l.groups ? [] : [{ label: 'Setup', bytes: askSetup, expect: 1, timeout: 3000, seconds: 0.5, accept: isSetup }]),
+        ...(KB && l.oldDump ? [{ label: 'Setup, sounds of the channels', entry: 'Setup', bytes: askRoms, expect: 1, timeout: 3000, seconds: 0.5, accept: (raw) => !!channelRoms(raw) }] : []),
+        ...(KB ? kbSteps(l).map((s, i) => ({ label: `Setup, part ${i + 1}`, entry: 'Setup', bytes: (ctx) => kbAsk(ctx, s), expect: s.nums.length + (s.select ? 1 : 0), timeout: 3000, seconds: 0.02 * s.nums.length, accept: (raw) => isP2k(raw, CMD.set) })) : []),
         { label: 'Program map', bytes: (ctx) => message(dev(ctx), CMD.askMap), expect: 1, timeout: 3000, seconds: 0.3, accept: isMap },
         ...Array.from({ length: P.TUNINGS }, (_, t) => ({ label: `User tuning ${t + 1}`, entry: 'User tunings', bytes: (ctx) => Uint8Array.from([0xf0, 0x7e, dev(ctx), 8, 0, t, 0xf7]), expect: 1, timeout: 3000, seconds: 0.2, accept: (raw) => isTuning(raw, t) })),
         ...(P.hasArp(M, { settings: { p2k: l } }) ? Array.from({ length: 13 }, (_, k) => { const n = 8 * k, each = Math.min(8, 100 - n); return { label: `Arp patterns ${two(n)}-${two(n + each - 1)}`, entry: 'Arp patterns', bytes: (ctx) => Array.from({ length: each }, (_x, i) => message(dev(ctx), CMD.askPattern, ...w14(n + i), 0, 0)), expect: each, timeout: 3000, seconds: 0.1 * each, accept: isPattern }; }) : []),
@@ -502,12 +593,12 @@ export function p2kDevice(M) {
     },
     requests: [
       { label: 'Sound ROMs held', bytes: (ctx) => message(dev(ctx), CMD.askConfig) }, { label: 'Edit buffer', bytes: (ctx) => askPreset(ctx, OFF) },
-      { label: 'Setup', bytes: askSetup }, { label: 'Program map', bytes: (ctx) => message(dev(ctx), CMD.askMap) }, ...(M.cs ? [] : [{ label: 'Display', bytes: (ctx) => message(dev(ctx), CMD.askLcd, 1) }]),
+      { label: 'Setup', bytes: askSetup }, { label: 'Program map', bytes: (ctx) => message(dev(ctx), CMD.askMap) }, ...(M.cs || KB ? [] : [{ label: 'Display', bytes: (ctx) => message(dev(ctx), CMD.askLcd, 1) }]),
     ],
     midiNotes: [
       `The SysEx device ID is MIDI SYSEX DEVICE ID on the unit (000-126); ALL (127) reaches every unit.${M.channels > 16 ? ' Channels 01A-16A are the first MIDI input, 01B-16B the second.' : ''}`,
-      `A program change selects a preset through the program map while the bank is 0. Controller 32 = n selects preset 128 x n + program.${M.cs || M.a2k ? ' Controller 0 is the ID of the sound ROM, 0: the user presets.' : ''}`,
-      `Volume is controller 7, pan controller 10, expression controller 11. Controllers A-${M.cs ? 'P' : 'L'} have the numbers set on the Setup page.`,
+      `A program change selects a preset through the program map while the bank is 0. Controller 32 = n selects preset 128 x n + program.${M.cs || M.a2k || KB ? ' Controller 0 is the ID of the sound ROM, 0: the user presets.' : ''}`,
+      `Volume is controller 7, pan controller 10, expression controller 11. Controllers A-${M.cs || KB ? 'P' : 'L'} have the numbers set on the Setup page.`,
     ],
     _model: M,
   };

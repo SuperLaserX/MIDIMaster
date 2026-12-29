@@ -51,8 +51,8 @@ const own = (b, type) => (type === T.PROGRAM || type === T.SETUP ? { 0: '1-128, 
 const MOVED_BY = { 6: 12, 70: 88, 71: 87, 72: 89, 73: 86, 88: 90, 92: 81, 93: 83, 94: 85, 95: 82 };
 
 /** UNIT: its name; N: the names of its factory sounds; M: its model; product: its number; os: [the update's version, its own word for it]. */
-export const artisDef = ({ UNIT, unitId, N, M, product, os, letters, unitSetup }) => sp4Def({
-  UNIT, unitId, X: artisParams(N, M), M, DATA, start, SETUP: 'multi', kinds: KINDS, setupFamily: 'kurzweil-artis-multi', byName: true, movedBy: MOVED_BY,
+export const artisDef = ({ UNIT, unitId, N, M, product, os, letters, organ, unitSetup }) => sp4Def({
+  UNIT, unitId, X: artisParams(N, M), M, DATA, start, SETUP: 'multi', kinds: KINDS, organ, setupFamily: 'kurzweil-artis-multi', byName: true, movedBy: MOVED_BY,
   titles: { pedals: 'CC pedal', switches: 'Switches, pedals', masterfx: 'Master effects' },
   banks: (type) => (type === T.PROGRAM || type === T.SETUP ? [2, 3, 0, 1, 8] : null),
   FULL: { own: { [T.PROGRAM]: [2, 2], [T.SETUP]: [2, 2] }, more: [8, 1], changed: { [T.PROGRAM]: 2, [T.SETUP]: 2 } },

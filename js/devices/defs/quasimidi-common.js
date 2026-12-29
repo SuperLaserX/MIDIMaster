@@ -17,7 +17,7 @@ const channels = new WeakMap(); // the open unit (ctx.loaded) -> channel
 export const systemChannel = (ctx) => (channels.get(ctx?.loaded ?? ctx?.loadedKeys) ?? ctx?.channel ?? 0) & 15;
 export const useChannel = (ctx, v) => { const k = ctx?.loaded ?? ctx?.loadedKeys; if (k) channels.set(k, v & 15); };
 
-/** The messages of one model. dv(ctx): the device number. halves(h): the blocks whose bytes are sent as two halves (a
+/** The messages of one model. dv(ctx): the device number. halves(h, m): the blocks whose bytes are sent as two halves (a
  *  request counts whole bytes). */
 export function protocol(model, halves = () => false) {
   const dv = systemChannel;
@@ -30,7 +30,7 @@ export function protocol(model, halves = () => false) {
     if (op !== REQUEST && op !== DUMP) return null;
     return { dv: d, op, h, m, l, data: Uint8Array.from(raw.slice(8, -1)) };
   }
-  const isDump = (raw, [h, m, l = 0], n) => { const p = parse(raw); return !!p && p.op === DUMP && p.h === h && p.m === m && p.l === l && (n === undefined || p.data.length === (halves(h) ? 2 * n : n)); };
+  const isDump = (raw, [h, m, l = 0], n) => { const p = parse(raw); return !!p && p.op === DUMP && p.h === h && p.m === m && p.l === l && (n === undefined || p.data.length === (halves(h, m) ? 2 * n : n)); };
   /** Read a block. */
   async function read(api, at, n, timeout = 1200 + (n ?? 1000) * 2) {
     const r = await api.g.client.request(ask(api.g.ctx, at, n), { match: (_m, raw) => isDump(raw, at, n), timeout });
@@ -40,16 +40,20 @@ export function protocol(model, halves = () => false) {
 }
 
 // ------------------------------------------------------------------ motifs
-// A motif: 2 bytes, a byte per part, 5 bytes per part (bank/sound use, level, pan, effect sends), the place of each part's
-// events (2 bytes each), then the events. An event is two bytes and up to two more for a long pause before it:
-//   ttnnnnnn 0cvvvvvv                          t: ticks since the last event (0-3), n: note, v: velocity (0: note off)
+// A motif: a head, the place of each part's events (2 bytes each), then the events. The head of the Sirius: 2 bytes, a
+// byte per part, 5 bytes per part (bank/sound use, level, pan, effect sends); of the 309: a byte per part, then the sound
+// of each part. An event is two bytes and up to two more for a long pause after it (played and measured in both OS):
+//   ttnnnnnn 0cvvvvvv                          t: ticks to the next event (0-3), n: note, v: velocity (0: note off)
 //   ttnnnnnn 1cvvvvvv 0ttttttt | 1ttttttt 0ttttttt    t to 511; to 65535
 // c = 1: a controller: number n without its top bit, value v with n's top bit as bit 6. n 3Fh: the end, 3Dh: nothing.
 export const TICKS = 24; // a quarter note
 export const BAR = 4 * TICKS;
 export const END = 0x3f, FILL = 0x3d;
-export const headSize = (parts) => 2 + 6 * parts;
-export const motifHead = (parts) => [0x8c, 0, ...Array(parts).fill(BAR), ...Array.from({ length: parts }, () => [0, 100, 64, 0, 0]).flat()];
+/** The motif format of the Sirius, by its number of parts. sounds: where the head keeps each part's sound number, if it does. */
+export const motifFormat = (parts) => ({ parts, size: 2 + 6 * parts, head: () => [0x8c, 0, ...Array(parts).fill(BAR), ...Array.from({ length: parts }, () => [0, 100, 64, 0, 0]).flat()] });
+/** The motif format of the Rave-O-Lution 309. */
+export const FORMAT_309 = { parts: 5, size: 10, sounds: 5, head: () => [...Array(5).fill(BAR), ...Array(5).fill(0)] };
+const formatOf = (f) => (typeof f === 'number' ? motifFormat(f) : f);
 
 /** The events of a part: { list: [{ t, note, vel } | { t, ctl, value }], end }. */
 export function readTrack(d, at) {
@@ -57,38 +61,36 @@ export function readTrack(d, at) {
   let t = 0, p = at;
   while (p + 1 < d.length) {
     const a = d[p], b = d[p + 1];
+    let dt = a >> 6;
     p += 2;
-    if (!(b & 0x80)) t += a >> 6;
-    else {
+    if (b & 0x80) {
       const c = d[p++];
-      if (!(c & 0x80)) t += (a >> 7) << 8 | (a << 1 & 0x80) | c;
-      else t += (a >> 6) << 14 | (c & 0x7e) << 7 | (c & 1) << 7 | (d[p++] & 0x7f);
+      if (!(c & 0x80)) dt = (a >> 7) << 8 | (a << 1 & 0x80) | c;
+      else dt = (a >> 6) << 14 | (c & 0x7e) << 7 | (c & 1) << 7 | (d[p++] & 0x7f);
     }
     const n = a & 0x3f, v = b & 0x3f;
     if (b & 0x40) list.push({ t, ctl: n & 0x1f, value: v | (n & 0x20) << 1 });
-    else if (n === END) return { list, end: t };
+    else if (n === END) break;
     else if (n !== FILL) list.push({ t, note: n, vel: v });
+    t += dt;
   }
   return { list, end: t };
 }
 export function writeTrack({ list, end }) {
-  const out = [];
-  let t = 0;
-  const put = (at, n, v) => {
-    const dt = at - t;
-    t = at;
+  const out = [], all = list.map((e) => (e.ctl !== undefined ? [e.t, (e.ctl & 0x1f) | (e.value >> 1 & 0x20), 0x40 | (e.value & 0x3f)] : [e.t, e.note, e.vel]));
+  if (!all.length || all[0][0] > 0) all.unshift([0, FILL, 0]);
+  all.forEach(([t, n, v], i) => {
+    const dt = (all[i + 1]?.[0] ?? end) - t;
     if (dt < 4) out.push(dt << 6 | n, v);
     else if (dt < 512) out.push((dt >> 7 & 3) << 6 | n, v | 0x80, dt & 0x7f);
     else out.push((dt >> 14 & 3) << 6 | n, v | 0x80, 0x80 | (dt >> 8 & 0x3f) << 1 | (dt >> 7 & 1), dt & 0x7f);
-  };
-  for (const e of list) if (e.ctl !== undefined) put(e.t, (e.ctl & 0x1f) | (e.value >> 1 & 0x20), 0x40 | (e.value & 0x3f)); else put(e.t, e.note, e.vel);
-  if (!list.length) put(end, FILL, 0);
-  put(end, END, 0);
+  });
+  out.push(END, 0);
   return out;
 }
-/** { head, tracks } of a motif's bytes, or null. */
-export function readMotif(d, parts) {
-  const h = headSize(parts);
+/** { head, tracks } of a motif's bytes, or null. format: a motif format, or the number of parts of a Sirius motif. */
+export function readMotif(d, format) {
+  const { parts, size: h } = formatOf(format);
   if (d.length < h + 2 * parts) return null;
   const tracks = Array.from({ length: parts }, (_, i) => { const at = d[h + 2 * i] << 8 | d[h + 2 * i + 1]; return at ? readTrack(d, at) : { list: [], end: BAR, none: true }; });
   return { head: Array.from(d.slice(0, h)), tracks };

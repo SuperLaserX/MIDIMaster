@@ -149,13 +149,14 @@ export function mcGroove(cfg) {
 
   // ------------------------------------------------------------------ the tracks by controllers
   // The MIDI implementation chart (1.60) and the update notes (1.80: CC 93 is the chorus / delay send). The unit sends its knobs, nothing else.
-  const NOT_KNOWN = -1;
+  const NOT_KNOWN = -1, SCATTER = 60;
   const G = (t) => `Track ${t + 1}`;
   const CONTROLS = [
     ['level', 'Volume', 7, 100], ['pan', 'Pan', 10, 64, (v) => (v < 64 ? `L${64 - v}` : v > 64 ? `${v - 64}R` : '0')],
     ['filter', 'FILTER knob', 80, 64], ['mod', 'MOD knob', 81, 64], ['fx', 'FX knob', 82, 64], ['sound', 'SOUND knob', 83, 64],
     ['cutoff', 'Cutoff', 74, 64], ['reso', 'Resonance', 71, 64], ['attack', 'Attack', 73, 64], ['decay', 'Decay', 75, 64], ['release', 'Release', 72, 64],
     ['vibRate', 'Vibrato rate', 76, 64], ['vibDepth', 'Vibrato depth', 77, 64], ['vibDelay', 'Vibrato delay', 78, 64], ['portaTime', 'Portamento time', 5, 0],
+    ['mod1', 'Modulation', 1, 0], ['expr', 'Expression', 11, 127], ['hold', 'Hold', 64, 0, (v) => (v > 63 ? 'ON' : 'OFF')],
     ['reverb', 'Reverb send', 91, 0], ['delay', 'Chorus / delay send', 93, 0],
   ];
   const channels = { options: upTo(16).map((i) => [i, String(i + 1)]) };
@@ -166,6 +167,7 @@ export function mcGroove(cfg) {
   const T = table([
     ['scene', 'Scene', 'Scenes', scenes, NOT_KNOWN, 'Selects a stored scene.', { min: NOT_KNOWN, section: 'scenes', ...LIST }],
     ['sceneCh', 'Control Channel', 'Scenes', channels, 15, `The channel "Control Channel" of the ${UNIT}. It must not be the one of a track.`, { section: 'scenes', ...LIST }],
+    ['scatter', 'Scatter pad', 'Scenes', { options: upTo(17).map((i) => [i, i ? `Pad ${i}` : 'Off']) }, 0, 'Holds one of the 16 Scatter pads, until Off or another pad is selected. Notes 60 to 75 on the Control Channel.', { section: 'scenes', ...LIST }],
     ...upTo(TRACKS).flatMap((t) => [
       [`t${t}_channel`, 'MIDI channel', G(t), channels, t, `The channel of this track on the ${UNIT}. Get reads it.`, { section: `t${t + 1}`, ...LIST }],
       [`t${t}_clip`, 'Clip', G(t), clips, NOT_KNOWN, 'Selects a clip of the track.', { min: NOT_KNOWN, section: `t${t + 1}`, ...LIST }],
@@ -198,6 +200,7 @@ export function mcGroove(cfg) {
     sendParam(p, _v, d) {
       const v = readParam(d, p), x = trackOf(p);
       if (p.key === 'scene') return v < 0 ? [] : [[0xc0 | readParam(d, P('sceneCh')), v]];
+      if (p.key === 'scatter') { const c = readParam(d, P('sceneCh')); return [...upTo(16).filter((i) => i !== v - 1).map((i) => [0x80 | c, SCATTER + i, 0]), ...(v ? [[0x90 | c, SCATTER + v - 1, 127]] : [])]; }
       if (!x || x.key === 'channel') return [];
       const ch = readParam(d, P(`t${x.t}_channel`));
       return x.key === 'clip' ? (v < 0 ? [] : [[0xc0 | ch, v]]) : [[0xb0 | ch, p.cc, v]];

@@ -6,6 +6,7 @@ import { readText } from '../../core/model/memmap.js';
 import { noteName } from './roland-vsynthxt.js';
 import { MFX, REVERB, CHORUS, MFXORDER, valueUi, REVORDER, CHOORDER, setReverb, setChorus, setMfx } from './roland-g70-data.js';
 import { TONES, DRUMS, HIDDEN, HIDDENKITS, STYLES, MITONES, PLACES, INIT } from './roland-ea7-fw.js';
+import { scaleMessage } from './roland-arranger-remote.js';
 
 export { MFX, MFXORDER, REVERB, CHORUS };
 export const REVENGINE = REVERB.map((_r, t) => { const d = new Uint8Array(0x200); setReverb(d, t); return d[0x100]; }), CHOENGINE = CHORUS.map((_c, t) => { const d = new Uint8Array(0x200); setChorus(d, t); return d[0x12c]; });
@@ -150,10 +151,12 @@ bit('fx', 'Chorus', 'choOn', 'On', 0x12b, 0, { keepNext: true, send: all('cho') 
 bit('mfx', 'Multi effect', 'mfxOn', 'On', 0x1f5, 0, { keepNext: true }); typeParam('mfx', 'Multi effect', 'mfxType', 0x157, MFX.map((x) => x[0]), setMfx(0x157)); values('mfx', 'Multi effect', 'mfx', 0x15d, 30, (d) => MFXORDER[d[0x157]], (i, d) => [engine(A.mfx + 0x11 + 4 * i, ...nib(word16(d, 0x15d + 2 * i)))]);
 [['mfxDry', 'Dry', 1], ['mfxCho', 'Chorus', 2], ['mfxRev', 'Reverb', 3]].forEach(([k, l, i]) => add('mfx', 'Sends', k, l, 0x159 + i, { ...L, send: (v) => [engine(A.mfx + i, v)] }));
 
-// ---- scale tune
+// ---- scale tune: GS data for each keyboard part (MIDI Implementation of the unit; not tried in the OS). A part or a key that is off gets 0 cents
+const scaleOf = (d, i) => scaleMessage(i, bitOf(d, 0x3b5, i) ? range(12, (k) => (d[0x3b6 + k] & 128 ? d[0x3b6 + k] & 127 : 64)) : null);
+export const scaleMessages = (d) => range(4, (i) => scaleOf(d, i)); const scaleSend = (_v, _c, d) => range(4, (i) => i).filter((i) => bitOf(d, 0x3b5, i)).map((i) => scaleOf(d, i));
 const NOTES = 'C|C#|D|D#|E|F|F#|G|G#|A|A#|B'.split('|');
-[['Upper 1', 'u1'], ['Upper 2', 'u2'], ['Upper 3', 'u3'], ['Lower', 'lw'], ['Style', 'style']].forEach(([l, k], i) => bit('scale', 'Parts', `sc${k}`, l, 0x3b5, i));
-NOTES.forEach((n, i) => { bit('scale', 'Notes', `scOn${i}`, `${n} Switch`, 0x3b6 + i, 7, { keepNext: true }); add('scale', 'Notes', `scVal${i}`, n, 0x3b6 + i, { bits: 7, bias: 64, min: -64, max: 63, help: 'In cents' }); });
+[['Upper 1', 'u1'], ['Upper 2', 'u2'], ['Upper 3', 'u3'], ['Lower', 'lw'], ['Style', 'style']].forEach(([l, k], i) => bit('scale', 'Parts', `sc${k}`, l, 0x3b5, i, i < 4 ? { send: (_v, _c, d) => [scaleOf(d, i)] } : { help: 'Works from the file only' }));
+NOTES.forEach((n, i) => { bit('scale', 'Notes', `scOn${i}`, `${n} Switch`, 0x3b6 + i, 7, { keepNext: true, send: scaleSend }); add('scale', 'Notes', `scVal${i}`, n, 0x3b6 + i, { bits: 7, bias: 64, min: -64, max: 63, help: 'In cents', send: scaleSend }); });
 
 // ---- pads. A pad off has no other bytes; a phrase starts with the settings that the unit gives it
 const PADS = 6, PHRASES = 'Ph_AlpRck|Ph_Arpgg01|Ph_FnkGt01|Ph_FnkGt02|Ph_Strum01|Ph_Strum02|Ph_Synth01|Ph_Synth02'.split('|'), PHRASE = 18, PLONG = 22;

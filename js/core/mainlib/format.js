@@ -8,6 +8,7 @@
 //         category: {id, label, source}, tags, source: {file, bank, slot, imported},
 //         settings: {group: {label: shown value}}, params: {key: raw value},
 //         native: {object, bytes (base64)}, common?, samples: [{id, file, name, root, loop}], notes,
+//         unit? (kind 'logue-unit' only: what a user unit is, logue-units.js),
 //         links?, choices?: {<device id>: [{what, wanted, kind?, id?, options, suggested, value}]}}
 //         (choices: decisions taken when it was translated for that device; value null = still open)
 
@@ -53,6 +54,7 @@ export function makePatch(p) {
     source: { imported: new Date().toISOString(), ...(p.source || {}) },
     settings: p.settings || {}, params: p.params || {}, native: p.native || null,
     ...(p.common ? { common: p.common } : {}), samples: p.samples || [], notes: p.notes || '',
+    ...(p.unit ? { unit: p.unit } : {}),
     ...(p.links?.length ? { links: p.links } : {}),
     ...(p.choices && Object.keys(p.choices).length ? { choices: p.choices } : {}),
   };
@@ -73,12 +75,15 @@ export function rowKind(r) {
   return { sound: 'sound', preset: 'sound', tone: 'sound', patch: 'sound', program: 'sound', voice: 'sound', single: 'sound', kit: 'rhythm', drumkit: 'rhythm', rhythm: 'rhythm' }[r.kind] ?? null;
 }
 
+// a user unit in its row: enough to list the ones that fit a slot, and to keep one copy of each
+const unitRow = ({ kind, platforms, made, version, api, dev, id, size, params, key }) => ({ kind, platforms, ...(made ? { made } : {}), version, api, dev, id, size, params: (params || []).map((x) => x.name), key });
+
 /** The row kept for a patch in sublibrary.json (enough to list and filter without opening it).
  *  open: {<device id>: n} open translation choices (patch.choices, devices/patches.js), only when there are some. */
 export function indexRow(p) {
   const open = {};
   for (const [dev, list] of Object.entries(p.choices || {})) { const n = (list || []).filter((c) => c.value === null).length; if (n) open[dev] = n; }
-  return { id: p.id, name: p.name, kind: p.kind, device: p.device.id, model: p.device.model, types: p.device.types, category: p.category.id, tags: p.tags, samples: p.samples.length, native: !!p.native?.bytes, hasCommon: !!p.common, ...(p.common ? { as: sharedKind(p.common) } : {}), links: p.links?.length || 0, ...(Object.keys(open).length ? { open } : {}) };
+  return { id: p.id, name: p.name, kind: p.kind, device: p.device.id, model: p.device.model, types: p.device.types, category: p.category.id, tags: p.tags, samples: p.samples.length, native: !!p.native?.bytes, hasCommon: !!p.common, ...(p.common ? { as: sharedKind(p.common) } : {}), links: p.links?.length || 0, ...(p.unit ? { unit: unitRow(p.unit) } : {}), ...(Object.keys(open).length ? { open } : {}) };
 }
 
 export function makeSub(name, extra = {}) {

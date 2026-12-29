@@ -84,6 +84,7 @@ const withoutNames = (settings) => Object.fromEntries(Object.entries(settings ||
  */
 export async function fingerprint(patch, { anyModel = false, sampleHash = null } = {}) {
   const kind = patch.kind;
+  if (patch.unit?.key) return `${kind}|${patch.unit.key}`; // a user unit is its content (logue-units.js)
   if (anyModel) {
     const fm = familyMatch(patch.common);
     if (fm) return `${kind}|${patch.common.extra.family}|${hash(fm)}`;

@@ -20,7 +20,7 @@ test('the table: names, places and ranges are those of the OS', { skip }, () => 
 
 test('tones and controls: the OS takes them on its channel only', { skip }, () => {
   const tone = def.objects[0], p = T.TONE[0], d = T.initTone();
-  for (const n of [5, 127, 128, 149, 24]) { writeParam(d, p, n); send(tone.sendParam(p, n, d, ctx), 2.4e7); assert.deepEqual([u.b.ram[PLAYS], u.b.ram[PLAYS + 2] * 128 + u.b.ram[PLAYS + 4]], [87, n], F.toneName(n)); }
+  for (const n of [5, 127, 128, 143, 24]) { writeParam(d, p, n); send(tone.sendParam(p, n, d, ctx), 2.4e7); assert.deepEqual([u.b.ram[PLAYS], u.b.ram[PLAYS + 2] * 128 + u.b.ram[PLAYS + 4]], [87, n], F.toneName(n)); }
   // these are kept for the channel; the others go to what plays (the emulator has no tones: they are in the wave memory)
   for (const cc of [7, 10, 11, 91, 93, 74, 71, 73, 75, 72, 65, 5]) { const q = T.TONE.find((x) => x.cc === cc); assert.ok(q, `CC ${cc}`); for (const v of [33, 99]) { d[q.offset] = v; send([tone.sendParam(q, v, d, ctx)], 2e6); assert.equal(u.b.ram[CC_AT + cc], v, q.label); send([tone.sendParam(q, v, d, { channel: 1 })].map((m) => [m[0], m[1], 12]), 2e6); assert.equal(u.b.ram[CC_AT + cc], v, 'channel 2'); } }
 });

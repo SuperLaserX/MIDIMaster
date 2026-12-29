@@ -1,4 +1,5 @@
-// Roland's second JV generation: one editor for the JV-2080 and the JV-1010 (js/devices/defs/roland-jv2080.js, roland-jv1010.js).
+// Roland's second JV generation: one editor for the JV-2080 and the JV-1010 (js/devices/defs/roland-jv2080.js, roland-jv1010.js) and
+// for the keyboards with the same data, from their manuals (roland-xp30.js, roland-xp60.js).
 // Their firmwares hold the same parameter descriptors for tones, rhythm notes and patches, the same addresses, banks and option
 // lists; cfg says where a unit differs. Firmware addresses (0x0E...) are the JV-2080's v1.02, checked against a JV-2080 over MIDI.
 //
@@ -11,7 +12,9 @@
 //   direct (false: no direct outputs), builtIn ([board number per slot] that is part of the unit), boards / boardNames /
 //   boardRhythm ({number: ...} where they differ from the SR-JV80 list), performances ({'PR-A': [names], 'PR-B': [names]}),
 //   xpTexts {group, system, part}, partXpStored, systemExtra(kit) -> [rows], unused [labels], simBoards, identity [8 bytes],
-//   translator {id, name}, prefer {place(address) -> {object, base}, own: [objects of a size only this unit has]}, unitSetup, coverage
+//   keyboard {styles, motifs, beats, noPedal [functions the unit lacks], pedalMax: the last}: a unit with keys, pedals and an arpeggiator (instead of xpTexts),
+//   presetKeys (preset groups, default PR-A..PR-E), gmLabel, texts {name in O: [texts]}, fromDocs (made from the manual alone),
+//   translator {id, name, arpeggio, builtIn}, prefer {place(address) -> {object, base}, own: [objects of a size only this unit has]}, unitSetup, coverage
 
 import { named, readText, readParam, writeParam } from '../../core/model/memmap.js';
 import { dt1, dt1Chunks, rq1, parseDt1, readBlock, intToAddr, addrToInt } from '../../core/midi/roland.js';
@@ -23,7 +26,7 @@ import { SRJV80_BOARDS } from './roland-srjv80.js';
 import { INT_A_WAVES, INT_B_WAVES } from './roland-jv2080-waves.js';
 import { PRESET_RHYTHM_SETS, BOARD_RHYTHM_SETS } from './roland-jv2080-rhythm.js';
 import { jvTranslator, setJvName } from './roland-jv2080-translate.js';
-import { preferBySize } from './roland-jv-family.js';
+import { preferBySize, DELAY_MODES } from './roland-jv-family.js';
 import { boardLists, forgetBanks } from './roland-jv-boards.js';
 import { byteName, charRange, paramChanges } from '../generic/namefield.js';
 
@@ -50,7 +53,7 @@ export function jvGen2(cfg) {
     onoff: L(0),
     waveGain: L(46, dB),
     fxmColor: named(['1', '2', '3', '4']),
-    delayMode: L(38), // the eighth value (7) has no name in the firmware list
+    delayMode: named(DELAY_MODES),
     panSw: L(40),
     dest: L(23),
     lfoWave: named(LISTS[24].slice(0, 8)),
@@ -95,13 +98,19 @@ export function jvGen2(cfg) {
     muteGroup: named(['OFF', ...Array.from({ length: 31 }, (_, i) => String(i + 1))]),
     envMode: L(44),
     sysCtlSrc: Array.from({ length: 97 }, (_, i) => [i + 1, sysCtl(i + 1)]),
+    keySens: named(['LIGHT', 'STANDARD', 'HEAVY']),
   };
+  for (const [k, texts] of Object.entries(cfg.texts ?? {})) O[k] = named(texts);
+  const KEYS = cfg.keyboard; // the unit has keys: the JV-1080 / XP settings are in use
 
   // Patch groups: [group type, group ID] as the JV-2080 reports them (checked on a unit).
   const CARD = cfg.card !== false; // a data card slot
   const BOARD_ROMS = { ...SRJV80_BOARDS, ...cfg.boards };
-  const INT_GROUPS = { 1: 'USER', 2: 'CARD', 3: 'PR-A', 4: 'PR-B', 5: 'PR-C', 6: 'PR-D (GM)', 7: 'PR-E' };
-  const PRESET_KEYS = ['PR-A', 'PR-B', 'PR-C', 'PR-D', 'PR-E'];
+  const PRESET_KEYS = cfg.presetKeys ?? ['PR-A', 'PR-B', 'PR-C', 'PR-D', 'PR-E'];
+  const GM = cfg.gmLabel ?? 'PR-D (GM)';
+  const presetLabel = (k) => (k === 'PR-D' ? GM : k);
+  const presetOf = (id) => PRESET_KEYS[id - 3]; // preset group of an internal group ID
+  const INT_GROUPS = { 1: 'USER', 2: 'CARD', ...Object.fromEntries(PRESET_KEYS.map((k, i) => [3 + i, presetLabel(k)])) };
   const BOARDS = { 1: 'Pop', 2: 'Orchestral', 3: 'Piano', 4: 'Vintage Synth', 5: 'World', 6: 'Dance', 7: 'Super Sound Set', 8: "Keyboards of the 60s & 70s", 9: 'Session', 10: 'Bass & Drum', 11: 'Techno', 12: 'Hip Hop', 13: 'Vocal', 14: 'Asia', 15: 'Special FX', 16: 'Orchestral II', 17: 'Country', 18: 'Latin', 19: 'House', 97: 'Experience III', 98: 'Experience II', 99: 'Experience' };
   const boardName = (id) => cfg.boardNames?.[id] ?? `SR-JV80-${String(id).padStart(2, '0')}${BOARDS[id] ? ` ${BOARDS[id]}` : ''}`;
   const groupName = (type, id) => (type === 0 ? INT_GROUPS[id] ?? `INT ${id}` : type === 2 ? boardName(id) : `PCM ${id}`);
@@ -170,14 +179,14 @@ export function jvGen2(cfg) {
   function rhythmSetNames(type, id, ctx) {
     if (type === 0 && id === 1) return [0, 1].map((i) => ctx?.names?.rhythm?.get(`0:${i}`) ?? '');
     if (type === 0 && id === 2) return ['', ''];
-    if (type === 0 && id >= 3 && id <= 7) return PRESET_RHYTHM_SETS[PRESET_KEYS[id - 3]].map((n) => n.trim());
+    if (type === 0 && presetOf(id)) return PRESET_RHYTHM_SETS[presetOf(id)].map((n) => n.trim());
     if (type === 2) return boardRhythmSets(id);
     return [];
   }
   const rhythmNumberOptions = (type, id, ctx) => { const names = rhythmSetNames(type, id, ctx); return numbered(names.length, (i) => names[i]); };
   /** Name of patch n of a group, if known (presets, user patches read so far, board ROMs). */
   function patchName(type, id, n, ctx) {
-    if (type === 0 && id >= 3 && id <= 7) return PRESET_PATCHES[['PR-A', 'PR-B', 'PR-C', 'PR-D', 'PR-E'][id - 3]]?.[n] ?? '';
+    if (type === 0 && presetOf(id)) return PRESET_PATCHES[presetOf(id)]?.[n] ?? '';
     if (type === 0 && id === 1) return ctx?.names?.patch?.get(`0:${n}`) ?? '';
     if (type === 2) return boardPatchNames(id, ctx)?.[n] ?? '';
     return '';
@@ -218,7 +227,7 @@ export function jvGen2(cfg) {
   // JV-2080 owner's manual names them and puts their values in angle brackets: "for the JV-1080 or
   // XP-80, and will be ignored if received by the JV-2080". No JV-2080 screen shows them (the screen
   // table 0x0E078ECC has no field for them).
-  const { group: XP_GROUP, system: XP_SYSTEM_NOTE, part: XP_PART_NOTE } = cfg.xpTexts;
+  const { group: XP_GROUP, system: XP_SYSTEM_NOTE, part: XP_PART_NOTE } = cfg.xpTexts ?? { group: 'Keyboard and transmit' };
   const xp = (label, extra = {}) => ({ label, ...extra });
   const ONOFF = (v) => (v ? 'ON' : 'OFF');
   const signedFrom = (centre) => (v) => `${v - centre > 0 ? '+' : ''}${v - centre}`;
@@ -310,14 +319,14 @@ export function jvGen2(cfg) {
     t.opt('Velocity range switch', O.onoff), t.opt('Octave shift', O.octave), t.opt('Stretch tune depth', O.stretch), t.opt('Voice priority', O.priority),
     t.opt('Structure type 1&2', O.structure), t.opt('Booster 1&2', O.booster), t.opt('Structure type 3&4', O.structure), t.opt('Booster 3&4', O.booster),
     t.opt('Clock source', O.patchClock), t.opt('Category', O.category),
-  ];
+  ].slice(0, FW.patchCommon.size); // no Category on the XP-60 / XP-80
 
   const PERFORM_COMMON = [
     ...NAME12, t.opt('EFX-A source', O.efxSrc), ...EFX_BLOCK,
     t.opt('Key range switch', O.onoff),
     ...Array.from({ length: 16 }, (_, i) => t.plain(`Voice reserve part ${i + 1}`)),
     // 40h: stored (descriptor 0x107), set only when JV-1080 data is converted (0x0E124FCC), on no screen
-    xp('Keyboard mode', { options: named(['LAYER', 'SINGLE']) }), t.opt('Clock source', O.perfClock),
+    xp('Keyboard mode', { options: named(['LAYER', 'SINGLE']), ...(KEYS ? { help: 'LAYER plays every part whose Local switch is ON; SINGLE plays the part you choose.' } : {}) }), t.opt('Clock source', O.perfClock),
     t.opt('EFX-B source', O.efxSrc), t.opt('EFX-C source', O.efxSrc),
   ];
 
@@ -331,7 +340,7 @@ export function jvGen2(cfg) {
     dynamic: (data, ctx, p) => {
       const type = data[p.offset - 1];
       const options = isRhythmPart(p) ? rhythmGroupOptions(type, ctx, data[p.offset]) : patchGroupOptions(type, ctx, data[p.offset]);
-      return { options, format: (v) => groupName(type, v), ...(isRhythmPart(p) ? { help: `Part 10 plays a rhythm set: USER 1-2, ${CARD ? 'CARD 1-2, ' : ''}PR-A to PR-E 1-2 or the rhythm sets of an expansion board.` } : {}) };
+      return { options, format: (v) => groupName(type, v), ...(isRhythmPart(p) ? { help: `Part 10 plays a rhythm set: USER 1-2, ${CARD ? 'CARD 1-2, ' : ''}PR-A to ${PRESET_KEYS.at(-1)} 1-2 or the rhythm sets of an expansion board.` } : {}) };
     },
   });
   const patchNumberParam = (label) => ({
@@ -383,7 +392,7 @@ export function jvGen2(cfg) {
   const ccList = (n) => [...Array.from({ length: 5 }, (_, i) => i + 1), ...Array.from({ length: 25 }, (_, i) => i + 7), ...Array.from({ length: 32 }, (_, i) => i + 64)]
     .map((v) => [v, `CC${String(v).padStart(2, '0')}`]).concat([[96, 'PITCH BEND'], [97, 'AFTERTOUCH']]).concat(n > 97
       ? ['PROG-UP', 'PROG-DOWN', 'START/STOP', 'PUNCH-IN/OUT', 'TAP-TEMPO', 'OCTAVE-UP', 'OCTAVE-DOWN'].map((l, i) => [98 + i, l]) : []);
-  const PEDAL_ASSIGN = ccList(104);
+  const PEDAL_ASSIGN = ccList(104).filter(([v]) => v <= (KEYS?.pedalMax ?? 104)).map(([v, x]) => [v, KEYS?.noPedal?.includes(x) ? `${x} (no such function)` : x]);
   const C_ASSIGN = ccList(97);
   const realVelocity = (v) => (v === 0 ? 'REAL' : String(v));
   const pedalXp = (n) => [xp(`Pedal ${n} assign`, { options: PEDAL_ASSIGN }), xp(`Pedal ${n} output mode`, { options: OUT_MODE }), xp(`Pedal ${n} polarity`, { options: POLARITY })];
@@ -392,21 +401,21 @@ export function jvGen2(cfg) {
     xp('Patch transmit channel', { options: named([...Array.from({ length: 16 }, (_, i) => `Ch ${i + 1}`), 'RX-CH', 'OFF']) }),
     xp('Transpose switch', { options: O.onoff }), xp('Transpose value', { options: Array.from({ length: 12 }, (_, v) => [v, signedFrom(5)(v)]) }),
     xp('Octave shift', { options: O.octave }), xp('Keyboard velocity', { input: 'number', format: realVelocity }),
-    xp('Keyboard sens', { options: named(['LIGHT', 'STANDARD', 'HEAVY']) }), xp('Aftertouch sens', { input: 'number' }),
+    xp('Keyboard sens', { options: O.keySens }), xp('Aftertouch sens', { input: 'number' }),
     ...pedalXp(1), ...pedalXp(2),
     xp('C1 assign', { options: C_ASSIGN }), xp('C1 output mode', { options: OUT_MODE }),
     xp('C2 assign', { options: C_ASSIGN }), xp('C2 output mode', { options: OUT_MODE }),
     xp('Hold pedal output mode', { options: OUT_MODE }), xp('Hold pedal polarity', { options: POLARITY }),
-    ...[1, 2, 3, 4, 5, 6, 7].flatMap((k) => [xp(`Bank select group ${k} switch`, { options: O.onoff }),
+    ...[1, 2, 3, 4, 5, 6, 7].flatMap((k) => [xp(`Bank select group ${k} switch`, { options: O.onoff, ...(KEYS && k % 3 === 1 ? { lineStart: true } : {}) }),
       xp(`Bank select group ${k} MSB`, { input: 'number' }), xp(`Bank select group ${k} LSB`, { input: 'number' })]),
     ...pedalXp(3), ...pedalXp(4),
-    xp('Arpeggio style', { input: 'number', format: (v) => String(v + 1) }), xp('Arpeggio motif', { input: 'number', format: (v) => String(v + 1) }),
-    xp('Arpeggio beat pattern', { input: 'number', format: (v) => String(v + 1) }), xp('Arpeggio accent rate', { input: 'number' }),
+    ...[['style', 'styles'], ['motif', 'motifs'], ['beat pattern', 'beats']].map(([l, k]) => xp(`Arpeggio ${l}`, KEYS ? { options: KEYS[k].map((x, i) => [i, `${i + 1} ${x}`]) } : { input: 'number', format: (v) => String(v + 1) })), xp('Arpeggio accent rate', { input: 'number' }),
     xp('Arpeggio shuffle rate', { input: 'number' }), xp('Arpeggio keyboard velocity', { input: 'number', format: realVelocity }),
     xp('Arpeggio octave range', { options: O.octave }), xp('Arpeggio part number', { options: Array.from({ length: 16 }, (_, i) => [i, `PART${i + 1}`]) }),
     { label: 'System tempo', nibbles: 2, min: 20, max: 250, help: 'The tempo of the system clock (SYSTEM Setup: System Tempo), 20-250.' }, null,
   );
   SYSTEM.push(...(cfg.systemExtra?.({ xp, C_ASSIGN, OUT_MODE }) ?? []));
+  if (KEYS) SYSTEM.length = Math.min(SYSTEM.length, FW.system.size); // the XP-60 / XP-80 end before the system tempo
   for (const p of SYSTEM) if (p && cfg.unused?.includes(p.label)) p.help = `Kept with the settings; the ${N} does not use it.`;
   if (SYSTEM.length !== FW.system.size) throw new Error(`${N} system layout`);
 
@@ -592,7 +601,7 @@ export function jvGen2(cfg) {
   const PERF_BASE = A('01 00 00 00');
   const perfBuilt = build([
     { key: 'c', fw: 'performCommon', names: PERFORM_COMMON, address: PERF_BASE, section: 'common',
-      group: (i) => (i < 12 ? 'Name' : i < 0x22 ? 'EFX' : i < 0x2f ? 'Chorus, reverb and tempo' : i < 0x40 ? 'Key range and voice reserve' : i === 0x40 ? XP_GROUP : FW.performCommon.size > 0x42 ? 'Clock and EFX sources' : 'Key range and voice reserve') },
+      group: (i) => (i < 12 ? 'Name' : i < 0x22 ? 'EFX' : i < 0x2f ? 'Chorus, reverb and tempo' : i < 0x40 ? 'Key range and voice reserve' : i === 0x40 && !KEYS ? XP_GROUP : FW.performCommon.size > 0x42 ? 'Clock and EFX sources' : 'Key range and voice reserve') },
     ...Array.from({ length: 16 }, (_, n) => ({ key: `p${n}`, fw: 'performPart', names: PART, address: PERF_BASE + A('00 00 10 00') + n * A('00 00 01 00'), section: `p${n}`,
       group: (i) => (i < 6 ? 'Patch' : i < 14 || i === 0x19 ? 'Level and output' : i < 0x13 ? 'MIDI and range' : XP_GROUP) })),
   ]);
@@ -602,10 +611,12 @@ export function jvGen2(cfg) {
     p.after = (d) => { d[p.offset + 0x19 - 0x0a] = 0; return null; };
   }
 
+  const keysGroup = (i) => (i < 0x31 ? XP_GROUP : i < 0x3d || (i > 0x51 && i < 0x58) || i > 0x61 ? 'Pedals and sliders' : i < 0x52 ? 'Bank select groups' : 'Arpeggio');
+
   // System: common at 00 00 00 00, patch-mode scale tune at 00 00 20 00, per-part scale tune at 00 00 1p 00.
   const sysBuilt = build([
     { key: 's', fw: 'system', names: SYSTEM, address: 0, section: 'common',
-      group: (i) => (i < 6 ? 'Current mode and selection' : i < 0x14 ? 'Tuning, effects and controls' : i < 0x20 ? 'MIDI' : i < 0x28 ? 'Preview' : i < 0x60 || i > 0x61 ? XP_GROUP : 'Tuning, effects and controls') },
+      group: (i) => (i < 6 ? 'Current mode and selection' : i < 0x14 ? 'Tuning, effects and controls' : i < 0x20 ? 'MIDI' : i < 0x28 ? 'Preview' : i === 0x60 || i === 0x61 ? 'Tuning, effects and controls' : KEYS ? keysGroup(i) : XP_GROUP) },
     { key: 'sp', fw: 'systemScalePatch', names: SCALE, address: A('00 00 20 00'), section: 'scale', group: () => 'Scale tune (patch mode)' },
     ...Array.from({ length: 16 }, (_, n) => ({ key: `sc${n}`, fw: 'systemScalePerform', names: SCALE, address: A('00 00 10 00') + n * A('00 00 01 00'),
       section: 'scale', group: () => `Scale tune part ${n + 1}` })),
@@ -630,7 +641,7 @@ export function jvGen2(cfg) {
   // PR-A..PR-E 81/0-4, expansion slot k: 84/2k (patches 1-128) and 84/2k+1 (129-256).
   const PATCH_BANKS = [
     { label: 'USER', msb: 80, lsb: 0, user: true },
-    ...['PR-A', 'PR-B', 'PR-C', 'PR-D', 'PR-E'].map((k, i) => ({ label: k === 'PR-D' ? 'PR-D (GM)' : k, msb: 81, lsb: i, preset: k })),
+    ...PRESET_KEYS.map((k, i) => ({ label: presetLabel(k), msb: 81, lsb: i, preset: k })),
     ...(CARD ? [{ label: 'CARD', msb: 82, lsb: 0, card: true }] : []),
     ...Array.from({ length: cfg.slots * 2 }, (_, j) => ({ label: `XP-${'ABCDEFGH'[j >> 1]} ${j & 1 ? '129-256' : '1-128'}`, msb: 84, lsb: j, slot: j >> 1 })),
   ];
@@ -647,7 +658,7 @@ export function jvGen2(cfg) {
   // an expansion slot's group ID is the number of the board installed there.
   const RHYTHM_BANKS = [
     { label: 'USER', type: 0, id: 1, user: true },
-    ...PRESET_KEYS.map((k, i) => ({ label: k === 'PR-D' ? 'PR-D (GM)' : k, type: 0, id: 3 + i, preset: k })),
+    ...PRESET_KEYS.map((k, i) => ({ label: presetLabel(k), type: 0, id: 3 + i, preset: k })),
     ...(CARD ? [{ label: 'CARD', type: 0, id: 2, card: true }] : []),
     ...Array.from({ length: cfg.slots }, (_, k) => ({ label: `XP-${SLOTS[k]}`, type: 2, slot: k })),
   ];
@@ -809,7 +820,7 @@ export function jvGen2(cfg) {
     const n = patchNumber(sys);
     if (type === 0 && id === 1) return [80, 0, n];
     if (type === 0 && id === 2) return [82, 0, n];
-    if (type === 0 && id >= 3 && id <= 7) return [81, id - 3, n];
+    if (type === 0 && presetOf(id)) return [81, id - 3, n];
     const slot = type === 2 ? boardsOf(ctx)?.indexOf(id) : -1;
     if (slot >= 0) return [84, slot * 2 + (n >= 128 ? 1 : 0), n & 127];
     return null;
@@ -974,7 +985,7 @@ export function jvGen2(cfg) {
       const [type, id, hi, lo] = [2, 3, 4, 5].map((k) => mem.get(PART10 + k));
       const n = (hi << 4) | lo;
       const names = type === 0 && id === 1 ? [0, 1].map((i) => String.fromCharCode(...Array.from({ length: 12 }, (_, k) => mem.get(userRhythm(i) + k))))
-        : type === 0 && id >= 3 && id <= 7 ? PRESET_RHYTHM_SETS[PRESET_KEYS[id - 3]]
+        : type === 0 && presetOf(id) ? PRESET_RHYTHM_SETS[presetOf(id)]
           : type === 2 && boards.includes(id) ? boardRhythmSets(id) : [];
       if (n >= names.length) return;
       if (type === 0 && id === 1) for (const part of rhythmBuilt.parts) copy(userRhythm(n) + part.address - RHY_BASE, part.address, part.size);
@@ -987,7 +998,7 @@ export function jvGen2(cfg) {
         if (st === 0xb0 && (d[1] === 0 || d[1] === 32)) { bank[d[0] & 15][d[1] ? 1 : 0] = d[2]; return []; }
         if (st === 0xc0) { programChange(d[0] & 15, d[1]); return []; }
         if (d[0] !== 0xf0) return null;
-        if (d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return [[0xf0, 0x7e, 0x10, 0x06, 0x02, 0x41, ...cfg.identity, 0xf7]];
+        if (d[1] === 0x7e && d[3] === 0x06 && d[4] === 0x01) return !cfg.identity ? [] : [[0xf0, 0x7e, 0x10, 0x06, 0x02, 0x41, ...cfg.identity, 0xf7]];
         if (d[1] !== 0x41 || d[3] !== 0x6a) return null;
         if (d[4] === 0x12) {
           const p = parseDt1(d, MODEL);
@@ -1074,9 +1085,12 @@ export function jvGen2(cfg) {
     return items;
   }
 
+  const memory = cfg.fromDocs ? { memory: false } : {}; // Send reaches the temporary area only
   const def = {
     unitSetup: cfg.unitSetup,
     coverage: cfg.coverage,
+    ...(cfg.fromDocs ? { fromDocs: true } : {}), ...(cfg.deviceIds ? { deviceIds: cfg.deviceIds } : {}),
+    ...(cfg.identity ? {} : { identity: false }), // answers no identity request
     sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
     minGap: 25,
     // Measure speed (generic/speedtest.js): the parameters have DT1s of their own; the test changes the temporary patch
@@ -1110,9 +1124,9 @@ export function jvGen2(cfg) {
         sections: [{ key: 'common', label: 'System' }, { key: 'scale', label: 'Scale tune' }], cols: 3,
         groupInfo: {
           'Current mode and selection': { note: `What the ${N} has selected right now: the panel mode, the performance used in performance mode and the patch used in patch mode.` },
-          [XP_GROUP]: { note: XP_SYSTEM_NOTE, wide: true },
+          ...(KEYS ? { Arpeggio: { wide: true }, 'Pedals and sliders': { wide: true }, 'Bank select groups': { wide: true } } : { [XP_GROUP]: { note: XP_SYSTEM_NOTE, wide: true } }),
         },
-        note: `Read when the ${N} connects; the patch and performance pages use its receive and control channels. The JV-1080 / XP-80 settings card holds values the ${N} keeps but does not use.`,
+        note: `Read when the ${N} connects; the patch and performance pages use its receive and control channels.${KEYS ? '' : ` The JV-1080 / XP-80 settings card holds values the ${N} keeps but does not use.`}`,
         sendAll: { label: `Send to ${N}`, build: (data, ctx) => writeParts(sysBuilt, data, ctx.deviceId) },
         toSyx: (data, ctx) => writeParts(sysBuilt, data, ctx.deviceId).flat(),
         fromSyx: fromSyxInto(sysBuilt, () => [0]),
@@ -1120,8 +1134,10 @@ export function jvGen2(cfg) {
       {
         key: 'patch', page: 'Patch', icon: '◆', label: 'Patch', size: patchBuilt.size, autoLoad: true,
         // Head Library: the patch's own Category (same 38 categories as the Head Library).
-        category: (d) => categoryFromRoland(readParam(d, patchBuilt.params.find((x) => x.label === 'Category'))),
-        setCategory: (d, id) => TR.patchSetCategory(d, id),
+        ...(patchBuilt.params.some((x) => x.label === 'Category') ? {
+          category: (d) => categoryFromRoland(readParam(d, patchBuilt.params.find((x) => x.label === 'Category'))),
+          setCategory: (d, id) => TR.patchSetCategory(d, id),
+        } : {}),
         setName: setJvName,
         toCommon: (d) => TR.patchToCommon(d),
         fromCommon: (c, base) => TR.patchFromCommon(c, base),
@@ -1143,7 +1159,7 @@ export function jvGen2(cfg) {
         actions: [
           { label: 'Find boards', title: `Find the expansion boards installed in slots ${SLOTS[0]}-${SLOTS.at(-1)}`, run: detectBoards },
         ],
-        sendAll: { label: `Send to ${N}`, title: `Send the whole patch to the ${N}'s temporary patch, to hear it`, build: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId) },
+        sendAll: { label: `Send to ${N}`, title: `Send the whole patch to the ${N}'s temporary patch, to hear it`, ...memory, build: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId) },
         toSyx: (data, ctx) => writeParts(patchBuilt, data, ctx.deviceId, PATCH_BASE).flat(),
         // Accepts the patch-mode patch, a part's patch and user patches (relocated onto the patch layout).
         fromSyx: fromSyxInto(patchBuilt, (a) => {
@@ -1209,11 +1225,11 @@ export function jvGen2(cfg) {
             return rhythmSelect(ctx, v['Patch group type'], v['Patch group ID'], v['Patch number']);
           },
         },
-        groupInfo: { [XP_GROUP]: { note: `${XP_PART_NOTE} Keyboard mode is stored but likewise unused.`, wide: true } },
+        groupInfo: KEYS ? {} : { [XP_GROUP]: { note: `${XP_PART_NOTE} Keyboard mode is stored but likewise unused.`, wide: true } },
         name: (d) => nameOf(d),
         nameField: jvNameField(perfBuilt),
         note: 'Edits the performance being played (the temporary performance). To edit the patch a part plays, select that part under Edit on the Patch page.',
-        sendAll: { label: `Send to ${N}`, build: (data, ctx) => writeParts(perfBuilt, data, ctx.deviceId) },
+        sendAll: { label: `Send to ${N}`, ...memory, build: (data, ctx) => writeParts(perfBuilt, data, ctx.deviceId) },
         toSyx: (data, ctx) => writeParts(perfBuilt, data, ctx.deviceId).flat(),
         fromSyx: fromSyxInto(perfBuilt, (a) => ((a >> 21) === 0x01 ? [PERF_BASE] : (a >> 21) === 0x10 && ((a >> 14) & 127) < 32 ? [a & ~A('00 00 7f 7f')] : [])),
         slots: {
@@ -1289,7 +1305,7 @@ export function jvGen2(cfg) {
           note: (bank, ctx) => {
             const b = RHYTHM_BANKS[bank];
             const id = rhythmBankId(b, ctx);
-            const what = b.preset ? ` The names come from the ${N} firmware.`
+            const what = b.preset ? ` The names come from the ${N} ${cfg.fromDocs ? 'manual' : 'firmware'}.`
               : b.card ? ` The card sets need a data card in the ${N}.`
                 : b.user ? ' Store writes the editor\'s set into the user set.'
                   : !id ? ' Press Find boards on the Patch page to see which board is in this slot.'
@@ -1297,7 +1313,7 @@ export function jvGen2(cfg) {
             return `Play puts the set on part 10 of the performance being played (in performance mode); Edit also reads it into the editor.${what}`;
           },
         },
-        sendAll: { label: `Send to ${N}`, build: (data, ctx) => writeParts(rhythmBuilt, data, ctx.deviceId) },
+        sendAll: { label: `Send to ${N}`, ...(cfg.fromDocs ? { question: () => (rhythmTarget.key === 'temp' ? null : `This replaces user rhythm set ${Number(rhythmTarget.key.slice(1)) + 1} in the ${N}'s memory.`) } : {}), build: (data, ctx) => writeParts(rhythmBuilt, data, ctx.deviceId) },
         toSyx: (data, ctx) => writeParts(rhythmBuilt, data, ctx.deviceId, RHY_BASE).flat(),
         fromSyx: fromSyxInto(rhythmBuilt, (a) => ((a >> 14) === (RHY_BASE >> 14) ? [RHY_BASE] : (a >> 21) === 0x10 && ((a >> 14) & 127) >= 0x40 ? [a & ~A('00 00 7f 7f')] : [])),
       },

@@ -25,7 +25,7 @@ function keep(c, key, d, r) {
   if (c.extra?.family !== FAMILY || !c.extra[key]) return false;
   const own = fromBase64(c.extra[key]);
   if (own.length !== d.length) return false;
-  d.set(own); r.mapped.push(`all ${d.length} bytes (another W7)`);
+  d.set(own); r.mapped.push(`all ${d.length} bytes (another W5 or W7)`);
   return true;
 }
 

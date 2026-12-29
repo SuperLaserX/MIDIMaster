@@ -9,7 +9,9 @@ import { installFakeDom } from './helpers/fakedom.js';
 // Editors that need nothing set on the unit (or whose settings the editor makes itself over MIDI). A new editor either
 // has a def.unitSetup or is added here after checking its device notes and firmware menus.
 const NONE = new Set([
+  'yamaha-dtx502', // takes every device number; no switch for SysEx; every setting is on the Settings page
   'korg-sv1', // it takes SysEx whatever its MIDI channel; no setting for it
+  'korg-sv2', // the same: its messages carry no channel, the Global page sets the rest
   'roland-ex50', // takes every channel after power-on, seen in its OS; nothing to set on the unit
   'roland-rd700nx', 'roland-rd300nx', // device ID always 17, everything else goes over MIDI
   'roland-rd800', 'roland-rd2000', 'roland-rd2000ex', // the same
@@ -23,13 +25,16 @@ const NONE = new Set([
   'art-multiverb-alpha2', 'art-multiverb-alpha2-se', 'art-multiverb-alpha-se',
   'arturia-microfreak', // its settings that matter (channels, Knob Send CCs) travel over MIDI
   'boss-es8', // answers every device ID (7F), with every Link and Thru setting
+  'boss-gx100', 'boss-gx10', // Roland's document fixes the device ID and names no switch for SysEx
   'waldorf-microq', 'waldorf-q', 'waldorf-qplus', // takes changes whatever its Ctl. receive says; every setting is on the Global page
   'waldorf-m', // takes every message as it comes; its own controllers are on when it leaves the factory
   'waldorf-pulse', 'waldorf-pulse-plus', 'waldorf-streichfett', // answer to every device ID (7F), nothing to switch on
   'yamaha-db50xg', 'yamaha-db60xg', // boards without a panel
+  'casio-ctk-6000', 'casio-ctk-7000', 'casio-ctk-6200', 'casio-ctk-7200', 'casio-at-3', 'casio-wk-3800', 'casio-px-575r', 'casio-mz-2000', 'casio-ctk-4000', 'casio-ctk-4200', // a fixed device ID; their documents name no switch for SysEx
+  'yamaha-seqtrak', // answers whatever its settings in its OS; every setting is on the Settings page
   'emu-proteus1000', 'emu-b3', 'emu-b3-128', 'emu-xtremelead1', 'emu-xtremelead1-128', 'emu-mophatt',
   'emu-mophatt-128', 'emu-planetearth', 'emu-planetearth-128', 'emu-virtuoso2000', 'emu-orbit3', 'emu-vintagepro',
-  'emu-xl7', 'emu-mp7', 'emu-px7', 'emu-proteus2500',
+  'emu-xl7', 'emu-mp7', 'emu-px7', 'emu-proteus2500', 'emu-pk6', 'emu-mk6', 'emu-xk6', 'ensoniq-halo',
   'emu-audity2000', 'emu-proteus2000', // (and the sixteen above) answer to every device ID (7F); their settings are all on the Setup page
   'roland-scc1', 'roland-scb55', // cards without a panel
   'creative-mb10', // no display, no settings of its own

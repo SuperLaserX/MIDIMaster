@@ -14,7 +14,8 @@ export default poly800Def(MODELS.ex, {
   ],
   midiNotes: [
     'The memory dump has no channel. The WRITE switches on the unit do not stop it.',
-    'The unit plays notes 36-84 and moves others by octaves. It has no velocity.',
+    'The unit plays notes 36-96 and moves others by octaves. It has no velocity.',
+    'CC 1 is the DCO modulation, CC 2 the VCF modulation, CC 7 the volume. CC 124 lets it play its own channel only, CC 125 all channels.',
     'The unit sends nothing but its memory: no notes from its sequencer.',
     'While a dump comes in, do not play: a pause of 0.3 seconds or any other message ends it, and the memory stays half written.',
   ],

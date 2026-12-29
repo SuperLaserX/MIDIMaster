@@ -48,6 +48,7 @@ import { nameInput } from '../namefield.js';
 import { editState, look, noteTold, sameBytes } from '../edits.js';
 import { teller } from '../tell.js';
 import { copyPart, copiedPart, partParams as settingsOf, partFits, pastePart } from '../partcopy.js';
+import { withArticle } from '../../../core/article.js';
 
 /**
  * The parts table and the channel list of a multitimbral object (obj.multi), for its MIDI channels page or a tab of
@@ -281,7 +282,7 @@ export function multiParts(g, obj, { render, openPart = null }) {
       const label = m.partLabel ? m.partLabel(i) : `Part ${i + 1}`;
       rows.push(h('tr' + (on ? '' : '.off') + (drum ? '.drum-part' : ''),
         h('td.mono', menus ? { oncontextmenu: (ev) => partMenu(ev, i) } : {}, menus ? menuOf(i, label) : null, openPart ? h('button.btn.small.part-open', { type: 'button', title: `All of ${label}'s settings`, onclick: () => openPart(i) }, label) : label,
-          drum ? h('span', ' ', badge(drumLabel.toLowerCase(), 'ram', { title: `This part plays a ${drumLabel.toLowerCase()}` })) : null),
+          drum ? h('span', ' ', badge(drumLabel.toLowerCase(), 'ram', { title: `This part plays ${withArticle(drumLabel.toLowerCase())}` })) : null),
         m.columns.map((col) => h('td', h('div.row.multi-cell', col.role === 'name' ? nameCell(i) : drum && col.role === 'patch' ? kitCell(i) : partParams(i, col).map(cell))))));
     }
     return h('div.table-wrap', h('table.list.multi-table',

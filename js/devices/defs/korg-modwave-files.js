@@ -41,7 +41,8 @@ export const SOUND_TYPES = [
 ];
 /** Every extension the librarian writes (lanes: pitch / shape / step sequence lanes are all RhythmicStepGeneratorLane). */
 export const FILE_EXTS = ['.mwperf', '.mwprog', '.mwwavetable', '.mwkphysics', '.mwmotionseq', '.mwmasterln', '.mwtimingln', '.mwpitchln',
-  '.mwshapeln', '.mwstepseqln', '.mweffect', '.korgscale', '.mwsetlist', '.mwbundle', '.mwbackup'];
+  '.mwshapeln', '.mwstepseqln', '.mweffect', '.korgscale', '.mwsetlist', '.mwbundle', '.mwbackup',
+  '.korgwavetable']; // (the ending the multi/poly's manual gives for wavetables of both units)
 /** A backup's sections in the librarian's order (the user's backup1.mwbackup). */
 export const BACKUP_SECTIONS = ['Performances', 'Programs', 'Kaoss Physics Presets', 'Motion Sequence Presets', 'Motion Sequence Lane Presets',
   'Wavetables', 'Effect Presets', 'Scales', 'Set Lists', 'SystemPreferences', 'Product', 'Calibration', 'UserSampleBank'];

@@ -39,6 +39,12 @@ export const content = (d) => toItem(d).subarray(NAME);
 
 // ------------------------------------------------------------------ parts and tones
 const TONEROWS = TONES.map(([g, s]) => [g, rows(s)]);
+// The number after the last tone of a group is the first tone of the next group (tone list of the Owner's Manual), and the nine tones at these places
+// are not in the list: the table from the OS had them the other way round.
+{
+  const rest = TONEROWS[9][1], FIRST = [null, [12, 4, 16], [65, 4, 29], [16, 4, 24], [16, 4, 48], [0, 4, 66], [4, 4, 81], [0, 4, 89], [0, 4, 114]], last = TONEROWS.slice(0, 9).map(([, l]) => l.pop());
+  FIRST.forEach((a, g) => { if (!a) return; const i = rest.findIndex((t) => a.every((x, k) => t[k + 1] === x)); TONEROWS[g][1].unshift([...rest.splice(i, 1)[0].slice(0, 4), last[g - 1][4]]); }); rest.unshift(...last);
+}
 export const GROUPS = [...TONEROWS.slice(0, 9).map(([g]) => g), 'Drums', TONEROWS[9][0]];
 /** name, CC 0, CC 32, program, group, number on the unit */
 export const FLAT = [...TONEROWS.slice(0, 9).flatMap(([, l], g) => l.map((t) => [...t.slice(0, 4), g, t[4]])), ...rows(DRUMS).map((t) => [...t, 9, 0]), ...TONEROWS[9][1].map((t) => [...t.slice(0, 4), 10, 0])];

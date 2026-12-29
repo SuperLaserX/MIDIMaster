@@ -6,6 +6,7 @@ import { app, BrowserWindow, Menu, protocol, session, shell } from 'electron';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { choose, mayOpen } from './serial.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGIN = 'app://midimaster';
@@ -18,8 +19,11 @@ const TYPES = {
 // System Access API), and copying to the clipboard
 const ALLOWED = new Set(['midi', 'midiSysex', 'fileSystem', 'clipboard-sanitized-write']);
 // USB units the pages talk to themselves (WebUSB: js/core/link/webusb.js): exactly these, and no other USB device
-const USB_UNITS = [{ vendorId: 0x1c75, productId: 0x0602 }]; // Arturia MiniFreak
+const USB_UNITS = [{ vendorId: 0x1c75, productId: 0x0602 }, { vendorId: 0x0ffc, productId: 0x0002 }]; // Arturia MiniFreak, Clavia Nord Modular G2
 const usbUnit = (d) => USB_UNITS.some((u) => u.vendorId === d?.vendorId && u.productId === d?.productId);
+// The same for WebHID (js/core/link/webhid.js)
+const HID_UNITS = [{ vendorId: 0x16d0, productId: 0x0daf }]; // Polyend Medusa
+const hidUnit = (d) => HID_UNITS.some((u) => u.vendorId === d?.vendorId && u.productId === d?.productId);
 const ourOrigin = (o) => o === ORIGIN || o === `${ORIGIN}/`;
 const ours = (url) => typeof url === 'string' && url.startsWith(`${ORIGIN}/`);
 
@@ -64,9 +68,11 @@ app.whenReady().then(async () => {
   });
   // the app's own pages get MIDI, file and clipboard access; nothing else, and nothing for other origins
   session.defaultSession.setPermissionRequestHandler((_wc, permission, done, details) => done(ALLOWED.has(permission) && ours(details.requestingUrl || `${details.requestingOrigin || ''}/`)));
-  session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => (permission === 'usb' ? ourOrigin(origin) : ALLOWED.has(permission) && String(origin).startsWith(ORIGIN)));
-  session.defaultSession.setDevicePermissionHandler((d) => d.deviceType === 'usb' && ourOrigin(d.origin) && usbUnit(d.device));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => (permission === 'usb' || permission === 'serial' || permission === 'hid' ? ourOrigin(origin) : ALLOWED.has(permission) && String(origin).startsWith(ORIGIN)));
+  session.defaultSession.setDevicePermissionHandler((d) => (d.deviceType === 'usb' && ourOrigin(d.origin) && usbUnit(d.device)) || (d.deviceType === 'hid' && ourOrigin(d.origin) && hidUnit(d.device)) || mayOpen(d, ourOrigin));
   session.defaultSession.on('select-usb-device', (ev, details, done) => { ev.preventDefault(); const d = ours(details.frame?.url) ? details.deviceList.find(usbUnit) : null; if (d) done(d.deviceId); else done(); });
+  session.defaultSession.on('select-hid-device', (ev, details, done) => { ev.preventDefault(); const d = ours(details.frame?.url) ? details.deviceList.find(hidUnit) : null; if (d) done(d.deviceId); else done(); });
+  session.defaultSession.on('select-serial-port', (ev, ports, wc, done) => { ev.preventDefault(); done(choose(ports, wc?.getURL?.(), ours)); }); // serial ports: electron/serial.mjs
 
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),

@@ -11,10 +11,13 @@ export const TRACKS = ['Kick', 'Snare', 'Clap', 'Hi-hat 1', 'Hi-hat 2', 'Perc 1'
 export const DX = 9, SAMPLER = 10, PADS = 7, ELEMENTS = 8, USER = 2048, PROJECTS = 8, FIRST_USER = 4096;
 /** Synth 1, Synth 2 and DX have the arpeggiator and chords. */
 export const hasArp = (track) => track >= 7 && track <= DX;
+/** Numbers of the user memory of waves: 392 samples of the factory, then those of the user. Their names, as read last. */
+export const FACTORY_SAMPLES = 392, FIRST_SAMPLE = 8192, waveNames = new Map();
 export const { parse } = R;
 export const change = (at, values, ctx) => R.change(MODEL, at, values, ctx);
 export const request = (at, ctx) => { const m = R.change(MODEL, at, [], ctx); m[2] = 0x30 | (m[2] & 15); return m; };
 export const bulk = (at, data, ctx) => R.bulk(MODEL, at, data, ctx);
+export const blockRequest = (at, ctx) => R.bulkRequest(MODEL, at, ctx);
 export const groupRequest = (place, ctx) => R.bulkRequest(MODEL, [HEAD, ...place], ctx);
 
 const S30 = { 0x40: 128, 0x41: 71, 0x42: 72, 0x43: 72, 0x44: 72, 0x45: 72, 0x46: 72, 0x47: 21, 0x49: 68, 0x4a: 68, 0x4b: 24, 0x4c: 24, 0x4d: 128 };
@@ -53,12 +56,13 @@ export function blockOf(kind, o) { return LAYOUT[kind].find((b) => o >= b.at && 
 
 // ------------------------------------------------------------------ addresses that this editor never writes
 const NOT = [[1, 0x37], [1, 0x48]]; // pattern delete, sample delete
+const NOT_AT = [[0, 0x16], [1, 0x31], [1, 0x34], [1, 0x40], [1, 0x41], [1, 0x42], [1, 0x43]]; // tests, clean-up and format of the recordings, factory reset, deletes
 export function blocked(raw) {
   const m = Array.from(raw ?? []);
   if (m[0] === 0xf0 && m[1] === R.YAMAHA && m[2] === 0x73) return true;
   const p = parse(raw);
   if (!p || p.model !== MODEL || p.kind === 'request' || p.kind === 'bulkRequest') return false;
-  return p.at[0] >= 0x60 || (p.at[0] === 1 && (p.at[1] === 0x30 || p.at[1] === 0x34 || NOT.some(([, lo]) => (p.at[1] & 0x70) === 0x10 && p.at[2] === lo)));
+  return p.at[0] >= 0x60 || NOT_AT.some(([hi, mid]) => p.at[0] === hi && p.at[1] === mid) || (p.at[0] === 1 && (p.at[1] === 0x30 || NOT.some(([, lo]) => (p.at[1] & 0x70) === 0x10 && p.at[2] === lo)));
 }
 
 // ------------------------------------------------------------------ whole objects
@@ -117,7 +121,13 @@ export async function readGroup(api, place, seconds = 4) {
 }
 
 // ------------------------------------------------------------------ names: seven characters after a byte that holds their high bits
-export const nameOf = (d, o, length) => { let s = ''; for (let i = 0; i < length; i++) { const c = d[o + 1 + i + Math.floor(i / 7)]; if (!c) break; s += String.fromCharCode(c); } return s.trim(); };
+const utf8 = new TextDecoder();
+/** A name (UTF-8: the maker's app puts an invisible mark after some names, which is not shown). */
+export const nameOf = (d, o, length) => {
+  const b = [];
+  for (let i = 0; i < length; i++) { const g = o + Math.floor(i / 7) * 8, c = d[g + 1 + (i % 7)] | (((d[g] >> (6 - (i % 7))) & 1) << 7); if (!c) break; b.push(c); }
+  return utf8.decode(Uint8Array.from(b)).replace(/[\u0000-\u001f\u200b-\u200f\ufeff\ufffd]/g, '').trim();
+};
 export function setName(d, o, length, name) {
   for (let i = 0; i < length; i++) { if (i % 7 === 0) d[o + Math.floor(i / 7) * 8] = 0; const c = String(name ?? '').charCodeAt(i); d[o + 1 + i + Math.floor(i / 7)] = c >= 32 && c < 127 ? c : 0; }
   return d;

@@ -42,7 +42,7 @@ function find(name, jv80 = true) {
  * number] of names[i], and nameOf(type, id, number)) and rhythmBanks (bank MSBs of rhythm sets). Effects of its own: mfx ({kind of effect:
  * its number}), chorus ({rate, rateMax, depth}: parameter numbers) and delay ({time: [numbers], off: [the sync switches], feedback});
  * partCount: how many parts (32); sameBlocks: the units of this family have the same blocks and effects and differ in their wave lists, so the
- * names of the waves are kept too and looked up again on the other unit; noMfx: its performances have a chorus and a reverb only; ownBoards: its expansions are not the SRX boards of the others. noFx: its patches and rhythm sets have no effects of their own (it
+ * names of the waves are kept too and looked up again on the other unit; noMfx: its performances have a chorus and a reverb only; plainChorus: its chorus has no delay; noJv80: it takes no SR-JV80 boards; ownBoards: its expansions are not the SRX boards of the others. noFx: its patches and rhythm sets have no effects of their own (it
  * has the unit's word for where they are); rhythmKeys: [first, last] note of a rhythm set, pads: [the usual drum notes of each of them].
  */
 export function xvTranslator(B, unit) {
@@ -159,7 +159,7 @@ export function xvTranslator(B, unit) {
       t = i >= 0 && rom.at ? rom.at(i) : [0, rom.id, i >= 0 ? i + 1 : placeFeatureReported(r, choices ?? [], `OSC ${n} wave`, 'osc-wave', w, synth, 'saw', { apply: (d, v, init) => put(d, P(s, k.l), v === null ? readParam(init, P(s, k.l)) : v) })];
     }
     if (!t && named) {
-      t = find(named[1]);
+      t = find(named[1], !unit.noJv80);
       if (t?.[0] === 1) r.approximated.push(`Wave ${named[1]} is on the ${boardLabel(t[1])} board (it must be installed)`);
       if (!t) { const i = nearestName(named[1], WAVES); if (i >= 0) { t = [0, 1, i + 1]; r.approximated.push(`Wave ${named[1]} → ${WAVES[i]}`); } }
     }
@@ -236,7 +236,7 @@ export function xvTranslator(B, unit) {
       if (fx.chorus?.depth !== undefined) e(`Chorus parameter ${CH.depth}`, fx.chorus.depth * 127);
     }
     if (dl?.level > 0) {
-      if (!chorus) {
+      if (!chorus && !unit.plainChorus) {
         type('chorus', 2); e('Chorus level', 127, 'Delay (chorus type DELAY)'); chorus = dl.level;
         if (dl.time !== undefined) { for (const k of DL.off) e(`Chorus parameter ${k}`, 0); for (const k of DL.time) e(`Chorus parameter ${k}`, dl.time * 1000); }
         if (dl.feedback !== undefined) e(`Chorus parameter ${DL.feedback}`, 49 + dl.feedback * 49);
@@ -244,7 +244,7 @@ export function xvTranslator(B, unit) {
         type('reverb', 1); e('Reverb parameter 1', 6); e('Reverb level', 127, 'Delay (reverb type DELAY)'); reverb = dl.level;
         if (dl.time !== undefined) e('Reverb parameter 2', dl.time * 127);
         if (dl.feedback !== undefined) e('Reverb parameter 4', dl.feedback * 127);
-      } else r.dropped.push('Delay (chorus and reverb are in use)');
+      } else r.dropped.push(unit.plainChorus ? 'Delay (the reverb is in use)' : 'Delay (chorus and reverb are in use)');
     }
     if (mfx) { e('MFX chorus send', chorus * 127); e('MFX reverb send', reverb * 127); }
     for (const s of tones) {

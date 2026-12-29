@@ -15,6 +15,7 @@ import { keepBefore } from './korg-logue-keep.js';
 import { fileKind, fileActions, readFile } from './korg-minilogue-xd-files.js';
 import * as P from './korg-minilogue-xd-params.js';
 import { LOAD, logueUnits, unitsEntry, unitsOf } from './korg-logue-units.js';
+import { unitDump } from './korg-logue-dump.js';
 
 const T = { id: 'korg-minilogue-xd', name: 'minilogue xd', product: 0x51, programs: P.PROGRAMS, size: { program: P.SIZE, global: P.GLOBAL_SIZE } };
 const plainCodec = logueCodec(T);
@@ -111,6 +112,7 @@ const ccText = (b) => {
 };
 const CAN = ['sysex', 'cc', 'pc', 'notes', 'reply'], usbName = /\bminilogue ?xd\b/i;
 
+const dump = unitDump({ U: UNITS, product: T.product });
 export default {
   unitName: T.name, deviceId: false, // the channel in a message (3g) is the MIDI channel
   unitSetup: [
@@ -118,7 +120,7 @@ export default {
     { name: 'MIDI Rx CC, MIDI Rx Prog Chg', value: 'On', where: 'GLOBAL EDIT, then step button 7', need: 'live changes and opening programs.' },
     { name: 'MIDI Route', value: 'USB+MIDI', where: 'GLOBAL EDIT, then step button 6', need: 'use over the MIDI IN socket.' },
   ],
-  coverage: 'Edits every program (all panel controls, the effects, the 16 steps with eight notes each, the four motion lanes), the global settings with the favorites, and the user scales and octaves. Reads, stores and dumps all 500 programs. User oscillators and effects: select them by name, load them from files and save them. Opens and saves files of Korg\'s Sound Librarian. Made from Korg\'s MIDI implementation, not on hardware.',
+  coverage: 'Edits every program (all panel controls, the effects, the 16 steps with eight notes each, the four motion lanes), the global settings with the favorites, and the user scales and octaves. Reads, stores and dumps all 500 programs. User oscillators and effects: select them by name, load them and save them. Opens and saves files of Korg\'s Sound Librarian. Made from Korg\'s MIDI implementation, not on hardware.',
   gapAfter,
   link: ({ output = '', input = '' } = {}) => (usbName.test(input) || usbName.test(output) ? { key: 'usb', label: `USB (${output || input})`, short: 'USB', can: CAN, note: 'The minilogue xd has two USB ports. The editor needs SOUND (out) and KBD/KNOB (in), on Windows the second ones; MIDI IN and MIDI OUT are its sockets.' }
     : { key: 'din', label: `MIDI (${output || 'DIN'})`, short: 'DIN', can: CAN, note: 'Needs both MIDI cables. If nothing can be read, use USB.' }),
@@ -127,12 +129,14 @@ export default {
   describe: (raw) => { const m = parse(raw); return m ? `minilogue xd ${describeOf(m)}` : (raw[0] & 0xf0) === 0xb0 ? ccText(raw) : null; }, ...messages,
   skipOnSend: (x) => (parse(x)?.fn === LOAD ? 'user units are loaded on the page User units' : messages.skipOnSend(x)),
   beforeWrite: keepBefore({ name: T.name, count: P.PROGRAMS, storesIn: (msgs) => msgs.map(parse).filter((m) => m?.good && m.fn === FN.program).map((m) => m.n), read: readProgram, label: P.progLabel, message: (ctx, n, d) => M.program(ch(ctx), n, d) }),
+  libraryItems: (l) => dump.items(l, messages.libraryItems), // the user units too
   objects: [program, globalObj, scale, octave], files: [fileKind], readFile,
   pages: [unitsEntry(UNITS, 'then take its power off and on, and open a program that does not use this slot.')],
   requests: [request('Program edit buffer', M.editReq), request('Global settings', M.globalReq)],
   fullDump: [
     step('Global settings', 'Global settings', M.globalReq, (m) => m.fn === FN.global, P.GLOBAL_SIZE), ...tuningSteps,
     ...range(P.PROGRAMS, (n) => step(`Programs ${banks[Math.floor(n / 100)][1]}`, `Program ${P.progLabel(n)}`, (c) => M.programReq(c, n), (m) => m.fn === FN.program && m.n === n, P.SIZE)),
+    ...dump.steps,
   ],
   _logue: { T, P, parse, M, unitsOf, userUnits, UNITS, codec },
 };

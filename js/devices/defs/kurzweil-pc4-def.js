@@ -13,6 +13,12 @@ import { vastDef } from './kurzweil-vast-def.js';
 import { vastTranslators } from './kurzweil-vast-translate.js';
 import { vastFxTranslators } from './kurzweil-vast-fxtranslate.js';
 
+/** An FM operator's envelope: four rates and levels; it starts at the level where it ends. */
+const opEnvelope = (ps) => {
+  const of = (t) => [1, 2, 3, 4].map((k) => ps.find((p) => p.label === `${t} ${k}`)?.key), rates = of('Rate'), levels = of('Level');
+  return [...rates, ...levels].every(Boolean) ? { rates, levels, start: levels[3] } : false;
+};
+
 const { Q, Z, TYPE, PROGRAM_PARTS, SETUP_PARTS } = K, { HEAD, T, P, C, REST, LIVE, label, put16, u16, hexBytes, layersOf, layerAt, isKb3, zonesOf, zoneAt, boxAt, setInfo, slotId } = K.M;
 export { KINDS, RAW };
 const range = (a, n) => Array.from({ length: n }, (_, i) => a + i);
@@ -186,7 +192,7 @@ return {
     namesFrom: ['program', 'chain', 'shift', 'velpattern', 'durpattern', 'tuning', 'intonation'], maxTabs: 24,
     sections: shown([{ key: 'kb3', label: 'KB3' }, { key: 'common', label: 'Common' }, { key: 'layer', label: 'Layer' }, { key: 'keymap', label: 'Keymap' }, { key: 'fm', label: 'FM' }, ...range(1, 6).map((n) => ({ key: `op${n}`, label: `Operator ${n}` })), { key: 'dsp', label: 'Algorithm' }, { key: 'pitch', label: 'Pitch' }, { key: 'output', label: 'Output' }, { key: 'env', label: 'Envelopes' }, { key: 'mod', label: 'LFO, ASR, FUN' }, { key: 'fx', label: 'Effects' }, { key: 'lfx', label: 'Layer effects' }, { key: 'ctl', label: 'Controllers' }, { key: 'arp', label: 'Arpeggiator' }, { key: 'ccseq', label: 'CC sequencer' }, { key: 'pads', label: 'Pads' }]),
     toCommon: TR.toCommon, fromCommon: TR.fromCommon,
-    groupInfo: { ...arpInfo, ...ccInfo(KEPT), Voice: { envelope: false, note: KEPT }, Frequency: { note: KEPT }, 'Entry values': { note: 'Where each controller stands when the program is selected.' }, 'Moved by controller': { note: 'The number of the controller that moves it.' } },
+    groupInfo: { ...arpInfo, ...ccInfo(KEPT), Envelope: { envelope: opEnvelope }, Voice: { envelope: false, note: KEPT }, Frequency: { note: KEPT }, 'Entry values': { note: 'Where each controller stands when the program is selected.' }, 'Moved by controller': { note: 'The number of the controller that moves it.' } },
     more: [initAction('program', newFmProgram, 'Init FM')],
   },
   setupPage: {

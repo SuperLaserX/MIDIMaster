@@ -20,8 +20,10 @@ const NOT = /^(mutes|ribbon.*|z\d\.out)$/;
 const withAux = (p) => ({ ...p, set: (d, v) => { const at = HEAD + 0x1a, was = p.get(d); p.set(d, v); if (d[at] === was - 1) d[at] = v - 1; } });
 
 /** N, M, DATA: the unit's names, model and texts; global, has: its own lists of the above; own: more for vastParams; named(p, tools): a parameter as
- *  this unit words it; add(tools): global settings the PC3 has not. */
-export function sp4Params({ N: names = N, M = SP4, DATA = D, global = GLOBAL, has = HAS, own = { fxUnits: 10 }, named = (p) => p, add = () => [] } = {}) {
+ *  this unit words it; inProgram(p): the same on the pages of a program; add(tools): global settings the PC3 has not. */
+/** Start values by what moves each control on this panel, not by the PC3's sliders: {control: name}; the others by their number. */
+export const startNames = (names) => (p) => { const cc = /^start(\d+)$/.exec(p.key)?.[1]; return cc > 2 ? { ...p, label: names[cc] ? `${names[cc]} (${cc})` : `Control ${cc}` } : p; };
+export function sp4Params({ N: names = N, M = SP4, DATA = D, global = GLOBAL, has = HAS, own = { fxUnits: 10 }, named = (p) => p, inProgram = (p) => p, add = () => [] } = {}) {
   const X = vastParams({ D: DATA, N: names, FX, FX_TEXTS, M, ...own }), { tools } = X, KAM = [...tools.table(names.KEY_ACTION_MAPS)].map(([id, n]) => [id, `${id} ${n}`]);
   /** Whether the program gives a control its first value in the table of entry values: then the one in its common part does not count. */
   const inTable = (d, cc) => { const v = vpsOf(d); for (let i = 0; i < v.length; i += 4) if (v[i] === 1 && v[i + 1] === cc && v[i + 2] !== 255) return true; return false; };
@@ -35,7 +37,7 @@ export function sp4Params({ N: names = N, M = SP4, DATA = D, global = GLOBAL, ha
         return cc ? { ...p, dynamic: (d, ctx) => (inTable(d, Number(cc)) ? { hidden: true } : p.dynamic(d, ctx)) } : p;
       }),
       ...tools.entryRows({ at: HEAD + P.VPS + 2, many: (d) => u16(d, HEAD + P.VPS), max: P.VPS_MAX, disp: 11 }),
-    ],
+    ].map(inProgram),
     setupParams: () => X.setupParams().filter((p) => !NOT.test(p.key) && (!['ctl', 'sliders', 'pedals', 'switches'].includes(p.section) || p.view || has.test(p.group)))
       .map((p) => (/^z\d\.dest$/.test(p.key) ? dest(p) : /^z\d\.channel$/.test(p.key) ? withAux(p) : p.key === 'auxchan' ? { ...p, help: 'The zone\'s channel whose program brings the Aux effects. The unit takes no other channel.' } : p)).map((p) => named(p, tools)),
     masterParams: () => [...X.masterParams(), ...add(tools)].filter((p) => !['global', 'midi'].includes(p.section) || global.includes(p.key))

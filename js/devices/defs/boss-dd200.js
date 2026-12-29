@@ -14,18 +14,18 @@ const HEADS3 = ['1', '2', '3', '1.2', '1.3', '2.3', '1.2.3'], HEADS4 = ['1', '2'
 const dotted = (l) => [...l, ...l.map((t) => `${t}.`)].map((t, i) => [i, t]);
 /** In the order of the unit: name, time in ms, what the PARAM knob sets (20001400h and the settings table of the OS). */
 export const MODES = [
-  { name: 'Standard', time: [1, 5000], param: { max: 10 } },
-  { name: 'Analog', time: [20, 3000], param: { max: 100 } },
-  { name: 'Tape', time: [1, 5000], param: { max: 13, label: 'PARAM: heads', options: dotted(HEADS3) } },
-  { name: 'Drum', time: [1, 5000], param: { max: 23, label: 'PARAM: heads', options: dotted(HEADS4) } },
-  { name: 'Shimmer', time: [1, 2500], param: { max: 100 } },
-  { name: 'Tera Echo', time: [1, 700], param: { max: 100 } },
-  { name: 'Pad Echo', time: [1, 5000], param: { max: 100 } },
-  { name: 'Pattern', time: [1, 5000], param: { max: 9, label: 'PARAM: pattern', options: Array.from({ length: 10 }, (_, i) => [i, `P${String(i + 1).padStart(2, '0')}`]) } },
-  { name: 'Lo-Fi', time: [1, 5000], param: { max: 100 } },
-  { name: 'Dual', time: [1, 2500], param: { min: 1, max: 100, label: 'PARAM: 2nd time', unit: '%' } },
-  { name: 'Ducking', time: [1, 5000], param: { max: 100 } },
-  { name: 'Reverse', time: [1, 2500], param: { max: 10 } },
+  { name: 'Standard', time: [1, 5000], param: { help: 'Attack of the delay sound.', max: 10 } },
+  { name: 'Analog', time: [20, 3000], param: { help: 'Character of the delay sound and its distortion.', max: 100 } },
+  { name: 'Tape', time: [1, 5000], param: { help: 'Which of the three playback heads sound. With a dot: distortion added.', max: 13, label: 'PARAM: heads', options: dotted(HEADS3) } },
+  { name: 'Drum', time: [1, 5000], param: { help: 'Which of the four playback heads sound. With a dot: distortion added.', max: 23, label: 'PARAM: heads', options: dotted(HEADS4) } },
+  { name: 'Shimmer', time: [1, 2500], param: { help: 'Brilliance of the delay sound.', max: 100 } },
+  { name: 'Tera Echo', time: [1, 700], param: { help: 'Amount of its own character.', max: 100 } },
+  { name: 'Pad Echo', time: [1, 5000], param: { help: 'Attack of the effect sound.', max: 100 } },
+  { name: 'Pattern', time: [1, 5000], param: { help: 'Pattern of the 16 delays.', max: 9, label: 'PARAM: pattern', options: Array.from({ length: 10 }, (_, i) => [i, `P${String(i + 1).padStart(2, '0')}`]) } },
+  { name: 'Lo-Fi', time: [1, 5000], param: { help: 'Distortion of the effect sound.', max: 100 } },
+  { name: 'Dual', time: [1, 2500], param: { help: 'The second time, in percent of the first.', min: 1, max: 100, label: 'PARAM: 2nd time', unit: '%' } },
+  { name: 'Ducking', time: [1, 5000], param: { help: 'Sensitivity. Higher: it reacts to softer playing.', max: 100 } },
+  { name: 'Reverse', time: [1, 2500], param: { help: 'Attack of the delay sound.', max: 10 } },
 ];
 const START = [0, 0, 0, 0, 0, 0, 0, 0, 0, 75, 0, 0]; // the PARAM value of a new memory in each mode
 
@@ -45,7 +45,7 @@ export const timeFrom7 = (c, [lo, hi]) => spread(c, 0, 127, lo, hi);
 // [control, name on the unit, what it is, factory number]
 export const CONTROLS = [
   ['time', 'TMC', 'TIME', 17], ['feedback', 'FBC', 'FEEDBACK', 18], ['level', 'ELC', 'E.LEVEL', 19], ['param', 'PRC', 'PARAM', 22], ['tone', 'TNC', 'TONE', 20], ['mod', 'MDC', 'MOD DEPTH', 21],
-  ['sw', 'SWC', 'ON/OFF switch', 28], ['memsw', 'MEC', 'MEMORY switch', 82], ['ctl1', 'C1C', 'CTL 1', 80], ['ctl2', 'C2C', 'CTL 2', 81], ['exp', 'EPC', 'EXP pedal', 16], ['on', 'EFC', 'Effect on / off', 27],
+  ['sw', 'SWC', 'ON/OFF switch', 28], ['memsw', 'MEC', 'MEMORY/TAP switch', 82], ['ctl1', 'C1C', 'CTL 1', 80], ['ctl2', 'C2C', 'CTL 2', 81], ['exp', 'EPC', 'EXP pedal', 16], ['on', 'EFC', 'Effect on / off', 27],
 ];
 const NUMBERS = [[0, 'OFF'], ...[...Array(31).keys()].map((i) => [i + 1, `#${i + 1}`]), ...[...Array(32).keys()].map((i) => [i + 64, `#${i + 64}`])];
 const VALID = new Set(NUMBERS.map(([n]) => n));
@@ -129,9 +129,9 @@ export const SOUND_PARAMS = [
   { key: 'mode', label: 'Mode', group: 'Mode', offset: S.mode, size: 1, min: 0, max: 11, options: MODES.map((m, i) => [i, m.name]), help: 'Set it to match the MODE knob: MIDI cannot turn that knob.', send: nothing, after: (d) => { d[S.param] = START[d[S.mode]] ?? 0; fit(d); }, relayout: true },
   knob('time', 'TIME', 5000, 'The longest time depends on the mode.', { size: 2, min: 1, unit: 'ms', dynamic: wired('time', (d) => ({ min: modeOf(d).time[0], max: modeOf(d).time[1] })) }),
   knob('feedback', 'FEEDBACK', 100, 'How much of the delay comes back.'),
-  knob('level', 'E.LEVEL', 120, 'Level of the delay.'),
+  knob('level', 'E.LEVEL', 120, 'Level of the delay.', { dynamic: wired('level', (d) => (d[S.mode] === 11 ? { help: 'Level of the delay. The highest value cuts the direct sound.' } : {})) }),
   knob('param', 'PARAM', 100, 'What it does depends on the mode.', { dynamic: wired('param', (d) => ({ min: 0, ...modeOf(d).param })) }),
-  knob('tone', 'TONE', 100, 'Tone of the delay.'),
+  knob('tone', 'TONE', 100, 'Tone of the delay. 50 is flat, more is brighter.'),
   knob('mod', 'MOD DEPTH', 100, 'Depth of the modulation.'),
 ];
 const press = (key, label, help) => ({ key, label, group: 'Switches and pedal', offset: U[key], size: 1, min: 0, max: 1, options: [[0, 'Released'], [1, 'Pressed']], control: 'switch', help, send: (_v, ctx, d) => switchMsgs(key, d, ctx), dynamic: wired(key) });
@@ -141,11 +141,11 @@ const reachable = (d, ctx) => { const map = mapOf(ctx); return programChoices(ct
 export const PLAY_PARAMS = [
   { key: 'memory', label: 'Memory', group: 'Memory', offset: U.memory, size: 1, min: 0, max: 127, options: programChoices(null, { count: 128, label: memoryLabel }), dynamic: (d, ctx) => ({ options: reachable(d, ctx) }), help: 'Selects a memory with the program that points to it on the Program map page.', send: (v, ctx) => memoryMsgs(v, ctx) },
   { ...press('on', 'Effect', 'The delay on or off.'), group: 'Memory', options: [[0, 'Off'], [1, 'On']] },
-  press('sw', 'ON/OFF switch', 'Acts as the [ON/OFF] switch.'),
-  press('memsw', 'MEMORY switch', 'Acts as the [MEMORY] switch: from the factory, the next memory when released.'),
-  press('ctl1', 'CTL 1', 'Acts as a footswitch on CTL 1.'),
-  press('ctl2', 'CTL 2', 'Acts as a footswitch on CTL 2.'),
-  { key: 'exp', label: 'EXP pedal', group: 'Switches and pedal', offset: U.exp, size: 1, min: 0, max: 127, help: 'Acts as the expression pedal, with the function set on the unit.', send: (_v, ctx, d) => switchMsgs('exp', d, ctx), dynamic: wired('exp') },
+  press('sw', 'ON/OFF switch', 'Acts as the [ON/OFF] switch, with its function SWF of the menu.'),
+  press('memsw', 'MEMORY/TAP switch', 'Acts as the [MEMORY/TAP] switch, with its function MFC of the menu. From the factory: the next memory when released.'),
+  press('ctl1', 'CTL 1', 'Acts as a footswitch on CTL 1, with its function C1F of the menu.'),
+  press('ctl2', 'CTL 2', 'Acts as a footswitch on CTL 2, with its function C2F of the menu.'),
+  { key: 'exp', label: 'EXP pedal', group: 'Switches and pedal', offset: U.exp, size: 1, min: 0, max: 127, help: 'Acts as the expression pedal, with its function EPF of the menu.', send: (_v, ctx, d) => switchMsgs('exp', d, ctx), dynamic: wired('exp') },
 ];
 const TARGETS = [[0, 'OFF (effect off)'], ...[...Array(128).keys()].map((m) => [m + 1, memoryLabel(m)])];
 const MAP_PARAMS = Array.from({ length: 128 }, (_, i) => ({ key: `p${i + 1}`, label: `P${i + 1}`, group: `Programs ${(i >> 5) * 32 + 1}-${(i >> 5) * 32 + 32}`, offset: i, size: 1, min: 0, max: 128, options: TARGETS, control: 'list', help: `${memoryLabel(i)} from the factory.`, send: nothing, after: keep('map') }));
@@ -201,14 +201,15 @@ export function simulate() {
   };
 }
 
+const MENU = 'Press [TAP DIVISION] and [MEMORY] together, turn and press [TIME]';
 const def = {
   simulate,
   keyboard: false, deviceId: false, // Program Change and Control Change only (OS 1.14)
   unitSetup: [
-    { name: 'CCI (CC IN)', value: 'ON', where: 'The menu, MIDI settings', need: 'every knob and switch of this editor.', required: true, more: 'OFF from the factory.' },
-    { name: 'RCH (receive channel)', value: '1', where: 'The menu, MIDI settings', need: 'everything this editor sends.', required: true, more: '1 from the factory. For another channel set the MIDI channel here to match.' },
-    { name: 'CCO (CC OUT)', value: 'ON', where: 'The menu, MIDI settings', need: 'the editor to follow the unit\'s knobs.', more: 'OFF from the factory. TCH stays at its factory setting, the receive channel.' },
-    { name: 'PIN (PC IN)', value: 'ON', where: 'The menu, MIDI settings', need: 'the choice of a memory.', more: 'ON from the factory.' },
+    { name: 'CCI (CC IN)', value: 'ON', where: MENU, need: 'every knob and switch of this editor.', required: true, more: 'OFF from the factory.' },
+    { name: 'RCH (receive channel)', value: '1', where: MENU, need: 'everything this editor sends.', required: true, more: '1 from the factory. For another channel set the MIDI channel here to match.' },
+    { name: 'CCO (CC OUT)', value: 'ON', where: MENU, need: 'the editor to follow the unit\'s knobs.', more: 'OFF from the factory. TCH stays at its factory setting, the receive channel.' },
+    { name: 'PIN (PC IN)', value: 'ON', where: MENU, need: 'the choice of a memory.', more: 'ON from the factory.' },
   ],
   coverage: 'Sets everything the DD-200 (OS 1.14) takes over MIDI: the six knobs, the memories through its program map, the switches and the expression pedal, both ways. Named delays are kept in the library here. Not covered, as it has no message for them: reading or storing a memory, the mode, the menu settings. Checked with its own OS in an emulator, not on hardware.',
   identity: { family: [0x60, 0x03], model: [0x00, 0x00] },

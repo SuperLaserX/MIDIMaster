@@ -74,6 +74,10 @@ test('files: a dump gives its programs, the monitor names the messages', () => {
 });
 test('translator: its own sound exactly, another one in range', () => {
   const d = demoProgram(10), c = T.program.toCommon(d); assert.deepEqual(T.program.fromCommon(c, D.initProgram()).data, d); assert.equal(c.osc.length, 2);
-  delete c.extra; const { data } = T.program.fromCommon(c, D.initProgram()); for (const k of ['p62', 'p08', 'p71', 'p72', 'p01', 'p31', 'p51', 'p81', 'p21', 'p22']) assert.equal(D.BY_KEY.get(k).get(data), D.BY_KEY.get(k).get(d), k);
+  delete c.extra; const { data } = T.program.fromCommon(c, D.initProgram()); for (const k of ['p62', 'p08', 'p71', 'p72', 'p01', 'p31', 'p51', 'p21']) assert.equal(D.BY_KEY.get(k).get(data), D.BY_KEY.get(k).get(d), k);
+  // fine tune is the speed of a movement, as the chorus: a chorus in the common format, and a detune becomes speed 2
+  const pair = (fine, effects) => { const x = T.program.fromCommon({ osc: [{ wave: 'saw' }, { wave: 'saw', coarse: 7, fine }], effects }, D.initProgram()).data; return ['p21', 'p22', 'p81'].map((k) => D.BY_KEY.get(k).get(x)); };
+  assert.deepEqual([pair(0), pair(9), pair(-9), pair(9, { modulation: { type: 'Chorus', level: 0.5 } })], [[7, 0, 0], [7, 2, 0], [7, 2, 0], [7, 0, 1]]);
+  const slow = D.initProgram(); D.BY_KEY.get('p81').set(slow, 0); D.BY_KEY.get('p22').set(slow, 4); assert.ok(T.program.toCommon(slow).effects?.modulation);
   const one = T.program.fromCommon({ osc: [{ wave: 'pulse', coarse: -12 }], filter: { cutoff: 1, envDepth: -1 }, voice: { mode: 'mono' }, effects: { reverb: { type: 'Hall', level: 1 } } }, D.initProgram()); assert.equal(D.BY_KEY.get('p08').get(one.data), 1); assert.equal(D.BY_KEY.get('p64').get(one.data), 15); assert.ok(one.report.dropped.length >= 3);
 });

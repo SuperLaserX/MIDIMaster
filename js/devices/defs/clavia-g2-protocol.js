@@ -46,12 +46,15 @@ export const edit = {
   clock: (what, value) => perf(0x3f, 0xff, what, value), // 0 running, 1 tempo, 2 knobs work on the global pages
   focus: (slot) => perf(0x09, slot),
   settings: (bytes) => perf(...bytes),
+  /** A knob of the global pages, or nothing on it (t null). */
+  global: (k, t) => (t ? perf(0x1c, t.area << 2 | t.slot << 4 | (t.led ? 0x40 : 0), t.module, t.param, k >> 8, k & 255) : perf(0x1d, k >> 8, k & 255)),
+  perfName: (name) => perf(0x29, ...name16(name)), mode: (performance) => perf(0x3e, performance ? 1 : 0, 1),
   load: (slot, bank, place) => perf(0x0a, slot, bank, place), store: (slot, bank, place) => perf(0x0b, slot, bank, place), clear: (type, bank, place) => perf(0x0c, type, bank, place, 0),
   /** A patch or performance straight into the memory; `body`: what a file holds after its text head. */
   item: (type, bank, place, name, body) => { const n = body.length + 1; return perf(0x19, type, bank, place, ...name16(name), n >> 8, n & 255, 0x17, 0, ...body); },
 };
 /** Why a message may not go out, or ''. Only what is named here ever goes: the unit has commands that erase banks, restore defaults and format. */
-const KNOWN = { system: [0x7d, 0x35, 0x10, 0x5e, 0x02, 0x04, 0x14, 0x17, 0x1a, 0x3f, 0x09, 0x03, 0x0a, 0x0b, 0x0c, 0x19, 0x07, 0x0f, 0x11, 0x3e, 0x1c, 0x1d], slot: [0x3c, 0x28, 0x6e, 0x71, 0x37, 0x40, 0x21, 0x27, 0x6f, 0x69, 0x30, 0x31, 0x32, 0x33, 0x34, 0x2a, 0x2b, 0x42, 0x50, 0x51, 0x54, 0x22, 0x23, 0x25, 0x26, 0x43, 0x4d, 0x6a] };
+const KNOWN = { system: [0x7d, 0x35, 0x10, 0x5e, 0x02, 0x04, 0x14, 0x17, 0x1a, 0x3f, 0x09, 0x03, 0x0a, 0x0b, 0x0c, 0x19, 0x07, 0x0f, 0x11, 0x3e, 0x1c, 0x1d, 0x29], slot: [0x3c, 0x28, 0x6e, 0x71, 0x37, 0x40, 0x21, 0x27, 0x6f, 0x69, 0x30, 0x31, 0x32, 0x33, 0x34, 0x2a, 0x2b, 0x42, 0x50, 0x51, 0x54, 0x22, 0x23, 0x25, 0x26, 0x43, 0x4d, 0x6a] };
 export function refused(m) {
   if (m[0] !== 1 || !(m[1] & 0x20) || (m[1] & 7) > PERF) return 'not a message for the G2'; const c = m[3];
   return KNOWN[(m[1] & 7) === PERF ? 'system' : 'slot'].includes(c) ? '' : `command ${c?.toString(16)} is not used here`;
@@ -71,8 +74,10 @@ export function namesIn(m) {
 }
 /** A stored item: { type, bank, place, name, body } (the body as in a file), or null for an empty place. */
 export function itemIn(m) { if (m[3] !== 0x19) return null; const [name, at] = nameAt(m, 7), n = m[at] << 8 | m[at + 1]; return { type: m[4], bank: m[5], place: m[6], name, body: m.slice(at + 4, at + 3 + n) }; }
-/** What a load, store or clear came to: the last 0D of the answer. 0 loaded, 1 empty, 2 stored, 5 cleared. */
-export function resultIn(m) { const i = m.lastIndexOf(0x0d); return i < 3 ? null : { type: m[i + 1], bank: m[i + 2], place: m[i + 3], code: m[i + 5] }; }
+/** What a load, store or clear came to: 0D at the end of the answer. 0 loaded, 1 empty, 2 stored, 3 no such place, 4 memory protected, 5 cleared. */
+export function resultIn(m) { const i = m.length - 6; return m[i] !== 0x0d || i < 3 ? null : { type: m[i + 1], bank: m[i + 2], place: m[i + 3], code: m[i + 5] }; }
+/** Did an item go into the memory? */
+export const itemKept = (m) => m[3] === 0x18 && m[4] === 0;
 /** Section 29 (the name of the performance) and what follows. */
 export function perfIn(m) { const at = m.indexOf(0x29, 3); if (at < 0) return null; const [name, end] = nameAt(m, at + 1); return { name, rest: m.slice(end) }; }
 

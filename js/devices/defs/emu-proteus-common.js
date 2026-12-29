@@ -18,6 +18,7 @@
 import { charRange } from '../generic/namefield.js';
 import { writeParam } from '../../core/model/memmap.js';
 import { proteusTranslator } from './emu-proteus-translate.js';
+import { effectsOf } from './emu-proteusfx-effects.js';
 import * as P from './emu-proteus-params.js';
 
 // ------------------------------------------------------------------ messages
@@ -73,6 +74,8 @@ export function codecOf(M) {
   return { size, message, isProteus, presetMessage, isPreset, presetData, setMessages, editMessages, isTable, tableMessage, isMasterPart, masterMessages, beats, songs };
 }
 
+/** The FX manual prints the later product number 0A in this answer. */
+const isLaterLayout = (m) => m[0] === 0xf0 && m[1] === 0x18 && m[2] === 0x0a && m[4] === CMD.layout;
 const text = (b) => String.fromCharCode(...b).trimEnd();
 /** Presets, sound banks and instruments from the unit's own answers (0D and 0F). */
 export function readLayout(l, names) {
@@ -101,8 +104,10 @@ function simulate(M, params) {
   const mw = (n, c) => P.word(st.master, P.masterAt(n, c)), current = () => mw(256);
   const load = () => { st.edit = Uint8Array.from(st.presets[mw(259, current())]); };
   load();
-  const get = (n) => (n < M.words ? P.word(st.edit, n) : n > 256 && n < 260 ? mw(n, current()) : n >= 512 ? P.word(st.map, n - 512) : P.masterAt(n) === undefined || 2 * P.masterAt(n) >= st.master.length ? 0 : mw(n));
+  const fx = M.fx ? effectsOf(M, codecOf(M)).simulate() : null;
+  const get = (n) => (fx?.has(n) ? fx.get(n) : n < M.words ? P.word(st.edit, n) : n > 256 && n < 260 ? mw(n, current()) : n >= 512 ? P.word(st.map, n - 512) : P.masterAt(n) === undefined || 2 * P.masterAt(n) >= st.master.length ? 0 : mw(n));
   const set = (n, v) => {
+    if (fx?.has(n)) { fx.set(n, v); return; }
     if (n < 0 || n > 639 || (n >= M.words && n < 256)) return;
     if (n < M.words) { writeParam(st.edit, { ...find.get(n), options: find.get(n).num === P.P.pri || n === P.P.sec ? undefined : find.get(n).options }, v); return; }
     if (n >= 512) { P.setWord(st.map, n - 512, v); return; }
@@ -116,7 +121,7 @@ function simulate(M, params) {
     state: st,
     handle(raw) {
       const m = Uint8Array.from(raw), dev = mw(274);
-      if ((m[0] & 0xf0) === 0xc0) { const c = m[0] & 15; const bank = M.beats ? mw(367 + c) : 0; P.setWord(st.master, P.masterAt(259, c), bank ? bank * 128 + m[1] : P.word(st.map, m[1])); if (c === current()) load(); return []; }
+      if ((m[0] & 0xf0) === 0xc0) { const c = m[0] & 15; const bank = M.beats ? mw(367 + c) : 0; P.setWord(st.master, P.masterAt(259, c), bank ? bank * 128 + m[1] : M.fx && mw(400 + c) >= 0 ? (mw(400 + c) ? (mw(400 + c) - 1) * 128 + m[1] : mw(259, c)) : P.word(st.map, m[1])); if (c === current()) load(); return []; }
       if (!isProteus(m)) return null;
       if (m[3] !== dev) return [];
       const x = body(m), n = x.length > 1 ? n14(x[0], x[1]) : 0;
@@ -152,6 +157,7 @@ export function proteusDevice(M) {
   const codec = codecOf(M), { size, message, isProteus, presetMessage, isPreset, presetData, setMessages, editMessages, isTable, tableMessage, isMasterPart, masterMessages, beats, songs } = codec;
   const dev = (ctx) => (ctx?.deviceId ?? 0) & 15, lay = (ctx) => P.layoutOf(M, ctx);
   const params = P.presetParams(M), master = P.masterParams(M), map = P.mapParams(M), tuning = P.tuningParams();
+  const FX = M.fx ? effectsOf(M, codec) : null;
   const TR = proteusTranslator(M, params), groups = (list) => [...new Set(list.filter((p) => !p.hidden).map((p) => p.group))].map((group) => ({ group }));
   const firstOS = (ctx) => P.isFirst(M, lay(ctx)), masterParts = () => (M.beats ? 5 : 3);
   const inRange = ([lo, hi], n) => n >= lo && n <= hi;
@@ -180,10 +186,12 @@ export function proteusDevice(M) {
     const v = body(await reply(api, CMD.askVersion, [], (raw) => isProteus(raw, CMD.version)));
     if (M.number && v[0] !== M.number) throw new Error(`Another unit answered: ${UNITS[v[0]] ?? `number ${v[0]}`}`);
     let l = null;
-    try { l = readLayout(await reply(api, CMD.askLayout, [], (raw) => isProteus(raw, CMD.layout), 1500), await reply(api, CMD.askInstruments, [], (raw) => isProteus(raw, CMD.instruments), 6000)); } catch (err) { if (err?.cancelled) throw err; /* 2.00 and 2.03 do not know the question */ }
-    if (!l?.presets || !l.list.length) l = { ...M.layout, presets: v[0] ? 384 : 192, plain: true };
+    try { l = readLayout(await reply(api, CMD.askLayout, [], (raw) => isProteus(raw, CMD.layout) || (M.fx && isLaterLayout(raw)), 1500), await reply(api, CMD.askInstruments, [], (raw) => isProteus(raw, CMD.instruments), 6000)); } catch (err) { if (err?.cancelled) throw err; /* 2.00 and 2.03 do not know the question */ }
+    if (!l?.presets || !l.list.length) l = { ...M.layout, presets: M.fx ? M.layout.presets : v[0] ? 384 : 192, plain: true };
     known = l; api.g.host?.device?.update?.({ proteusLayout: l }); api.g.emit?.('names', 'preset');
-    if (!l.plain) await names(api);
+    if (l.plain) return;
+    // (the FX manual does not name the command for the preset names: without an answer they come bank by bank)
+    try { await names(api); } catch (err) { if (err?.cancelled || !M.fx) throw err; known = { ...l, plain: true }; api.g.host?.device?.update?.({ proteusLayout: known }); }
   }
 
   /** Units with the same product number: a preset's instruments and a version message tell which one sent it. */
@@ -226,8 +234,9 @@ export function proteusDevice(M) {
   return {
     simulate: () => simulate(M, params),
     identity: false,
+    ...(M.fromDocs ? { fromDocs: true } : {}),
     restore: (g) => { known = P.layoutOf(M, { settings: g.host?.device?.value }); },
-    coverage: `Edits every parameter of the ${M.name}'s presets, its master and channel settings, the program map and the user tuning. Reads, names and stores the presets${M.second ? '' : ' of the standard and XR versions'}. ${M.doc} Checked with its own OS in an emulator, not on hardware.`,
+    coverage: `Edits every parameter of the ${M.name}'s presets, its master and channel settings, the program map and the user tuning. Reads, names and stores the presets${M.second || M.fx ? '' : ' of the standard and XR versions'}. ${M.doc} ${M.fromDocs ? 'Written from its owner\'s manual: not checked on a unit or in an emulator.' : 'Checked with its own OS in an emulator, not on hardware.'}`,
     unitSetup: [
       { name: 'ID', value: 'the device ID set here (0 at first)', where: 'MIDI MODE page of the master settings', need: 'everything: the unit answers only its own ID.', required: true },
     ],
@@ -259,7 +268,7 @@ export function proteusDevice(M) {
           return m && P.word(m, P.masterAt(264)) && c !== ctx.channel ? `The unit edits the preset of its channel ${c + 1}, the editor plays channel ${ctx.channel + 1}. Set Channel on the Master page.` : null;
         },
         note: 'The preset of the channel the unit shows. Changes are heard at once and lost when another preset is selected: use Store.',
-        sendAll: { label: 'Send to edit buffer', title: 'Send the whole preset (heard at once, not stored)', build: (d, ctx) => editMessages(dev(ctx), d) },
+        sendAll: { label: 'Send to edit buffer', ...(M.fx ? { memory: false } : {}), title: 'Send the whole preset (heard at once, not stored)', build: (d, ctx) => editMessages(dev(ctx), d) },
         toSyx: (d, ctx) => presetMessage(dev(ctx), P.userRange(lay(ctx))[0], d),
         fromSyx: (msgs) => { const m = msgs.find(isPreset); return m ? presetData(m) : null; },
         actions: [
@@ -296,6 +305,7 @@ export function proteusDevice(M) {
           mode: { param: 'Mode', value: 2, note: 'The 16 channels play their own presets only in Multi mode.', button: 'Set MIDI mode to Multi' },
         },
       },
+      ...(FX ? [FX.object({ dev, reply })] : []),
       table('map', 'Program map', '⇄', 'Program map', map, P.initMap, CMD.askMap, CMD.map, {
         cols: 4, sections: P.QUARTERS, layout: groups(map), namesFrom: ['preset'], sendParam: (p, v, d, ctx) => setMessages(dev(ctx), [[p.num, v]]),
         note: 'Which preset each MIDI program number selects, on channels that take preset changes. The unit keeps each change at once.',
@@ -330,6 +340,7 @@ export function proteusDevice(M) {
         else if (isTable(m, CMD.tuning)) out.push({ key: `t${k}`, label: 'User tuning', name: '', object: 'tuning', data: body(m).slice(0, P.TABLE_SIZE), msgs: [m] });
       });
       if (parts.length) out.push({ key: 'master', label: 'Master settings', name: '', object: 'master', data: masterFrom(parts, P.initMaster(M)), msgs: parts });
+      if (FX) out.push(...FX.items(msgs));
       if (M.beats) for (const [key, label, io, values] of [['beats', 'User beats', beats, M.lists.BEATS], ['songs', 'User songs', songs, M.lists.SONGS]]) { const l = msgs.filter((m) => io.is(m)); if (l.length) out.push({ key, label, name: '', object: key, data: io.from(l, P.fromWords(values)), msgs: l }); }
       return out;
     },
@@ -340,6 +351,7 @@ export function proteusDevice(M) {
         { label: 'Master settings', bytes: (ctx) => message(dev(ctx), CMD.askMaster), expect: masterParts(), timeout: 3000, seconds: 1, accept: isMasterPart },
         { label: 'Program map', bytes: (ctx) => message(dev(ctx), CMD.askMap), expect: 1, timeout: 3000, seconds: 1, accept: (raw) => isTable(raw, CMD.map) },
         { label: 'User tuning', bytes: (ctx) => message(dev(ctx), CMD.askTuning), expect: 1, timeout: 3000, seconds: 1, accept: (raw) => isTable(raw, CMD.tuning) },
+        ...(FX ? [FX.step(dev)] : []),
         ...(M.beats && !P.isFirst(M, l) ? [['User beats', P.BEATS, 25, CMD.askBeat, beats], ['User songs', P.SONGS, 4, CMD.askSong, songs]].flatMap(([label, count, each, ask, io]) => Array.from({ length: count / each }, (_, k) => { // (more song requests at once are lost)
           const from = k * each, mine = (n) => n >= from && n < from + each, two = (n) => String(n).padStart(2, '0');
           return { label: `${label} ${two(from)}-${two(from + each - 1)}`, bytes: (ctx) => Array.from({ length: each }, (_, i) => message(dev(ctx), ask, ...w14(from + i))), expect: each, timeout: 3000, seconds: 0.5, accept: (raw) => io.is(raw) && mine(n14(raw[5], raw[6])) };
@@ -359,6 +371,7 @@ export function proteusDevice(M) {
       'The SysEx device ID is ID on the unit\'s MIDI MODE page (0-15).',
       'A program change selects a preset through the program map, on channels whose Preset change is on.',
       'Volume is controller 7, pan controller 10.',
+      ...(M.fx ? FX.midiNotes : []),
       ...(M.beats ? ['Controller 32 selects the bank of program changes: 1-4 are presets 128, 256, 384, 512 on, 0 goes through the program map.'] : []),
     ],
     _model: M, _codec: codec,

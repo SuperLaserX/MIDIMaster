@@ -39,15 +39,17 @@ test('a unit as a file and back, byte for byte; Korg\'s form without unit.bin to
     const [m, s] = k.split('.').map(Number), read = await U.readUnit(g, 0, m, s); assert.deepEqual(read, Uint8Array.from(u)); assert.equal(U.refused(read, m), null);
     const f = U.fileOf(read); assert.ok(isZip(f.bytes) && /\.ntkdigunit$/.test(f.name)); assert.deepEqual(await U.unitOf(f.bytes), read);
     const dir = f.name.replace('.ntkdigunit', ''), text = new TextDecoder().decode(f.bytes), json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); const pack = () => zipBytes([{ name: `${dir}/manifest.json`, bytes: new TextEncoder().encode(JSON.stringify(json)) }, { name: `${dir}/payload.bin`, bytes: read.slice(0x400, -132) }]), korg = pack(); assert.deepEqual(await U.unitOf(korg), read);
-    // one byte of the code changed: the check sum in the file says so; another platform is refused, saved here or not
+    // one byte of the code changed: the check sum in the file says so; a platform that the NTS-1 does not take is refused
     const at = Buffer.from(korg).indexOf(Buffer.from(read.slice(0x400, -132))), bad = Uint8Array.from(korg); bad[at + 50] ^= 1; await assert.rejects(U.unitOf(bad), /damaged/);
-    for (const [p, why] of [['prologue', /for the prologue/], ['minilogue-xd', /for the minilogue xd/], ['x', /another unit/]]) { json.header.platform = p; await assert.rejects(U.unitOf(pack()), why); }
+    for (const [p, why] of [['x', /another unit/], ['nts1mkii', /another unit/], [undefined, /another unit/]]) { json.header.platform = p; await assert.rejects(U.unitOf(pack()), why); }
+    // files for the prologue and the minilogue xd are taken, as from the library: the unit keeps the mark of its own platform
+    for (const [p, mark] of [['prologue', 1], ['minilogue-xd', 2]]) { json.header.platform = p; const x = await U.unitOf(pack()), want = Uint8Array.from(read); want[1] = mark; assert.deepEqual(x, want); assert.equal(U.refused(x, m), null); }
   }
   assert.equal(await U.readUnit(g, 0, 4, 7), null); await assert.rejects(U.unitOf(new Uint8Array(100)), /Not a user unit file/);
 });
-test('a unit damaged on the way is not saved: both readings must be the same', async () => {
-  let n = 0; const sim = simulate(), { g } = connect({ handle: (b) => sim.handle(b)?.map((r) => { const x = Uint8Array.from(r); if (x[6] === 0x4a && ++n === 2) x[200] ^= 1; return x; }) });
-  await assert.rejects(U.readUnit(g, 0, 4, 0), /did not arrive whole/);
+test('a unit damaged on the way is not saved: two readings must be the same', async () => {
+  let n = 0, every = true; const sim = simulate(), { g } = connect({ handle: (b) => sim.handle(b)?.map((r) => { const x = Uint8Array.from(r); if (x[6] === 0x4a && (++n === 1 || every)) x[200] ^= n; return x; }) });
+  await assert.rejects(U.readUnit(g, 0, 4, 0), /did not arrive whole/); assert.equal(n, 3); n = 0; every = false; assert.deepEqual(await U.readUnit(g, 0, 4, 0), Uint8Array.from(sim.state.units.get('4.0')), 'damaged once: read again'); assert.equal(n, 3);
 });
 test('loading goes through the Load button only: no saved message, no other way', () => {
   const u = demoUnit(4, 'New');
@@ -68,6 +70,15 @@ test('loading checks, keeps the old unit, asks, reads back and puts back', async
   const damage = connect({ handle: (b) => { const r = sim.handle(b); if (b[6] === 0x4a) sim.state.units.get(`4.${b[8]}`)[1050] ^= 1; return r; } });
   await assert.rejects(U.loadUnit(damage.g, 0, 4, 12, u, o), /read back.*Do not select/); await assert.rejects(U.loadUnit(damage.g, 0, 4, 0, old, o), /could not be put back.*Do not select/);
   sim.state.units.set('4.0', Uint8Array.from(u)); once = true; await assert.rejects(U.loadUnit(wrong.g, 0, 4, 0, old, o), /The old unit is back/);
+});
+test('the read-back after a load is repeated when it is cut or differs: only a load that is really wrong goes back', async () => {
+  const cut = (x) => Uint8Array.from([...x.slice(0, 300), ...x.slice(303)]), flip = (x) => Object.assign(Uint8Array.from(x), { 300: x[300] ^ 1 }), u = demoUnit(4, 'New', [], 300);
+  for (const [harm, writes, reads] of [[[cut], 1, 2], [[flip], 1, 2], [[cut, flip], 1, 3], [[cut, cut, cut], 2, 3]]) {
+    const sim = simulate(), old = Uint8Array.from(sim.state.units.get('4.0')), list = [...harm]; let loaded = 0, back = 0;
+    const { g, sent } = connect({ handle: (b) => { const r = sim.handle(b); if (b[6] === 0x4a) loaded++; if (b[6] !== 0x1a || loaded !== 1) return r; if (back < reads) back++; const h = list.shift(); return h ? r.map(h) : r; } }), run = U.loadUnit(g, 0, 4, 0, u, { keep: () => 'library', ask: () => true });
+    if (writes === 1) { assert.ok((await run).loaded); assert.deepEqual(sim.state.units.get('4.0'), u); } else { await assert.rejects(run, /read back.*The old unit is back/); assert.deepEqual(Uint8Array.from(sim.state.units.get('4.0')), old); }
+    assert.equal(sent.filter((m) => m[6] === 0x4a).length, writes, `${harm.length} bad readings`); assert.equal(back, reads);
+  }
 });
 test('the Head Library: exact between two NTS-1, near for others', () => {
   const d = D.initSound(); d[D.AT.osc] = 6; d[D.AT.filter] = 3; d[D.AT.delay] = 2; assert.deepEqual(sound.fromCommon(sound.toCommon(d), D.initSound()).data, d);

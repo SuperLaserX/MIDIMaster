@@ -1,9 +1,9 @@
 // Korg multi/poly files and stored sounds: "Korg" containers, as the modwave's (korg-modwave-files.js describes them;
 // korg-cp-files.js reads and writes both).
 //
-// The program has the modwave's containers, library and librarian link. What is inferred: the product's name in a file,
-// the librarian's version and every extension (no multi/poly file was seen). A file is told by what it holds, not by its
-// extension.
+// The program has the modwave's containers, library and librarian link. The file endings are from Korg's Editor/Librarian
+// manual (page 15). What is inferred: the product's name in a file and the librarian's version (no multi/poly file was
+// seen). A file is told by what it holds, not by its ending.
 
 import { createFiles, isKorg } from './korg-cp-files.js';
 
@@ -17,15 +17,15 @@ export const SOUND_TYPES = [
   { type: 17, payload: 'MultiLaneStepSequencer', label: 'Motion Sequence', ext: '.mpmotionseq', section: 'Motion Sequence Presets' },
   { type: 13, payload: 'RhythmicStepGeneratorMasterControl', label: 'Master Lane', ext: '.mpmasterln', section: 'Motion Sequence Lane Presets' },
   { type: 14, payload: 'TimingLane', label: 'Timing Lane', ext: '.mptimingln', section: 'Motion Sequence Lane Presets' },
-  { type: 15, payload: 'RhythmicStepGeneratorLane', label: 'Value Lane', ext: '.mpvalueln', section: 'Motion Sequence Lane Presets' },
-  { type: 19, payload: 'WaveTable', label: 'WaveTable', ext: '.mpwavetable', section: 'Wavetables' },
+  { type: 15, payload: 'RhythmicStepGeneratorLane', label: 'Value Lane', ext: '.mpstepseqln', section: 'Motion Sequence Lane Presets' },
+  { type: 19, payload: 'WaveTable', label: 'WaveTable', ext: '.korgwavetable', section: 'Wavetables' },
   { type: 12, payload: 'Effect', label: 'Effect', ext: '.mpeffect', section: 'Effect Presets' },
   { type: 8, payload: 'Scale', label: 'Scale', ext: '.korgscale', section: 'Scales' },
   { type: 16, payload: 'SoundList', label: 'Set List', ext: '.mpsetlist', section: 'Set Lists' },
 ];
 /** A backup's sections: the librarian's for the modwave, with this library's kinds. */
 export const BACKUP_SECTIONS = [...new Set(SOUND_TYPES.map((t) => t.section)), 'SystemPreferences', 'Product'];
-export const FILE_EXTS = [...SOUND_TYPES.map((t) => t.ext), '.mpbundle', '.mpbackup'];
+export const FILE_EXTS = [...SOUND_TYPES.map((t) => t.ext), '.mppitchln', '.mpshapeln', '.mpbundle', '.mpbackup'];
 
 export const {
   TYPE_BY_PAYLOAD, readBlocks, writeBlocks, readItem, isItem, writeItem, infoOf, readFile, writeFile, newFile, itemsOf,

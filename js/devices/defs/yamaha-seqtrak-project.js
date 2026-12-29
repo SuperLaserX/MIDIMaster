@@ -92,8 +92,8 @@ export const page = {
   },
   multi: {
     tab: 'mixer', label: 'Tracks', count: C.TRACKS.length, section: (i) => `track${i + 1}`, partLabel: (i) => `${C.TRACKS[i]} (channel ${i + 1})`,
-    columns: [{ label: 'Volume', params: ['Volume'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Reverb', params: ['Reverb send'] }, { label: 'Delay', params: ['Delay send'] }, { label: 'Octave', params: ['Octave'] }, { label: 'Pattern', params: ['Pattern'] }, { label: 'Output', params: ['Output'] }],
-    note: 'The MIDI channels of the tracks are fixed. Output Off mutes a track.',
+    columns: [{ label: 'Volume', params: ['Volume'] }, { label: 'Pan', params: ['Pan'] }, { label: 'Reverb', params: ['Reverb send'] }, { label: 'Delay', params: ['Delay send'] }, { label: 'Octave', params: ['Octave'] }, { label: 'Pattern', params: ['Pattern'] }, { label: 'Mute', params: ['Mute'] }],
+    note: 'The MIDI channels of the tracks are fixed.',
   },
 };
 const address = (x) => [x.hi, x.mid];

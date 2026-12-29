@@ -1,16 +1,16 @@
 // Roland TR-8 (operating system 1.61): the knobs as controllers, kits and patterns as backup files. docs/devices/roland-tr8.md.
 // This definition sends no System Exclusive. The backup of the whole memory (TR8_USERAREA.BIN) is not made and not opened here:
 // the unit writes such a file over its flash memory without a check.
-import { table, controlObject, wholeTranslator, fileObject, filesOf, airDef, transport, channelOf, linesOf, get, upTo, list, onOff, signed, switchLane, nowOf } from './roland-air-control.js';
+import { table, controlObject, wholeTranslator, fileObject, filesOf, airDef, transport, chooser, programOf, linesOf, get, upTo, list, onOff, signed, switchLane, nowOf } from './roland-air-control.js';
 import { writeParam } from '../../core/model/memmap.js';
 
 const UNIT = 'TR-8', MAIN = 'Unit', FX = 'DELAY', REV = 'REVERB', EXT = 'EXTERNAL IN', SCAT = 'SCATTER', STEPS = 16;
 /** The instruments: [name in a file, name on the panel, {control: controller}]. */
 const PARTS = [
   ['BD', 'BASS DRUM', { TUNE: 20, ATTACK: 21, COMP: 22, DECAY: 23, LEVEL: 24 }], ['SD', 'SNARE DRUM', { TUNE: 25, SNAPPY: 26, COMP: 27, DECAY: 28, LEVEL: 29 }],
-  ['LT', 'LOW TOM', { TUNE: 46, DECAY: 47, LEVEL: 48 }], ['MT', 'MID TOM', { TUNE: 49, DECAY: 50, LEVEL: 51 }], ['HT', 'HI TOM', { TUNE: 52, DECAY: 53, LEVEL: 54 }],
+  ['LT', 'LOW TOM', { TUNE: 46, DECAY: 47, LEVEL: 48 }], ['MT', 'MID TOM', { TUNE: 49, DECAY: 50, LEVEL: 51 }], ['HT', 'HIGH TOM', { TUNE: 52, DECAY: 53, LEVEL: 54 }],
   ['RS', 'RIM SHOT', { TUNE: 55, DECAY: 56, LEVEL: 57 }], ['HC', 'HAND CLAP', { TUNE: 58, DECAY: 59, LEVEL: 60 }],
-  ['CH', 'CLOSED HIHAT', { TUNE: 61, DECAY: 62, LEVEL: 63 }], ['OH', 'OPEN HIHAT', { TUNE: 80, DECAY: 81, LEVEL: 82 }],
+  ['CH', 'CLOSED HI-HAT', { TUNE: 61, DECAY: 62, LEVEL: 63 }], ['OH', 'OPEN HI-HAT', { TUNE: 80, DECAY: 81, LEVEL: 82 }],
   ['CC', 'CRASH CYMBAL', { TUNE: 83, DECAY: 84, LEVEL: 85 }], ['RC', 'RIDE CYMBAL', { TUNE: 86, DECAY: 87, LEVEL: 88 }],
 ];
 const HELP = { TUNE: 'The pitch of the instrument.', ATTACK: 'The click at the start.', COMP: 'The amount of compression.', DECAY: 'How long it sounds. For some snare drums this is the tone.', LEVEL: 'How loud it is.', SNAPPY: 'The noise of the snares.' };
@@ -76,10 +76,7 @@ const KINDS = {
 };
 const PAGE = { panel: 'Knobs', kit: 'Kit', pattern: 'Pattern' }, NAMES = PARTS.map(([, name]) => name);
 const fileNote = 'Backup files only: the unit has no message for this. Put a saved file into the folder RESTORE of the unit in its backup mode.';
-const choosePattern = { label: 'Pattern…', title: 'Changes to another pattern on the unit', run: async (api) => {
-  const r = await api.form('Pattern on the unit', [{ key: 'n', label: 'Pattern', type: 'select', value: '0', options: upTo(16).map((i) => ({ value: String(i), label: String(i + 1) })) }], 'Change');
-  if (r) await api.send([0xc0 | channelOf(api.ctx), Number(r.n)]);
-} };
+const choosePattern = chooser(UNIT, 'Pattern', upTo(16).map((i) => [i, String(i + 1)]), programOf);
 const pages = [
   controlObject(UNIT, PANEL, {
     key: 'panel', page: PAGE.panel, icon: '◆', label: 'Knobs', groupInfo: { 'BASS DRUM': { envelope: false } }, layout: [MAIN, ...NAMES, REV, FX, EXT, SCAT].map((group) => ({ group })), actions: [...transport(UNIT), choosePattern],
@@ -91,13 +88,13 @@ const pages = [
 ];
 
 export default airDef({
-  unit: UNIT, pages, programs: 16, extra: { 120: 'All sounds off', 123: 'All notes off' },
+  unit: UNIT, pages, defaultChannel: 9, programs: 16, extra: { 120: 'All sounds off', 123: 'All notes off' },
   coverage: 'Plays all 50 controllers of the knobs, both ways, and changes the pattern. Opens and saves kits and patterns as backup files. The controllers and the files are checked with its own OS 1.61 in an emulator. Not checked on hardware.',
   ports: { input: /TR-?8(?!\d|S)/i, output: /TR-?8(?!\d|S)/i },
-  unitSetup: [{ name: 'MIDI channel', value: 'the channel chosen here', where: 'the MIDI channel setting of the unit', need: 'notes, controllers and pattern changes in both directions.', more: 'Play and Stop work only while the unit follows the clock of this connection.' }],
+  unitSetup: [{ name: 'MIDI channel', value: 'the channel chosen here', where: 'Hold [PTN SELECT] at power on, turn [TEMPO], save with [START/STOP]', need: 'notes, controllers and pattern changes in both directions.', more: 'A new unit has channel 10. Pad [1] there sets the clock source: AUTO is right for Play and Stop.' }],
   files: filesOf(UNIT, KINDS, (k) => PAGE[k]),
   midiNotes: [
-    'Notes: 36 bass drum, 38 snare drum, 43 low tom, 47 mid tom, 50 hi tom, 37 rim shot, 39 hand clap, 42 closed hi-hat, 46 open hi-hat, 49 crash cymbal, 51 ride cymbal.',
+    'Notes: 36 bass drum, 38 snare drum, 43 low tom, 47 mid tom, 50 high tom, 37 rim shot, 39 hand clap, 42 closed hi-hat, 46 open hi-hat, 49 crash cymbal, 51 ride cymbal.',
     'Program change 1 to 16 selects the pattern.',
   ],
   _test: { PANEL, KIT, PATTERN, KINDS, PARTS, ROWS, stepKey },

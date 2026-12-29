@@ -1,6 +1,6 @@
 // Roland SH-01A (operating system 1.08): a patch as controllers and as a backup file, patterns as backup files.
 // docs/devices/roland-sh01a.md. The values of a patch are those of the unit, 0-255; a controller moves them in steps of 2.
-import { table, controlObject, fileObject, fileButtons, filesOf, airDef, transport, linesOf, partsOf, line, put, get, list, onOff, signed } from './roland-air-control.js';
+import { table, controlObject, fileObject, fileButtons, filesOf, airDef, transport, chooser, programOf, upTo, linesOf, partsOf, line, put, get, list, onOff, signed } from './roland-air-control.js';
 import { notePattern } from './roland-air-notes.js';
 import { sh01aTranslator } from './roland-sh01a-translate.js';
 
@@ -8,7 +8,7 @@ const UNIT = 'SH-01A', G = { lfo: 'MODULATOR', vco: 'VCO', mix: 'SOURCE MIXER', 
 // [name in a file, label, card, range, first, help, controller, more], in the order of a file
 const PATCH_ROWS = [
   ['LfoRate', 'LFO RATE', G.lfo, 255, 128, 'The speed of the modulator.', 3], ['LfoMode', 'LFO.M', G.lfo, list('OrG', 'Adv'), 0, 'The LFO mode of the menu, with the words of its display.', 79],
-  ['LfoWaveform', 'WAVEFORM', G.lfo, list('SIN', 'TRI', 'SAW', 'SQR', 'RANDOM', 'NOISE'), 1, 'The waveform of the modulator.', 12], ['VcoModDepth', 'MOD', G.vco, 255, 0, 'How far the modulator moves the pitch.', 13],
+  ['LfoWaveform', 'WAVEFORM', G.lfo, list('Sawtooth', 'Reverse sawtooth', 'Triangle', 'Square', 'RANDOM', 'NOISE'), 2, 'The waveform of the modulator.', 12], ['VcoModDepth', 'MOD', G.vco, 255, 0, 'How far the modulator moves the pitch.', 13],
   ['VcoRange', 'RANGE', G.vco, list('64\'', '32\'', '16\'', '8\'', '4\'', '2\''), 3, 'The octave of the oscillator.', 14], ['VcoPulseWidth', 'PULSE WIDTH', G.vco, 255, 0, 'The pulse width, or the amount of its modulation.', 15],
   ['VcoPwmSource', 'PWM source', G.vco, list('MAN', 'LFO', 'ENV'), 0, 'What moves the pulse width.', 16],
   ['MixPwmLevel', 'Pulse', G.mix, 255, 0, 'The level of the pulse wave.', 19], ['MixSawLevel', 'Saw', G.mix, 255, 255, 'The level of the sawtooth wave.', 20], ['MixSubLevel', 'SUB OSC', G.mix, 255, 0, 'The level of the sub oscillator.', 21],
@@ -46,25 +46,26 @@ const KINDS = {
 };
 const PAGE = { patch: 'Patch', pattern: 'Pattern', unit: 'Unit' }, CARDS = [G.lfo, G.vco, G.mix, G.vcf, G.vca, G.env, G.ctl, G.porta, G.mode, G.chord];
 const chordOnly = (p) => (p.group === G.chord ? { ...p, dynamic: (d) => ({ hidden: get(PATCH, d, 'AsgnMode') !== 3 }) } : p);
+const PATCHES = chooser(UNIT, 'Patch', upTo(64).map((i) => [i, `${(i >> 3) + 1}-${(i & 7) + 1}`]), programOf, 'With CCMd on the unit then sends all controls of the patch.');
 const patchPage = controlObject(UNIT, PATCH, {
-  key: 'patch', page: PAGE.patch, icon: '◆', label: 'Patch', layout: CARDS.map((group) => ({ group })), actions: [...transport(UNIT), ...fileButtons(UNIT, KINDS.patch)],
-  note: 'The controls of the unit move this page too. The unit cannot send its patches: open one from a backup, then use Send all.',
+  key: 'patch', page: PAGE.patch, icon: '◆', label: 'Patch', layout: CARDS.map((group) => ({ group })), actions: [...transport(UNIT), PATCHES, ...fileButtons(UNIT, KINDS.patch)],
+  note: 'The controls of the unit move this page too. To read a patch, set CCMd to On in the menu of the unit, then use Patch…: the unit sends all controls of the patch. No program can store a patch: use a backup file, or the unit.',
   generator: { exclude: [G.ctl, G.mode, G.chord], parts: CARDS.map((g) => ({ key: g, label: g, groups: [g] })) }, ...sh01aTranslator(PATCH),
 });
 patchPage.params = patchPage.params.map(chordOnly);
 const pages = [
   patchPage,
-  fileObject(UNIT, KINDS.pattern, { key: 'pattern', page: PAGE.pattern, icon: '▦', label: 'Pattern', ...PATTERN.page, note: 'Backup files only: the unit has no message for its patterns. Put a saved file into RESTORE, folder PATTERN, of the unit in disk mode.' }),
+  fileObject(UNIT, KINDS.pattern, { key: 'pattern', page: PAGE.pattern, icon: '▦', label: 'Pattern', ...PATTERN.page, note: 'Backup files only: the unit has no message for its patterns. Disk mode: hold [MENU] at power on. Put a saved file into RESTORE, folder PATTERN, eject the drive, then press [MENU].' }),
   controlObject(UNIT, TUNE, { key: 'unit', page: PAGE.unit, icon: '⚙', label: 'Unit', layout: [{ group: G.unit }], generator: false, mainlib: false }),
 ];
 
 export default airDef({
-  unit: UNIT, pages, extra: { 1: 'Modulation', 11: 'Expression', 64: 'Hold', 65: 'Portamento' },
-  coverage: 'Plays every value of a patch with controllers, both ways. Opens and saves patches and 100 step patterns as backup files. Checked with its own OS 1.08 in an emulator, not on hardware.',
+  unit: UNIT, pages, programs: 64, extra: { 1: 'Modulation', 11: 'Expression', 64: 'Hold', 65: 'Portamento' },
+  coverage: 'Plays every value of a patch with controllers, both ways. Selects a patch. Opens and saves patches and 100 step patterns as backup files. Checked with its own OS 1.08 in an emulator, not on hardware.',
   ports: { input: /SH-?01A/i, output: /SH-?01A/i },
   unitSetup: [
-    { name: 'CH', value: 'the channel chosen here', where: 'the menu of the unit, "CH"', need: 'notes and controllers in both directions.', more: 'The menu also has "SYnC". Auto, Midi or USb is right for Play and Stop from here.' },
-    { name: 'CCMd', value: 'On', where: 'the menu of the unit, "CCMd"', need: 'the Patch page and the controls of the unit to follow each other.', more: 'The name is that of the display. That it switches controllers is read from the name, not checked.' },
+    { name: 'CH', value: 'the channel chosen here', where: '[MENU], then [4]. Turn [TEMPO/VALUE] to CH, press [1], turn the knob', need: 'notes and controllers in both directions.', more: '[MENU] leaves the menu. It also has "SYnC". Auto, Midi or USb is right for Play and Stop from here.' },
+    { name: 'CCMd', value: 'On', where: 'the same menu as CH', need: 'the Patch page to show the patch that you select.', more: 'CC Output Mode. On: the unit sends all controls of a patch when you select it. Off: only the controls you move.' },
   ],
   files: filesOf(UNIT, KINDS, (k) => PAGE[k]),
   midiNotes: ['Controllers 1 modulation, 11 expression, 64 hold, 65 portamento, and pitch bend.', 'A controller has 0-127. The unit has 0-255, so a control moves in steps of 2 over MIDI. A backup file keeps every step.'],

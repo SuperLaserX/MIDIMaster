@@ -7,7 +7,7 @@ import * as P from '../js/devices/defs/quasimidi-sirius-params.js';
 import * as G from '../js/devices/defs/quasimidi-groove.js';
 import * as V from '../js/devices/defs/quasimidi-vocoder.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
-import { bench, board, hx } from './helpers/quasimidi-bench.js';
+import { bench, board, hx, playMotif } from './helpers/quasimidi-bench.js';
 
 const real = await board('sirius'), { S } = T, skip = real ? false : 'no image of the OS here';
 const units = [['demo unit', () => def.simulate(), false], ['its own OS', () => real, skip]];
@@ -80,4 +80,15 @@ test('its own OS and the demo unit answer every read of the editor with the same
     assert.equal(hx(x.slice(0, 8)), hx(y.slice(0, 8))); assert.equal(x.length, y.length, hx(bytes)); assert.ok(s.accept(y));
   }
   assert.ok(seen.size > 60);
+});
+
+test('its own OS plays a motif of the editor at the times the editor shows', { skip }, async () => {
+  const fresh = await board('sirius'), x = bench(def, fresh), p = G.toModel(null, groove.parts);
+  for (const [tick, note, gate] of [[0, 36, 5], [24, 40, 6], [31, 43, 1], [90, 48, 6]]) p.events.push({ part: 'P4', tick, note, vel: 100, gate });
+  await groove.patterns.write(x.api('song'), 0, 60, p);
+  const pat = obj('pattern').init(); pat[32] = 0; pat[34] = 60; x.send(obj('pattern').slots.store(0, 9, x.g.ctx, pat));
+  x.send(S.put(x.g.ctx, [0, 0, 2], [1])); // external clock
+  const c = fresh.b.restart(); // it starts with pattern 9
+  c.dump(1, 5, 8, [2]); // the part plays MIDI OUT
+  assert.deepEqual(playMotif(c, { channel: 4 }).filter((e) => e.t < 96).map((e) => [e.t, e.note, e.on]), [[0, 36, 1], [5, 36, 0], [24, 40, 1], [30, 40, 0], [31, 43, 1], [32, 43, 0], [90, 48, 1]]);
 });

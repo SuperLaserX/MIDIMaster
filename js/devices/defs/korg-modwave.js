@@ -126,7 +126,7 @@ PERF.generator = { ...PERF.generator, play, note: 'Play sends a result into the 
 PROG.generator = { ...PROG.generator, play, note: 'Play sends a result as layer A of the modwave\'s performance in use over the USB link (nothing stored); Keep opens one in the page.' };
 
 // ------------------------------------------------------------------ files (Branch Library entries)
-const { identify, filePatches, readFile } = soundFiles({ unit: 'modwave', files: F, soundsOf, exts: /\.(mw\w+|korgscale)$/i, own: /\.(mwperf|mwprog|mwbundle|mwbackup|mwsetlist)$/i });
+const { identify, filePatches, readFile } = soundFiles({ unit: 'modwave', files: F, soundsOf, exts: /\.(mw\w+|korgscale|korgwavetable)$/i, own: /\.(mwperf|mwprog|mwbundle|mwbackup|mwsetlist)$/i });
 const openAction = (kind) => ({
   label: kind === 'perf' ? 'Open a performance...' : 'Open a program...',
   title: `One of its ${kind === 'perf' ? 'performances' : 'programs'} into the ${kind === 'perf' ? 'Performance' : 'Program'} page`,

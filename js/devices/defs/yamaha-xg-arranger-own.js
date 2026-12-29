@@ -1,0 +1,104 @@
+// The Clavinova and PSR units' own messages (F0 43 73 01 and F0 43 7E) beside XG: Organ Flutes and Natural Voice settings of a channel, the parts of the
+// vocal harmony, style sections, chords and the clock. The unit takes them and sends some from its panel; none can be asked for.
+import { checksum } from './yamaha-xg-core.js';
+
+const range = (n) => Array.from({ length: n }, (_, i) => i), CH = range(16).map((c) => [c, `Channel ${c + 1}`]);
+const own = (...bytes) => [0xf0, 0x43, 0x73, 1, ...bytes, 0xf7];
+export const isOwnMessage = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x43 && ((raw[2] === 0x73 && raw[3] === 1) || raw[2] === 0x7e);
+
+// ------------------------------------------------------------------ Organ Flutes and Natural Voices, by channel
+const FEET = ["1'", "1 1/3'", "1 3/5'", "2'", "2 2/3'", "4'", "5 1/3'", "8'", "16'"], ATTACK = ["Attack 2'", "Attack 2 2/3'", "Attack 4'"];
+/** Organ Flutes: byte 0 of a channel says whether the page knows its settings (read from the panel or set here); 1-17 the bulk's bytes; 18-21 the depths. */
+const STRIDE = 32, ORGAN = 17, DEPTH_AT = 18, SWITCH_AT = 24, KNOWN = 1;
+const organBulk = (d, ch) => { const at = ch * STRIDE, data = [...d.subarray(at + 1, at + 1 + ORGAN), 0, 0, 0, 0]; return own(6, 0x0b, 0, 0, 1, 6, ch, ...data, checksum(data)); };
+
+/** spec: { drawbars: the highest footage value, volume: the highest volume (0: no Organ Flutes), noFoot: a footage it has not, wave: the name of the second wave, wave3: of the third,
+ *  depths: [[byte, label, max, start]...] of 50 11 0n, depthNames: { page, label, group, note } the texts for them, volumeMax: volume 0 is the full level, switches: true for Glide and the realtime control (PSR-8000) } */
+export function voicePage(spec, name) {
+  const { drawbars = 0, volume = 9, noFoot = null, wave = 'Vintage', wave3 = null, depths = [], volumeMax = false, switches = false, depthNames = { page: 'Natural voices', label: 'Natural Voices', group: 'Natural Voices', note: 'For a channel that plays a Natural Voice.' } } = spec;
+  const SWITCHES = switches ? [['Glide', [0x51, 0], [[0, 'Off'], [127, 'On']], 'The same as the pedal switch with the function Glide.'], ['Volume, Expression, Pan', [0x45], [[127, 'At once'], [0, 'From the next note']], 'When a change of these three is heard.']] : [];
+  const params = range(16).flatMap((ch) => {
+    const at = ch * STRIDE, section = `c${ch}`, organ = (o, label, group, extra) => ({ key: `c${ch}o${o}`, label, offset: at + 1 + o, min: 0, max: drawbars, section, group, organ: ch, ...extra });
+    return [
+      ...(drawbars ? [
+        ...FEET.map((f, i) => organ(i, f, 'Footage', { control: 'fader', hidden: f === noFoot })).filter((p) => !p.hidden).reverse(), organ(16, 'Volume', 'Footage', { control: 'fader', min: volumeMax ? 0 : 1, max: volume, ...(volumeMax ? { format: (v) => (v ? String(v) : 'Max') } : {}) }), ...ATTACK.map((f, i) => organ(9 + i, f, 'Attack')).reverse(), organ(12, 'Attack Length', 'Attack'),
+        organ(14, 'Attack Mode', 'Attack', { max: 1, options: [[0, 'Each'], [1, 'First']] }), organ(13, 'Response', 'Sound'), organ(15, 'Wave Variation', 'Sound', { max: wave3 ? 2 : 1, options: [[0, 'Sine'], [1, wave], ...(wave3 ? [[2, wave3]] : [])] }),
+      ].map(({ hidden, ...p }) => p) : []),
+      ...depths.map(([byte, label, max], i) => ({ key: `c${ch}d${byte}`, label, offset: at + DEPTH_AT + i, min: 0, max, section, group: depthNames.group, depth: byte, channel: ch })),
+      ...SWITCHES.map(([label, bytes, options, help], i) => ({ key: `c${ch}s${i}`, label, offset: at + SWITCH_AT + i, min: 0, max: 127, options, section, group: 'Channel', sub: bytes, channel: ch, help })),
+    ];
+  });
+  const init = () => { const d = new Uint8Array(16 * STRIDE); range(16).forEach((ch) => { const o = ch * STRIDE; d.set([0, 0, 0, 0, 0, 0, 0, drawbars, drawbars, 0, 0, 0, 0, 0, 0, 0, volume], o + 1); depths.forEach(([, , , start], i) => { d[o + DEPTH_AT + i] = start; }); SWITCHES.forEach(([, , options], i) => { d[o + SWITCH_AT + i] = options[0][0]; }); }); return d; };
+  const messages = (d) => range(16).filter((ch) => d[ch * STRIDE] & KNOWN && drawbars).map((ch) => organBulk(d, ch));
+  function receive(raw, base) {
+    if (!isOwnMessage(raw) || raw[2] !== 0x73) return null;
+    const d = Uint8Array.from(base), b = Array.from(raw.slice(4, -1));
+    if (drawbars && b[0] === 6 && b[1] === 0x0b && b.length >= 7 + ORGAN && b[6] < 16) { d.set(b.slice(7, 7 + ORGAN), b[6] * STRIDE + 1); d[b[6] * STRIDE] |= KNOWN; return d; }
+    const s = b[0] === 0x11 ? SWITCHES.findIndex(([, bytes]) => bytes.length === b.length - 3 && bytes.every((x, k) => b[2 + k] === x)) : -1;
+    if (s >= 0) { d[(b[1] & 15) * STRIDE + SWITCH_AT + s] = b.at(-1); return d; }
+    const i = b[0] === 0x50 && b[1] === 0x11 ? depths.findIndex(([x]) => x === b[3]) : -1;
+    if (i < 0) return null;
+    d[(b[2] & 15) * STRIDE + DEPTH_AT + i] = b[4]; return d;
+  }
+  return {
+    key: 'voices', page: !drawbars ? depthNames.page : depths.length ? 'Organ and piano' : 'Organ Flutes', icon: '♬', label: !drawbars ? depthNames.label : depths.length ? 'Organ Flutes and Natural Voices' : 'Organ Flutes', size: 16 * STRIDE, mainlib: false, generator: false, autoLoad: false, cols: 3, init, params, receive,
+    sections: range(16).map((ch) => ({ key: `c${ch}`, label: `Channel ${ch + 1}` })), sectionLabel: 'Channel', name: () => '',
+    sendParam: (p, v, d, _ctx) => { if (p.sub) return own(0x11, p.channel, ...p.sub, v); if (p.depth !== undefined) return own(0x50, 0x11, p.channel, p.depth, v); d[p.organ * STRIDE] |= KNOWN; return organBulk(d, p.organ); },
+    note: `Live over MIDI. The ${name} does not tell these settings: the page shows what was set here or came from its panel.`,
+    groupInfo: { Footage: { note: 'For a channel that plays an Organ Flutes voice. A change sends all settings of the channel.' }, [depthNames.group]: { note: depthNames.note } },
+    toSyx: (d) => messages(d).flat(), fromSyx: (msgs) => { let d = init(), any = false; for (const m of msgs) { const n = receive(m, d); if (n) { d = n; any = true; } } return any ? d : null; },
+  };
+}
+
+// ------------------------------------------------------------------ the page Panel: style, chord, clock, vocal harmony parts
+const SECTIONS = [[127, 'None yet'], ...['A', 'B', 'C', 'D'].map((l, i) => [i, `Intro ${l}`]), ...['A', 'B', 'C', 'D'].map((l, i) => [8 + i, `Main ${l}`]), ...['AA', 'BB', 'CC', 'DD'].map((l, i) => [16 + i, `Fill In ${l}`]), [24, 'Break Fill'], ...['A', 'B', 'C', 'D'].map((l, i) => [32 + i, `Ending ${l}`])];
+const TYPES = ['Maj', 'Maj6', 'Maj7', 'Maj7(#11)', 'Maj(9)', 'Maj7(9)', 'Maj6(9)', 'aug', 'min', 'min6', 'min7', 'min7b5', 'min(9)', 'min7(9)', 'min7(11)', 'minMaj7', 'minMaj7(9)', 'dim', 'dim7', '7th', '7sus4', '7b5', '7(9)', '7(#11)', '7(13)', '7(b9)', '7(b13)', '7(#9)', 'Maj7aug', '7aug', '1+8', '1+5', 'sus4', '1+2+5', 'cc'].map((t, i) => [i, t]);
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'], ROOTS = LETTERS.flatMap((l, i) => [[0x20 | (i + 1), `${l}b`], [0x30 | (i + 1), l], [0x40 | (i + 1), `${l}#`]]);
+const AT = { section: 0, root: 1, type: 2, bass: 3, bassType: 4, clock: 5, note: 6, notePart: 7, vocoder: 8, ledChannel: 9, led: 10, reverb: 11, chorus: 12, variation: 13, rotor: 14, tempo: 15, vhReverb: 17, vhChorus: 18, doc: 19, size: 20 };
+/** The PSR-8000 has two of each section and fill-ins between them. */
+const SECTIONS_AB = [[127, 'None yet'], ...['Intro', 'Main'].flatMap((n, i) => ['A', 'B'].map((l, k) => [i * 8 + k, `${n} ${l}`])), [16, 'Fill In AA'], [17, 'Fill In BB'], [24, 'Fill In AB'], [25, 'Fill In BA'], [32, 'Ending A'], [33, 'Ending B']];
+const MICROS = 60000000, tempoBytes = (bpm) => { const t = Math.min(0xffffff, Math.round(MICROS / bpm)); return [(t >> 21) & 7, (t >> 14) & 127, (t >> 7) & 127, t & 127]; };
+/** The page's settings; spec: { harmony, led: true where it has key lights, natural: the CVP-209 generation's Natural Voice effects } */
+export function panelPage(spec, name) {
+  const p = (key, label, group, extra, send) => ({ key, label, group, offset: AT[key], min: 0, max: 127, control: 'list', send, ...extra });
+  const chord = (_v, _c, d) => [0xf0, 0x43, 0x7e, 2, d[AT.root], d[AT.type], d[AT.bass], d[AT.bassType], 0xf7], clock = [[0, 'Not set'], [2, 'Internal'], [3, 'External (MIDI)']];
+  const params = [
+    p('section', 'Section', 'Style', { options: spec.sectionsAB ? SECTIONS_AB : SECTIONS, help: 'Switches the style to this section.' }, (v) => (v === 127 ? [] : [0xf0, 0x43, 0x7e, 0, v, 0x7f, 0xf7])),
+    p('tempo', 'Tempo', 'Style', { size: 2, min: 20, max: 500, control: 'number', format: (v) => `${v} BPM`, help: 'Sets the internal clock.', get: (d) => d[AT.tempo] * 128 + d[AT.tempo + 1], set: (d, v) => { d[AT.tempo] = v >> 7; d[AT.tempo + 1] = v & 127; } }, (v) => [0xf0, 0x43, 0x7e, 1, ...tempoBytes(v), 0xf7]),
+    p('clock', 'Clock', 'Style', { options: clock, help: `External: the ${name} follows the clock it receives.` }, (v) => (v ? own(v) : [])),
+    p('root', 'Chord Root', 'Chord', { options: ROOTS }, chord), p('type', 'Chord Type', 'Chord', { options: TYPES }, chord), p('bass', 'Bass Note', 'Chord', { options: [[127, 'None'], ...ROOTS] }, chord), p('bassType', 'Bass Chord Type', 'Chord', { options: [[127, 'None'], ...TYPES] }, chord),
+    ...(spec.harmony ? [
+      ...(spec.pitchToNote === false ? [] : [
+  p('note', 'Pitch to Note', 'Vocal harmony', { max: 1, options: [[0, 'Off'], [1, 'On']], control: 'switch', help: 'The voice at the microphone plays the part below.' }, (v) => own(0x11, 0, 0x50, 0, v)), p('notePart', 'Pitch to Note Part', 'Vocal harmony', { options: spec.harmonyParts.map((l, i) => (Array.isArray(l) ? l : [[0, 1, 2, 4][i], l])) }, (v) => own(0x11, 0, 0x50, 1, v)),
+      ]),
+      p('vocoder', 'Harmony Part', 'Vocal harmony', { options: [[0, 'Off'], [1, 'Upper'], [2, 'Lower']], help: 'The keys that make the harmony.' }, (v) => own(0x11, 0, 0x50, 0x10, v)),
+      ...(spec.harmonyDepths ? [p('vhReverb', 'Harmony Reverb Depth', 'Vocal harmony', { control: undefined, help: 'Reverb on the harmony voices only.' }, (v) => own(0x11, 0, 0x50, 0x11, v)), p('vhChorus', 'Harmony Chorus Depth', 'Vocal harmony', { control: undefined, help: 'Chorus on the harmony voices only.' }, (v) => own(0x11, 0, 0x50, 0x12, v))] : []),
+    ] : []),
+    ...(spec.docPlay ? [p('doc', 'DOC Playback', 'Playback', { options: [[0, 'Not set'], [0x13, 'Off'], [0x14, 'On']], help: 'The voice order DOC, for songs made for other Yamaha instruments.' }, (v) => (v ? own(v) : []))] : []),
+    ...(spec.natural ? [
+      p('reverb', 'Reverb Type', 'Natural Voices', { options: ['Room', 'Hall 1', 'Hall 2', 'Stage', 'Plate'].map((t, i) => [i, t]) }, (v) => own(0x31, 0, 0, v)), p('chorus', 'Chorus Type', 'Natural Voices', { options: ['Chorus', 'Celeste', 'Flanger'].map((t, i) => [i, t]) }, (v) => own(0x31, 0, 1, v)),
+      p('variation', 'Variation Type', 'Natural Voices', { options: ['Delay LCR', 'Delay LR', 'Echo', 'Cross Delay', 'Symphonic', 'Rotary Speaker', 'Tremolo', 'Vibe Rotor', 'Auto Pan', 'Phaser', 'Auto Wah', 'Sound Board Rev', 'Off'].map((t, i) => [i, t]) }, (v) => own(0x31, 0, 2, v)),
+      p('rotor', 'Vibe Rotor', 'Natural Voices', { options: [[0, 'Off'], [127, 'On']], control: 'switch', help: 'Works while the variation type is Vibe Rotor.' }, (v) => own(0x31, 0, 8, v)),
+    ] : []),
+    ...(spec.led ? [
+      p('ledChannel', 'Channel', 'Key lights', { max: 15, options: CH }, (_v, _c, d) => own(0x11, d[AT.ledChannel], 0x47, d[AT.led])),
+      p('led', 'Mode', 'Key lights', { options: spec.led.map((t, i) => [i, t]), help: 'The notes that this channel receives turn the key lights on and off.' }, (v, _c, d) => own(0x11, d[AT.ledChannel], 0x47, v)),
+    ] : []),
+  ];
+  const init = () => { const d = new Uint8Array(AT.size); d[AT.section] = 127; d[AT.root] = 0x31; d[AT.bass] = 127; d[AT.bassType] = 127; d[AT.variation] = 12; d[AT.tempo + 1] = 120; return d; };
+  function receive(raw, base) {
+    if (!isOwnMessage(raw)) return null;
+    const d = Uint8Array.from(base), b = Array.from(raw.slice(raw[2] === 0x7e ? 3 : 4, -1)), set = (k, v) => { d[AT[k]] = v; return d; };
+    if (raw[2] === 0x7e) { if (!b[0]) return b[2] ? set('section', spec.sectionsAB && b[1] & 7 ? (b[1] & 0x78) | 1 : b[1]) : null; if (b[0] === 1 && b.length === 5) { const t = b[1] * 0x200000 + b[2] * 0x4000 + b[3] * 128 + b[4]; if (!t) return null; const v = Math.max(20, Math.min(500, Math.round(MICROS / t))); d[AT.tempo] = v >> 7; d[AT.tempo + 1] = v & 127; return d; } if (b[0] !== 2) return null; d.set(b.slice(1, 5), AT.root); return d; }
+    if (b.length === 1 && (b[0] === 2 || b[0] === 3)) return set('clock', b[0]);
+    if (b.length === 1 && spec.docPlay && (b[0] === 0x13 || b[0] === 0x14)) return set('doc', b[0]);
+    if (b[0] === 0x11 && b[2] === 0x50) { const k = { 0: 'note', 1: 'notePart', 16: 'vocoder', ...(spec.harmonyDepths ? { 17: 'vhReverb', 18: 'vhChorus' } : {}) }[b[3]]; return k && spec.harmony ? set(k, b[4]) : null; }
+    if (b[0] === 0x31) { const k = { 0: 'reverb', 1: 'chorus', 2: 'variation', 8: 'rotor' }[b[2]]; return k && spec.natural ? set(k, b[3]) : null; }
+    return null;
+  }
+  return {
+    key: 'panel', page: 'Panel', icon: '♪', label: 'Panel functions', size: AT.size, mainlib: false, generator: false, autoLoad: false, cols: 3, init, params, receive, name: () => '',
+    note: `Live over MIDI. The ${name} does not tell these settings: the page shows what was set here or came from its panel.`,
+  };
+}
+export const _test = { organBulk };

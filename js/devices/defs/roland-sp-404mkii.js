@@ -190,6 +190,7 @@ export default {
   ...base, simulate, describe, noSysex: true, sds: false, controllers: false,
   link: (ports) => ({ ...base.link(ports), can: ['cc', 'notes', 'pc', 'bend'], note: `The ${UNIT} takes notes for its pads, controllers for its effects and program changes for its patterns. Its MIDI channels are fixed. Samples and projects stay on the unit.` }),
   linkNeeds: { sysex: `System Exclusive, which the ${UNIT} does not have`, reply: `messages to read its memories, which the ${UNIT} does not have` },
+  neverCC: [87], // deletes the recorded loop
   gapAfter: (b) => ((b[0] & 0xf0) === 0xb0 && b[1] === SELECT_CC ? SELECT_PAUSE : 0),
   coverage: 'Edits the effects of all five buses, pattern select, DJ volumes and looper. Not covered: samples, projects and other settings. The unit has no MIDI messages for them. Checked with the readable half of its OS 5.52, not on hardware.',
   ports: { input: /SP-?404 ?MK ?(II|2)/i, output: /SP-?404 ?MK ?(II|2)/i },

@@ -8,7 +8,7 @@ const PARTS = [
   ['LT', 'LOW TOM / CONGA', { TUNING: 46, DECAY: 47, LEVEL: 48 }], ['MT', 'MID TOM / CONGA', { TUNING: 49, DECAY: 50, LEVEL: 51 }], ['HT', 'HI TOM / CONGA', { TUNING: 52, DECAY: 53, LEVEL: 54 }],
   ['RS', 'RIM SHOT / CLAVES', { TUNE: 55, DECAY: 56, LEVEL: 57 }], ['CP', 'HAND CLAP / MARACAS', { TUNE: 58, DECAY: 59, LEVEL: 60 }],
   ['CH', 'CLOSED HIHAT', { TUNE: 61, DECAY: 62, LEVEL: 63 }], ['OH', 'OPEN HIHAT', { TUNE: 80, DECAY: 81, LEVEL: 82 }],
-  ['CY', 'CYMBAL', { TONE: 83, DECAY: 84, LEVEL: 85 }], ['CB', 'COW BELL', { TUNE: 86, DECAY: 87, LEVEL: 88 }],
+  ['CY', 'CYMBAL', { TONE: 83, DECAY: 84, LEVEL: 85 }], ['CB', 'COWBELL', { TUNE: 86, DECAY: 87, LEVEL: 88 }],
 ];
 const HELP = { TUNE: 'The pitch of the instrument.', TUNING: 'The pitch of the instrument.', TONE: 'How bright it is.', COMP: 'The amount of compression.', DECAY: 'How long it sounds.', LEVEL: 'How loud it is.', SNAPPY: 'The noise of the snares.' };
 
@@ -95,19 +95,19 @@ const pages = [
     note: 'The knobs of the unit move this page too. The unit cannot send the positions it has now. The switches between tom and conga, rim shot and claves, hand clap and maracas have no controller: use the unit.',
     generator: { exclude: [MAIN], parts: PARTS.map(([k, name]) => ({ key: k, label: name, groups: [name] })) }, ...wholeTranslator('roland-tr08', 'kit', () => KIT.init(), 'TR-08 kit'),
   }),
-  fileObject(UNIT, KINDS.pattern, { key: 'pattern', page: PAGE.pattern, icon: '▦', label: 'Pattern', size: PATTERN.size, params: PATTERN.params, init: () => PATTERN.init(), layout: [{ group: PLAY }, { group: GRID, wide: true }], groupInfo: { [GRID]: { pattern: stepGrid, note: 'Each step has two halves: the column + is the second half, for a roll.' } }, note: 'Backup files only: the unit has no message for its patterns and tracks. Put a saved file into RESTORE, folder PTN_BANK and the two digits of the bank, of the unit in disk mode.' }),
-  fileObject(UNIT, KINDS.track, { key: 'track', page: PAGE.track, icon: '♫', label: 'Track', size: TRACK.size, params: TRACK.params, init: () => TRACK.init(), layout: [{ group: TRACKS }, { group: BARLIST, wide: true }], groupInfo: { [BARLIST]: { pattern: barGrid, note: 'Each bar plays one pattern: the bank, then its number.' } }, note: 'Backup files only: put a saved file into RESTORE, folder TRACK, of the unit in disk mode.' }),
+  fileObject(UNIT, KINDS.pattern, { key: 'pattern', page: PAGE.pattern, icon: '▦', label: 'Pattern', size: PATTERN.size, params: PATTERN.params, init: () => PATTERN.init(), layout: [{ group: PLAY }, { group: GRID, wide: true }], groupInfo: { [GRID]: { pattern: stepGrid, note: 'Each step has two halves: the column + is the second half, for a roll.' } }, note: 'Backup files only: the unit has no message for its patterns and tracks. Put a saved file into RESTORE, folder PTN_BANK and the two digits of the bank. Disk mode: hold [START/STOP] at power on. Eject the drive, then press [TAP].' }),
+  fileObject(UNIT, KINDS.track, { key: 'track', page: PAGE.track, icon: '♫', label: 'Track', size: TRACK.size, params: TRACK.params, init: () => TRACK.init(), layout: [{ group: TRACKS }, { group: BARLIST, wide: true }], groupInfo: { [BARLIST]: { pattern: barGrid, note: 'Each bar plays one pattern: the bank, then its number.' } }, note: 'Backup files only: put a saved file into RESTORE, folder TRACK. Disk mode: hold [START/STOP] at power on. Eject the drive, then press [TAP].' }),
 ];
 
 export default airDef({
-  unit: UNIT, tempo: true, pages, extra: { 123: 'All notes off' },
+  unit: UNIT, tempo: true, pages, defaultChannel: 9, extra: { 123: 'All notes off' },
   coverage: 'Plays all 38 controllers of the knobs, both ways. Reads and sets the tempo over USB. Opens and saves patterns and tracks as backup files. Controllers, notes and files are checked with its own OS 1.08 in an emulator. Not checked on hardware.',
   ports: { input: /TR-?08/i, output: /TR-?08/i },
   unitSetup: [
-    { name: 'CH', value: 'the channel chosen here', where: 'the setup menu of the unit, "CH"', need: 'notes and controllers in both directions.', more: 'A new unit has channel 10. The menu also has "OFF".' },
-    { name: 'SynC', value: 'AUtO, or this connection', where: 'the setup menu of the unit, "SynC"', need: 'Play and Stop.', more: 'The other values are "Int" (its own tempo only), "Midi" (MIDI IN) and "USb".' },
+    { name: 'CH', value: 'the channel chosen here', where: '[MENU]. Turn [FINE] to CH, press [TAP], turn [FINE], press [TAP]', need: 'notes and controllers in both directions.', more: 'A new unit has channel 10. [MENU] leaves the menu.' },
+    { name: 'SynC', value: 'AUtO, or this connection', where: 'the same menu as CH', need: 'Play and Stop.', more: 'The other values are "Int" (its own tempo only), "Midi" (MIDI IN) and "USb".' },
   ],
   files: filesOf(UNIT, KINDS, (k) => PAGE[k]),
-  midiNotes: ['Notes: 36 bass drum, 38 snare drum, 43 low tom, 47 mid tom, 50 hi tom, 37 rim shot, 39 hand clap, 42 closed hihat, 46 open hihat, 49 cymbal, 56 cow bell.', 'Also 64 low conga, 63 mid conga, 62 hi conga, 75 claves, 70 maracas; 35 bass drum, 40 snare drum, 41 low tom, 45 mid tom, 48 hi tom, 44 closed hihat, 51 cow bell.'],
+  midiNotes: ['Notes: 36 bass drum, 38 snare drum, 43 low tom, 47 mid tom, 50 hi tom, 37 rim shot, 39 hand clap, 42 closed hihat, 46 open hihat, 49 cymbal, 56 cowbell.', 'Also 64 low conga, 63 mid conga, 62 hi conga, 75 claves, 70 maracas; 35 bass drum, 40 snare drum, 41 low tom, 45 mid tom, 48 hi tom, 44 closed hihat, 51 cowbell.'],
   _test: { KIT, PATTERN, TRACK, KINDS, PARTS, LANES },
 });

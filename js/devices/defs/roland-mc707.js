@@ -8,7 +8,7 @@ const { def, _test } = mcGroove({
   unitSetup: [
     { name: 'Device ID', value: '17', where: SET, need: 'reading and sending. The Connect page counts from 0: 17 is 16 there.', required: true },
     { name: 'Sound Source', value: 'CLIP or TRACK', where: `${TRACK}, GENERAL tab`, need: 'hearing the sound you edit.', more: 'CLIP: each clip plays its own tone or kit. TRACK: all clips of the track play the sound of the track.' },
-    { name: 'Control Channel, Control Rx', value: 'a channel no track has, ON', where: SET, need: 'selecting scenes from here.', more: 'Set the same channel on the Tracks page.' },
+    { name: 'Control Channel, Control Rx', value: 'a channel no track has, ON', where: SET, need: 'selecting scenes from here.', more: 'Set the same channel on the Tracks page. For the Scatter pads, set Receive Scatter to ON too.' },
     { name: 'Tx MIDI Control Change', value: 'ON', where: `${TRACK}, MIDI tab`, need: 'the Tracks page to follow the knobs.' },
     { name: 'MIDI Sync', value: 'AUTO, MIDI or USB', where: SET, need: 'Play and Stop from here.' },
   ],

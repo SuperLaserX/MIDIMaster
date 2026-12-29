@@ -29,6 +29,7 @@ import { generatorView } from './views/generator.js';
 import { generatorOf } from './generator.js';
 import { noteLoad, noteEdit } from './edits.js';
 import { restoreKept, keepEdits } from './kept.js';
+import { noDumpText } from './fulldump.js';
 import { groovePages } from './groove/views.js';
 import { resolveFunction, scaleToParam } from '../../core/midi/functions.js';
 import { readParam, writeShown, paramRange } from '../../core/model/memmap.js';
@@ -45,6 +46,8 @@ export class GenericContext extends Emitter {
     this.demo = host.demo;
     if (this.demo) host.useTransport(new LoopbackTransport(entry, def));
     this.transport = host.transport;
+    // def.neverCC: controllers that harm the unit (erase, restart). They never leave the app: not from the Controllers page, Thru or a mapping.
+    this.neverCC = this.transport.neverCC = new Set(def?.neverCC || []);
     this.online = false;
     this.identityReply = null;
     this.objectData = {}; // object key -> Uint8Array, shared by the editor pages
@@ -483,6 +486,7 @@ export class GenericContext extends Emitter {
     this.destroyed = true;
     this.emit('destroyed');
     for (const off of this.offs) off?.();
+    if (this.transport.neverCC === this.neverCC) this.transport.neverCC = null;
     this.client.dispose();
   }
 }
@@ -603,7 +607,7 @@ export function createGenericModule(entry, base = null) {
         // the search (Ctrl+K, js/shell/search.js): every setting that applies now, with its page, tab and card
         search: () => [{ label: 'MIDI channel', where: 'Connect', page: 'intro', key: 'channel', parts: { page: 'Connect' }, also: 'receive global basic' },
           ...settingsIndex(def, { pages, ctx: g.ctx, data: (obj) => g.objectData[obj.key] || obj.init?.() })],
-        dumps: true, // (the Branch Library page has "Complete dump")
+        dumps: !noDumpText(def, entry.model), // (the Branch Library page has "Complete dump")
         // def.docks: [{key, label, icon, mount(box, g)}]: panels beside every page (a unit's front panel; js/shell/app.js mountDocks);
         // def.oldPages: {former page key: key}, for bookmarks and the page shown last
         docks: (def?.docks || []).map((d) => ({ ...d, mount: (box) => d.mount(box, g) })),

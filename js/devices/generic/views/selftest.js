@@ -9,6 +9,7 @@ import { h, clear, toast, dialog, confirmDialog, downloadBlob } from '../../../c
 import { icon } from '../../../core/ui/icons.js';
 import { needsTests, planTests, runSelfTests, reportText } from '../selftest.js';
 import { withConfirmation, confirmationText, VERIFIED_TAG } from '../../verified.js';
+import { withArticle } from '../../../core/article.js';
 
 let progressLoaded = null;
 /** Web Awesome's progress bar, loaded when first needed (the app's wa.js does not load it). */
@@ -61,7 +62,7 @@ export function selfTestCard(g) {
   const offs = [g.transport.on?.('connection', sync), g.on('refresh', sync)];
   const card = h('div.card.col',
     h('div.card-title', icon('flask'), h('h2', 'Device tests')),
-    h('div.small', { title: `The report lists what was read and how long it took. A passed report (write tests included) lets the author mark this editor "${VERIFIED_TAG}". MIDIMaster sends nothing over the internet: you save the report and send it yourself.` }, `This editor has not been checked on a ${g.entry.model} yet. Run the tests and send the report to the author.`),
+    h('div.small', { title: `The report lists what was read and how long it took. A passed report (write tests included) lets the author mark this editor "${VERIFIED_TAG}". MIDIMaster sends nothing over the internet: you save the report and send it yourself.` }, `This editor has not been checked on ${withArticle(g.entry.model)} yet. Run the tests and send the report to the author.`),
     warn,
     h('div.row', btn));
   card.destroy = () => offs.forEach((off) => off?.());

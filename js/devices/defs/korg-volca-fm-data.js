@@ -24,7 +24,7 @@ export const KNOBS = [
   ['lforate', 'LFO Rate', 46, percent], ['lfopitch', 'LFO Pitch Depth', 47, percent], ['arptype', 'Arp Type', 49, (v) => ARP_TYPES[v * 5 >> 6]], ['arpdiv', 'Arp Div', 50, (v) => ARP_DIVS[v * 11 >> 7]],
 ];
 const STARTS = { algorithm: [range(upTo(32), 32), upTo(32).map((i) => String(i + 1))], arptype: [range(ARP_TYPES, 10), ARP_TYPES], arpdiv: [range(ARP_DIVS, 11), ARP_DIVS] };
-const HELP = { algorithm: 'Only the algorithm: the operators keep their settings.', velocity: 'The velocity of the keyboard on the unit.', mattack: 'Moves the attack of the operators that modulate.', mdecay: 'Moves the decay of the operators that modulate.', cattack: 'Moves the attack of the operators you hear.', cdecay: 'Moves the decay of the operators you hear.' };
+const HELP = { algorithm: 'Only the algorithm: the operators keep their settings.', velocity: 'The velocity of all notes the unit plays.', mattack: 'Moves the attack of the operators that modulate.', mdecay: 'Moves the decay of the operators that modulate.', cattack: 'Moves the attack of the operators you hear.', cdecay: 'Moves the decay of the operators you hear.' };
 export const knobParams = () => KNOBS.map(([key, label, cc, text], i) => ({
   key, label, group: i > 8 ? 'Arpeggiator' : i > 6 ? 'LFO' : i > 2 ? 'Envelopes' : 'Voice', offset: i, size: 1, min: 0, max: 127, cc, help: HELP[key],
   ...(STARTS[key] ? { options: STARTS[key][0].map((v, n) => [v, STARTS[key][1][n]]), control: undefined, get: (d) => STARTS[key][0].findLast((v) => v <= d[i]) } : { format: text }),

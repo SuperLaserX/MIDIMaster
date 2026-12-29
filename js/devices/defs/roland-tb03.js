@@ -14,9 +14,9 @@ const SOUND = table([
   ['decay', 'DECAY', G.sound, 127, 64, 'How long the envelope falls.', { cc: 75 }],
   ['accent', 'ACCENT', G.acc, 127, 64, 'How strong the accents are.', { cc: 16 }],
   ['slide', 'SLIDE', G.acc, onOff, 0, 'The next note glides from the last one.', { cc: 102, how: 'switch' }],
-  ['overdrive', 'OVERDRIVE', G.fx, 100, 0, 'The amount of overdrive.', { cc: 17, how: 'part' }],
-  ['delayTime', 'DELAY TIME', G.fx, 127, 64, 'The time between the repeats.', { cc: 18 }],
-  ['delayFb', 'DELAY FEEDBACK', G.fx, 127, 0, 'How many repeats you hear.', { cc: 19 }],
+  ['overdrive', 'OVERDRIVE', G.fx, 100, 0, 'The amount of overdrive. 0 is off.', { cc: 17, how: 'part' }],
+  ['delayTime', 'DELAY TIME', G.fx, 127, 64, 'The time between the repeats, or the length of the reverb when d.tyP is rEv.', { cc: 18 }],
+  ['delayFb', 'DELAY FEEDBACK', G.fx, 127, 0, 'How many repeats you hear, or the amount of reverb. 0 is off.', { cc: 19 }],
 ]);
 
 // ------------------------------------------------------------------ the pattern
@@ -55,8 +55,8 @@ const stepGrid = ({ data }) => {
 // ------------------------------------------------------------------ the track
 const TRACK = table([
   windowField(G.track, 'Bar', BARS, PART),
-  ['bars', 'Last bar', G.track, BARS, 32, 'The bar after which the track ends.', { min: 1, control: 'number' }],
-  ['ds', 'D.S. bar', G.track, BARS, 1, 'The bar at which the track goes on after its end.', { min: 1, control: 'number' }],
+  ['bars', 'Last bar', G.track, BARS, 32, 'The bar with D.C.: after it the track starts again at bar 1.', { min: 1, control: 'number' }],
+  ['ds', 'D.S. bar', G.track, BARS, 1, 'The bar at which the track goes on when you press [D.S.].', { min: 1, control: 'number' }],
   ...upTo(BARS).flatMap((i) => [
     [`pattern${i + 1}`, `Bar ${i + 1} Pattern`, G.bars, 24, 1, 'The pattern the bar plays, 1 to 24.', { min: 1 }],
     [`transpose${i + 1}`, `Bar ${i + 1} Transpose`, G.bars, 48, 0, 'Semitones up or down.', { min: -48, format: signed }],
@@ -83,7 +83,7 @@ const KINDS = {
   track: { what: 'track', is: (t) => /^\s*DS_BAR\s*=/m.test(t), read: readTrack, write: writeTrack, numbers: [['Track', 1, 7]], file: (n) => `TB03_TRACK${n}.PRM` },
 };
 const PAGE = { sound: 'Knobs', pattern: 'Pattern', track: 'Track' };
-const fileNote = 'Backup files only: the unit has no message for its patterns and tracks. Put a saved file into the folder RESTORE of the unit in disk mode.';
+const fileNote = 'Backup files only: the unit has no message for its patterns and tracks. Disk mode: hold [RUN/STOP] at power on. Put a saved file into RESTORE, eject the drive, then press [TAP].';
 const translator = tb03Translator(SOUND);
 const pages = [
   controlObject(UNIT, SOUND, {
@@ -96,13 +96,13 @@ const pages = [
 ];
 
 export default airDef({
-  unit: UNIT, pages, extra: { 64: 'Hold', 123: 'All notes off' },
+  unit: UNIT, pages, defaultChannel: 1, extra: { 64: 'Hold', 123: 'All notes off' },
   coverage: 'Plays all 10 controllers of the knobs, both ways. Opens and saves patterns and tracks as backup files: the unit has no message for them. Checked with its own OS 1.07 in an emulator, not on hardware.',
   ports: { input: /TB-?03/i, output: /TB-?03/i },
-  unitSetup: [{ name: 'CH', value: 'the channel chosen here', where: 'the setup menu of the unit, "CH"', need: 'notes and controllers in both directions.', more: 'The menu also has "SYnC". It must follow this connection for Play and Stop.' }],
+  unitSetup: [{ name: 'CH', value: 'the channel chosen here', where: 'Hold [FUNCTION], turn [VALUE] to CH, let go. Turn [VALUE], press [FUNCTION]', need: 'notes and controllers in both directions.', more: 'A new unit has channel 2. "SYnC" must be AutO, or this connection, for Play and Stop.' }],
   files: filesOf(UNIT, KINDS, (k) => PAGE[k]),
   midiNotes: [
-    'Notes 12 to 108. Velocity 127 is an accent. The unit sends its own accents as 127 and other notes as 64.',
+    'Notes 12 to 108. Velocity 100 to 127 is an accent. The unit sends its own accents as 127 and other notes as 64.',
     'TUNING 104, CUT OFF FREQ 74, RESONANCE 71, ENV MOD 12, DECAY 75, ACCENT 16, OVERDRIVE 17, DELAY TIME 18, DELAY FEEDBACK 19, slide 102, hold 64.',
   ],
   _test: { SOUND, PATTERN, TRACK, KINDS },

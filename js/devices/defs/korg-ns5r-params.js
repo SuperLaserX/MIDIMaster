@@ -1,7 +1,8 @@
 // Korg NS5R: every parameter of its programs, combinations, multis, drum kits, effects and global settings, with the display's names.
 //
 // What a parameter is in a message: no(d) [msb, lsb] of a change in an edit mode (08); at: an address (12), wire(v) its value there;
-// whole: it travels with its record only.
+// whole: it travels with its record only. The N5 family (korg-n5-params.js) has the same oscillators, timbres, drums and parts: its own places and
+// lists come as arguments.
 
 import { programChoices } from '../generic/program-list.js';
 import { noteName } from '../../core/music.js';
@@ -29,7 +30,7 @@ export const names = (lengthOf, more = {}) => {
     get: (d) => text(d, 0, n), set: (d, t) => { for (let i = 0; i < n; i++) d[i] = t.charCodeAt(i) || 32; return d; }, ...more,
   };
 };
-const nameKeys = (n, section) => list(n, (i) => ({ key: `name${i + 1}`, label: `Name ${i + 1}`, group: 'Name', section, offset: i, min: 0, max: 255, hidden: true, name: true, generator: false, no: () => [0, i] }));
+export const nameKeys = (n, section) => list(n, (i) => ({ key: `name${i + 1}`, label: `Name ${i + 1}`, group: 'Name', section, offset: i, min: 0, max: 255, hidden: true, name: true, generator: false, no: () => [0, i] }));
 
 // ------------------------------------------------------------------ banks
 /** A bank's number in the lists: the place in BANKS. */
@@ -64,7 +65,7 @@ export const PART_BANKS = BANKS.map((b, i) => [i, bankLabel(b)]);
 export const TIMBRE_BANKS = ['GM-a', 'r:01', 'r:02', 'r:03', 'r:04', 'r:05', 'r:06', 'r:07', 'r:08', 'r:09', 'r:10', 'r:11', 'r:16', 'r:17', 'r:18', 'r:19', 'r:24', 'r:25', 'r:26', 'r:32', 'r:33', 'r:40', 'r:CM',
   'y:01', 'y:03', 'y:06', 'y:08', 'y:12', 'y:14', 'y:16', 'y:17', 'y:18', 'y:19', 'y:20', 'y:24', 'y:25', 'y:27', 'y:28', 'y:32', 'y:33', 'y:34', 'y:35', 'y:36', 'y:37', 'y:38', 'y:39', 'y:40', 'y:41', 'y:42', 'y:43', 'y:45',
   'y:64', 'y:65', 'y:66', 'y:67', 'y:68', 'y:69', 'y:70', 'y:71', 'y:72', 'y:96', 'y:97', 'y:98', 'y:99', 'y100', 'y101', 'ySFX', 'GM-b', 'PrgU', 'PrgA', 'PrgB', 'PrgC', 'yDr2', 'rDrm', 'kDrm'].map(bankAt);
-const wireBank = (i) => (BANKS[i].label === 'yDr2' ? [127, 0] : [BANKS[i].msb, BANKS[i].lsb]); // as the unit writes it
+export const wireBank = (i) => (BANKS[i].label === 'yDr2' ? [127, 0] : [BANKS[i].msb, BANKS[i].lsb]); // as the unit writes it
 
 // ------------------------------------------------------------------ effects
 export const FX_BANKS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
@@ -137,9 +138,9 @@ const switches = (offset, group, by) => SWITCHES.map(([l, what], k) => ({
   label: `Sw/Pol(${l})`, group, offset, min: 0, max: 2, options: named('OFF', '+', '-'), help: `Whether the ${by} EG time changes the ${what} time, and which way`,
   get: (d) => ((d[offset] >> k) & 1 ? ((d[offset] >> (k + 4)) & 1 ? 2 : 1) : 0), set: (d, v) => { d[offset] = (d[offset] & ~(0x11 << k)) | (v ? (v === 2 ? 0x11 : 1) << k : 0); },
 }));
-/** The 83 values of an oscillator in the order of their numbers. */
-function oscRows(o) {
-  const at = (n) => OSC + OSC2 * o + n;
+/** The 83 values of an oscillator in the order of their numbers; start: its first byte. */
+export function oscRows(o, start = OSC + OSC2 * o, waves = WAVE_LIST) {
+  const at = (n) => start + n;
   const lfo = (n, letter, group) => [
     { label: `${letter}.LFO Wave`, group, offset: at(n), min: 0, max: 5, options: LFO }, { label: `${letter}.LFO Freq`, group, ...u7(at(n + 1)) }, { label: 'LFO Delay', group, ...u7(at(n + 2)) },
     { label: 'LFO FadeIn', group, ...u7(at(n + 3)) }, { label: 'Intensity', group, ...u7(at(n + 4)) },
@@ -147,7 +148,7 @@ function oscRows(o) {
   const push = (other, dir) => (d, v) => { const self = at(other === 8 ? 7 : 8); d[self] = v; if ((d[at(other)] - v) * dir < 0) d[at(other)] = v; };
   const eg = (n, group, level) => [['AttackTime', u7], ['AttackLvl', level], ['DecayTime', u7], ['BreakPoint', level], ['SlopeTime', u7], ['SustainLvl', level], ['ReleaseTim', u7]].map(([label, f], i) => ({ label, group, ...f(at(n + i)) }));
   return [
-    { label: 'MultiSmpl', group: 'Oscillator', offset: at(0), size: 2, min: 0, max: 527, options: WAVE_LIST, dynamic: (d) => (isDrums(d) && !o ? { label: 'Drum Kit', options: KIT_LIST, max: 38 } : {}) },
+    { label: 'MultiSmpl', group: 'Oscillator', offset: at(0), size: 2, min: 0, max: waves.length - 1, options: waves, dynamic: (d) => (isDrums(d) && !o ? { label: 'Drum Kit', options: KIT_LIST, max: 38 } : {}) },
     { label: 'OSC Octave', group: 'Oscillator', offset: at(2), signed: true, min: -24, max: 12, options: [[-24, "32'"], [-12, "16'"], [0, "8'"], [12, "4'"]], message: (v) => (v + 24) / 12, received: (v) => 12 * Math.max(0, Math.min(3, v)) - 24 },
     { label: 'OSC Level', group: 'Oscillator', ...u7(at(3)) }, { label: 'Key Trans', group: 'Oscillator', ...range(at(4), 12) }, { label: 'Fine Tune', group: 'Oscillator', ...range(at(5), 99) },
     { label: 'PitchSlope', group: 'Oscillator', offset: at(6), signed: true, min: -10, max: 20, format: (v) => `${v > 0 ? '+' : ''}${(v / 10).toFixed(1)}`, help: 'How the keys change the pitch: +1.0 is a semitone a key' },
@@ -196,12 +197,15 @@ export const timbreAt = (t) => 14 + 14 * t;
 const TIMBRE_LIST = TIMBRE_BANKS.map((b, i) => [i, bankLabel(BANKS[b])]);
 /** A timbre's bank, as its place in TIMBRE_BANKS. */
 export const timbreBank = (d, a) => Math.max(0, TIMBRE_BANKS.indexOf(bankOf(d[a], d[a + 1])));
-function timbreParams(t) {
-  const a = timbreAt(t);
+/** own: { at, list, banks, bankOf, wireBank, soundList } of the N5 family. */
+export function timbreParams(t, own = {}) {
+  const { list: banks = TIMBRE_LIST, banks: order = TIMBRE_BANKS, bankOf: find = bankOf, wireBank: wire = wireBank, soundList: sounds = soundList } = own;
+  const a = own.at ?? timbreAt(t);
+  const bank = (d) => Math.max(0, order.indexOf(find(d[a], d[a + 1])));
   const window = (off, other, dir) => ({ get: (d) => d[a + off], set: (d, v) => { d[a + off] = v; if ((d[a + other] - v) * dir < 0) d[a + other] = v; } });
   const rows = [
-    { label: 'Bank', group: 'Sound', offset: a, min: 0, max: 74, options: TIMBRE_LIST, relayout: true, generator: false, get: (d) => timbreBank(d, a), set: (d, v) => { if (timbreBank(d, a) !== v) [d[a], d[a + 1]] = wireBank(TIMBRE_BANKS[v]); } },
-    { label: 'Program', group: 'Sound', offset: a + 2, min: 0, max: 127, options: soundList(0), generator: false, dynamic: (d, ctx) => ({ options: soundList(TIMBRE_BANKS[timbreBank(d, a)], ctx, d[a + 2]) }) },
+    { label: 'Bank', group: 'Sound', offset: a, min: 0, max: 74, options: banks, relayout: true, generator: false, get: bank, set: (d, v) => { if (bank(d) !== v) [d[a], d[a + 1]] = wire(order[v]); } },
+    { label: 'Program', group: 'Sound', offset: a + 2, min: 0, max: 127, options: soundList(0), generator: false, dynamic: (d, ctx) => ({ options: sounds(order[bank(d)], ctx, d[a + 2]) }) },
     { label: 'Volume', group: 'Sound', ...u7(a + 3) }, { label: 'Panpot', group: 'Sound', ...pan(a + 4) }, { label: 'C SendLevel', group: 'Sound', ...u7(a + 5), help: 'To the reverb' }, { label: 'D SendLevel', group: 'Sound', ...u7(a + 6), help: 'To the chorus' },
     { label: 'Note Btm', group: 'Key and velocity', ...key(a + 7), ...window(7, 8, 1) }, { label: 'Note Top', group: 'Key and velocity', ...key(a + 8), ...window(8, 7, -1) },
     { label: 'Vel Btm', group: 'Key and velocity', offset: a + 9, min: 1, max: 127, ...window(9, 10, 1) }, { label: 'Vel Top', group: 'Key and velocity', offset: a + 10, min: 1, max: 127, ...window(10, 9, -1) },
@@ -249,9 +253,9 @@ export function modifiedKit(d, m, own = null) {
   return from[like.indexOf(Math.max(...like))];
 }
 /** The drums of a kit whose record starts at `base`; m: the modify kit of a multi (0-3). */
-function drumParams(base, section, m = null) {
+export function drumParams(base, section, m = null, sounds = DRUM_LIST) {
   return list(KIT_KEYS[1] - KIT_KEYS[0] + 1, (i) => KIT_KEYS[0] + i).flatMap((note) => [...DRUM_ROWS.map(([label, how, no, addr, add]) => ({
-    key: `${m === null ? 'k' : `m${m}k`}${note}n${no}`, label, group: `${m === null ? '' : `MDrm${m + 1} `}${noteName(note)}`, section, note, column: label, ...how, offset: base + drumAt(note) + how.offset, generator: m === null,
+    key: `${m === null ? 'k' : `m${m}k`}${note}n${no}`, label, group: `${m === null ? '' : `MDrm${m + 1} `}${noteName(note)}`, section, note, column: label, ...how, ...(sounds !== DRUM_LIST && label === 'DrumSample' ? { options: sounds } : {}), offset: base + drumAt(note) + how.offset, generator: m === null,
     ...(m === null ? { no: () => [note, no] } : addr === null ? { readOnly: true, map: m, help: 'Comes with the kit that the part plays' } : { map: m, at: [0x30 + m, note, addr], ...(add ? { relative: how.offset } : {}) }), // relative: the change counts from the kit's own value
   })), kept(section, base + drumAt(note) + 6, { shift: 3, bits: 5 })]);
 }
@@ -277,7 +281,9 @@ const SOURCES = [['MOD', 42, 0x40], ['BEND', 49, 0x48], ['CAf', 56, 0x50], ['PAf
 const SOURCE_NAMES = { MOD: 'Modulation', BEND: 'Pitch bend', CAf: 'Channel aftertouch', PAf: 'Poly aftertouch', AC1: 'Assignable controller 1', AC2: 'Assignable controller 2' };
 const RX = [['Rx Note On', 5, 0, 0x26], ['Rx Control Change', 5, 1, 0x24], ['Rx Pitch Bend', 5, 2, 0x21], ['Rx Channel Aftertouch', 5, 3, 0x22], ['Rx Hold 1', 5, 4, 0x2d], ['Rx Portamento', 5, 5, 0x2e], ['Rx Program Change', 5, 6, 0x23], ['Rx Poly Aftertouch', 5, 7, 0x25],
   ['Rx RPN', 4, 0, 0x27], ['Rx NRPN', 4, 1, 0x28], ['Rx Modulation', 4, 2, 0x29], ['Rx Volume', 4, 3, 0x2a], ['Rx Panpot', 4, 4, 0x2b], ['Rx Expression', 4, 5, 0x2c], ['Rx Sostenuto', 4, 6, 0x2f], ['Rx Soft Pedal', 4, 7, 0x30]];
-function partParams(n) {
+/** own: { banks, partBanks, bankOf, wireBank, soundList, putSound, playsKit } of the N5 family. */
+export function partParams(n, own = {}) {
+  const { banks = BANKS, partBanks = PART_BANKS, soundList: sounds = soundList, putSound: put = putSound, playsKit: plays = playsKit, bankOf: find = bankOf, wireBank: wire = wireBank } = own;
   const a = partAt(n);
   const plus = { wire: (v) => v + 64, unwire: (v) => v - 64 };
   const r = (off) => ({ ...rel(a + off), ...plus });
@@ -286,9 +292,9 @@ function partParams(n) {
   const sound = { sound: true, generator: false };
   // gate: the receive switch that also stops this change
   const rows = [
-    [0x00, 'Bank', 'Sound', { offset: a, min: 0, max: BANKS.length - 1, options: PART_BANKS, relayout: true, ...sound, get: (d) => bankOf(d[a], d[a + 1]), set: (d, v) => { if (bankOf(d[a], d[a + 1]) !== v) { const l = BANKS[v].names; putSound(d, a, [...wireBank(v), l && !l[d[a + 2]] ? Math.max(0, l.findIndex(Boolean)) : d[a + 2]]); } } }],
-    [0x02, 'Program', 'Sound', { offset: a + 2, min: 0, max: 127, options: soundList(0), relayout: true, ...sound, get: (d) => d[a + 2], set: (d, v) => putSound(d, a, [d[a], d[a + 1], v]), dynamic: (d, ctx) => ({ options: soundList(bankOf(d[a], d[a + 1]), ctx, d[a + 2]) }) }],
-    [0x0a, 'Part Mode', 'Sound', { offset: a + 7, min: 0, max: 5, options: PART_MODES, relayout: true, ...sound, help: 'Drum plays a kit as it is; MDrm1-4 play it with the changes of a modify kit', get: (d) => d[a + 7], set: (d, v) => { const kit = playsKit(d[a], d[a + 1], d[a + 2]); if (v && !kit) putSound(d, a, GM_KIT); if (!v && kit) putSound(d, a, [0, 0, 0]); d[a + 7] = v; } }],
+    [0x00, 'Bank', 'Sound', { offset: a, min: 0, max: banks.length - 1, options: partBanks, relayout: true, ...sound, get: (d) => find(d[a], d[a + 1]), set: (d, v) => { if (find(d[a], d[a + 1]) !== v) { const l = banks[v].names; put(d, a, [...wire(v), l && !l[d[a + 2]] ? Math.max(0, l.findIndex(Boolean)) : d[a + 2]]); } } }],
+    [0x02, 'Program', 'Sound', { offset: a + 2, min: 0, max: 127, options: sounds(0), relayout: true, ...sound, get: (d) => d[a + 2], set: (d, v) => put(d, a, [d[a], d[a + 1], v]), dynamic: (d, ctx) => ({ options: sounds(find(d[a], d[a + 1]), ctx, d[a + 2]) }) }],
+    [0x0a, 'Part Mode', 'Sound', { offset: a + 7, min: 0, max: 5, options: PART_MODES, relayout: true, ...sound, help: 'Drum plays a kit as it is; MDrm1-4 play it with the changes of a modify kit', get: (d) => d[a + 7], set: (d, v) => { const kit = plays(d[a], d[a + 1], d[a + 2]); if (v && !kit) put(d, a, GM_KIT); if (!v && kit) put(d, a, [0, 0, 0]); d[a + 7] = v; } }],
     [0x08, 'MIDI Channel', 'Sound', { offset: a + 3, min: 0, max: 32, options: CHANNELS, help: 'A: MIDI IN; B: the second port, over the computer link' }],
     [0x09, 'MONO/POLY', 'Sound', { offset: a + 6, min: 0, max: 1, options: named('MONO', 'POLY') }],
     [0x10, 'Volume', 'Level', { ...u(10), gate: 0x2a }], [0x11, 'Express', 'Level', { ...u(11), gate: 0x2c }], [0x14, 'Panpot', 'Level', { ...pan(a + 14), gate: 0x2b }], [0x18, 'RevSend', 'Level', u(20)], [0x17, 'ChoSend', 'Level', u(19)], [0x12, 'VelSens Depth', 'Level', u(12)], [0x13, 'VelSensOffset', 'Level', u(13)],

@@ -55,7 +55,7 @@ const VOICE = [
     [17, 'Dynamics', (s) => bits(34, s ? 2 : 6), { ...sw, help: 'The key velocity changes the volume.' }], [18, 'Damper pedal', (s) => bits(34, 4 + s), { ...sw, help: 'This voice follows the damper pedal.' }],
   ]],
   ['Filter', [
-    [71, 'Cutoff', (s) => cutoff(28 + s), { min: 0, max: 99 }], [72, 'Resonance', (s) => (s ? lo : hi)(21), k15], [75, 'Envelope', (s) => (s ? lo : hi)(18), { ...k15, help: 'How much the filter envelope opens the filter.' }],
+    [71, 'Cutoff', (s) => cutoff(28 + s), { min: 0, max: 99, help: '0: no sound.' }], [72, 'Resonance', (s) => (s ? lo : hi)(21), k15], [75, 'Envelope', (s) => (s ? lo : hi)(18), { ...k15, help: 'How much the filter envelope opens the filter.' }],
     [73, 'Key track', (s) => bits(33, 2 * s, 2), pick([0, 'Off'], [1, 'Half'], [2, 'Full'])], [74, 'Trigger', (s) => bits(33, 6 + s, 1, 1), { ...pick([1, 'Single'], [2, 'Multi']), help: 'Single: the envelope starts again only after all keys were up. Multi: it starts with every key.' }],
     [31, 'Attack', (s) => lo(11 + 2 * s), k15], [32, 'Decay', (s) => hi(11 + 2 * s), k15], [33, 'Break point', (s) => hi(16 + s), level],
     [34, 'Slope', (s) => lo(10 + 2 * s), k15], [35, 'Sustain', (s) => lo(16 + s), level], [36, 'Release', (s) => hi(10 + 2 * s), k15],
@@ -88,7 +88,7 @@ const make = (s) => VOICE.flatMap(([group, list]) => list.map(([num, label, at, 
 const both = (num, label, [get, set], look) => ({ key: `p${num}`, label, num, voice: null, group: 'Both voices', offset: 0, get, set, ...look });
 export const PARAMS = [
   ...make(0), ...make(1),
-  both(21, 'Interval', lo(19), { min: 0, max: 11, unit: ' semitones', help: 'Between voice A and voice B.' }), both(22, 'Fine tune', hi(32), { ...k15, help: 'Between voice A and voice B.' }), both(23, 'Noise', hi(19), k15),
+  both(21, 'Interval', lo(19), { min: 0, max: 11, unit: ' semitones', help: 'How far voice B is above voice A.' }), both(22, 'Fine tune', hi(32), { ...k15, help: 'Voice B goes down, about 3 cents a step: a quarter tone at 15.' }), both(23, 'Noise', hi(19), k15),
 ];
 export const BY_KEY = new Map(PARAMS.map((p) => [p.key, p]));
 export const GROUPS = [0, 1].map((s) => VOICE.map(([g]) => G(s, g)));

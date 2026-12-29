@@ -61,7 +61,7 @@ function looks(U) {
       'HF Damp Freq': ['Sympathetic resonance', 'HF damp frequency'], 'LF Damp Freq': ['Sympathetic resonance', 'LF damp frequency'], 'Duplex Scale': ['Sympathetic resonance', 'Duplex scale', { help: 'The string parts beside the sounding part.' }], Level: ['Sympathetic resonance', 'Level'], 'Damper Offset': ['Sympathetic resonance', 'Damper offset', { help: 'The resonance without the pedal.' }],
       ...Object.fromEntries([['BodyIn Level', 'Body in level'], ['BodyIn LPF', 'Body in LPF'], ['PreDelay', 'Pre delay'], ['Rev to Comb', 'Reverb to comb'], ['Comb Decay Time', 'Comb decay time'], ['Comb HF Damp', 'Comb HF damp'], ['Comb Level', 'Comb level'], ['Rev Level', 'Reverb level'], ['CombA APF', 'Comb A all-pass'], ['CombB APF', 'Comb B all-pass'], ['RevB APF', 'Reverb B all-pass'], ['Damper Min CombBal', 'Comb balance'], ['Damper Min Comb Time', 'Comb time'], ['Damper Min Rev Time', 'Reverb time'], ['Damper Min Pkg', 'Peak gain']].map(([n, s]) => [`VSB ${n}`, [n.startsWith('Damper') ? 'Resonance without the pedal' : 'Resonance body', s]])),
     },
-    song: { 'Song or Rhythm Switch': ['Song and rhythm', '[PLAY] button plays'], 'Rhythm Volume': ['Rhythm', 'Level'], 'Rhythm Pattern': ['Rhythm', 'Pattern', { options: split(`Metronome|${U.patterns}`).map((s, i) => [i, `${num3(i)} ${s}`]), control: 'list' }], 'Rhythm Output Assign': ['Rhythm', 'Goes to'] },
+    song: { 'Song or Rhythm Switch': ['Song and rhythm', '[PLAY] button plays'], 'Rhythm Volume': ['Rhythm', 'Level'], 'Rhythm Pattern': ['Rhythm', 'Pattern', { options: split(U.patterns).map((s, i) => [i, `${num3(i)} ${s}`]), control: 'list' }], 'Rhythm Output Assign': ['Rhythm', 'Goes to'] },
     delay: { Switch: ['Delay', 'Delay', OFF_ON], 'Off Mode': ['Delay', 'At switch off', { help: 'Remain: the repeats that sound go on.' }], Level: ['Delay', 'Level'], 'Output Select': ['Delay', 'Goes to'] },
     reverb: { Level: ['Reverb', 'Level'] },
     mfx: { Switch: ['Effect', 'Switch', OFF_ON] },
@@ -87,8 +87,9 @@ function looks(U) {
 // ------------------------------------------------------------------ tones: the bank MSB is always 84, the number is bank LSB * 128 + program
 /** 'number~name|name|...' -> [number, name]: a name without a number has the next one. */
 const tonesOf = (s) => { let v = 0; return split(s).map((x) => { const m = /^(\d+)~(.*)$/.exec(x); v = m ? +m[1] : v + 1; return [v, m ? m[2] : x]; }); };
+const WHEELS_AT = 0x378; // 06 78 of a zone
 const MSB = 84, STUDIO_TONES = 2048, EXPANSION = 2176; // the first of the tones S01-S17 of the RD-2000, and of its expansions (bank LSB 17 and up)
-const toneNo = (v) => (v >= EXPANSION ? `${v >> 7}-${String((v & 127) + 1).padStart(2, '0')}` : v >= STUDIO_TONES ? `S${String(v - STUDIO_TONES + 1).padStart(2, '0')}` : num4(v + 1));
+const toneNo = (v) => (v >= EXPANSION ? `S${String.fromCharCode(48 + (v >> 7))}${String((v & 127) + 1).padStart(2, '0')}` : v >= STUDIO_TONES ? `S${String(v - STUDIO_TONES + 1).padStart(2, '0')}` : num4(v > 1112 ? v + 888 : v + 1)); // as in the Sound Lists: 1113, then 2001; SA01 is bank LSB 17, SB01 18
 /** The tones of the ten TONE buttons of the RD-800, by the number of their first tone. */
 const BUTTON_TONES = [0, 27, 68, 137, 168, 254, 339, 384, 521, 691, 1113], BUTTONS = split('Concert|Studio|Vintage|Modern|Clav|Organ|Strings|Pad / choir|Bass|Other');
 
@@ -109,9 +110,10 @@ export function rdStage800(unit) {
   const SETUP = [
     { row: 'common', key: 'c', at: at(0), section: (g) => PLAY[g] ?? 'common' }, { row: 'song', key: 'r', at: at(2), section: () => 'play' }, { row: 'delay', key: 'd', at: at(4), section: () => 'fx' }, { row: 'reverb', key: 'v', at: at(6), section: () => 'fx' },
     ...each(2 * FX_ZONES, 'mfx', 'm', (i) => 0x10 + 2 * i, (i) => `f${i >> 1}`), ...each(ZONES.length, 'internal', 'z', four(0x20, 0x50, 8), (i) => `p${i}`), ...each(ZONES.length, 'external', 'x', four(0x40, 0x70, 2), (i) => `x${i}`),
+    ...(U.ex ? each(ZONES.length, 'wheels', 'w', four(0x20, 0x50, 8), (i) => `p${i}`).map((b) => ({ ...b, at: b.at + WHEELS_AT })) : []), // only in the document of the RD-2000 EX
   ];
   const SYS = [{ row: 'system', key: 's', at: 0, section: () => 'system' }, { row: 'comp', key: 'q', at: A('00 00 01 00'), section: () => 'comp' }, ...(big ? [] : [{ row: 'vlink', key: 'l', at: A('00 00 02 00'), section: () => 'system' }, { row: 'buttons', key: 'b', at: A('00 00 03 00'), section: () => 'buttons' }])];
-  const tables = Object.fromEntries([...new Set([...SETUP, ...SYS].map((b) => b.row))].map((row) => [row, rowsOf(row)]));
+  const tables = Object.fromEntries([...new Set([...SETUP, ...SYS].map((b) => b.row))].map((row) => [row, row === 'wheels' ? [[0, 1, 0, 2, 0, 'Tone Wheel Type']] : rowsOf(row)]));
   const nameIn = (row, name) => { const r = tables[row].find((x) => x[5] === name); if (!r) throw new Error(`${N}: ${row} ${name}`); return r[0]; };
   /** Pieces of at most 128 bytes, cut between values: the unit gives no more in an answer. from, to: part of a block. */
   const cut = (table, from = 0, to = Infinity) => { const out = []; for (const [o, n] of table) { if (o < from || o >= to) continue; const last = out.at(-1); if (last && last[1] + n <= PIECE) last[1] += n; else out.push([o, n]); } return out; };
@@ -184,6 +186,7 @@ export function rdStage800(unit) {
   }
 
   const CUSTOM = {
+    wheels(add, _base, b) { add({ at: 0, min: 0, max: 2, default: 0, group: 'Tone wheel', label: 'Wheels', options: [[0, 'Original'], [1, 'Vintage 1'], [2, 'Vintage 2']], dynamic: (d) => ({ hidden: kindOf(toneAt(d, blockOf('internal', b.n).offset)) !== 'wheel' }) }); return [0]; },
     mfx: (add, base, b, table) => effect(add, base, b, 'mfx', table), delay: (add, base, b, table) => effect(add, base, b, 'delay', table), reverb: (add, base, b, table) => effect(add, base, b, 'reverb', table),
     /** The tone. The unit loads the effects and the designer of a new tone itself, so the layer is read again after a pick. */
     internal(add, base, b, table) {

@@ -3,12 +3,15 @@
 //   entry.dump = { run, entry, all, parts: [{key, bytes}], gaps: [{key, label, why}] }
 // run: the same for all entries of one dump; entry: the bank it holds (step.entry or the step's label), null for the entry
 // with everything else; all: the only entry of its dump; parts: the pieces of entry.bytes in order (bytes: a length; key:
-// the request, null when the definition made it); gaps: requests without a (whole) answer, why: the unit's own reason.
+// the request, null when the definition made it); gaps: requests without a (whole) answer, why: the unit's own reason, or UNSURE.
 // "Read the missing parts" (dumpjob.js startMissingParts) asks for the gaps again and puts them where they belong.
 
 const total = (msgs) => msgs.reduce((n, m) => n + m.length, 0);
 const join = (list) => { const out = new Uint8Array(total(list)); let o = 0; for (const x of list) { out.set(x, o); o += x.length; } return out; };
 const bankOf = (step) => step.entry || step.label;
+
+/** `why` of a step with `twice` that never gave the same answer two times. */
+export const UNSURE = 'its readings were not the same';
 
 /** Map step -> key: its label, numbered when a label comes more than once. */
 export function stepKeys(steps) {
@@ -23,7 +26,7 @@ export function gapsOf(steps, results, keys = stepKeys(steps)) {
     const r = by.get(s);
     const whole = r?.count && !(typeof s.expect === 'number' && r.count < s.expect);
     if (whole || (r && s.silentOk)) return [];
-    return [{ key: keys.get(s), label: s.label, bank: bankOf(s), why: r?.refused || '' }];
+    return [{ key: keys.get(s), label: s.label, bank: bankOf(s), why: r?.refused || (r?.unsure ? UNSURE : '') }];
   });
 }
 

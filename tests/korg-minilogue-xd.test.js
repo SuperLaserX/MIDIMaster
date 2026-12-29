@@ -97,7 +97,7 @@ test('messages: names, damaged and foreign ones, the ones never sent', () => {
   const broken = P.initProgram(); broken[157] = 0; assert.equal(parse(M.edit(0, broken)).good, false); assert.match(def.skipOnSend(M.edit(0, broken)), /incomplete/); assert.equal(def.skipOnSend(p), null);
   assert.match(def.skipOnSend([...head, 0x4a, 4, 0, 0xf7]), /page User units/); for (const fn of [0x1b, 0x1d, 0x1e, 0x47, 0x48, 0x49, 0x60, 0x61, 0x78]) assert.match(def.skipOnSend([...head, fn, 0, 0, 0xf7]), /unknown/, fn.toString(16));
   for (const o of [mini, pro]) { assert.equal(def.recognise(o._logue.M.edit(0, o.objects[0].init())), false); assert.equal(o.recognise(p), false); }
-  assert.equal(def.fullDump.length, 513); const { ctx, one } = demo(); for (const s of def.fullDump.slice(0, 20)) assert.ok(one(s.bytes(ctx)).some(s.accept), s.label);
+  assert.equal(def.fullDump.length, 513 + 48); const { ctx, one } = demo(); for (const s of [...def.fullDump.slice(0, 20), ...def.fullDump.slice(-48)]) assert.ok(one(s.bytes(ctx)).some(s.accept), s.label);
   for (const port of ['minilogue xd _ SOUND', 'MIDIOUT2 (minilogue xd)']) { assert.match(port, def.ports.output); assert.doesNotMatch(port, mini.ports.output); }
   assert.equal(def.describeIdentity([0xf0, 0x7e, 0, 6, 2, 0x42, 0x51, 1, 0, 0, 2, 0, 10, 0, 0xf7]), 'Korg minilogue xd (OS 2.10)');
 });
@@ -125,7 +125,7 @@ test('user units: names, loading with the old one kept, checked first', async ()
   Object.defineProperty(ctx, 'settings', { get: () => host.value }); api.toast = (t) => said.push(t); assert.equal(await def._logue.userUnits(api), true); assert.match(said.at(-1), /^5 user/); assert.ok(sent.every((m) => m[6] === 0x19 || m[6] === 0x1a));
   const d = P.initProgram(); P.put(d, 'engine', 2); const view = (k) => ({ ...by(k), ...by(k).dynamic(d, ctx) }); assert.equal(view('user').options[0][1], 'User 1: Demo Waves'); assert.deepEqual([view('up1').label, view('up1').format(50)], ['Spread', '-50%']); assert.equal(view('delay').options[13][1], 'User 2: Demo Echo');
   const u = demoUnit(2, 'Echo 2', [], 400, 2), o = { keep: (x) => kept.push(x), ask: () => true }, f = UNITS.fileOf(u); assert.match(f.name, /\.mnlgxdunit$/); assert.deepEqual(await UNITS.unitOf(f.bytes), u);
-  await assert.rejects(pro._logue.UNITS.unitOf(f.bytes), /for the minilogue xd, not for the prologue/); await assert.rejects(UNITS.loadUnit(g, 0, 4, 0, u, o), /delays/); assert.equal((await UNITS.loadUnit(g, 0, 2, 1, u, { ...o, ask: () => false })).loaded, false); assert.equal(writes(), 0);
+  assert.deepEqual(await pro._logue.UNITS.unitOf(f.bytes), u, 'the prologue takes it'); await assert.rejects(UNITS.unitOf(pro._logue.UNITS.fileOf(demoUnit(2, 'P', [], 64, 1)).bytes), /for the prologue, not for the minilogue xd/); await assert.rejects(UNITS.loadUnit(g, 0, 4, 0, u, o), /delays/); assert.equal((await UNITS.loadUnit(g, 0, 2, 1, u, { ...o, ask: () => false })).loaded, false); assert.equal(writes(), 0);
   assert.ok((await UNITS.loadUnit(g, 0, 2, 1, u, o)).loaded); assert.deepEqual(st.units.get('2.1'), u); assert.equal(kept.length, 2); assert.equal(writes(), 1);
 });
 test('a store keeps the program it replaces, once', async () => {

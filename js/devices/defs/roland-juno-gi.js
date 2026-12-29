@@ -14,7 +14,7 @@
 import { readText, writeParam } from '../../core/model/memmap.js';
 import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1, isDamaged, DAMAGED } from '../../core/midi/roland.js';
 import { byteName, charRange, paramChanges } from '../generic/namefield.js';
-import { snBlocks, withNow, lookOf, NAME_HELP } from './roland-sn-blocks.js';
+import { snBlocks, withNow, lookOf, NAME_HELP, withVoiceReserve } from './roland-sn-blocks.js';
 import * as FW from './roland-juno-gi-fw.js';
 import { gigTranslator } from './roland-juno-gi-translate.js';
 import { gigStore } from './roland-juno-gi-store.js';
@@ -107,11 +107,11 @@ const CARDS = {
   control: first([[/^Transmit/, 'MIDI'], [/^Keyboard/, 'Keyboard', strip(/^Keyboard /)], [/^Beam/, 'D Beam', strip(/^Beam /)], [/./, 'Pedals']]),
   sync: first([[/^Metronome|^Click/, 'Metronome'], [/^MTC|^MMC/, 'MTC and MMC'], [/./, 'Sync']]),
   solo: first([[/^Osc (\d) /, (n) => `Oscillator ${n[4]}`, strip(/^Osc \d /)], [/^LFO/, 'LFO', strip(/^LFO /)], [/^Filter|^Cutoff|^Resonance/, 'Filter'], [/./, 'Solo synth']]),
-  live: first([[/^Tone Control \d/, 'Control sources'], [/^MFX/, 'Control sources'], [/^Common/, 'Live set', strip(/^Common /)], PHRASE, [/^Live Set Category Key/, FURTHER, strip(/^Live Set /)], [/./, 'Live set', strip(/^Live Set /)]]),
+  live: first([[/^Voice Reserve/, 'Voice reserve', (n) => `Layer ${n.slice(14)}`], [/^Tone Control \d/, 'Control sources'], [/^MFX/, 'Control sources'], [/^Common/, 'Live set', strip(/^Common /)], PHRASE, [/^Live Set Category Key/, FURTHER, strip(/^Live Set /)], [/./, 'Live set', strip(/^Live Set /)]]),
   play: first([[/^Arpeggio|^Arp\/Chd/, 'Arpeggio', strip(/^Arpeggio /)], [/Chord/, 'Chord memory'], [/^Split/, 'Split'], [/^Switch/, 'Buttons S1 and S2'], [/./, 'Live set']]),
   mfx: MFX, smfx: MFX, chorus: CHORUS, schorus: CHORUS, reverb: REVERB, sreverb: REVERB,
   layer: LAYER('Layer'), part: LAYER('Part'), lock: first([[/./, 'Part']]), layoff: OFFSETS, partoff: OFFSETS, modify: MODIFY, smodify: MODIFY, tmodify: MODIFY, kmodify: MODIFY,
-  studio: first([[/^Part Solo Switch/, 'Solo', (n) => `Part ${n.replace(/\D/g, '')}`], [/^Tone Control/, 'Control sources'], [/^MFX/, 'Control sources'], [/./, 'Studio set', strip(/^Studio Set /)]]),
+  studio: first([[/^Voice Reserve/, 'Voice reserve', (n) => `Part ${n.slice(14)}`], [/^Part Solo Switch/, 'Solo', (n) => `Part ${n.replace(/\D/g, '')}`], [/^Tone Control/, 'Control sources'], [/^MFX/, 'Control sources'], [/./, 'Studio set', strip(/^Studio Set /)]]),
   tone: first([MATRIX, [/^Portamento|^Mono|^Legato/, 'Voice'], [/Offset$/, 'Offsets'], [/./, 'Tone', strip(/^PCM Tone /)]]),
   pmt: first([[/^PMT\d/, (n) => `Partial ${n[3]}`, strip(/^PMT\d (Partial )?/)], [/./, 'Structure']]),
   tone2: first([PHRASE, [/^Tone Category/, 'Tone', () => 'Category'], [/./, FURTHER]]),
@@ -122,7 +122,7 @@ const CARDS = {
   key: first([[/^WMT\d/, (n) => `Wave ${n[3]}`, strip(/^WMT\d (Wave (?=Gain|FXM|Tempo|Coarse|Fine|Pan|Random|Alternate|Level|Switch))?/)], [/^Assign|^Mute|Env Mode$|^WMT Vel/, 'Key', strip(/^Partial /)], ...TVX]),
   kit2: first([PHRASE, [/./, FURTHER]]),
 };
-const { build, defaults: firstValues, soundPicker, writeParts, lay, nameFieldOf, cardOrder } = snBlocks({ sysex: MODEL, fw: FW, cards: CARDS });
+const { build, defaults: firstValues, soundPicker, writeParts, lay, nameFieldOf, cardOrder } = snBlocks({ sysex: MODEL, fw: withVoiceReserve(FW, { live: [33, 4], studio: [24, 16] }), cards: CARDS });
 
 // ------------------------------------------------------------------ objects
 // the layer or part whose tone each tone page edits. chosen: picked on the page; until then the first one that plays such a tone is taken
@@ -635,9 +635,9 @@ const SET_CARDS = ['Live set', 'Studio set', 'Layer', 'Part', 'Modify', 'Offsets
 const def = {
   coverage: `Edits what the ${N} plays now: the live set with four layers, two MFX, chorus, reverb, arpeggio and chord memory, the studio set with 16 parts, the PCM tone or rhythm set of each layer and part, and the system settings its messages reach. Reads all user live sets for a backup and stores a live set in the user memory, with a warning: a power cut while the unit writes can lose them all. The unit has no memory for tones. Songs of the recorder are not reached. Checked with its own OS 1.11 in an emulator, not on hardware.`,
   unitSetup: [
-    // names and values from the OS (its system settings); where they lie in the menus is not known here
-    { name: 'Device ID', value: '17', where: 'System settings of the unit', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },
-    { name: 'Receive Exclusive', value: 'ON', where: 'System settings of the unit', need: 'reading and sending sounds.', required: true },
+    // names and values from the OS (its system settings); the places from the Owner's Manual p. 80 and 82
+    { name: 'Device ID', value: '17', where: 'MENU: System, [3] MIDI/SYNC, [1] GENERL', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },
+    { name: 'Receive Exclusive', value: 'ON', where: 'MENU: System, [3] MIDI/SYNC, [3] RX', need: 'reading and sending sounds.', required: true, more: 'Press [6] WRITE on that screen to keep it after power off.' },
     { name: 'After switching on', value: 'Wait about half a minute', where: 'Each time you switch it on', need: 'the whole list of user live sets.', more: 'The unit loads them after it starts. Read too early they are "INIT LIVE".' },
   ],
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },

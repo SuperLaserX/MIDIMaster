@@ -15,14 +15,27 @@ const host = (errors) => ({
   device: { value: {}, update(v) { Object.assign(this.value, v); } }, library: { put: async () => {} }, setBusy() {}, error: (e) => errors.push(e), setStatus() {}, setOnline() {}, connectPorts: async () => {}, shell: { real: {} },
 });
 
-for (const [id, name, tones] of [['roland-at300', 'AT-300', 1546], ['roland-at900', 'AT-900', 1394]]) {
+for (const [id, name, tones] of [['roland-at300', 'AT-300', 1857], ['roland-at900', 'AT-900', 1705]]) {
   const { default: def, _test: T } = await import(`../js/devices/defs/${id}.js`), { EFFECTS, EFX_TEXTS, MIDI_TONES } = await import(`../js/devices/defs/${id}-data.js`);
   const obj = (key) => def.objects.find((o) => o.key === key);
 
   test(`${name}: only GS settings go out: no update, format or reset of the organ`, () => {
-    const all = def.objects.flatMap((o) => list(o.sendAll.build(o.init(), ctx))).concat(T.resetMessages(ctx)).filter((m) => m[0] === 0xf0);
+    const all = def.objects.filter((o) => o.key !== 'keys').flatMap((o) => list(o.sendAll.build(o.init(), ctx))).concat(T.resetMessages(ctx)).filter((m) => m[0] === 0xf0);
     for (const m of all) assert.ok(m[3] === 0x42 && m[4] === 0x12 && [0x40, 0x41].includes(m[5]) && (!(m[5] === 0x40 && !m[6] && m[7] > 6) || m[7] === 0x7f), hex(m));
     assert.ok(def.objects.every((o) => o.sendAll.memory === false)); assert.ok(!def.objects.some((o) => o.fetch));
+  });
+
+  test(`${name}: Keyboards: model 62 only, the example of the MIDI Implementation, every setting there and back`, () => {
+    const o = obj('keys'), K = T.KEYS, d = random(o, o.init()), sim = def.simulate(), out = o.sendAll.build(d, ctx), small = id === 'roland-at300';
+    for (const m of out) { assert.ok(m[3] === 0x62 && m[4] === 0x12 && m[5] < 3, hex(m)); assert.ok(m.every((x, i) => !i || i === m.length - 1 || x < 128)); assert.doesNotMatch(def.describe(u8(m)), /not on the page/); sim.handle(u8(m)); }
+    assert.equal(hex(sim.state.keys), hex(d)); assert.equal(hex(K.fromMessages(out.map(u8))), hex(d));
+    assert.deepEqual(def.libraryItems(out.map(u8)).map((i) => i.object), ['keys']);
+    // "With Grand Piano set as the tone for the Upper Orchestral part"
+    const p = o.params.find((x) => x.key === 'uOrchVoice'); writeParam(d, p, p.options.find(([, n]) => n === 'Piano: Grand Piano')[0]);
+    assert.deepEqual(o.sendParam(p, 0, d).map(hex), ['f04110621201030138020041f7']);
+    assert.equal(o.params.some((x) => ['percSet', 'vSet', 'vVibrato', 'vp0'].includes(x.key)), !small, 'what the small organs do not have');
+    const reply = (family, nn) => u8([0xf0, 0x7e, 0x10, 6, 2, 0x41, family, 0, 0, nn, 1, 1, 0, 0, 0xf7]);
+    assert.ok(def.identity(reply(0x42, small ? 0x18 : 0x17)) && def.identity(reply(0x62, small ? 5 : 4))); assert.ok(!def.identity(reply(0x42, small ? 0x17 : 0x18)) && !def.identity(reply(0x62, small ? 4 : 5)));
   });
 
   test(`${name}: whole sends arrive in the demo unit, and files come back`, () => {

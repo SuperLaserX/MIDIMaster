@@ -8,7 +8,7 @@ import { JV1010_BLOCKS } from '../js/devices/defs/roland-jv1010-fw.js';
 import { JV1080_EFX } from '../js/devices/defs/roland-jv1080-fw.js';
 import { PRESET_PATCHES } from '../js/devices/defs/roland-jv2080-presets.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
-import { parseDt1, addrToInt, rq1, intToAddr } from '../js/core/midi/roland.js';
+import { dt1, parseDt1, addrToInt, rq1, intToAddr } from '../js/core/midi/roland.js';
 
 const tool = new URL('../tools/roland/jv1010/unit.mjs', import.meta.url);
 const { Unit, haveRom, BASE } = existsSync(tool) ? await import(tool.href) : {};
@@ -135,4 +135,12 @@ test('the presets in the flash read into the editor with their names and values 
     }
   }
   assert.equal(JV1010_BLOCKS.system.size, 102);
+});
+
+test('the tone delay mode has eight values', { skip }, () => {
+  const u = new Unit(), p = T.patchBuilt.params.find((x) => x.section === 't0' && x.label === 'Delay mode');
+  assert.deepEqual(p.options.map(([v]) => v), [0, 1, 2, 3, 4, 5, 6, 7]);
+  const set = (v) => u.rx(Array.from(dt1(T.MODEL, 0x10, intToAddr(p.address), [v])));
+  for (const [v] of p.options) { assert.deepEqual(set(v), []); assert.equal(read(u, T.patchBuilt, T.PATCH_BASE)[p.offset], v); }
+  assert.equal(set(8).length, 1);
 });

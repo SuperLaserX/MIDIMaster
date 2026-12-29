@@ -6,6 +6,7 @@ import fs from 'node:fs';
 
 import * as D from '../js/devices/defs/korg-phase8-data.js';
 import def, { _test as T } from '../js/devices/defs/korg-phase8.js';
+import { randomHits, evenHits, copyVariation, drawMotion } from '../js/devices/defs/korg-phase8-tools.js';
 import { taken, simulate } from '../js/devices/defs/korg-phase8-sim.js';
 import { volcaUnit, hex, unhex, dice, differs } from './helpers/korg-volca-unit.js';
 
@@ -64,6 +65,21 @@ test('global settings: taken as they are, and the switches do what they say', { 
   await ok(M.edit(ctx, D.initProgram())); const was = await program(); await set({ ccin: 1 }); await said(M.cc(ctx, 28, 90)); same(await program(), was); await set({}); await said(M.cc(ctx, 28, 90)); assert.equal((await program())[0x3024], 90);
   await said(M.cc(ctx, 122, 0)); assert.equal((await global())[0x16], 1); await said(M.cc(ctx, 122, 127)); assert.equal((await global())[0x16], 0);
   await set({ channel: 6 }); assert.equal((await global())[0x1c], 6); assert.equal(await said(M.askGlobal(ctx)), null); assert.equal((await said(M.askGlobal({ channel: 6 })))[2], 0x36); assert.equal(D.fnOf(await said(M.global({ channel: 6 }, D.initGlobal()))), 0x23);
+});
+test('CV Route, Tempo and the echo of Shift do what the page says', { skip }, async () => {
+  await set({}); const cv = D.GLOBAL_PARAMS.find((p) => p.key === 'cv').options, cc = { Envelope: 20, Velocity: 12, Air: 30, Shift: 90, Tempo: 31, Depth: 28, Rate: 29 };
+  for (const [route, name] of cv) {
+    const [, what, , voice] = /^(\w+)(, all voices| (\d))?/.exec(name), n = cc[what], want = n === undefined ? [] : / all /.test(name) ? upTo(8).map((v) => n + v) : [n + (voice ? voice - 1 : 0)];
+    assert.deepEqual((await unit.ask({ cv: route })).cv, want, name);
+  }
+  await set({}); for (const slow of [0, 1]) for (const v of [0, 1, 40, 64, 100, 127]) { const us = (await unit.ask({ tempo: [v, slow] })).tempo; assert.ok(Math.abs(6e7 / (192 * us) / D.bpm(v, slow) - 1) < 0.005, `${v} ${slow}: ${us}`); }
+  await set({}); for (let v = 0; v < 128; v += 8) { const d = D.initProgram(); for (const i of upTo(8)) d[AT.SHIFTS + i] = v + i; await ok(M.edit(ctx, d)); assert.deepEqual((await unit.ask({ echo: 1 })).echo, upTo(8).map((i) => D.echoTicks(v + i))); }
+});
+test('what the buttons make is what it plays', { skip }, async () => {
+  await set({}); const count = async (d) => { await ok(M.edit(ctx, d)); same(await program(), taken(d)); return (await unit.ask({ play: D.LENGTH })).notes.filter((x) => x[2]).map(([t, v]) => `${v}/${t}`).sort(); }, list = (d) => upTo(8).flatMap((v) => D.hitsOf(d, 0, v).map((h) => `${v}/${h.tick}`)).sort();
+  for (const cell of [96, 48, 24]) { const d = randomHits(D.initProgram(), 0, cell, 60, () => r(1000) / 1000); assert.ok(list(d).length > 20); assert.deepEqual(await count(d), list(d)); }
+  let e = D.initProgram(); for (const v of upTo(8)) e = evenHits(e, 0, v, 24, 4 * v + 3, v); assert.equal(list(e).length, 136); assert.deepEqual(await count(e), list(e)); assert.deepEqual(await count(copyVariation(copyVariation(e, 0), 1)), list(e));
+  const m = drawMotion(e, D.LANES, 'sine', 0, 127, 3); same(m, taken(m)); await count(m);
 });
 test('damaged messages are refused, by the editor first', { skip }, async () => {
   const d = wild(), bad = [M.edit(ctx, d.slice(1)), M.edit(ctx, [...d, 0]), M.store(ctx, 2, [...d, 0]), M.global(ctx, new Uint8Array(31))]; for (const m of bad) { assert.ok(def.skipOnSend(m)); assert.equal(D.fnOf(await said(m)), 0x26); }

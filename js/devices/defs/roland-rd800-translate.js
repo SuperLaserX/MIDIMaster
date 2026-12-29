@@ -40,14 +40,17 @@ export function rdTranslator({ family, kin = [], zones: many, fxZones, size, ini
     };
   }
 
+  /** The RD-2000 EX has one value more for each zone, at the end: a sound of the RD-2000, or an older one, is that much shorter. */
+  const fit = (d) => { if (Math.abs(d.length - size) !== many) return d; const out = init(); out.set(d.subarray(0, size)); return out; };
+
   function fromCommon(c, base) {
     const r = emptyReport();
     if (c?.extra?.family === family && c.extra.setup) {
-      const d = fromBase64(c.extra.setup);
+      const d = fit(fromBase64(c.extra.setup));
       if (d.length === size) { r.mapped.push('the whole sound (the same instrument)'); return { data: safe(d), report: tidy(r), choices: [] }; }
     }
     if (kin.includes(c?.extra?.family) && c.extra.setup) { // the same map in another unit: whole, if this one has the tones
-      const d = fromBase64(c.extra.setup);
+      const d = fit(fromBase64(c.extra.setup));
       if (d.length === size && ZONES.every((i) => !d[zone(i).on] || TONE_AT.has(toneGet(d, i)))) { r.mapped.push('the whole sound (the same address map)'); return { data: safe(d), report: tidy(r), choices: [] }; }
     }
     const d = base?.length === size ? safe(base) : init();

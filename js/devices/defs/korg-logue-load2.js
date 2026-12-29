@@ -7,8 +7,8 @@
 // These units run what is loaded: so everything is checked first, the old unit is kept, and what was written is read back.
 import { pack, unpack } from './korg-ms2000.js';
 import { KINDS, unitsOf } from './korg-prologue-units.js';
-import { crc32, kindOf, slotLabel } from './korg-logue-units.js';
-import { MODULES, headOf2, makeUnit2, readUnit2, refused2 } from './korg-logue-units2.js';
+import { crc32, keptText, keptWhere, kindOf, slotLabel } from './korg-logue-units.js';
+import { MODULES, PLATFORMS, headOf2, makeUnit2, readUnit2, refused2 } from './korg-logue-units2.js';
 
 export const SLOT = 0x19, UNIT = 0x1a, CLEAR = 0x1b, LOAD = 0x4a, PACKET = 2048;
 const DONE = 0x23, BUSY = 0x24, upTo = (n) => Array.from({ length: n }, (_, i) => i), pause = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
@@ -72,26 +72,26 @@ export function logueUnits2(T) {
   /** Loads a unit: checks the file, reads what is in the slot and hands it to keep(old), asks, writes, reads back; on a fault the old unit goes back. */
   async function loadUnit(g, channel, module, slot, u, { ask: question, keep }) {
     const no = refused(u, module); if (no) throw new Error(no); checkSlot(module, slot);
-    const old = await readUnit(g, channel, module, slot), place = labelOf(module, slot); if (old) await keep(old);
-    if (!await question(old ? `This replaces ${nameOf(old)} in ${place} with ${nameOf(u)}. A copy of ${nameOf(old)} was saved as a file.` : `This loads ${nameOf(u)} into ${place}, which is empty.`)) return { loaded: false, old };
+    const old = await readUnit(g, channel, module, slot), place = labelOf(module, slot), kept = old ? await keep(old) : null;
+    if (!await question(old ? `This replaces ${nameOf(old)} in ${place} with ${nameOf(u)}. ${keptText(kept, nameOf(old))}` : `This loads ${nameOf(u)} into ${place}, which is empty.`)) return { loaded: false, old };
     const dont = `Do not select ${place} on the ${NAME}`, put = async (x) => { await write(g, channel, module, slot, x); await check(g, channel, module, slot, x); };
     try { await put(u); } catch (err) {
       const now = await readUnit(g, channel, module, slot).catch(() => undefined);
       if (now !== undefined && (now && old ? equal(now, old) : !now && !old)) throw new Error(`${err.message} The slot is as it was.`);
       if (!old) throw new Error(`${err.message} ${dont}: it can hold a damaged unit. Load a unit into it again.`);
-      try { await put(old); } catch { throw new Error(`${err.message} The old unit could not be put back. ${dont}: load its saved file first.`); }
+      try { await put(old); } catch { throw new Error(`${err.message} The old unit could not be put back. ${dont}: load ${nameOf(old)} ${keptWhere(kept)} first.`); }
       throw new Error(`${err.message} The old unit is back in ${place}.`);
     }
     return { loaded: true, old };
   }
   /** Empties one slot, after the unit in it was kept and a question. */
   async function clearUnit(g, channel, module, slot, { ask: question, keep }) {
-    checkSlot(module, slot); const old = await readUnit(g, channel, module, slot); if (!old) return { cleared: false, old }; await keep(old);
-    if (!await question(`This removes ${nameOf(old)} from ${labelOf(module, slot)}. A copy was saved as a file.`)) return { cleared: false, old };
+    checkSlot(module, slot); const old = await readUnit(g, channel, module, slot); if (!old) return { cleared: false, old }; const kept = await keep(old);
+    if (!await question(`This removes ${nameOf(old)} from ${labelOf(module, slot)}. ${keptText(kept, nameOf(old))}`)) return { cleared: false, old };
     await inTurn(async () => { let a = null; await g.client.request(message(channel, CLEAR, module, slot), { timeout: 12000, match: (_m, raw) => { a = status(raw); return a !== null; } }); if (a !== DONE) throw new Error(`The ${NAME} did not clear it: ${WHY[a] ?? a}.`); });
     await check(g, channel, module, slot, null); return { cleared: true, old };
   }
-  return { ...T, file: FILE, accept: FILE, mime: 'application/octet-stream', KINDS: kinds, slotLabel: labelOf, unitsOf, headOf, readNames, readUnit, fileOf, unitOf, refused, loadUnit, clearUnit };
+  return { ...T, platform: Object.keys(PLATFORMS).find((k) => PLATFORMS[k] === P), file: FILE, accept: FILE, mime: 'application/octet-stream', KINDS: kinds, slotLabel: labelOf, unitsOf, headOf, readNames, readUnit, fileOf, unitOf, refused, loadUnit, clearUnit };
 }
 
 /** The slots of a simulated unit, as the messages above say: { units, handle(bytes) -> answers or null }. */

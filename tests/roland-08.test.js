@@ -2,6 +2,9 @@
 // charts, both ways, the choice of patches and patterns, the list values, the translators. No unit and no operating system was at hand.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { readZip } from '../js/core/disk/zip.js';
+import { BytesSource } from '../js/core/disk/source.js';
 import { readParam, writeParam, formatParam, paramRange } from '../js/core/model/memmap.js';
 import jd from '../js/devices/defs/roland-jd08.js';
 import jx from '../js/devices/defs/roland-jx08.js';
@@ -13,6 +16,7 @@ import * as JX8P from '../js/devices/defs/roland-jx-tone.js';
 import { deviceFamily } from '../js/devices/families.js';
 import { slotText, toCc, fromCc } from '../js/devices/defs/roland-air-08.js';
 
+const P6_ZIP = 'Z:/firmwares/Roland/P-6/P6_SAMPLE_PATTERN.zip'; // Roland's "P-6 Sample Data / Patterns", from the user
 const upTo = (n) => Array.from({ length: n }, (_, i) => i), span = (a, b) => upTo(b - a + 1).map((i) => a + i);
 // The numbers of the charts: JD-08, JX-08 "(Part)" 1.00, 13 October 2021; S-1 1.02, 18 April 2023; P-6 1.02, 29 August 2024.
 const CHART = {
@@ -39,7 +43,7 @@ test('pages: each value in its own bytes, on a card, with a help text; the name 
   for (const { def } of Object.values(CHART)) for (const o of def.objects) {
     const cards = new Set(o.layout.map((c) => c.group)), used = new Set();
     for (const p of o.params) {
-      assert.ok(cards.has(p.group), `${o.key} ${p.key}`); assert.ok(p.help); for (const b of upTo(p.size)) { assert.ok(!used.has(p.offset + b)); used.add(p.offset + b); }
+      assert.ok(p.hidden || cards.has(p.group), `${o.key} ${p.key}`); assert.ok(p.help); for (const b of upTo(p.size)) { assert.ok(!used.has(p.offset + b)); used.add(p.offset + b); }
       const d = o.init(), { min, max } = paramRange(p); for (const v of [min, max]) { writeParam(d, p, v); assert.equal(readParam(d, p), v, `${o.key} ${p.key}`); assert.equal(typeof formatParam(p, v), 'string'); }
     }
     for (const c of o.layout) for (const r of c.rows ?? []) for (const k of r.keys) assert.ok(o.params.some((p) => p.key === k && p.group === c.group), `${o.key} ${k}`);
@@ -91,7 +95,7 @@ test('patches and patterns: bank select with program change, both ways', () => {
     assert.equal(p.options.length, 257); assert.match(p.options[0][1], /^A\.11 \w/); assert.equal(p.options[255][1], 'D.88');
     const q = def.objects[2], [ch, pattern] = q.params, x = q.init(); assert.deepEqual(q.sendParam(pattern, 9, x, ctx), [[0xcf, 9]]); assert.deepEqual(q.sendParam(ch, 2, x, ctx), []); assert.equal(readParam(q.receive([0xcf, 12], x, ctx), pattern), 12); assert.equal(q.receive([0xc4, 12], x, ctx), null);
   }
-  for (const def of [s1, p6]) { const q = def.objects.at(-1), [, p] = q.params; assert.equal(p.options.length, 65); assert.deepEqual([p.options[1][1], p.options[64][1]], ['1-01', '4-16']); assert.deepEqual(q.sendParam(p, 63, q.init(), ctx), [[0xcf, 63]]); assert.equal(q.receive([0xcf, 64], q.init(), ctx), null); }
+  for (const def of [s1, p6]) { const q = def.objects.find((o) => o.key === 'pattern'), [, p] = q.params; assert.equal(p.options.length, 65); assert.deepEqual([p.options[1][1], p.options[64][1]], ['1-01', '4-16']); assert.deepEqual(q.sendParam(p, 63, q.init(), ctx), [[0xcf, 63]]); assert.equal(q.receive([0xcf, 64], q.init(), ctx), null); }
 });
 
 test('P-6: the pads are notes on a channel of their own', async () => {
@@ -128,6 +132,22 @@ test('translators: exact between two of a kind, one oscillator or two from other
   // effects, the inverted sawtooth and the fine tuning go through the shared model too
   const d = s.init(), set = (k, v) => writeParam(d, s.params.find((p) => p.key === k), v); for (const [k, v] of [['fine', 85], ['lfoWave', 1], ['chorus', 1], ['delay', 60], ['delayTime', 30], ['reverb', 90]]) set(k, v);
   const c = JSON.parse(JSON.stringify(s.toCommon(d))); delete c.extra; const back = from1(c); assert.deepEqual(['fine', 'lfoWave', 'chorus', 'delay', 'delayTime', 'reverb'].map(back.at), ['85', 'Inverted sawtooth', '1 Standard', '60', '30', '90']);
+});
+
+test('P-6: pad and pattern files', () => {
+  const { KINDS, PROB } = p6._test.FILES, [pad, pattern] = p6.objects.slice(-2), P = KINDS.padfile, Q = KINDS.patternfile, set = (o, d, k, v) => writeParam(d, o.params.find((p) => p.key === k), v), get = (o, d, k) => readParam(d, o.params.find((p) => p.key === k));
+  const d = pad.init(); for (const [k, v] of [['PHRASE', 19], ['C.TUNE', -7], ['LO-FI_SW', 1], ['SIZE', 262144], ['PAN', 0], ['CHOP', 64]]) set(pad, d, k, v);
+  const text = P.write(d); assert.match(text, /^PHRASE\t= 19\nGATE\t= 0\n/); assert.match(text, /^C\.TUNE\t= -7$/m); assert.match(text, /^LO-FI_SW\t= 1$/m); assert.match(text, /^SIZE\t= 262144$/m); assert.ok(P.is(text) && !Q.is(text)); assert.deepEqual(P.read(text), d);
+  assert.equal(formatParam(pad.params.find((p) => p.key === 'PAN'), 0), 'L64');
+  const e = pattern.init(); for (const [k, v] of [['TEMPO', 9250], ['PART_MUTE49', 1], ['s8PART64', 47], ['s8NOTE64', 72], ['s8PROB64', 47], ['g4MT1', -50], ['GRANU_HEAD_SPEED', -400]]) set(pattern, e, k, v);
+  const t = Q.write(e), back = Q.read(t.replace('STEP_MOTION 648\t= M1=-1', 'STEP_MOTION 648\t= M1=90')); assert.ok(Q.is(t) && !P.is(t)); assert.deepEqual(Q.read(t), e); assert.match(t, /^PART_MUTE\t= 0=0 1=0 .* 47=0 48=1 $/m); assert.match(t, /^STEP_NOTE_SMPL 64\t= .*PART8=47 NOTE8=72 VELO8=100 LENG8=80 SUB8=0 PROB8=47 MT8=0 RESERVED_STEP1=0 RESERVED_STEP2=0$/m);
+  assert.match(Q.write(back), /^STEP_MOTION 648\t= M1=90 M2=-1 .* PB=-32768$/m); assert.equal(get(pattern, back, 'g4MT1'), -50); assert.deepEqual([PROB[0], PROB[10], PROB[11], PROB[13], PROB[47], PROB.length], ['0%', '100%', '1st', '1_2', '8_8', 48]);
+  assert.deepEqual(p6.files[0].patches(Uint8Array.from(t, (c) => c.charCodeAt(0))).map((x) => x.object), ['patternfile']); assert.equal(Q.file(4, 7), 'P6_PTN4-07.PRM');
+});
+
+test('P-6: the files of a unit come back byte for byte', { skip: !existsSync(P6_ZIP) }, async () => {
+  const { KINDS } = p6._test.FILES, z = await readZip(new BytesSource(readFileSync(P6_ZIP))), all = z.entries.filter((e) => e.name.endsWith('.PRM')); assert.equal(all.length, 64);
+  for (const e of all) { const t = Buffer.from(await z.read(e)).toString('latin1'), k = Object.values(KINDS).find((x) => x.is(t)); assert.ok(k && k.write(k.read(t)) === t, e.name); }
 });
 
 test('family', () => { assert.deepEqual(['roland-jd08', 'roland-jx08', 'roland-jx305', 'roland-jd800', 'roland-s1', 'roland-p6'].map((id) => deviceFamily({ id, type: 'syn' })), ['rompler', 'va', 'groovebox', 'rompler', 'va', 'groovebox']); });

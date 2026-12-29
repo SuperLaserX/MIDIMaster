@@ -8,7 +8,8 @@ import { pack, unpack } from './korg-ms2000.js';
 import { korgRefusal } from './korg-refusal.js';
 import { readParam, formatParam } from '../../core/model/memmap.js';
 import { PLATFORMS } from './korg-logue-units2.js';
-import { unitsEntry } from './korg-logue-units.js';
+import { crc32, unitsEntry } from './korg-logue-units.js';
+import { unitDump } from './korg-logue-dump.js';
 import { LOAD, KINDS, kindOf, logueUnits2, simulatedUnits2, slotLabel } from './korg-logue-load2.js';
 import { mk2Sim } from './korg-nts1mk2-sim.js';
 import { toCommon, fromCommon } from './korg-nts1mk2-translate.js';
@@ -88,13 +89,14 @@ function describe(b) {
   const slot = [0x19, 0x1a, 0x49, 0x4a].includes(b[6]) && kindOf(b[7]) ? `${slotLabel(b[7], b[8])}: ` : ''; return `${NAME} ${slot}${WORDS[b[6]] ?? `message ${b[6].toString(16).toUpperCase()}h`}`;
 }
 const REQUESTS = new Set([0x0e, 0x10, 0x17, 0x18, 0x19, 0x1a]), step = (label, make, take) => ({ entry: label, label, group: label, bytes: (ctx) => make(ch(ctx)), accept: (raw) => !!take(raw), expect: 1, retry: 2, timeout: 2500, seconds: 0.2 });
+const dump = unitDump({ U: UNITS, product: PRODUCT, crc: crc32 });
 export default {
   unitName: NAME, deviceId: false, // the channel in a message (3g) is the MIDI channel
   unitSetup: [
     { name: 'MIDI Channel', value: 'the channel selected here', where: 'power on with REVERB held, then the TYPE knob', need: 'everything this editor sends and reads.', required: true },
     { name: 'MIDI RX/short messages', value: 'On', where: 'power on with REVERB held, then the TYPE knob', need: 'knobs that play live.' },
   ],
-  coverage: 'Edits the whole program live: the oscillator, filter, EG, three effects with the settings of their types, the 8 steps and the arpeggiator. Edits the global settings. Shows your user oscillators and effects by name, loads them from files, saves and removes them. Made from Korg\'s MIDI implementation, not on hardware.',
+  coverage: 'Edits the whole program live: the oscillator, filter, EG, three effects with the settings of their types, the 8 steps and the arpeggiator. Edits the global settings. Shows your user oscillators and effects by name, loads, saves and removes them. Made from Korg\'s MIDI implementation, not on hardware.',
   link: ({ output = '', input = '' } = {}) => (USB.test(`${output} ${input}`) ? { key: 'usb', label: `USB (${output || input})`, short: 'USB', can: CAN, note: 'Everything works over USB.' } : { key: 'din', label: `MIDI ("${output || input}")`, short: 'MIDI', can: CAN, note: 'Its MIDI jacks are 3.5 mm TRS, type A. Needs both cables and MIDI Route USB + MIDI. If nothing can be read, use USB.' }),
   ports: { output: USB, input: USB }, minGap: 2, gapAfter: (b) => (isOwn(b) && (b[6] === FN.program || b[6] === FN.global) ? 80 : 0),
   simulate: ({ channel = 0 } = {}) => mk2Sim({ channel, units: (c) => simulatedUnits2({ P: PLATFORMS.nts1mkii, message }, c) }),
@@ -104,11 +106,11 @@ export default {
   // 4A loads code that the unit runs, 1B removes a unit: only from the page User units, which asks first. 1D and 1E clear or swap many at once.
   skipOnSend: (b) => (b[0] !== 0xf0 || (b[1] === 0x7e && b[3] === 6) ? null : !isOwn(b) ? `not a message of the ${NAME}` : b[6] === LOAD ? 'user units are loaded on the page User units' : REQUESTS.has(b[6]) ? `requests (they ask the ${NAME} for data)` : programOf(b) || globalOf(b) ? null : 'only programs and global settings are sent'),
   connectTasks: [{ label: 'Reading the user units', needs: READ, enabled: (ctx) => !ctx.settings?.logueUnits, run: names }],
-  libraryItems: (l) => l.map((m, i) => { const p = programOf(m), g = p ? null : globalOf(m), d = p ?? g; return { key: String(i), label: p ? 'Program' : g ? 'Global settings' : describe(m) ?? `Message ${i + 1}`, name: p ? D.nameAt(p) : '', ...(d ? { object: p ? 'program' : 'global', data: d } : {}), msgs: [m] }; }),
+  libraryItems: (l) => dump.items(l, (rest) => rest.map((m, i) => { const p = programOf(m), g = p ? null : globalOf(m), d = p ?? g; return { key: String(i), label: p ? 'Program' : g ? 'Global settings' : describe(m) ?? `Message ${i + 1}`, name: p ? D.nameAt(p) : '', ...(d ? { object: p ? 'program' : 'global', data: d } : {}), msgs: [m] }; })),
   objects: [program, globalObj], pages: [unitsEntry(UNITS, 'then take its power off and on, and choose another type.')],
   files: [fileKind],
   readFile: async (_name, bytes) => (D.isProgram(bytes) ? [{ object: 'program', data: Uint8Array.from(bytes), name: D.nameAt(bytes) }] : null),
   requests: [{ label: 'Program', bytes: (ctx) => M.programReq(ch(ctx)), needs: READ }, { label: 'Global settings', bytes: (ctx) => M.globalReq(ch(ctx)), needs: READ }],
-  fullDump: [step('Global settings', M.globalReq, globalOf), step('Program', M.programReq, programOf)],
+  fullDump: [step('Global settings', M.globalReq, globalOf), step('Program', M.programReq, programOf), ...dump.steps],
 };
 export const _test = { UNITS, M, KINDS, programOf, globalOf, program, globalObj };

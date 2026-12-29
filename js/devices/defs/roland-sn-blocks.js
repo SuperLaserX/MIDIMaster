@@ -19,6 +19,7 @@ export const withNow = (options, now, text = (v) => String(v)) => (options.some(
 export function lookOf(TEXTS, look, first) {
   if (look === 'n' || look === undefined) return {};
   if (look === '+') return { format: plus };
+  if (typeof look === 'function') return { format: look };
   if (Array.isArray(look)) {
     const [kind, a, b] = look;
     if (kind === 'n') return { format: (v) => `${v} ${a}` };
@@ -38,11 +39,23 @@ export const adsr = (a, d, s, r) => (ps) => {
   return k.some((x) => !x) ? false : { keys: { attack: k[0], decay: k[1], sustain: k[2], release: k[3] } };
 };
 
+/** A unit's tables with its Voice Reserve bytes (0-63, 64 = FULL), which some generated files hold without a name. at: {block: [first byte, how many]}. */
+export const withVoiceReserve = (fw, at) => ({
+  ...fw,
+  BLOCKS: { ...fw.BLOCKS, ...Object.fromEntries(Object.entries(at).map(([block, [first, n]]) => [block, fw.BLOCKS[block].map((r) => (r[2] || r[0] < first || r[0] >= first + n ? r : [r[0], 1, `Voice Reserve ${r[0] - first + 1}`, 0, 64, r[5], 0, (v) => (v === 64 ? 'FULL' : String(v))]))])) },
+});
+const VOICE_HELP = 'Voices kept free for it when more than 128 play. All of them together: 64 at the most.';
+export const isVoiceReserve = (p) => /^Voice Reserve \d+$/.test(p.plain);
+
+/** The names the units' screens and manuals use for some of the OS's names. */
+const onScreen = (name, label) => (name === 'FXM Depth' ? 'Wave Shape' : label === 'Dry Send Level' ? 'Output Level' : label);
+
 /**
  * sysex: the model ID bytes; fw: {TEXTS, BLOCKS, FX} of the unit; cards: {block: (name) => [card, label] | undefined};
  * fxTypes: {kind: (block) => the type values this block offers, or undefined for all}.
+ * screenNames: use onScreen (units whose manuals were compared).
  */
-export function snBlocks({ sysex, fw, cards = {}, fxOffer = {} }) {
+export function snBlocks({ sysex, fw, cards = {}, fxOffer = {}, screenNames = false }) {
   const { TEXTS, BLOCKS, FX } = fw;
   const sizeOf = (key) => BLOCKS[key].reduce((s, r) => s + r[1], 0);
   const typeOf = (kind, v) => FX[kind].find((t) => t.v === v);
@@ -69,11 +82,12 @@ export function snBlocks({ sysex, fw, cards = {}, fxOffer = {} }) {
         const card = cards[b.fw]?.(name, o);
         const p = {
           block: b.fw, index: i, key: `${b.key}_${o.toString(16)}`, section: b.section, offset: offset + o, address: b.address + o, plain: name,
-          label: card?.[1] ?? name, group: b.group ?? card?.[0] ?? 'Settings', min: min - zero, max: max - zero, default: def - zero,
+          label: screenNames ? onScreen(name, card?.[1] ?? name) : card?.[1] ?? name, group: b.group ?? card?.[0] ?? 'Settings', min: min - zero, max: max - zero, default: def - zero,
           ...(zero ? { bias: zero } : {}), ...(n > 1 ? { nibbles: n } : {}),
         };
         const help = [lcd && lcd.toLowerCase() !== p.label.toLowerCase() ? `On the unit: ${lcd}` : '', cc ? `Also ${cc.replace('CC#', 'CC ').replace('RPN#', 'RPN ')} on the part's channel` : ''].filter(Boolean).join('. ');
         if (help) p.help = help;
+        if (isVoiceReserve(p)) p.help = VOICE_HELP;
         if (look === 'c') Object.assign(p, { kind: 'char', hidden: true, group: 'Name' });
         else Object.assign(p, lookOf(TEXTS, look, p.min));
         const raw = { nibbles: p.nibbles, offset: p.offset, bias: p.bias };

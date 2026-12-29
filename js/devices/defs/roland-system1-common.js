@@ -257,7 +257,7 @@ export function makeSystem1(which) {
     // pauses are chosen, not measured: flash saving does not run in the emulator
     gapAfter: (b) => (b[0] === 0xf0 ? (isOwn(b) && b[6] === 0x12 ? (b[7] >= 0x20 ? 20 : b[7] === 1 && b[8] === 0 ? 60 : 5) : 5) : (b[0] & 0xf0) === 0xc0 ? 60 : 0),
     unitSetup: [
-      m1 ? { name: 'MIDI channel', value: 'the channel chosen here', where: 'See "MIDI channel" in its manual: the SCATTER [TYPE] dial sets it', need: 'Notes from here.', more: 'Reading, editing, storing and Play work on any channel.' }
+      m1 ? { name: 'MIDI channel', value: 'the channel chosen here', where: 'Hold [WRITE], press [LFO KEY TRIG]. Turn [SELECT]. Press [LFO KEY TRIG]', need: 'Notes from here.', more: 'The first value is 1; N is every channel, OFF is none. Reading, editing and storing work on any channel.' }
         : { name: 'MIDI channel', value: 'the channel chosen here', where: 'Hold [SYSTEM-1] at power on. Turn the SCATTER [TYPE] dial. Press [ARPEGGIO]', need: 'Notes from here.', more: 'The SCATTER lights show it: 10 and 1 to 6 for 11 to 16, all for every channel. The first value is 1. Reading, editing and storing work on any channel.' },
     ],
     recognise: (raw) => !!parse(raw)?.ok, isOwn, isRequest, describe, libraryItems, fullDump, skipOnSend,

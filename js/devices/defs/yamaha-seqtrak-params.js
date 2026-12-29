@@ -44,18 +44,21 @@ const reader = (at, n, bits) => ({ get: (d) => { let v = 0; for (let i = 0; i < 
 const T = (group, rows) => Object.entries(rows).map(([lo, x]) => { const [label, more] = Array.isArray(x) ? x : [x]; return [Number(lo.replace('_', '')), { group, label, ...more }]; });
 const centred = { format: (v) => signed(v - 64) }, off128 = { format: (v) => signed(v - 128) };
 const LINE = { lineStart: true };
+// one bit each: control changes 64, bank select 32, program changes 16 (Yamaha's data list)
+const SWITCHES = { options: [[0, 'None'], [16, 'Program'], [32, 'Bank'], [48, 'Bank, program'], [64, 'Control'], [80, 'Control, program'], [96, 'Control, bank'], [112, 'All']] };
+const LAYOUTS = ['Empty', 'Drum', 'Synth', 'Drum kit', 'DX', 'Sampler'].map((l, i) => [i, l]);
 
 export const WORDS = {
   system: new Map([
     ...T('Sound', { _0: 'Speaker volume', _1: 'Headphone volume', _2: ['Master tune', { bits: 4, format: (v) => `${(440 * 2 ** ((v - 1024) / 12000)).toFixed(1)} Hz`, parse: (t) => { const f = parseFloat(t); return f > 300 && f < 600 ? Math.max(0, Math.min(2047, Math.round(1024 + 12000 * Math.log2(f / 440)))) : undefined; } }], _24: 'Main output gain', _21: 'USB output gain', _32: ['Pad velocity', { help: 'How hard the keys and the drum pads play.' }] }),
     ...T('MIDI', { _6: 'Local control', _7: 'Bank select', _8: 'Program change', _42: ['MIDI sync', { help: 'MIDI (Auto): the unit follows the clock that arrives, else its own.' }], _45: 'Send clock', _43: 'Send start and stop' }),
-    ...T('MIDI jack', { _9: 'In / out', _10: 'Send channel messages', _11: ['Send control, bank, program changes', { help: '0 as delivered.' }], _12: 'Send SysEx', _34: 'Thru' }),
-    ...T('USB MIDI', { _13: 'In / out', _14: 'Send channel messages', _15: ['Send control, bank, program changes', { help: '0 as delivered.' }], _16: 'Send SysEx', _35: 'Thru', _23: 'USB role' }),
-    ...T('Bluetooth MIDI', { _17: 'In / out', _18: 'Send channel messages', _19: ['Send control, bank, program changes', { help: '0 as delivered.' }], _20: 'Send SysEx', _36: 'Thru' }),
+    ...T('MIDI jack', { _9: 'In / out', _10: 'Send channel messages', _11: ['Send control, bank, program changes', SWITCHES], _12: 'Send SysEx', _34: 'Thru' }),
+    ...T('USB MIDI', { _13: 'In / out', _14: 'Send channel messages', _15: ['Send control, bank, program changes', SWITCHES], _16: 'Send SysEx', _35: 'Thru', _23: 'USB role' }),
+    ...T('Bluetooth MIDI', { _17: 'In / out', _18: 'Send channel messages', _19: ['Send control, bank, program changes', SWITCHES], _20: 'Send SysEx', _36: 'Thru' }),
     ...T('Recording', { _31: ['Quantize', { help: 'Clock steps; 480 make a quarter note.' }], _37: 'Click', _38: ['Click sound', { options: Array.from({ length: 10 }, (_, i) => [i, `Type ${i + 1}`]) }], _39: 'Click volume' }),
     ...T('Sampling', { _25: 'Source', _27: 'Count in', _28: 'Normalize' }),
     ...T('Resume', { _29: ['Resume', { help: 'A track that was muted goes on where the pattern is.' }], _30: 'Automatic trigger', _26: 'Quantize', _40: 'Quantize 1', _41: 'Quantize 2' }),
-    ...T('Unit', { _33: ['Sound design page', { help: 'Advanced: the unit gives more settings to its knobs.' }], _47: 'Pattern button response', _22: 'Wireless LAN', _46: ['Sink current', { readOnly: true }] }),
+    ...T('Unit', { _33: ['Sound design page', { help: 'Advanced: the unit gives more settings to its knobs.' }], _47: 'Pattern button response', _22: 'Wireless LAN', _46: ['Sink current', { readOnly: true, help: 'The unit keeps this value. Nothing in its OS 2.00.2 uses it.' }] }),
   ]),
   project: new Map([
     ...T('Project', { _118: 'Tempo', _124: 'Swing', _102: 'Volume', _101: 'Pan', _104: ['Solo track', { help: 'The track that sounds alone.' }], _99: ['Muted sampler pads', { help: 'One bit for each pad: 1, 2, 4, 8, 16, 32, 64.' }] }),
@@ -66,22 +69,22 @@ export const WORDS = {
   ad: new Map([...T('Audio input', { _0: 'Input', _1: 'Volume', _2: 'Pan', _7: 'Dry level', _3: 'Reverb send', _4: 'Delay send', _21: 'Output level', _22: 'Output' }), ...T('Input EQ', { _11: 'EQ 1 type', _12: 'EQ 1 frequency', _14: 'EQ 1 gain', _15: 'EQ 1 Q', _16: ['EQ 2 type', LINE], _17: 'EQ 2 frequency', _19: 'EQ 2 gain', _20: 'EQ 2 Q' })]),
   digital: new Map(T('USB audio input', { _0: 'Input', _1: 'Volume', _2: 'Pan', _7: 'Dry level', _3: 'Reverb send', _4: 'Delay send', _22: 'Output' })),
   part: new Map([
-    ...T('Track', { _0: 'Volume', _1: 'Pan', _41: 'Output', _12: 'Octave', _8: 'Group' }),
+    ...T('Track', { _0: 'Volume', _1: 'Pan', _41: ['Mute', { options: [[0, 'Off'], [125, 'On']] }], _12: 'Octave', _8: 'Group' }),
     ...T('Key and velocity range', { _4: 'Lowest key', _5: 'Highest key', _2: 'Lowest velocity', _3: 'Highest velocity' }),
     ...T('Patterns', { _15: ['Pattern', { max: 5, format: (v) => String(v + 1) }], ...Object.fromEntries([0, 1, 2, 3, 4, 5].map((i) => [`_${22 + 2 * i}`, [`Length of pattern ${i + 1}`, { help: 'Steps' }]])) }),
   ]),
-  head: new Map(T('Sound', { _102: 'Category', _103: 'Sub category', _101: ['Element layout', { help: 'What the unit notes about the elements of the sound.' }] })),
+  head: new Map(T('Sound', { _102: 'Category', _103: 'Sub category', _101: ['Element layout', { options: LAYOUTS }] })),
   common: new Map([
     ...T('Sound', { _20: ['Volume', { plain: true }], _21: 'Pan', _27: 'Dry level', _25: 'Reverb send', _26: 'Delay send', _79: 'Output level', _43: 'Element pan', _18: 'Velocity depth', _19: 'Velocity offset', _13: 'Key off' }),
     ...T('Pitch', { _28: ['Transpose', centred], _23: ['Detune', { bits: 4 }], _16: 'Bend up', _17: 'Bend down', _36: 'Tuning', _38: 'Tuning root' }),
     ...T('Play', { _35: 'Poly / mono', _34: ['Same key again', { help: 'Single: the same key takes the voice it played before.' }], _30: ['Portamento', LINE], _31: 'Portamento time', _32: 'Portamento mode', _33: 'Portamento by', _39: 'Legato slope' }),
     ...T('Filter', { _54: 'Cutoff', _55: 'Resonance', _52: 'EG depth' }),
     ...T('Filter EG', { _48: 'Attack', _49: 'Decay', _50: 'Sustain', _51: 'Release' }),
-    ...T('Level EG', { _44: 'Attack', _45: 'Decay', _46: 'Sustain', _47: 'Release' }),
+    ...T('Level EG', { _44: 'Attack', _45: 'Decay', _46: 'Sustain', _47: 'Release', _0: ['Decay and release', centred] }),
     ...T('EQ before the effects', { _56: 'x', _59: 'Low gain', _57: 'Low frequency', _63: ['Mid gain', LINE], _61: 'Mid frequency', _64: 'Mid Q', _67: ['High gain', LINE], _65: 'High frequency' }),
     ...T('EQ after the effects', { _69: 'EQ 1 type', _72: 'EQ 1 gain', _70: 'EQ 1 frequency', _73: 'EQ 1 Q', _74: ['EQ 2 type', LINE], _77: 'EQ 2 gain', _75: 'EQ 2 frequency', _78: 'EQ 2 Q' }),
   ]),
-  dxCommon: new Map(T('Knob offsets', { _3: ['Modulation amount', centred], _4: ['Modulator frequency', centred], _5: ['Feedback', centred], _0: ['Decay and release', centred], _1: ['Carrier attack', centred], _2: ['Carrier decay', centred] })),
+  dxCommon: new Map(T('Knob offsets', { _3: ['Modulation amount', centred], _4: ['Modulator frequency', centred], _5: ['Feedback', centred], _1: ['Carrier attack', centred], _2: ['Carrier decay', centred] })),
   lfo: new Map([
     ...T('Sound LFO', { _1: 'Wave', _2: 'Speed', _4: 'Tempo sync', _3: 'Note length', _0: ['Phase', { options: ['0°', '90°', '120°', '180°', '240°', '270°'].map((l, i) => [i, l]) }], _9: 'Start with the key', _10: 'Loop', _5: ['Delay', LINE], _6: 'Fade in', _7: 'Hold', _8: 'Fade out', _38: 'Random speed' }),
     ...T('Sound LFO moves', { _11: ['Destination 1', { keepNext: true }], _12: 'Depth 1', _14: ['Destination 2', { keepNext: true, ...LINE }], _15: 'Depth 2', _17: ['Destination 3', { keepNext: true, ...LINE }], _18: 'Depth 3' }),
@@ -93,7 +96,7 @@ export const WORDS = {
     ...T('Arpeggio range', { _9: 'Lowest key', _10: 'Highest key', _11: 'Lowest velocity', _12: 'Highest velocity' }),
   ]),
   element: new Map([
-    ...T('Wave', { _0: 'Element', _1: 'Waves', _3: ['Wave', { control: 'number', max: 2047, help: 'Number of the wave. Its OS holds no names of waves.' }], _2: ['Element group', { options: Array.from({ length: 8 }, (_, i) => [i, String(i + 1)]) }], _24: 'Insertion effects', _25: 'Output', _11: ['Pan', LINE], _12: 'Random pan', _13: 'Alternate pan', _14: 'Pan by key' }),
+    ...T('Wave', { _0: 'Element', _1: 'Waves', _3: ['Wave', { control: 'number', max: 2047 }], _2: ['Element group', { options: Array.from({ length: 8 }, (_, i) => [i, String(i + 1)]) }], _24: 'Insertion effects', _25: 'Output', _11: ['Pan', LINE], _12: 'Random pan', _13: 'Alternate pan', _14: 'Pan by key' }),
     ...T('Play', { _15: ['Plays', { help: 'Expanded articulation: when the element sounds.' }], _9: 'Same key again', _10: 'Alternate group', _8: 'Key off', _44: 'Half damper' }),
     ...T('Key delay', { _21: 'Delay', _22: 'Tempo sync', _43: 'Note length' }),
     ...T('Key and velocity range', { _16: 'Lowest key', _17: 'Highest key', _18: 'Lowest velocity', _19: 'Highest velocity', _20: 'Velocity cross fade' }),
@@ -113,8 +116,8 @@ export const WORDS = {
     ...T('Filter EG control', { _32: 'Depth by velocity', _33: ['Velocity curve', { format: (v) => String(v + 1) }], _31: 'Time by velocity', _30: 'Times moved', _34: 'Time by key', _35: 'Centre key' }),
     ...T('Cutoff by key', Object.fromEntries([1, 2, 3, 4].flatMap((i) => [[`_${35 + i}`, [`Break point ${i}`, { keepNext: true, ...LINE }]], [`_${38 + 2 * i}`, `Cutoff offset ${i}`]]))),
     ...T('Element EQ', { _50: 'EQ type', _51: 'Q', _54: ['Low gain', LINE], _52: 'Low frequency', _57: ['High gain', LINE], _55: 'High frequency' }),
-    ...T('Element LFO', { _58: 'Wave', _61: 'Speed', _59: 'Start with the key', _60: 'Delay', _65: 'Fade in', _67: ['Phase', { options: ['0°', '90°', '120°', '180°', '240°', '270°'].map((l, i) => [i, l]) }], _62: ['Level depth', LINE], _63: 'Pitch depth', _64: 'Filter depth' }),
-    ...T('Sound LFO', { _68: 'Level amount', _69: 'Pitch amount', _70: 'Filter amount' }),
+    ...T('Element LFO', { _58: 'Wave', _61: 'Speed', _59: 'Start with the key', _60: 'Delay', _65: 'Fade in', _62: ['Level depth', LINE], _63: 'Pitch depth', _64: 'Filter depth' }),
+    ...T('Sound LFO', { _68: 'Level amount', _69: 'Pitch amount', _70: 'Filter amount', _67: ['Phase', { help: 'Where this element starts in the wave of the sound LFO.', options: ['0°', '90°', '120°', '180°', '240°', '270°'].map((l, i) => [i, l]) }] }),
   ]),
   wave: new Map(T('Sample', { _95: 'Loop', _102: ['Start', { readOnly: true }], _96: ['Loop start', { readOnly: true }], _106: ['End', { readOnly: true }] })),
   reverbTail: new Map(T('x', { _70: 'Reverb', _68: 'Return level', _69: 'Return pan' })),

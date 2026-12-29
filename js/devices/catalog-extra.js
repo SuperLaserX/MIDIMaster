@@ -20,6 +20,7 @@ export const CATALOG_FIXES = {
   'korg-ddd1': { cpu: ['uPD7810'] }, // docs/devices/korg-ddd1.md
   'korg-ddd5': { cpu: ['uPD7810'] }, // docs/devices/korg-ddd5.md
   'korg-es1': { cpu: ['H8S'] }, // docs/devices/korg-es1.md
+  'orban-787a': { sysex: '00 00 21' },
   'korg-sas20': { cpu: ['8085'], midi: 'N', sysex: '' },
   'korg-poly800': { cpu: ['8085'] }, 'korg-ex800': { cpu: ['8085'] }, // docs/devices/korg-poly800.md
   'korg-mex8000': { cpu: ['HD6303'], type: 'oth' }, // keeps other units' sounds: docs/devices/korg-mex8000.md
@@ -37,12 +38,15 @@ export const CATALOG_FIXES = {
   'roland-u110': { cpu: ['P8098'] }, // docs/devices/roland-u110.md
   'roland-u220': { cpu: ['P8098'] }, // docs/devices/roland-u220.md
   'roland-u20': { cpu: ['P8098'] }, // docs/devices/roland-u220.md
+  'studiologic-sledge': { cpu: ['DSP56300', 'HCS12', 'AVR32'], sysex: '3E' }, // the Blofeld's board: docs/devices/studiologic-sledge.md
   'hammond-gm1000': { cpu: ['M37702'], sysex: '55' },
   // the scan found no CPU: SH-2A code (docs/devices/hammond-xk3c.md)
   'hammond-xk3c': { cpu: ['SH-2A'], sysex: '55' },
   'gem-equinox': { cpu: ['68360 (CPU32+)'], sysex: '2F' }, // docs/devices/gem-equinox.md
   'gem-rp200': { cpu: ['H8/3003'], sysex: '2F' }, // docs/devices/gem-rp200.md
   'roland-gr1': { cpu: ['80C196KB'] }, // docs/devices/roland-gr1.md
+  'yamaha-dsr1000': { type: 'syn', midi: 'Y', cpu: ['HD6303'] }, // HD63B01Y; an FM synthesizer with accompaniment: docs/devices/yamaha-dsr1000.md
+  'yamaha-hs8': { model: 'Electone HS-4 to HS-8', cpu: ['Mitsubishi 740'] }, // an FM organ, one program for HS-4, 5, 6, 7 and 8 (the detected H8 was a chance find): docs/devices/yamaha-hs8.md
   'kawai-k3': { model: 'K3/K3m', cpu: ['8051'] },
   'kawai-k11': { cpu: ['TMP90C051F (TLCS-90)'] },
   'kawai-gmega': { cpu: ['TMP90C051F (TLCS-90)'] },
@@ -102,6 +106,10 @@ export const CATALOG_FIXES = {
   'dynacord-addtwo': { cpu: ['68000'] },
   'dynacord-ads': { cpu: ['68000'] },
   'dynacord-ads-k': { cpu: ['68000'] },
+  'dynacord-dls300': { cpu: ['6303'] },
+  'tcelectronic-triplec': { cpu: ['DSP56362'] },
+  'dynacord-drp20': { cpu: ['6303'] },
+  'digitech-gsp5': { cpu: ['6303'] },
   // the scan found no CPU: PIC17C43 code (docs/devices/jomox-airbase99.md)
   'jomox-airbase99': { cpu: ['PIC17C43'] },
   // the scan guessed an H8: PIC17C4x code (docs/devices/jomox-xbase09.md)
@@ -117,11 +125,17 @@ for (const c of GENERATED) if (CATALOG_FIXES[c.id]) Object.assign(c, CATALOG_FIX
 export const CATALOG_EXTRA = [
   { id: 'roland-fr8x', maker: 'Roland', model: 'V-Accordion FR-8x', type: 'pno', midi: 'Y', sysex: '41', cpu: ['SH-2A'], archives: ['fr8x_sys_v253.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [] },
   // docs/devices/roland-fr-8x.md
+  { id: 'roland-tr1000', maker: 'Roland', model: 'TR-1000', type: 'drm', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28' }, strings: [] }, // from its documents: docs/devices/roland-tr1000.md
+  { id: 'roland-fr1x', maker: 'Roland', model: 'V-Accordion FR-1x', type: 'pno', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28' }, strings: [] }, // from its manuals: docs/devices/roland-fr-x.md
+  { id: 'roland-fr3x', maker: 'Roland', model: 'V-Accordion FR-3x', type: 'pno', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28' }, strings: [] }, // from its manuals: docs/devices/roland-fr-x.md
+  { id: 'roland-fr7x', maker: 'Roland', model: 'V-Accordion FR-7x', type: 'pno', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28' }, strings: [] }, // from its manuals: docs/devices/roland-fr-x.md
+  { id: 'roland-fr4x', maker: 'Roland', model: 'V-Accordion FR-4x', type: 'pno', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28' }, strings: [] }, // from its manuals: docs/devices/roland-fr-x.md
   { id: 'roland-g70', maker: 'Roland', model: 'G-70', type: 'arr', midi: 'Y', sysex: '41', cpu: ['SH-3'], archives: ['G70v202.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [] }, // docs/devices/roland-g70.md
   { id: 'roland-bk5', maker: 'Roland', model: 'BK-5', type: 'arr', midi: 'Y', sysex: '41', cpu: ['SH-2A'], archives: ['bk5_sys_v105.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [] }, // docs/devices/roland-bk5.md
   { id: 'roland-ea7', maker: 'Roland', model: 'E-A7', type: 'arr', midi: 'Y', sysex: '41', cpu: ['SH-2A'], archives: ['e_a7_sys_v202.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [] }, // docs/devices/roland-ea7.md
   { id: 'roland-ex50', maker: 'Roland', model: 'E-X50', type: 'arr', midi: 'Y', sysex: '41', cpu: ['ARM926'], archives: ['e-x50_sys_v109.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [] }, // docs/devices/roland-ex50.md
   { id: 'roland-r8m', maker: 'Roland', model: 'R-8M', type: 'drm', midi: 'Y', sysex: '41', cpu: ['uPD78210'], archives: ['Roland-R-8M-v1.04.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [] },
+  { id: 'yamaha-magicstomp', maker: 'Yamaha', model: 'Magicstomp', type: 'gtr', midi: 'Y', sysex: '43', cpu: ['H8/300H'], archives: ['UB99MK2_v2.10.mid'], evidence: { added: 'by hand, 2026-12-28' }, strings: [] }, // docs/devices/yamaha-magicstomp.md
   // docs/devices/roland-r8.md
   { id: 'roland-r8mk2', maker: 'Roland', model: 'R-8 MkII', type: 'drm', midi: 'Y', sysex: '41', cpu: ['uPD78213'], archives: ['Roland R8 MKII EPROM v1.0.3.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [] },
   // docs/devices/gem-wk8.md
@@ -222,11 +236,24 @@ export const CATALOG_EXTRA = [
     id: 'yamaha-reface-yc', maker: 'Yamaha', model: 'reface YC', type: 'pno', midi: 'Y', sysex: '43',
     cpu: ['SH-2A'], archives: ['Yamaha/reface CS/reface_updater_YC_v130_win.zip'], evidence: { added: 'by hand, 2026-12-26' }, strings: [],
   },
+  // a groovebox with the message form of the reface units (docs/devices/yamaha-seqtrak.md)
+  {
+    id: 'yamaha-seqtrak', maker: 'Yamaha', model: 'SEQTRAK', type: 'seq', midi: 'Y', sysex: '43',
+    cpu: ['ARM Cortex-R'], archives: ['Yamaha/SEQTRAK/seqtrak_os_updater_v200.zip'], evidence: { added: 'by hand, 2026-12-26' }, strings: [],
+  },
   // the rack of the first Motif (docs/devices/yamaha-motif-rack.md)
   {
     id: 'yamaha-motif-rack', maker: 'Yamaha', model: 'MOTIF-RACK', type: 'syn', midi: 'Y', sysex: '43',
     cpu: ['SH-3'], archives: ['Yamaha/MOTIF-RACK/motif_rack_v102.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [],
   },
+  // From their Data Lists and manuals (docs/devices/yamaha-cs6x.md).
+  { id: 'yamaha-cs6x', maker: 'Yamaha', model: 'CS6x', type: 'syn', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cs6r', maker: 'Yamaha', model: 'CS6R', type: 'syn', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-s80', maker: 'Yamaha', model: 'S80', type: 'syn', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From its Data List and manual (docs/devices/yamaha-qy100.md).
+  { id: 'yamaha-qy100', maker: 'Yamaha', model: 'QY100', type: 'seq', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From its Data List and manual (docs/devices/yamaha-s03.md).
+  { id: 'yamaha-s03', maker: 'Yamaha', model: 'S03', type: 'syn', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // the Motif ES line (docs/devices/yamaha-s90.md)
   {
     id: 'yamaha-s90', maker: 'Yamaha', model: 'S90', type: 'syn', midi: 'Y', sysex: '43',
@@ -241,6 +268,16 @@ export const CATALOG_EXTRA = [
   {
     id: 'yamaha-mx49', maker: 'Yamaha', model: 'MX49', type: 'syn', midi: 'Y', sysex: '43',
     cpu: ['SH-2A'], archives: ['Yamaha/MX49/mx_v101.zip'], evidence: { added: 'by hand, 2026-12-26' }, strings: [],
+  },
+  // the DTX502 (docs/devices/yamaha-dtx502.md)
+  {
+    id: 'yamaha-dtx502', maker: 'Yamaha', model: 'DTX502', type: 'drm', midi: 'Y', sysex: '43',
+    cpu: ['ARM7TDMI'], archives: ['Yamaha/dtx502_updater_v130.zip'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
+  // the DTX900 (docs/devices/yamaha-dtx900.md)
+  {
+    id: 'yamaha-dtx900', maker: 'Yamaha', model: 'DTX900', type: 'drm', midi: 'Y', sysex: '43',
+    cpu: ['SH-4'], archives: ['Yamaha/dtx900m_v110.zip'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
   },
   // the MOX6 and MOX8 (docs/devices/yamaha-mox6.md)
   {
@@ -446,6 +483,21 @@ export const CATALOG_EXTRA = [
     id: 'roland-spdsx', maker: 'Roland', model: 'SPD-SX', type: 'drm', midi: 'Y', sysex: '41',
     cpu: ['ARM'], archives: ['Roland/SPD-SX/spdsx_sys_v110.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-spdsx.md' }, strings: [],
   },
+  // Roland TD-10 drum module: from its manual (docs/devices/roland-td-10.md).
+  {
+    id: 'roland-td-10', maker: 'Roland', model: 'TD-10', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-td-10.md' }, strings: [],
+  },
+  // Roland TD-6 drum module: from its manual (docs/devices/roland-td-6.md).
+  {
+    id: 'roland-td-6', maker: 'Roland', model: 'TD-6', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-td-6.md' }, strings: [],
+  },
+  // Roland TD-5 drum module: from its manual (docs/devices/roland-td-5.md).
+  {
+    id: 'roland-td-5', maker: 'Roland', model: 'TD-5', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-td-5.md' }, strings: [],
+  },
   {
     id: 'roland-td8', maker: 'Roland', model: 'TD-8', type: 'drm', midi: 'Y', sysex: '41',
     cpu: ['SH-2'], archives: ['Roland/TD-8/TD8v110.zip'], evidence: { added: 'by hand, 2026-12-24; docs/devices/roland-td8.md' }, strings: [],
@@ -466,10 +518,32 @@ export const CATALOG_EXTRA = [
     id: 'roland-td30', maker: 'Roland', model: 'TD-30', type: 'drm', midi: 'Y', sysex: '41',
     cpu: ['SH-2A'], archives: ['Roland/TD-30/td30_sys_v113.zip'], evidence: { added: 'by hand, 2026-12-25; docs/devices/roland-td30.md' }, strings: [],
   },
+  // From the W5/W7 manual: the W7 with 76 keys (docs/devices/yamaha-w5.md).
+  { id: 'yamaha-w5', maker: 'Yamaha', model: 'W5', type: 'syn', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From its MIDI Implementation and Data List (docs/devices/roland-td27.md).
+  { id: 'roland-td-27', maker: 'Roland', model: 'TD-27', type: 'drm', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // V-Drums module over SysEx, from Roland's MIDI Implementation (docs/devices/roland-td50.md).
   {
     id: 'roland-td-50', maker: 'Roland', model: 'TD-50', type: 'drm', midi: 'Y', sysex: '41',
     cpu: [], archives: ['Roland/TD-50/td50_sys109.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [],
+  },
+  // V-Drums modules over SysEx, from Roland's MIDI Implementations (docs/devices/roland-td17.md, -td07.md, -td02.md).
+  {
+    id: 'roland-td-17', maker: 'Roland', model: 'TD-17', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Roland/TD-17/td17_sys_v210.zip'], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-td17.md' }, strings: [],
+  },
+  {
+    id: 'roland-td-07', maker: 'Roland', model: 'TD-07', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Roland/TD-07/td07_sys_v200.zip'], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-td07.md' }, strings: [],
+  },
+  {
+    id: 'roland-td-02', maker: 'Roland', model: 'TD-02', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Roland/TD-02/td02_sys_v101.zip'], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-td02.md' }, strings: [],
+  },
+  // V-Drums module of the TD-713 and TD-716, from Roland's MIDI Implementation (docs/devices/roland-v71.md).
+  {
+    id: 'roland-td-713', maker: 'Roland', model: 'V71 / TD-713 / TD-716', type: 'drm', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Roland/V71/v71_sys_v210.zip'], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-v71.md' }, strings: [],
   },
   {
     id: 'roland-td25', maker: 'Roland', model: 'TD-25', type: 'drm', midi: 'Y', sysex: '41',
@@ -596,6 +670,11 @@ export const CATALOG_EXTRA = [
     id: 'moog-subharmonicon', maker: 'Moog', model: 'Subharmonicon', type: 'syn', midi: 'Y', sysex: '',
     cpu: ['TI C28x (F2837x)'], archives: ['Subharmonicon'], evidence: { added: 'by hand, 2026-12-26; from its firmware 1.1.1' }, strings: [],
   },
+  // docs/devices/moog-mother-32.md
+  {
+    id: 'moog-mother-32', maker: 'Moog', model: 'Mother-32', type: 'syn', midi: 'Y', sysex: '',
+    cpu: ['TI C28x (F2802x)'], archives: ['Mother-32_v2_0_1.zip'], evidence: { added: 'by hand, 2026-12-28; from its firmware 2.0.1' }, strings: [],
+  },
   // The XioSynth, 25 and 49 keys (docs/devices/novation-xio.md).
   {
     id: 'novation-xiosynth', maker: 'Novation', model: 'XioSynth', type: 'syn', midi: 'Y', sysex: '00 20 29',
@@ -614,6 +693,31 @@ export const CATALOG_EXTRA = [
   {
     id: 'moog-sub-phatty', maker: 'Moog', model: 'Sub Phatty', type: 'syn', midi: 'Y', sysex: '04 06',
     cpu: ['TMS320F28069'], archives: ['Sub Phatty v2 Update_WIN.zip', 'Sub Phatty Firmware v2.2.0.zip'], evidence: { added: 'by hand, 2026-12-23; from its firmware 2.0.1 and 2.2.0' }, strings: [],
+  },
+  // docs/devices/moog-subsequent-25.md
+  {
+    id: 'moog-subsequent-25', maker: 'Moog', model: 'Subsequent 25', type: 'syn', midi: 'Y', sysex: '04 1A',
+    cpu: ['TMS320F28069'], archives: ['subsequent25_v110.syx', 'subsequent25_v102.syx'], evidence: { added: 'by hand, 2026-12-28; from its firmware 1.0.2 and 1.1.0' }, strings: [],
+  },
+  // docs/devices/moog-one.md
+  {
+    id: 'moog-one', maker: 'Moog', model: 'Moog One', type: 'syn', midi: 'Y', sysex: '',
+    cpu: [], archives: ['Moog_One_v1.8.2.zip'], evidence: { added: 'by hand, 2026-12-28; from Moog\'s public documents and preset files, its system is encrypted' }, strings: [],
+  },
+  // docs/devices/technics-kn5000.md
+  {
+    id: 'technics-kn5000', maker: 'Technics', model: 'SX-KN5000', type: 'arr', midi: 'Y', sysex: '50',
+    cpu: ['TMP94C241F'], archives: ['Technics/KN-5000/'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
+  // docs/devices/technics-ax7.md
+  {
+    id: 'technics-ax5', maker: 'Technics', model: 'SX-AX5', type: 'arr', midi: 'Y', sysex: '50',
+    cpu: ['uPD7810'], archives: ['technics_sx-ax7.zip'], evidence: { added: 'by hand, 2026-12-28; one program for the SX-AX7, AX5 and AX3' }, strings: [],
+  },
+  // docs/devices/technics-ax7.md
+  {
+    id: 'technics-ax3', maker: 'Technics', model: 'SX-AX3', type: 'arr', midi: 'Y', sysex: '50',
+    cpu: ['uPD7810'], archives: ['technics_sx-ax7.zip'], evidence: { added: 'by hand, 2026-12-28; one program for the SX-AX7, AX5 and AX3' }, strings: [],
   },
   {
     id: 'moog-minitaur', maker: 'Moog', model: 'Minitaur', type: 'syn', midi: 'Y', sysex: '04 08',
@@ -893,6 +997,11 @@ export const CATALOG_EXTRA = [
     id: 'korg-volca-fm', maker: 'Korg', model: 'volca FM', type: 'syn', midi: 'Y', sysex: '42', // docs/devices/korg-volca-fm.md
     cpu: ['Cypress FM4 (Cortex-M4)'], archives: ['korg/volca FM/volca_fm_updater_0107.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [],
   },
+  // From Korg's documents alone: the licence of its updates forbids reading its program.
+  {
+    id: 'korg-volca-fm2', maker: 'Korg', model: 'volca fm2', type: 'syn', midi: 'Y', sysex: '42', // docs/devices/korg-volca-fm2.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
   {
     id: 'korg-volca-modular', maker: 'Korg', model: 'volca modular', type: 'syn', midi: 'Y', sysex: '42', // docs/devices/korg-volca-modular.md
     cpu: ['STM32F4 (Cortex-M4F)'], archives: ['korg/volca modular/volcamodular_updater_0108.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [],
@@ -908,6 +1017,19 @@ export const CATALOG_EXTRA = [
   {
     id: 'korg-phase8', maker: 'Korg', model: 'phase8', type: 'syn', midi: 'Y', sysex: '42', // docs/devices/korg-phase8.md
     cpu: ['STM32H7 (Cortex-M7)'], archives: ['korg/phase8/phase8_Updater_v1_3_Windows.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [],
+  },
+  // UDO's three: owner's manuals only, their programs are encrypted and stay closed (docs/devices/udo-super-6.md).
+  {
+    id: 'udo-super-6', maker: 'UDO', model: 'Super 6', type: 'syn', midi: 'Y', sysex: '',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
+  {
+    id: 'udo-super-gemini', maker: 'UDO', model: 'Super Gemini', type: 'syn', midi: 'Y', sysex: '',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
+  {
+    id: 'udo-super-8', maker: 'UDO', model: 'Super 8', type: 'syn', midi: 'Y', sysex: '',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
   },
   // The TWISTfm: firmware 3.3 run in an emulator (docs/devices/twisted-electrons-twistfm.md).
   {
@@ -928,6 +1050,21 @@ export const CATALOG_EXTRA = [
   {
     id: 'twisted-electrons-acid8', maker: 'Twisted Electrons', model: 'ACID8 MKII', type: 'syn', midi: 'Y', sysex: '00 21 7F',
     cpu: ['ATmega1284P'], archives: ['Twisted-Electrons/firmware-acid8-mkii.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [],
+  },
+  // The hapiNES L: firmware R10 run in an emulator; no SysEx, its memory over a USB serial port (docs/devices/twisted-electrons-hapines.md).
+  {
+    id: 'twisted-electrons-hapines', maker: 'Twisted Electrons', model: 'hapiNES L', type: 'syn', midi: 'Y', sysex: '',
+    cpu: ['STM32F1 (Cortex-M3)'], archives: ['Twisted-Electrons/firmware-hapines-l.zip'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
+  // The Deton8: firmware R11 run in an emulator; its patterns over a USB serial port, kits also as SysEx (docs/devices/twisted-electrons-deton8.md).
+  {
+    id: 'twisted-electrons-deton8', maker: 'Twisted Electrons', model: 'Deton8', type: 'drm', midi: 'Y', sysex: '7D',
+    cpu: ['STM32F1 (Cortex-M3)'], archives: ['Twisted-Electrons/firmware-deton8.zip'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
+  // The Blast Beats: firmware 7.1 (R2 boards) run in an emulator; pattern and settings over SysEx, songs and kits on its card (docs/devices/twisted-electrons-blast-beats.md).
+  {
+    id: 'twisted-electrons-blast-beats', maker: 'Twisted Electrons', model: 'Blast Beats', type: 'drm', midi: 'Y', sysex: '7D',
+    cpu: ['STM32F405 (Cortex-M4)'], archives: ['Twisted-Electrons/firmware-blastbeats.zip'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
   },
   // The TherapSID (MKI): open-source firmware (github.com/twistedelectrons/TherapSID), 4.0 read from its source, which
   // matches the released image; its whole memory as a panel dump (F0 64), no request (docs/devices/twisted-electrons-therapsid.md).
@@ -1057,6 +1194,89 @@ export const CATALOG_EXTRA = [
     id: 'casio-fz20m', maker: 'Casio', model: 'FZ-20M', type: 'smp', midi: 'Y', sysex: '44',
     cpu: ['NEC V50'], archives: ['Casio/FZ-10M/Casio FZ-1 FZ-10M FZ-20M (MAME fz1 merged).zip'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
+  // From their MIDI Implementations and user's guides (docs/devices/casio-ctk-6000.md).
+  { id: 'casio-ctk-6000', maker: 'Casio', model: 'CTK-6000 / WK-6500', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'casio-ctk-7000', maker: 'Casio', model: 'CTK-7000 / WK-7500', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'casio-ctk-6200', maker: 'Casio', model: 'CTK-6200 / CTK-6300 / WK-6600', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'casio-ctk-7200', maker: 'Casio', model: 'CTK-7200 / CTK-7300 / WK-7600', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'casio-at-3', maker: 'Casio', model: 'AT-3 / AT-5', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their MIDI Implementation (docs/devices/casio-wk-3800.md).
+  { id: 'casio-wk-3800', maker: 'Casio', model: 'WK-3300 / WK-3800 / WK-8000', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'casio-px-575r', maker: 'Casio', model: 'PX-410R / PX-575R', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From its MIDI Implementation (docs/devices/casio-mz-2000.md).
+  { id: 'casio-mz-2000', maker: 'Casio', model: 'MZ-2000', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their MIDI Implementations (docs/devices/casio-ctk-4000.md).
+  { id: 'casio-ctk-4000', maker: 'Casio', model: 'CTK-4000 / CTK-5000', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'casio-ctk-4200', maker: 'Casio', model: 'CTK-4200 / CTK-5300', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their manuals (docs/devices/yamaha-p-120.md, yamaha-p-100.md).
+  { id: 'yamaha-cp33', maker: 'Yamaha', model: 'CP33', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-p-120', maker: 'Yamaha', model: 'P-120', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-p-80', maker: 'Yamaha', model: 'P-80', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-p-100', maker: 'Yamaha', model: 'P-100', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their manuals (docs/devices/yamaha-electone.md, hammond-xk3.md, roland-ca30.md).
+  { id: 'yamaha-electone-els-01', maker: 'Yamaha', model: 'Electone ELS-01', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-electone-el-900m', maker: 'Yamaha', model: 'Electone EL-900m', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-electone-el-57', maker: 'Yamaha', model: 'Electone EL-57', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'hammond-xk3', maker: 'Hammond', model: 'XK-3', type: 'pno', midi: 'Y', sysex: '55', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'hammond-xb2', maker: 'Hammond', model: 'XB-2', type: 'pno', midi: 'Y', sysex: '55', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'roland-ca30', maker: 'Roland', model: 'CA-30', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their manuals (docs/devices/roland-e96.md, roland-em15.md).
+  { id: 'roland-e96', maker: 'Roland', model: 'E-96', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'roland-e86', maker: 'Roland', model: 'E-86', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'roland-ra95', maker: 'Roland', model: 'RA-95', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'roland-em15', maker: 'Roland', model: 'EM-15', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'roland-em10', maker: 'Roland', model: 'EM-10', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their manuals (docs/devices/kawai-mp9000.md).
+  { id: 'kawai-mp9000', maker: 'Kawai', model: 'MP9000', type: 'pno', midi: 'Y', sysex: '40', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'kawai-mp9500', maker: 'Kawai', model: 'MP9500', type: 'pno', midi: 'Y', sysex: '40', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From its manual (docs/devices/roland-at80.md).
+  { id: 'roland-at80', maker: 'Roland', model: 'Atelier AT-80', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From its manual (docs/devices/yamaha-psr-6700.md).
+  { id: 'yamaha-psr-6700', maker: 'Yamaha', model: 'PSR-6700', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their manuals (docs/devices/kawai-spectra.md, roland-hp1000s.md).
+  { id: 'kawai-spectra', maker: 'Kawai', model: 'Spectra KC10', type: 'syn', midi: 'Y', sysex: '40', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'roland-hp1000s', maker: 'Roland', model: 'HP-1000S', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'roland-hp3500s', maker: 'Roland', model: 'HP-3500S / 4000S / 5000S', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their manuals (docs/devices/roland-e30.md, rodgers-insignia-577.md, kawai-xd5.md).
+  { id: 'roland-e30', maker: 'Roland', model: 'E-30', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'rodgers-insignia-557', maker: 'Rodgers', model: 'Insignia 557', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'rodgers-insignia-577', maker: 'Rodgers', model: 'Insignia 577', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'kawai-xd5', maker: 'Kawai', model: 'XD-5', type: 'drm', midi: 'Y', sysex: '40', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their manuals (docs/devices/yamaha-psr-8000.md, yamaha-cp300.md, yamaha-p-250.md).
+  { id: 'yamaha-psr-8000', maker: 'Yamaha', model: 'PSR-8000', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cp300', maker: 'Yamaha', model: 'CP300', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-p-250', maker: 'Yamaha', model: 'P-250', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their MIDI Reference (docs/devices/yamaha-cvp-709.md).
+  { id: 'yamaha-cvp-709', maker: 'Yamaha', model: 'Clavinova CVP-709', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-705', maker: 'Yamaha', model: 'Clavinova CVP-705', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-701', maker: 'Yamaha', model: 'Clavinova CVP-701', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their Data Lists (docs/devices/yamaha-cvp-209.md).
+  { id: 'yamaha-cvp-209', maker: 'Yamaha', model: 'Clavinova CVP-209', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-207', maker: 'Yamaha', model: 'Clavinova CVP-207', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-205', maker: 'Yamaha', model: 'Clavinova CVP-205 / CVP-203', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-309', maker: 'Yamaha', model: 'Clavinova CVP-309 / CVP-307', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-305', maker: 'Yamaha', model: 'Clavinova CVP-305', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-303', maker: 'Yamaha', model: 'Clavinova CVP-303', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-301', maker: 'Yamaha', model: 'Clavinova CVP-301', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-409', maker: 'Yamaha', model: 'Clavinova CVP-409 / CVP-407', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-405', maker: 'Yamaha', model: 'Clavinova CVP-405', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-403', maker: 'Yamaha', model: 'Clavinova CVP-403', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-401', maker: 'Yamaha', model: 'Clavinova CVP-401', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-509', maker: 'Yamaha', model: 'Clavinova CVP-509', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-505', maker: 'Yamaha', model: 'Clavinova CVP-505', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-503', maker: 'Yamaha', model: 'Clavinova CVP-503', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cvp-501', maker: 'Yamaha', model: 'Clavinova CVP-501', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-psr-1000', maker: 'Yamaha', model: 'PSR-1000', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-psr-1100', maker: 'Yamaha', model: 'PSR-1100', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-psr-2100', maker: 'Yamaha', model: 'PSR-2100', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From their MIDI Implementation (docs/devices/casio-ct-s500.md).
+  { id: 'casio-ct-s500', maker: 'Casio', model: 'CT-S500', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'casio-ct-s1000v', maker: 'Casio', model: 'CT-S1000V', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From its MIDI Implementation and tutorial (docs/devices/casio-px-5s.md).
+  {
+    id: 'casio-px-5s', maker: 'Casio', model: 'Privia PX-5S', type: 'pno', midi: 'Y', sysex: '44',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [],
+  },
   // The XW-P1: OS 1.11 from the maker's updater (docs/devices/casio-xw-p1.md).
   {
     id: 'casio-xw-p1', maker: 'Casio', model: 'XW-P1', type: 'syn', midi: 'Y', sysex: '44',
@@ -1128,6 +1348,15 @@ export const CATALOG_EXTRA = [
   {
     id: 'boss-gt1000core', maker: 'Boss', model: 'GT-1000CORE', type: 'gtr', midi: 'Y', sysex: '41',
     cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-26; docs/devices/boss-gt1000.md' }, strings: [],
+  },
+  // The GX-100 and GX-10: from Roland's MIDI implementation, their OS is encrypted (docs/devices/boss-gx100.md).
+  {
+    id: 'boss-gx100', maker: 'Boss', model: 'GX-100', type: 'gtr', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Boss/GX-100/gx100_sys_v205.zip'], evidence: { added: 'by hand, 2026-12-28; docs/devices/boss-gx100.md' }, strings: [],
+  },
+  {
+    id: 'boss-gx10', maker: 'Boss', model: 'GX-10', type: 'gtr', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Boss/GX-10/gx10_sys_v106.zip'], evidence: { added: 'by hand, 2026-12-28; docs/devices/boss-gx100.md' }, strings: [],
   },
   // The GT-100: guitar effects with two preamps, the SY-300's code base (docs/devices/boss-gt100.md).
   {
@@ -1211,6 +1440,21 @@ export const CATALOG_EXTRA = [
     id: 'alesis-strike-multipad', maker: 'Alesis', model: 'Strike MultiPad', type: 'drm', midi: 'Y', sysex: '',
     cpu: ['ARM'], archives: ['Alesis/Strike MultiPad/'], evidence: { added: 'by hand, 2026-12-23' }, strings: [],
   },
+  // The EWI4000s: OS 2.4 and 2.3 run in an emulator; 100 sounds and the settings over MIDI (docs/devices/akai-ewi4000s.md).
+  {
+    id: 'akai-ewi4000s', maker: 'Akai', model: 'EWI4000s', type: 'syn', midi: 'Y', sysex: '47',
+    cpu: ['Analog Devices Blackfin (ADSP-BF53x)'], archives: ['Akai/EWI4000s/ewi4ks_v2.4_00.zip', 'Akai/EWI4000s/ewi4000s_v2_3_00.zip'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
+  // The MPX16: kits and WAV files on its SD card, no SysEx (docs/devices/akai-mpx16.md).
+  {
+    id: 'akai-mpx16', maker: 'Akai', model: 'MPX16', type: 'smp', midi: 'Y', sysex: '',
+    cpu: ['ARM'], archives: ['Akai/MPX16/'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
+  // The MPX8: kits and WAV files on its SD card, no SysEx (docs/devices/akai-mpx8.md).
+  {
+    id: 'akai-mpx8', maker: 'Akai', model: 'MPX8', type: 'smp', midi: 'Y', sysex: '',
+    cpu: ['Dream SAM'], archives: ['Akai/MPX8/'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
   // The SamplePad Pro: kits as files on its SD card, no SysEx (docs/devices/alesis-samplepad-pro.md).
   {
     id: 'alesis-samplepad-pro', maker: 'Alesis', model: 'SamplePad Pro', type: 'drm', midi: 'Y', sysex: '',
@@ -1250,6 +1494,20 @@ export const CATALOG_EXTRA = [
   {
     id: 'roland-jv1010', maker: 'Roland', model: 'JV-1010', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['SH-2'], archives: ['Roland/JV-1010/'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
+  },
+  // Keyboards with the JV-2080's sounds, from their manuals (docs/devices/roland-xp30.md, roland-xp60.md).
+  {
+    id: 'roland-xp30', maker: 'Roland', model: 'XP-30', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-xp30.md' }, strings: [],
+  },
+  {
+    id: 'roland-xp60', maker: 'Roland', model: 'XP-60 / XP-80', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-xp60.md' }, strings: [],
+  },
+  // An XV-5050 sound engine in the Fantom FA-76's frame, from its manual (docs/devices/roland-xv-2020.md).
+  {
+    id: 'roland-xv-2020', maker: 'Roland', model: 'XV-2020', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-xv-2020.md' }, strings: [],
   },
   // The XV family: one editor for four units with the same SysEx map (docs/devices/roland-xv-5050.md).
   {
@@ -1373,6 +1631,11 @@ export const CATALOG_EXTRA = [
     id: 'kurzweil-forte', maker: 'Kurzweil', model: 'Forte', type: 'syn', midi: 'Y', sysex: '07',
     cpu: ['SH-4A'], archives: ['Kurzweil/Forte/'], evidence: { added: 'by hand, 2026-12-26; OS 4.12' }, strings: [],
   },
+  // The SP5-8: the SP4-7's objects and messages with its own sounds and controls (docs/devices/kurzweil-sp5-8.md).
+  {
+    id: 'kurzweil-sp5-8', maker: 'Kurzweil', model: 'SP5-8', type: 'syn', midi: 'Y', sysex: '07',
+    cpu: ['SH-2A'], archives: ['Kurzweil/SP5-8/'], evidence: { added: 'by hand, 2026-12-28; OS 2.20' }, strings: [],
+  },
   // The SP6: the Forte SE's code with its own sounds and controls (docs/devices/kurzweil-sp6.md).
   {
     id: 'kurzweil-sp6', maker: 'Kurzweil', model: 'SP6', type: 'syn', midi: 'Y', sysex: '07',
@@ -1400,6 +1663,11 @@ export const CATALOG_EXTRA = [
   {
     id: 'clavia-micromodular', maker: 'Clavia', model: 'Micro Modular', type: 'syn', midi: 'Y', sysex: '33',
     cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
+  },
+  // The Nord Modular G2, G2X and G2 Engine: one OS (docs/devices/clavia-nord-modular-g2.md).
+  {
+    id: 'clavia-nord-modular-g2', maker: 'Clavia', model: 'Nord Modular G2', type: 'syn', midi: 'Y', sysex: '33',
+    cpu: ['ColdFire'], archives: ['Clavia/Nord Modular G2/'], evidence: { added: 'by hand, 2026-12-28; from the OS 1.62 update' }, strings: [],
   },
   // The Nord Lead 4 and its rack 4R: one OS (docs/devices/clavia-nordlead4.md).
   {
@@ -1559,6 +1827,35 @@ export const CATALOG_EXTRA = [
   {
     id: 'clavia-nordelectro5', maker: 'Clavia', model: 'Nord Electro 5', type: 'pno', midi: 'Y', sysex: '33',
     cpu: ['MCF5407'], archives: ['Clavia/Nord Electro 5/'], evidence: { added: 'by hand, 2026-12-23; from the OS 2.04 update' }, strings: [],
+  },
+  // The Deluge with the community firmware c1.3.0, run in an emulator (docs/devices/synthstrom-deluge.md).
+  {
+    id: 'synthstrom-deluge', maker: 'Synthstrom', model: 'Deluge', type: 'drm', midi: 'Y', sysex: '00 21 7B',
+    cpu: ['ARM Cortex-A9'], archives: ['Synthstrom/Deluge'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
+  // From the maker's user guide alone: the licence of its firmware forbids reading its program (docs/devices/m-audio-venom.md).
+  {
+    id: 'm-audio-venom', maker: 'M-Audio', model: 'Venom', type: 'syn', midi: 'Y', sysex: '00 01 05',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; from documents' }, strings: [],
+  },
+  // The OP-1 (patch files) and the OP-1 field (live), from documents (docs/devices/teenage-engineering-op-1.md, -op-1-field.md).
+  {
+    id: 'teenage-engineering-op-1', maker: 'Teenage Engineering', model: 'OP-1', type: 'syn', midi: 'Y', sysex: '',
+    cpu: [], archives: ['Teenage Engineering/OP-1'], evidence: { added: 'by hand, 2026-12-28; from documents' }, strings: [],
+  },
+  {
+    id: 'teenage-engineering-op-1-field', maker: 'Teenage Engineering', model: 'OP-1 field', type: 'syn', midi: 'Y', sysex: '',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; from documents' }, strings: [],
+  },
+  // Memory and pattern files, read from the data of its own system (docs/devices/sonicware-elz-1.md).
+  {
+    id: 'sonicware-elz-1', maker: 'Sonicware', model: 'ELZ_1', type: 'syn', midi: 'Y', sysex: '',
+    cpu: [], archives: ['Sonicware/ELZ_1/ELZ_1 v7.0.zip'], evidence: { added: 'by hand, 2026-12-28; system 7.0' }, strings: [],
+  },
+  // The first LXR: both its programs are run in emulators (docs/devices/sonic-potions-lxr.md).
+  {
+    id: 'sonic-potions-lxr', maker: 'Sonic Potions', model: 'LXR', type: 'drm', midi: 'Y', sysex: '',
+    cpu: ['ARM Cortex-M4', 'AVR'], archives: ['Sonic Potions/LXR'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
   },
   // The LXR-02 (docs/devices/erica-lxr02.md); the Sonic Potions LXR before it is another device.
   {
@@ -1842,10 +2139,86 @@ export const CATALOG_EXTRA = [
     id: 'roland-fp30', maker: 'Roland', model: 'FP-30', type: 'pno', midi: 'Y', sysex: '41',
     cpu: ['SH-2A'], archives: ['Roland/FP-30'], evidence: { added: 'by hand, 2026-12-25; from its update' }, strings: [],
   },
+  // Digital pianos: General MIDI 2 messages one way, from their MIDI Implementations (docs/devices/roland-fp30x.md).
+  {
+    id: 'roland-fp30x', maker: 'Roland', model: 'FP-30X', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Roland/FP-30X'], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp30x.md' }, strings: [],
+  },
+  {
+    id: 'roland-fp90x', maker: 'Roland', model: 'FP-90X', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Roland/fp90x_sys_v104.zip'], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp30x.md' }, strings: [],
+  },
+  {
+    id: 'roland-fp60x', maker: 'Roland', model: 'FP-60X', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp30x.md' }, strings: [],
+  },
+  // Digital pianos of 2015-2019: General MIDI 2 messages one way, from one MIDI Implementation (docs/devices/roland-fp10.md).
+  {
+    id: 'roland-fp10', maker: 'Roland', model: 'FP-10', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Roland/FP-10'], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp10.md' }, strings: [],
+  },
+  {
+    id: 'roland-kf10', maker: 'Roland', model: 'KF-10', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp10.md' }, strings: [],
+  },
+  {
+    id: 'roland-rp102', maker: 'Roland', model: 'RP102', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp10.md' }, strings: [],
+  },
+  {
+    id: 'roland-lx17', maker: 'Roland', model: 'LX-17', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp10.md' }, strings: [],
+  },
+  {
+    id: 'roland-lx7', maker: 'Roland', model: 'LX-7', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp10.md' }, strings: [],
+  },
+  {
+    id: 'roland-hp605', maker: 'Roland', model: 'HP605', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp10.md' }, strings: [],
+  },
+  {
+    id: 'roland-hp603', maker: 'Roland', model: 'HP603', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp10.md' }, strings: [],
+  },
+  {
+    id: 'roland-hp601', maker: 'Roland', model: 'HP601', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp10.md' }, strings: [],
+  },
+  {
+    id: 'roland-gp607', maker: 'Roland', model: 'GP607', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp10.md' }, strings: [],
+  },
+  {
+    id: 'roland-dp603', maker: 'Roland', model: 'DP603', type: 'pno', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp10.md' }, strings: [],
+  },
   // Digital piano with a GS sound module that takes SysEx and sends none (docs/devices/roland-kr370.md).
   {
     id: 'roland-kr370', maker: 'Roland', model: 'KR-370', type: 'pno', midi: 'Y', sysex: '41',
     cpu: ['F2MC-16L'], archives: ['Roland/KR-370'], evidence: { added: 'by hand, 2026-12-25; from its ROM' }, strings: [],
+  },
+  // The JV-880's keyboards: patches, performances, rhythm set and system by SysEx, from their manuals (docs/devices/roland-jv80.md).
+  {
+    id: 'roland-jv80', maker: 'Roland', model: 'JV-80', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-jv80.md' }, strings: [],
+  },
+  {
+    id: 'roland-jv90', maker: 'Roland', model: 'JV-90', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-jv80.md' }, strings: [],
+  },
+  {
+    id: 'roland-jv1000', maker: 'Roland', model: 'JV-1000', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-jv80.md' }, strings: [],
+  },
+  // Digital wind instruments with ZEN-Core tones: five scene parts, breath, bite and motion control (docs/devices/roland-ae30.md).
+  {
+    id: 'roland-ae30', maker: 'Roland', model: 'Aerophone AE-30', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: ['Roland/AE-30'], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-ae30.md' }, strings: [],
+  },
+  {
+    id: 'roland-ae20', maker: 'Roland', model: 'Aerophone AE-20', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-ae30.md' }, strings: [],
   },
   // Digital wind instrument: four parts of SuperNATURAL acoustic and PCM tones, breath, bite and thumb control (docs/devices/roland-ae10.md).
   {
@@ -1857,10 +2230,60 @@ export const CATALOG_EXTRA = [
     id: 'roland-gr20', maker: 'Roland', model: 'GR-20', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['V850'], archives: ['Roland/GR-20'], evidence: { added: 'by hand, 2026-12-25; from its update' }, strings: [],
   },
+  // Effects processor with 28 algorithms, from its manual (docs/devices/boss-se-50.md).
+  {
+    id: 'boss-se-50', maker: 'Boss', model: 'SE-50', type: 'fx', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/boss-se-50.md' }, strings: [],
+  },
+  // Guitar synthesizer with 384 tones, two in a patch, from its manual (docs/devices/roland-gr-30.md).
+  {
+    id: 'roland-gr-30', maker: 'Roland', model: 'GR-30', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-gr-30.md' }, strings: [],
+  },
+  // Guitar synthesizer with 384 tones, two in a patch, from its manual (docs/devices/roland-gr-33.md).
+  {
+    id: 'roland-gr-33', maker: 'Roland', model: 'GR-33', type: 'syn', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-gr-33.md' }, strings: [],
+  },
   // Guitar synthesizer: two PCM tones and a modeling tone (docs/devices/roland-gr55.md).
   {
     id: 'roland-gr55', maker: 'Roland', model: 'GR-55', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['SH-2A'], archives: ['Roland/GR-55'], evidence: { added: 'by hand, 2026-12-24; from its update' }, strings: [],
+  },
+  // Zoom G9.2tt: ten effect modules, two amp channels (docs/devices/zoom-g92tt.md)
+  {
+    id: 'zoom-g92tt', maker: 'Zoom', model: 'G9.2tt', type: 'gtr', midi: 'Y', sysex: '52',
+    cpu: ['V850ES'], archives: ['Zoom/G9.2tt'], evidence: { added: 'by hand, 2026-12-28; from its update' }, strings: [],
+  },
+  // TC Electronic G-Major (docs/devices/tcelectronic-gmajor.md)
+  {
+    id: 'tcelectronic-gmajor', maker: 'TC Electronic', model: 'G-Major', type: 'gtr', midi: 'Y', sysex: '00 20 1F',
+    cpu: ['DSP563xx'], archives: ['TC Electronic/G-Major/g-major-firmware-version-1-27.zip'], evidence: { added: 'by hand, 2026-12-28; from its update' }, strings: [],
+  },
+  // TC Electronic G-Major 2 (docs/devices/tcelectronic-gmajor2.md)
+  {
+    id: 'tcelectronic-gmajor2', maker: 'TC Electronic', model: 'G-Major 2', type: 'gtr', midi: 'Y', sysex: '00 20 1F',
+    cpu: ['DSP563xx'], archives: ['TC Electronic/G-Major 2/gmajortwo_swupdater-102.zip'], evidence: { added: 'by hand, 2026-12-28; from its update' }, strings: [],
+  },
+  // TC Electronic Nova System (docs/devices/tcelectronic-novasystem.md)
+  {
+    id: 'tcelectronic-novasystem', maker: 'TC Electronic', model: 'Nova System', type: 'gtr', midi: 'Y', sysex: '00 20 1F',
+    cpu: ['DSP563xx'], archives: ['TC Electronic/Nova System/novasystem_pc_swupdater-1_2_02-r688.zip'], evidence: { added: 'by hand, 2026-12-28; from its update' }, strings: [],
+  },
+  // TC Electronic G-Natural (docs/devices/tcelectronic-gnatural.md)
+  {
+    id: 'tcelectronic-gnatural', maker: 'TC Electronic', model: 'G-Natural', type: 'gtr', midi: 'Y', sysex: '00 20 1F',
+    cpu: ['DSP563xx'], archives: ['TC Electronic/G-Natural/gnatural_pc_swupdater-1_04-r317.zip'], evidence: { added: 'by hand, 2026-12-29; from its update' }, strings: [],
+  },
+  // TC Electronic G-System (docs/devices/tcelectronic-gsystem.md)
+  {
+    id: 'tcelectronic-gsystem', maker: 'TC Electronic', model: 'G-System', type: 'gtr', midi: 'Y', sysex: '00 20 1F',
+    cpu: ['DSP563xx'], archives: ['TC Electronic/G-System/g-system_win_swupdater-4.5-r1781.exe'], evidence: { added: 'by hand, 2026-12-29; from its update' }, strings: [],
+  },
+  // TC Electronic G-Sharp (docs/devices/tcelectronic-gsharp.md)
+  {
+    id: 'tcelectronic-gsharp', maker: 'TC Electronic', model: 'G-Sharp', type: 'gtr', midi: 'Y', sysex: '00 20 1F',
+    cpu: ['DSP563xx'], archives: ['TC Electronic/G-Sharp/g-sharp-windows.zip'], evidence: { added: 'by hand, 2026-12-29; from its update' }, strings: [],
   },
   // V-Guitar and V-Bass systems: two COSM instruments and two effect chains (docs/devices/roland-vg99.md).
   {
@@ -1941,6 +2364,38 @@ export const CATALOG_EXTRA = [
   {
     id: 'roland-scb55', maker: 'Roland', model: 'SCB-55', type: 'syn', midi: 'Y', sysex: '41',
     cpu: ['H8/532'], archives: ['Roland SCB55_MKII.zip'], evidence: { added: 'by hand, 2026-12-23; from its ROMs' }, strings: [],
+  },
+  // The Proteus/1 with a keyboard, effects and performance maps, from its owner's manual (docs/devices/emu-proteusmps.md).
+  {
+    id: 'emu-proteusmps', maker: 'E-mu', model: 'Proteus MPS', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its owner\'s manual' }, strings: [],
+  },
+  // The Proteus/1 with two sound sets and effects; its own part from its owner's manual (docs/devices/emu-proteusfx.md).
+  {
+    id: 'emu-proteusfx', maker: 'E-mu', model: 'Proteus FX', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28, from its manual' }, strings: [],
+  },
+  // The keyboards of the Proteus 2000 family, from E-mu's "Proteus Family SysEx 2.2" (docs/devices/emu-p2kkeyboards.md).
+  {
+    id: 'emu-pk6', maker: 'E-mu', model: 'PK-6', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28, from E-mu\'s document' }, strings: [],
+  },
+  {
+    id: 'emu-mk6', maker: 'E-mu', model: 'MK-6', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28, from E-mu\'s document' }, strings: [],
+  },
+  {
+    id: 'emu-xk6', maker: 'E-mu', model: 'XK-6', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28, from E-mu\'s document' }, strings: [],
+  },
+  {
+    id: 'ensoniq-halo', maker: 'Ensoniq', model: 'Halo', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28, from E-mu\'s document' }, strings: [],
+  },
+  // From its owner's manual only (docs/devices/emu-ultraproteus.md): no firmware was found.
+  {
+    id: 'emu-ultraproteus', maker: 'E-mu', model: 'UltraProteus', type: 'syn', midi: 'Y', sysex: '18',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28, from its manual' }, strings: [],
   },
   // The Proteus 2000's relatives: the models its two OS 2.26 files name by a number in the unit (docs/devices/emu-proteus2000.md).
   {
@@ -2041,6 +2496,53 @@ export const CATALOG_EXTRA = [
     id: 'korg-sv1', maker: 'Korg', model: 'SV-1', type: 'pno', midi: 'Y', sysex: '42',
     cpu: ['ARM9'], archives: ['Korg/SV-1/sv1.pkg'], evidence: { added: 'by hand, 2026-12-26' }, strings: [],
   },
+  // Checked with their operating systems in an emulator (docs/devices/kawai-mp4.md).
+  {
+    id: 'kawai-mp4', maker: 'Kawai', model: 'MP4', type: 'pno', midi: 'Y', sysex: '40',
+    cpu: ['Fujitsu FR'], archives: ['Kawai/MP4/mp4_v212.zip'], evidence: { added: 'by hand, 2026-12-28; OS 2.12' }, strings: [],
+  },
+  {
+    id: 'kawai-mp5', maker: 'Kawai', model: 'MP5', type: 'pno', midi: 'Y', sysex: '40',
+    cpu: ['Fujitsu FR'], archives: ['Kawai/MP5/mp5_v115.zip'], evidence: { added: 'by hand, 2026-12-28; OS 1.15' }, strings: [],
+  },
+  // Checked with their operating systems in an emulator (docs/devices/kawai-mp7.md).
+  {
+    id: 'kawai-mp11', maker: 'Kawai', model: 'MP11', type: 'pno', midi: 'Y', sysex: '40',
+    cpu: ['SH-2A'], archives: ['Kawai/MP11/mp11_v116.zip'], evidence: { added: 'by hand, 2026-12-29; OS 1.16' }, strings: [],
+  },
+  {
+    id: 'kawai-mp11se', maker: 'Kawai', model: 'MP11SE', type: 'pno', midi: 'Y', sysex: '40',
+    cpu: ['SH-2A'], archives: ['Kawai/mp11se_v106.zip'], evidence: { added: 'by hand, 2026-12-29; OS 1.06' }, strings: [],
+  },
+  {
+    id: 'kawai-mp7', maker: 'Kawai', model: 'MP7', type: 'pno', midi: 'Y', sysex: '40',
+    cpu: ['SH-2A'], archives: ['Kawai/MP7/mp7_v116_en.zip'], evidence: { added: 'by hand, 2026-12-29; OS 1.16' }, strings: [],
+  },
+  {
+    id: 'kawai-mp7se', maker: 'Kawai', model: 'MP7SE', type: 'pno', midi: 'Y', sysex: '40',
+    cpu: ['SH-2A'], archives: ['Kawai/mp7se_v106.zip'], evidence: { added: 'by hand, 2026-12-29; OS 1.06' }, strings: [],
+  },
+  // Checked with their operating system in an emulator (docs/devices/kawai-mp4.md).
+  {
+    id: 'kawai-mp8', maker: 'Kawai', model: 'MP8', type: 'pno', midi: 'Y', sysex: '40',
+    cpu: ['Fujitsu FR'], archives: ['Kawai/MP8/mp8_v215.zip'], evidence: { added: 'by hand, 2026-12-29; OS 2.15' }, strings: [],
+  },
+  {
+    id: 'kawai-mp8ii', maker: 'Kawai', model: 'MP8II', type: 'pno', midi: 'Y', sysex: '40',
+    cpu: ['Fujitsu FR'], archives: ['Kawai/MP8II/mp8ii_v115.zip'], evidence: { added: 'by hand, 2026-12-29; OS 1.15' }, strings: [],
+  },
+  // Checked with its operating system in an emulator (docs/devices/kawai-mp10.md). It takes no System Exclusive.
+  { id: 'kawai-mp10', maker: 'Kawai', model: 'MP10', type: 'pno', midi: 'Y', sysex: '', cpu: ['SH-2A'], archives: ['Kawai/MP10/mp10_v107.zip'], evidence: { added: 'by hand, 2026-12-29; OS 1.07' }, strings: [], },
+  // Checked with its operating system in an emulator (docs/devices/kawai-mp6.md).
+  {
+    id: 'kawai-mp6', maker: 'Kawai', model: 'MP6', type: 'pno', midi: 'Y', sysex: '40',
+    cpu: ['SH-2A'], archives: ['Kawai/MP6/mp6_v113.zip'], evidence: { added: 'by hand, 2026-12-29; OS 1.13' }, strings: [],
+  },
+  // From its documents only (docs/devices/korg-sv2.md).
+  {
+    id: 'korg-sv2', maker: 'Korg', model: 'SV-2', type: 'pno', midi: 'Y', sysex: '42',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
   // The RK-100S keytar, a microKORG XL inside (docs/devices/korg-rk100s.md).
   {
     id: 'korg-rk100s', maker: 'Korg', model: 'RK-100S', type: 'syn', midi: 'Y', sysex: '42',
@@ -2125,9 +2627,218 @@ export const CATALOG_EXTRA = [
     id: 'tchelicon-voiceworks', maker: 'TC-Helicon', model: 'VoiceWorks', type: 'voc', midi: 'Y', sysex: '00 01 38',
     cpu: [], archives: ['(no firmware: the SysEx document 1.4)'], evidence: { added: 'by hand, 2026-12-25' }, strings: [],
   },
+  // From the maker's manual; its OS updates are encrypted (docs/devices/radikal-accelerator.md).
+  {
+    id: 'radikal-accelerator', maker: 'Radikal Technologies', model: 'Accelerator', type: 'syn', midi: 'Y', sysex: '00 01 36',
+    cpu: [], archives: ['Radikal Technologies/Accelerator/AccUpdate191b.zip'], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
   // The 300 with the LARC remote: other software (3.5L), more factory programs (docs/devices/lexicon-300.md).
+  {
+    id: 'lexicon-mpx200', maker: 'Lexicon', model: 'MPX 200', type: 'fx', midi: 'Y', sysex: '06', // docs/devices/lexicon-mpx200.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28' }, strings: [],
+  },
   {
     id: 'lexicon-300l', maker: 'Lexicon', model: '300L', type: 'fx', midi: 'Y', sysex: '06',
     cpu: ['68000'], archives: ['Lexicon M300 Firmware [see note].zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [],
+  },
+  {
+    id: 'novation-circuit', maker: 'Novation', model: 'Circuit', type: 'drm', midi: 'Y', sysex: '00 20 29', // docs/devices/novation-circuit.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its reference guide' }, strings: [],
+  },
+  {
+    id: 'novation-circuit-tracks', maker: 'Novation', model: 'Circuit Tracks', type: 'drm', midi: 'Y', sysex: '00 20 29', // docs/devices/novation-circuit.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its reference guide' }, strings: [],
+  },
+  {
+    id: 'novation-circuit-mono-station', maker: 'Novation', model: 'Circuit Mono Station', type: 'syn', midi: 'Y', sysex: '00 20 29', // docs/devices/novation-circuit-mono-station.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its reference guide' }, strings: [],
+  },
+  {
+    id: 'novation-circuit-rhythm', maker: 'Novation', model: 'Circuit Rhythm', type: 'drm', midi: 'Y', sysex: '00 20 29', // docs/devices/novation-circuit-rhythm.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its reference guide' }, strings: [],
+  },
+  {
+    id: 'moog-minimoog-voyager', maker: 'Moog', model: 'Minimoog Voyager', type: 'syn', midi: 'Y', sysex: '04 01', // docs/devices/moog-minimoog-voyager.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its manual' }, strings: [],
+  },
+  {
+    id: 'moog-mf-104m', maker: 'Moog', model: 'MF-104M', type: 'fx', midi: 'Y', sysex: '', // docs/devices/moog-moogerfooger.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its manual' }, strings: [],
+  },
+  {
+    id: 'moog-mf-105m', maker: 'Moog', model: 'MF-105M', type: 'fx', midi: 'Y', sysex: '', // docs/devices/moog-moogerfooger.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its manual' }, strings: [],
+  },
+  {
+    id: 'moog-mf-108m', maker: 'Moog', model: 'MF-108M', type: 'fx', midi: 'Y', sysex: '', // docs/devices/moog-moogerfooger.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its manual' }, strings: [],
+  },
+  {
+    id: 'modal-electronics-argon8', maker: 'Modal Electronics', model: 'Argon8', type: 'syn', midi: 'Y', sysex: '', // docs/devices/modal-electronics.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its manual' }, strings: [],
+  },
+  {
+    id: 'modal-electronics-cobalt8', maker: 'Modal Electronics', model: 'Cobalt8', type: 'syn', midi: 'Y', sysex: '', // docs/devices/modal-electronics.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its manual' }, strings: [],
+  },
+  {
+    id: 'modal-electronics-cobalt5s', maker: 'Modal Electronics', model: 'Cobalt5S', type: 'syn', midi: 'Y', sysex: '', // docs/devices/modal-electronics.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its manual' }, strings: [],
+  },
+  {
+    id: 'modal-electronics-craftsynth-2', maker: 'Modal Electronics', model: 'CraftSynth 2', type: 'syn', midi: 'Y', sysex: '', // docs/devices/modal-electronics.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its manual' }, strings: [],
+  },
+  {
+    id: 'modal-electronics-skulpt', maker: 'Modal Electronics', model: 'Skulpt', type: 'syn', midi: 'Y', sysex: '', // docs/devices/modal-electronics.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its manual' }, strings: [],
+  },
+  {
+    id: 'behringer-wave', maker: 'Behringer', model: 'Wave', type: 'syn', midi: 'Y', sysex: '00 20 32', // docs/devices/behringer-wave.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from its manual' }, strings: [],
+  },
+  {
+    id: 'behringer-pro-800', maker: 'Behringer', model: 'PRO-800', type: 'syn', midi: 'Y', sysex: '00 20 32', // docs/devices/behringer-pro-800.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'behringer-ub-xa', maker: 'Behringer', model: 'UB-Xa', type: 'syn', midi: 'Y', sysex: '00 20 32', // docs/devices/behringer-ub-xa.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'behringer-v-amp-3', maker: 'Behringer', model: 'V-Amp 3', type: 'gtr', midi: 'Y', sysex: '00 20 32', // docs/devices/behringer-v-amp-3.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'behringer-deq2496', maker: 'Behringer', model: 'DEQ2496', type: 'fx', midi: 'Y', sysex: '00 20 32', // docs/devices/behringer-deq2496.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'vox-tonelab-ex', maker: 'Vox', model: 'ToneLab EX', type: 'gtr', midi: 'Y', sysex: '42', // docs/devices/vox-tonelab-ex.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'johnson-j-station', maker: 'Johnson', model: 'J-Station', type: 'gtr', midi: 'Y', sysex: '00 00 10', // docs/devices/johnson-j-station.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'elektron-sidstation', maker: 'Elektron', model: 'SidStation', type: 'syn', midi: 'Y', sysex: '00 20 3C', // docs/devices/elektron-sidstation.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'zoom-9120', maker: 'Zoom', model: '9120', type: 'fx', midi: 'Y', sysex: '52', // docs/devices/zoom-9120.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'zoom-9030', maker: 'Zoom', model: '9030', type: 'gtr', midi: 'Y', sysex: '52', // docs/devices/zoom-9030.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'boss-me5', maker: 'Boss', model: 'ME-5', type: 'gtr', midi: 'Y', sysex: '41', // docs/devices/boss-me5.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'boss-me10', maker: 'Boss', model: 'ME-10', type: 'gtr', midi: 'Y', sysex: '41', // docs/devices/boss-me10.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'boss-dr660', maker: 'Boss', model: 'DR-660', type: 'drm', midi: 'Y', sysex: '41', // docs/devices/boss-dr660.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'boss-dr5', maker: 'Boss', model: 'DR-5', type: 'drm', midi: 'Y', sysex: '41', // docs/devices/boss-dr5.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'schmidt-eightvoice', maker: 'Schmidt', model: 'Eightvoice', type: 'syn', midi: 'Y', sysex: '', // docs/devices/schmidt-eightvoice.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'mfb-tanzmaus', maker: 'MFB', model: 'Tanzmaus', type: 'drm', midi: 'Y', sysex: '00 21 0B', // docs/devices/mfb-tanzmaus.md
+    cpu: ['STM32F3'], archives: ['mfb tanzmaus update.rar'], evidence: { added: 'by hand, 2026-12-29, read from its program' }, strings: [],
+  },
+  {
+    id: 'mfb-tanzbar-lite', maker: 'MFB', model: 'Tanzbär Lite', type: 'drm', midi: 'Y', sysex: '00 21 0B', // docs/devices/mfb-tanzbar-lite.md
+    cpu: ['STM32F3'], archives: ['mfb tanzbaer lite update.rar'], evidence: { added: 'by hand, 2026-12-29, read from its program' }, strings: [],
+  },
+  {
+    id: 'roland-xp50', maker: 'Roland', model: 'XP-50', type: 'syn', midi: 'Y', sysex: '41', // docs/devices/roland-xp50.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'roland-d5', maker: 'Roland', model: 'D-5', type: 'syn', midi: 'Y', sysex: '41', // docs/devices/roland-d5.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'roland-mc307', maker: 'Roland', model: 'MC-307', type: 'drm', midi: 'Y', sysex: '41', // docs/devices/roland-mc307.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'roland-r70', maker: 'Roland', model: 'R-70', type: 'drm', midi: 'Y', sysex: '41', // docs/devices/roland-r70.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'oberheim-teo-5', maker: 'Oberheim', model: 'TEO-5', type: 'syn', midi: 'Y', sysex: '10', // docs/devices/oberheim-teo-5.md
+    cpu: ['ADSP-SC57x (ARM Cortex-A5 + SHARC+)'], archives: ['Oberheim/Teo-5/TEO-5_OS_Main_1.1.0.4.zip'], evidence: { added: 'by hand, 2026-12-29, read from its program' }, strings: [],
+  },
+  {
+    id: 'roland-jv30', maker: 'Roland', model: 'JV-30', type: 'syn', midi: 'Y', sysex: '41', // docs/devices/roland-jv30.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'roland-jv35', maker: 'Roland', model: 'JV-35', type: 'syn', midi: 'Y', sysex: '41', // docs/devices/roland-jv30.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'roland-gp8', maker: 'Roland', model: 'GP-8', type: 'fx', midi: 'Y', sysex: '41', // docs/devices/roland-gp8.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'roland-gp16', maker: 'Roland', model: 'GP-16', type: 'fx', midi: 'Y', sysex: '41', // docs/devices/roland-gp8.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'roland-rsp550', maker: 'Roland', model: 'RSP-550', type: 'fx', midi: 'Y', sysex: '41', // docs/devices/roland-rsp550.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'roland-rd600', maker: 'Roland', model: 'RD-600', type: 'pno', midi: 'Y', sysex: '41', // docs/devices/roland-rd600.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'oberheim-ob-x8', maker: 'Oberheim', model: 'OB-X8', type: 'syn', midi: 'Y', sysex: '10', // docs/devices/oberheim-ob-x8.md
+    cpu: ['ADSP-SC57x (ARM Cortex-A5 + SHARC+)'], archives: ['Oberheim/OB-X8/OB-X8-OS-v2.0.0.1.zip'], evidence: { added: 'by hand, 2026-12-29, read from its program' }, strings: [],
+  },
+  {
+    id: 'roland-e660', maker: 'Roland', model: 'E-660', type: 'fx', midi: 'Y', sysex: '41', // docs/devices/roland-e660.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'roland-g800', maker: 'Roland', model: 'G-800', type: 'arr', midi: 'Y', sysex: '41', // docs/devices/roland-g800.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'roland-g1000', maker: 'Roland', model: 'G-1000', type: 'arr', midi: 'Y', sysex: '41', // docs/devices/roland-g1000.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'korg-n5', maker: 'Korg', model: 'N5', type: 'syn', midi: 'Y', sysex: '42', // docs/devices/korg-n5.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'korg-n5ex', maker: 'Korg', model: 'N5EX', type: 'syn', midi: 'Y', sysex: '42', // docs/devices/korg-n5.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'korg-n1', maker: 'Korg', model: 'N1', type: 'syn', midi: 'Y', sysex: '42', // docs/devices/korg-n5.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'korg-n1r', maker: 'Korg', model: 'N1R', type: 'syn', midi: 'Y', sysex: '42', // docs/devices/korg-n5.md
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'polyend-medusa', maker: 'Polyend', model: 'Medusa', type: 'syn', midi: 'Y', sysex: '', // docs/devices/polyend-medusa.md
+    cpu: ['MK20DX256 (Cortex-M4)'], archives: ['Polyend/Medusa/Medusa_Firmware_4.0.1.zip'], evidence: { added: 'by hand, 2026-12-29, read from its program' }, strings: [],
   },
 ];

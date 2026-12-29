@@ -87,7 +87,7 @@ test('messages: names, damaged and foreign ones, the ones never sent', async () 
   assert.match(def.skipOnSend([0xf0, 0x42, 0x30, 0, 1, 0x4b, 0x4a, 4, 0, 0xf7]), /page User units/);
   for (const fn of [0x1b, 0x1d, 0x1e, 0x47, 0x48, 0x49, 0x78, 0x7a]) assert.match(def.skipOnSend([0xf0, 0x42, 0x30, 0, 1, 0x4b, fn, 0, 0, 0xf7]), /unknown/, fn.toString(16));
   assert.equal(def.recognise(mini._logue.M.edit(0, mini.objects[0].init())), false); assert.equal(mini.recognise(p), false); assert.equal(mini._logue.parse([0xf0, 0x42, 0x30, 0, 1, 0x2c, 0x16, 0xf7]).good, false, 'the minilogue has no live sets');
-  assert.equal(def.fullDump.length, 514); const { ctx, one } = demo(); for (const s of def.fullDump.slice(0, 20)) assert.ok(one(s.bytes(ctx)).some(s.accept), s.label);
+  assert.equal(def.fullDump.length, 514 + 48); const { ctx, one } = demo(); for (const s of [...def.fullDump.slice(0, 20), ...def.fullDump.slice(-48)]) assert.ok(one(s.bytes(ctx)).some(s.accept), s.label);
   assert.equal(def.libraryItems([M.live(0, P.initLiveSets())])[0].label, 'Live sets');
   for (const port of ['prologue _ SOUND', 'MIDIOUT2 (prologue)']) assert.match(port, def.ports.output); assert.ok(def.link({ output: 'X', input: 'X' }).can.includes('reply'));
 });
@@ -125,13 +125,13 @@ test('user units: as a file and back, loaded with the old one kept, checked firs
   for (const [k, u] of st.units) { const [m, s] = k.split('.').map(Number), read = await U.readUnit(g, 0, m, s), f = U.fileOf(read); assert.deepEqual(read, u); assert.match(f.name, /\.prlgunit$/); assert.deepEqual(await U.unitOf(f.bytes), u); assert.equal(U.refused(u, m), null); }
   // signed settings as they are in the head of a unit, not as a program stores them
   const text = new TextDecoder().decode(U.fileOf(st.units.get('4.0')).bytes), json = JSON.parse(text.slice(text.indexOf('{'), text.indexOf('\n}') + 2)); assert.deepEqual(json.header.params, [['Fold', 0, 100, '%'], ['Spread', -50, 50, '%'], ['Table', 0, 7, '']]); assert.equal(json.header.platform, 'prologue');
-  await assert.rejects(U.unitOf(NTS.fileOf(demoUnit(4, 'Other')).bytes), /for the NTS-1, not for the prologue/);
+  assert.deepEqual(await U.unitOf(NTS.fileOf(demoUnit(4, 'Other')).bytes), demoUnit(4, 'Other'), 'a file for the NTS-1, as from the library');
   // the hook table of the first API is shorter: code right behind its functions is good
   const u = demoUnit(2, 'Echo 2', [['A', 0, 1, 0]].slice(1), 400, 1); u[0x410] = 0x25; assert.equal(U.refused(u, 2), null); u[0x410] = 0x23; assert.match(U.refused(u, 2), /cannot run/); u[0x410] = 0x31;
   await assert.rejects(U.loadUnit(g, 0, 4, 0, u, o), /delays/); await assert.rejects(U.loadUnit(g, 0, 2, 8, u, o), /No such slot/); assert.equal(writes(), 0);
   assert.equal((await U.loadUnit(g, 0, 2, 1, u, { ...o, ask: (t) => { assert.match(t, /replaces Demo Echo in Delay 2 with Echo 2/); return false; } })).loaded, false); assert.equal(writes(), 0);
   assert.ok((await U.loadUnit(g, 0, 2, 1, u, o)).loaded); assert.deepEqual(st.units.get('2.1'), u); assert.equal(kept.length, 2); assert.equal(writes(), 1);
-  // its check sum says nothing: a unit damaged on the way is found by the second reading
-  let k = 0; const ask = g.client.request, damage = { ...g, client: { request: async (q, ...x) => { const a = await ask.call(g.client, q, ...x); if (q[6] !== 0x1a || k++) return a; const y = Uint8Array.from(a.raw ?? a); y[300] ^= 1; return { raw: y }; } } };
+  // its check sum says nothing: a unit damaged on the way is found by the other readings
+  let k = 0; const ask = g.client.request, damage = { ...g, client: { request: async (q, ...x) => { const a = await ask.call(g.client, q, ...x); if (q[6] !== 0x1a) return a; const y = Uint8Array.from(a.raw ?? a); y[300] ^= ++k; return { raw: y }; } } };
   await assert.rejects(U.readUnit(damage, 0, 4, 0), /did not arrive whole/);
 });

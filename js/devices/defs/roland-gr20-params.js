@@ -127,7 +127,7 @@ const SPEED = ['slowest', 'slow', 'fast', 'fastest'], octave = ['slow', 'medium'
 const slide = (sign, word) => ['1 semitone', '2 semitones', 'Fourth', 'Fifth', ...octave.map((s) => `Octave, ${s}`)].map((t, i) => `${sign}${i + 1}  ${t} ${word}`);
 /** The values in the order of the OS: D8 to D1, U1 to U8, V1 to V4. */
 export const GLIDES = [...slide('D', 'down').reverse(), ...slide('U', 'up'), ...SPEED.map((s, i) => `V${i + 1}  Vibrato, ${s}`)];
-export const EXP = ['VO  Volume', 'FL  Filter', 'B1  Bend up a fourth', 'B2  Bend up a fifth', 'B3  Bend up an octave', 'B4  Bend up a semitone', 'B5  Bend up a whole tone', 'B6  Bend down an octave', 'EF  Effect depth'];
+export const EXP = ['VO  Volume', 'FL  Filter', 'B1  Bend up a fourth', 'B2  Bend up a fifth', 'B3  Bend up an octave', 'B4  Bend down a semitone', 'B5  Bend down a whole tone', 'B6  Bend down an octave', 'EF  Effect depth'];
 export const FEELS = ['1', '2', '3', '4', 'ND  No dynamics', 'ST  Strumming'];
 export const HOLDS = ['H1  All notes, a new note replaces its string', 'H2  Held notes only', 'H3  Held notes, others play without hold', 'H4  As a piano pedal'];
 export const PATCH_PARAMS = [

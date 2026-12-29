@@ -1,5 +1,5 @@
 // Roland TR-09 (operating system 1.07): the knobs as controllers, patterns and tracks as backup files. docs/devices/roland-tr09.md.
-import { table, controlObject, wholeTranslator, fileObject, filesOf, airDef, transport, tempoActions, linesOf, partsOf, line, put, get, limit, upTo, list, onOff, signed, lane, switchLane, windowField, nowOf } from './roland-air-control.js';
+import { table, controlObject, wholeTranslator, fileObject, filesOf, airDef, transport, chooser, tempoActions, linesOf, partsOf, line, put, get, limit, upTo, list, onOff, signed, lane, switchLane, windowField, nowOf } from './roland-air-control.js';
 
 const UNIT = 'TR-09', MAIN = 'Unit', PLAY = 'Pattern', GRID = 'Steps', TRACKS = 'Track', BARLIST = 'Bars', STEPS = 32, BARS = 1000, PART = 32;
 /** The instruments: [key in a file, name on the panel, controllers {name: number}, dynamic (weak, strong, flam) or not]. */
@@ -10,7 +10,7 @@ const PARTS = [
   ['CH', 'CLOSED HI-HAT', { TUNE: 61, DECAY: 62, LEVEL: 63 }, 1], ['OH', 'OPEN HI-HAT', { TUNE: 80, DECAY: 81, LEVEL: 82 }],
   ['CC', 'CRASH CYMBAL', { TUNE: 83, DECAY: 84, LEVEL: 85 }], ['RC', 'RIDE CYMBAL', { TUNE: 86, DECAY: 87, LEVEL: 88 }],
 ];
-const HELP = { TUNE: 'The pitch of the instrument.', ATTACK: 'The click at the start.', COMP: 'The amount of compression.', DECAY: 'How long it sounds.', LEVEL: 'How loud it is.', SNAPPY: 'The noise of the snares.', TONE: 'The length of the noise.' };
+const HELP = { TUNE: 'The pitch of the instrument.', ATTACK: 'The click at the start.', COMP: 'The amount of compression.', DECAY: 'How long it sounds.', LEVEL: 'How loud it is.', SNAPPY: 'The noise of the snares.', TONE: 'How long the snare rattles.' };
 
 // ------------------------------------------------------------------ the knobs
 const KIT = table([
@@ -24,7 +24,7 @@ const LANES = [...PARTS.map(([k, name, , dynamic]) => [k, name, dynamic ? list('
 const PATTERN = table([
   ['length', 'Last step', PLAY, STEPS, STEPS, 'The step after which the pattern starts again. A pattern has 32 steps in two parts.', { min: 1, control: 'number' }],
   ['scale', 'SCALE', PLAY, list(...SCALES), 1, 'The note value of one step.'], ['shuffle', 'SHUFFLE', PLAY, 501, 0, 'Moves every second step. 0 is even.', { min: -500, format: signed }],
-  ['flam', 'FLAM', PLAY, 50, 36, 'The time between the two hits of a flam.'], ['chain', 'CHAIN', PLAY, onOff, 0, 'The value CHAIN of the file: the pattern plays on with the next one.'],
+  ['flam', 'FLAM', PLAY, 50, 36, 'The time between the two hits of a flam.'], ['chain', 'CHAIN', PLAY, onOff, 0, 'The pattern is chained: it plays on with the next one.'],
   ...upTo(STEPS).flatMap((i) => LANES.map(([k, name, what, help]) => [`${k}${i + 1}`, `Step ${i + 1} ${name}`, GRID, what, 0, help])),
 ]);
 const PTN_KEYS = [['END_STEP', 'length', 1], ['SCALE', 'scale'], ['SHUFFLE', 'shuffle'], ['FLAM', 'flam'], ['CHAIN', 'chain']];
@@ -71,10 +71,10 @@ const KINDS = {
   track: { what: 'track', is: (t) => /^\s*BARS\s*=/m.test(t) && /^\s*TEMPO\s*=/m.test(t), read: readTrack, write: writeTrack, numbers: [['Bank', 1, 2], ['Track', 1, 4]], file: (a, n) => `TR09_TRACK${a}_${n}.PRM` },
 };
 const PAGE = { kit: 'Knobs', pattern: 'Pattern', track: 'Track' };
-const fileNote = 'Backup files only: the unit has no message for its patterns and tracks. Put a saved file into the folder RESTORE of the unit in disk mode.';
+const fileNote = 'Backup files only: the unit has no message for its patterns and tracks. Disk mode: hold [START] at power on. Put a saved file into RESTORE, eject the drive, then press [ENTER].';
 const pages = [
   controlObject(UNIT, KIT, {
-    key: 'kit', page: PAGE.kit, icon: '◆', label: 'Knobs', groupInfo: { 'BASS DRUM': { envelope: false } }, layout: [MAIN, ...PARTS.map(([, name]) => name)].map((group) => ({ group })), actions: [...transport(UNIT), ...tempoActions(UNIT)],
+    key: 'kit', page: PAGE.kit, icon: '◆', label: 'Knobs', groupInfo: { 'BASS DRUM': { envelope: false } }, layout: [MAIN, ...PARTS.map(([, name]) => name)].map((group) => ({ group })), actions: [...transport(UNIT), chooser(UNIT, 'Track', upTo(8).map((i) => [i, `Bank ${i < 4 ? 'I' : 'II'}, track ${(i & 3) + 1}`]), (_ctx, n) => [0xf3, n]), ...tempoActions(UNIT)],
     note: 'The knobs of the unit move this page too. The unit cannot send the positions it has now.',
     generator: { exclude: [MAIN], parts: PARTS.map(([k, name]) => ({ key: k, label: name, groups: [name] })) }, ...wholeTranslator('roland-tr09', 'kit', () => KIT.init(), 'TR-09 kit'),
   }),
@@ -84,10 +84,10 @@ const pages = [
 const NOTES = 'Notes: 36 bass drum, 38 snare drum, 43 low tom, 47 mid tom, 50 hi tom, 37 rim shot, 39 hand clap, 42 closed hi-hat, 46 open hi-hat, 49 crash cymbal, 51 ride cymbal.';
 
 export default airDef({
-  unit: UNIT, tempo: true, pages, extra: { 123: 'All notes off' },
-  coverage: 'Plays all 38 controllers of the knobs, both ways. Reads and sets the tempo over USB. Opens and saves patterns and tracks as backup files. Controllers and files are checked with its own OS 1.07 in an emulator. Not checked on hardware.',
+  unit: UNIT, tempo: true, pages, defaultChannel: 9, extra: { 123: 'All notes off' },
+  coverage: 'Plays all 38 controllers of the knobs, both ways. Selects a track. Reads and sets the tempo over USB. Opens and saves patterns and tracks as backup files. Controllers and files are checked with its own OS 1.07 in an emulator. Not checked on hardware.',
   ports: { input: /TR-?09/i, output: /TR-?09/i },
-  unitSetup: [{ name: 'CH', value: 'the channel chosen here', where: 'the setup menu of the unit, "CH"', need: 'notes and controllers in both directions.', more: 'The menu also has "SYnC". It must follow this connection for Play and Stop.' }],
+  unitSetup: [{ name: 'CH', value: 'the channel chosen here', where: '[MENU]. Turn [TEMPO] to CH, press [ENTER], turn [TEMPO], press [ENTER]', need: 'notes and controllers in both directions.', more: 'A new unit has channel 10. [MENU] leaves the menu. "SYnC" must be AUtO, or this connection, for Play and Stop.' }],
   files: filesOf(UNIT, KINDS, (k) => PAGE[k]),
   midiNotes: [NOTES, 'Also 35 bass drum, 40 snare drum, 41 low tom, 45 mid tom, 48 hi tom, 44 closed hi-hat.', 'The unit sends its weak hits with velocity 50 and its strong hits with 80, more with total accent.'],
   _test: { KIT, PATTERN, TRACK, KINDS, PARTS, LANES },

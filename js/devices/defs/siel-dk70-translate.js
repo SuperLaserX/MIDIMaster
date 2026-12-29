@@ -5,7 +5,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { tidy as tidyReport, adsr, hashBytes, clamp, effectKind } from './translate-helpers.js';
 import { BY_KEY, SIZE, initProgram, progName, lowest, highest } from './siel-dk70-data.js';
 
-const FAMILY = 'siel-dk70', FEET = [64, 65, 66, 67], TRACK = [0, 0.5, 1], CENT = 2; // about 2 cents for a step of the fine tune
+const FAMILY = 'siel-dk70', FEET = [64, 65, 66, 67], TRACK = [0, 0.5, 1], MOVE = 2; // the fine tune is the speed of a slow up and down movement; the unit's own chorus is the same movement at speed 2
 const near = (list, v) => list.reduce((best, x, i) => (Math.abs(x - v) < Math.abs(list[best] - v) ? i : best), 0);
 
 export function toCommon(d) {
@@ -14,7 +14,7 @@ export function toCommon(d) {
   const saw = g(62) === 2, levels = FEET.map(g), top = saw ? g(63) - 1 : levels.indexOf(Math.max(...levels)), osc = [];
   if (g(62)) {
     const one = { wave: saw ? 'saw' : 'square', coarse: 12 * (top - 1), fine: 0, level: g(82) / 15 };
-    osc.push(one); if (g(8) === 2) osc.push({ ...one, coarse: one.coarse + g(21), fine: g(22) * CENT });
+    osc.push(one); if (g(8) === 2) osc.push({ ...one, coarse: one.coarse + g(21), fine: 0 });
   }
   if (g(23)) osc.push({ wave: 'noise', level: u(23) });
   const lfo = (n) => (g(n * 10 + 5) === 2 ? Math.max(u(n * 10 + 2), u(n * 10 + 3)) : u(n * 10 + 3)), fade = (n) => (g(n * 10 + 5) === 2 ? u(n * 10 + 4) : 0);
@@ -25,7 +25,7 @@ export function toCommon(d) {
     filter: { type: 'lpf', slope: 24, cutoff: g(71) / 99, resonance: u(72), keyTrack: TRACK[g(73)] ?? 1, envDepth: u(75), lfo2: lfo(4), env: env(31) },
     amp: { env: env(1) },
     lfo: [{ wave: 'triangle', rate: u(51), fade: fade(5) }, { wave: g(46) === 2 ? 'square' : 'triangle', rate: u(41), fade: fade(4) }],
-    ...(g(81) ? { effects: { modulation: { type: 'Chorus', level: 0.5 } } } : {}),
+    ...(g(81) || g(22) ? { effects: { modulation: { type: 'Chorus', level: 0.5 } } } : {}),
     extra: { family: FAMILY, model: FAMILY, program: toBase64(d), match: hashBytes(d) },
   };
 }
@@ -50,7 +50,7 @@ export function fromCommon(c, base) {
     }
     if (Math.abs(off) >= 0.5) r.approximated.push('the tuning of the first oscillator (octaves only)');
     set(8, two ? 2 : 1); set(21, 0); set(22, 0);
-    if (two) { const p = Math.max(0, pitchOf(two) - pitchOf(one)), semi = clamp(Math.floor(p + 0.3), 0, 61); set(21, semi, 'oscillator pitch'); set(22, Math.max(0, (p - semi) * 100) / CENT, 'detune'); if (Math.abs(p - semi) > 0.3) r.approximated.push('the pitch of the second oscillator: the nearest interval'); }
+    if (two) { const p = Math.max(0, pitchOf(two) - pitchOf(one)), semi = clamp(Math.round(p), 0, 61); set(21, semi, 'oscillator pitch'); if (Math.abs(p - semi) >= 0.01 && Math.abs(p - semi) <= 0.3) { set(22, MOVE); r.approximated.push('the detune: a slow movement'); } if (Math.abs(p - semi) > 0.3) r.approximated.push('the pitch of the second oscillator: the nearest interval'); }
   }
   set(23, 15 * (noise ? noise.level ?? 1 : 0), noise && 'noise');
   if (more.length) r.dropped.push(`${more.length} more oscillator${more.length > 1 ? 's' : ''}`);
@@ -85,7 +85,7 @@ export function fromCommon(c, base) {
     const kind = effectKind(e.type || key);
     if (['chorus', 'flanger', 'ensemble'].includes(kind) && !chorus) { chorus = 1; r[kind === 'chorus' ? 'mapped' : 'approximated'].push(kind === 'chorus' ? 'the chorus' : `${kind} as the chorus`); } else r.dropped.push(e.type ? `${key}: ${e.type}` : key);
   }
-  set(81, chorus);
+  set(81, chorus); if (chorus) set(22, 0); // the chorus takes the place of the fine tune
   if (c.velocity?.on !== false && Object.values(c.velocity?.depths || {}).some(Boolean)) r.dropped.push('velocity depths (the unit has one switch for all programs)');
   if (c.name) r.dropped.push('the name (programs have numbers only)');
   return { data: d, report: tidyReport(r) };

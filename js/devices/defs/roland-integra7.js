@@ -17,7 +17,7 @@
 import { readText, writeParam } from '../../core/model/memmap.js';
 import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1, isDamaged, DAMAGED } from '../../core/midi/roland.js';
 import { byteName, charRange, paramChanges } from '../generic/namefield.js';
-import { snBlocks, withNow, lookOf, NAME_HELP } from './roland-sn-blocks.js';
+import { snBlocks, withNow, lookOf, NAME_HELP, withVoiceReserve } from './roland-sn-blocks.js';
 import { SRX_WAVES } from './roland-srx-waves.js';
 import { GM2_PATCHES, GM2_RHYTHM } from './roland-xv-fw.js';
 import * as FW from './roland-integra7-fw.js';
@@ -119,22 +119,24 @@ const TVX = [
   [/^Pitch Env/, 'Pitch', strip(/^Pitch /)], [/^Wave Pitch Keyfollow|Pitch Bend Range|(Coarse|Fine) Tune$|Random Pitch/, 'Pitch', strip(/^(Partial|Wave) /)], [/^TVF/, 'Filter', strip(/^TVF /)], [/^TVA|^Bias|^Partial Level$/, 'Amplifier', strip(/^(TVA|Partial) /)],
   [/ Pan /, 'Pan', strip(/^Partial /)], [/^Partial Pan$/, 'Pan', strip(/^Partial /)], [/Send Level$|Output Assign/, 'Output', strip(/^Partial /)], [/^Partial Receive/, 'Output', strip(/^Partial /)],
 ];
+const SURROUND = (n) => ({ X: 'L-R', Y: 'F-B', R: 'Ambience Send Level' })[/^(X|Y)-Pos|^RevSend/.exec(n)?.[0][0]] ?? n;
 const CARDS = {
   setup: first([[/Sound Mode$/, 'Mode', () => 'Sound Mode'], [/Studio Set/, 'Mode', strip(/^Side 1 /)], [/^(Chorus|Reverb) Switch/, 'Effects'], [/./, FURTHER]]),
-  system: first([[/^Master|^Scale Tune Switch/, 'Master'], [/Tempo|Clock/, 'Tempo'], [/^System Control \d|^Control Source/, 'Control'], [/Speaker|Subwoofer|Output Mode|USB Audio/, 'Audio'], [/./, 'MIDI']]),
+  system: first([[/^Master|^Scale Tune Switch/, 'Master'], [/^Tempo Override$/, 'Tempo', () => 'Tempo Assign Source'], [/Tempo|Clock/, 'Tempo'], [/^System Control \d|^Control Source/, 'Control'], [/Speaker|Subwoofer|Output Mode|USB Audio/, 'Audio'], [/./, 'MIDI']]),
   studio: first([
-    [/^MFX|^Expansion|^Audio Input Source/, FURTHER], [/^Tone Control \d Source$/, 'Tone control', strip(/^Tone /)], [/^Audio Input/, 'Audio input', strip(/^Audio Input /)],
+    [/^MFX|^Expansion|^Audio Input Source/, FURTHER], [/^Tone Control \d Source$/, 'Tone control', strip(/^Tone /)], [/^Audio Input/, 'Ext part', strip(/^Audio Input /)], [/^Voice Reserve/, 'Voice reserve', (n) => `Part ${n.slice(14)}`],
     [/^Drum Comp\/EQ/, 'Drum comp + EQ', strip(/^Drum Comp\/EQ (?!\d)/)], [/./, 'Studio set', strip(/^Studio Set /)],
   ]),
   chorus: first([[/./, 'Chorus', (n) => (n === 'Chorus Type' ? n : n.replace(/^Chorus /, ''))]]),
   reverb: first([[/./, 'Reverb', (n) => (n === 'Reverb Type' ? n : n.replace(/^Reverb /, ''))]]),
-  surround: first([[/^Ext Input/, 'External input', strip(/^Ext Input /)], [/./, 'Motional Surround', strip(/^Motional Surround /)]]),
+  // the names of the MOTIONAL SURROUND pages (Parameter Guide p. 11): the OS calls the ambience Reverb and the depth Cross Talk Cancel
+  surround: first([[/^Ext Input/, 'Ext part', (n) => SURROUND(n.replace(/^Ext Input /, ''))], [/^Cross Talk/, 'Motional Surround', () => 'Depth'], [/^Reverb Room Size/, 'Motional Surround', () => 'Room Size'], [/./, 'Motional Surround', (n) => n.replace(/^Motional Surround /, '').replace(/^Reverb/, 'Ambience')]]),
   mastereq: first([[/./, 'Master EQ', EQ]]),
   lock: first([[/./, 'Part']]),
   part: first([
     [/^Receive (Channel)$/, 'Part'], [/^Receive Src/, FURTHER], [/^Receive /, 'Receive', strip(/^Receive /)], [/Scale Tune/, 'Scale tune', strip(/^Part Scale Tune (for )?/)],
     [/Offset$|Vibrato/, 'Offsets', strip(/^Part /)], [/^Velocity (Range|Fade)/, 'Velocity range', strip(/^Velocity /)], [/^Keyboard/, 'Keyboard range', strip(/^Keyboard /)],
-    [/^Motional Surround/, 'Motional Surround', strip(/^Motional Surround /)], [/Send Level$|Output Assign/, 'Output', strip(/^Part /)], [/./, 'Part', strip(/^Part (?=.)/)],
+    [/^Motional Surround/, 'Motional Surround', (n) => SURROUND(n.replace(/^Motional Surround /, ''))], [/Send Level$|Output Assign/, 'Output', strip(/^Part /)], [/./, 'Part', strip(/^Part (?=.)/)],
   ]),
   parteq: first([[/./, 'Part EQ', EQ]]),
   pcommon: first([MATRIX, VOICE, [/Offset$/, 'Offsets'], [/./, 'Tone', strip(/^PCM Tone /)]]),
@@ -159,7 +161,7 @@ const CARDS = {
   dnote: first([[/./, 'Note']]),
   pmfx: MFX, kmfx: MFX, smfx: MFX, amfx: MFX, dmfx: MFX,
 };
-const { build, defaults: firstValues, soundPicker, writeParts, lay, nameFieldOf, cardOrder } = snBlocks({ sysex: MODEL, fw: FW, cards: CARDS });
+const { build, defaults: firstValues, soundPicker, writeParts, lay, nameFieldOf, cardOrder } = snBlocks({ sysex: MODEL, fw: withVoiceReserve(FW, { studio: [24, 16] }), cards: CARDS, screenNames: true });
 
 // ------------------------------------------------------------------ objects
 // the part whose tone each tone page edits. chosen: picked on the page; until then the first part that plays such a tone is taken
@@ -250,6 +252,9 @@ for (const built of Object.values(BUILT)) {
   }
   for (const p of built.params) {
     if (p.group === FURTHER) p.help = NOT_CHECKED;
+    if (p.block === 'system' && /^(Tempo Override|Control Source)/.test(p.plain)) Object.assign(p, { options: [[0, 'SYSTEM'], [1, 'STUDIO SET']], format: undefined, help: undefined });
+    const cc = /^(Motional Surround|Ext Input) (X|Y|RevSend)/.exec(p.plain);
+    if (cc) p.help = `Also CC ${{ X: 12, Y: 13, RevSend: 14 }[cc[2]] + (cc[1] === 'Ext Input' ? 16 : 0)} on the ${cc[1] === 'Ext Input' ? 'Ext part\'s control' : 'part\'s'} channel.`;
     if (/(^|Tone )Category$/.test(p.plain)) Object.assign(p, { options: FW.CATEGORIES.map((s, i) => [i, s]), format: undefined, dynamic: (d) => ({ options: withNow(FW.CATEGORIES.map((s, i) => [i, s]), p.read(d), cats) }) });
     if (p.plain === 'Phrase Number') { const list = (FW.PHRASES[{ acommon: 'acoustic', dcommon: 'snkit', kcommon2: 'pcmkit' }[p.block]] ?? FW.PHRASES.tone).map((s, i) => [i, i ? `${num3(i)} ${s}` : s]); Object.assign(p, { options: list, format: undefined, dynamic: (d) => ({ options: withNow(list, p.read(d)) }) }); }
     if (AS_LIST.some(([b, n]) => b.test(p.block) && n.test(p.plain)) && !p.options) Object.assign(p, { options: range(Math.min(p.max, 63) - p.min + 1, (i) => [p.min + i, p.format ? p.format(p.min + i) : String(p.min + i)]), format: undefined });
@@ -726,10 +731,10 @@ const drumOf = (d, k) => { const v = drumParams.get(`n${k}|Inst Number`).read(d)
 const def = {
   coverage: `Edits what the ${N} plays now: the studio set with its 16 parts, chorus, reverb, Motional Surround and EQ, the tone of each part (SuperNATURAL acoustic, SuperNATURAL synth, SuperNATURAL drum kit, PCM synth, PCM drum kit) and the system settings. Reads all stored sounds for a backup. Stores a studio set, tone or drum kit in the user memory, with a warning: the unit rewrites the changed parts of its user memory for it. GM2 sounds play only: the unit does not let you edit them. Checked with its own OS 1.21 in an emulator, not on hardware.`,
   unitSetup: [
-    // names and values from the OS (its system settings); where they lie in the menus is not known here
-    { name: 'Device ID', value: '17', where: 'System settings of the unit', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },
-    { name: 'Rx Exclusive', value: 'ON', where: 'System settings of the unit', need: 'reading and sending sounds.', required: true },
-    { name: 'USB Driver', value: 'GENERIC (MIDI only)', where: 'System settings of the unit; write the system, then restart it', need: 'the USB port without Roland\'s driver.', more: 'The other value, VENDER, works with Roland\'s driver only. The MIDI sockets need no setting.' },
+    // names and values from the OS (its system settings); the places from the Owner's Manual p. 44, 48, 49
+    { name: 'Device ID', value: '17', where: 'MENU: SYSTEM, MIDI tab', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },
+    { name: 'Rx Exclusive', value: 'ON', where: 'MENU: SYSTEM, MIDI tab', need: 'reading and sending sounds.', required: true, more: 'SHIFT + EDIT on the SYSTEM screen keeps it after power off.' },
+    { name: 'USB Driver', value: 'GENERIC (MIDI only)', where: 'MENU: SYSTEM, SETUP tab; choose WRITE, then switch the unit off and on', need: 'the USB port without Roland\'s driver.', more: 'The other value, VENDER, works with Roland\'s driver only. The MIDI sockets need no setting.' },
   ],
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 20,

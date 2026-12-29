@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 test('Sub Phatty 2.2.0: stored presets against its own firmware run in an emulator (skipped without the image)', { timeout: 900000 }, async (t) => {
   if (!existsSync('re/moog/row5/subp220/fw.img')) { t.skip('re/moog/row5 not present'); return; }
   const { check } = await import('../tools/moog/sp/check_sp.mjs');
-  const report = await check({ quick: true, part: 1, version: '2.2' });
+  const report = [...await check({ quick: true, part: 1, version: '2.2' }), ...await check({ quick: true, part: 3, version: '2.2' })]; // presets; older formats and wrong headers
   assert.deepEqual(report.filter((l) => l.startsWith('FAIL')), []);
-  assert.equal(report.length, 7, 'every step ran');
+  assert.equal(report.length, 9, 'every step ran');
 });

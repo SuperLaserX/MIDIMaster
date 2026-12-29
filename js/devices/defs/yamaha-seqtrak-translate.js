@@ -1,6 +1,6 @@
 // Yamaha SEQTRAK <-> the shared synth model (core/mainlib/common.js).
-// Drum and synth sounds: up to eight elements over sampled waves, as the MOX units; the unit's OS holds no names of its
-// waves, so only the plain synth waves are known (docs/devices/yamaha-seqtrak.md, "Waves"). DX sounds: the same four
+// Drum and synth sounds: up to eight elements over sampled waves, as the MOX units; the names of the
+// waves are those of Yamaha's data list (docs/devices/yamaha-seqtrak.md). DX sounds: the same four
 // operators as the reface DX, so they go through its translator, both ways.
 
 import { COMMON_MODEL, emptyReport, unit, fromUnit, bipolar } from '../../core/mainlib/common.js';
@@ -9,12 +9,14 @@ import { categoryFromName } from '../../core/mainlib/categories.js';
 import { tidy, clamp, effectKind, optionFeatures, placeFeatureReported } from './translate-helpers.js';
 import * as C from './yamaha-seqtrak-common.js';
 import * as P from './yamaha-seqtrak-params.js';
+import { SAMPLE_NAMES, WAVE_NAMES } from './yamaha-seqtrak-waves.js';
 import { init, dxPlaces as DXP } from './yamaha-seqtrak-sound.js';
 import * as V from './yamaha-reface-dx-voice.js';
 import { dxToCommon, dxFromCommon } from './yamaha-reface-translate.js';
 
 const ID = 'yamaha-seqtrak', NAME = C.SOUND_NAME.length;
-const PLAIN = [[554, 'Saw'], [570, 'Square'], [568, 'Pulse'], [572, 'Triangle'], [573, 'Sine']];
+const PLAIN = [[554, 'Saw'], [570, 'Square'], [568, 'Pulse'], [572, 'Triangle'], [573, 'Sine'], [658, 'Noise']];
+const waveName = (n, user) => (user ? SAMPLE_NAMES[n] : WAVE_NAMES[n - 1]);
 const LFOS = [[0, 'Saw'], [1, 'Triangle'], [2, 'Square']];
 const FILTERS = { 0: ['lpf', 24], 1: ['lpf', 24], 2: ['lpf', 18], 3: ['lpf', 18], 4: ['lpf', 12], 5: ['lpf', 6], 6: ['hpf', 24], 7: ['hpf', 12], 8: ['bpf', 12], 10: ['bpf', 12], 11: ['bpf', 6], 12: ['notch', 12], 13: ['notch', 6] };
 const plainId = new Map(optionFeatures('osc-wave', PLAIN, ID).map((f) => [f.value, f.id]));
@@ -52,7 +54,7 @@ export const awm = {
     const c = SOUND.common, osc = [], used = Array.from({ length: C.ELEMENTS }, (_, e) => e).filter((e) => d[el(e)] & 1), e0 = used[0] ?? 0, a = el(e0), f = fl(e0);
     for (const e of used) {
       const o = el(e), wave = pair(d, o + 3);
-      osc.push({ wave: d[o + 1] ? `sample:User ${wave}` : plainId.get(wave) ?? `rom:Wave ${wave}`, coarse: d[o + 79] - 64, fine: d[o + 80] - 64, level: unit(d[o + 46]), pan: bipolar(d[o + 11]), low: d[o + 16], high: d[o + 17], velLow: d[o + 18], velHigh: d[o + 19] });
+      osc.push({ wave: d[o + 1] ? `sample:${waveName(wave, true) ?? `User ${wave}`}` : plainId.get(wave) ?? `rom:${waveName(wave) ?? `Wave ${wave}`}`, coarse: d[o + 79] - 64, fine: d[o + 80] - 64, level: unit(d[o + 46]), pan: bipolar(d[o + 11]), low: d[o + 16], high: d[o + 17], velLow: d[o + 18], velHigh: d[o + 19] });
     }
     const [type, slope] = FILTERS[d[f]] ?? ['lpf', 24], offset = (o) => (d[c + o] - 64) / 64, bound = (v) => Math.max(0, Math.min(1, v));
     return {
@@ -85,7 +87,9 @@ export const awm = {
       const x = list[e] ?? {}, o = el(e), q = fl(e);
       d[o] = 1; d[o + 47] = 84;
       const wave = String(x.wave ?? 'saw');
-      if (/^(rom|sample):/.test(wave)) { put(d, o + 3, PLAIN[0][0]); r.dropped.push(`Oscillator ${e + 1}: the sampled wave ${wave.replace(/^\w+:/, '')} (a saw instead)`); }
+      const known = /^(rom|sample):/.test(wave) ? WAVE_NAMES.indexOf(wave.replace(/^\w+:/, '')) + 1 : 0;
+      if (known) put(d, o + 3, known);
+      else if (/^(rom|sample):/.test(wave)) { put(d, o + 3, PLAIN[0][0]); r.dropped.push(`Oscillator ${e + 1}: the sampled wave ${wave.replace(/^\w+:/, '')} (a saw instead)`); }
       else { const n = placeFeatureReported(r, choices, `Element ${e + 1} wave`, 'osc-wave', wave, optionFeatures('osc-wave', PLAIN, ID), 'saw', { apply: (y, val) => { if (val !== null) put(y, o + 3, val); } }); put(d, o + 3, n ?? PLAIN[0][0]); }
       d[o + 79] = clamp(64 + (typeof x.coarse === 'number' ? x.coarse : x.coarse === 'wide+' ? 24 : x.coarse === 'wide-' ? -24 : 0) + octave, 40, 88); d[o + 80] = clamp(64 + (x.fine || 0), 0, 127);
       d[o + 46] = clamp(x.level !== undefined ? 127 * x.level : 127 * (list.length === 2 ? (e ? 1 + Math.min(0, bal) : 1 - Math.max(0, bal)) : 1), 0, 127);

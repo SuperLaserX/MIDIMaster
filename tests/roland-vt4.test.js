@@ -91,3 +91,11 @@ test('VT-4: the translator', () => {
   assert.deepEqual(['type', 'p1'].map((k) => readParam(r.data, P(O.reverb, k))), [0, 30]); assert.equal(O.reverb.name(r.data), 'Big Reve'); assert.equal(readParam(O.patch.fromCommon(c, null).data, P(O.patch, 'reverbLevel')), 255);
   assert.equal(readParam(O.reverb.fromCommon({ model: 1, effects: { delay: { feedback: 0.5 } } }, null).data, P(O.reverb, 'type')), 3); assert.equal(O.robot.fromCommon(c, null).report.mapped.length, 0);
 });
+
+test("VT-4: names of Roland's documents: types, their parameters, the settings", () => {
+  const names = (k) => Object.fromEntries(Object.entries(TYPES[k]).filter(([n]) => n !== 'title').map(([, [t, four]]) => [t, four.filter((x) => !x.unused).map((x) => x.label).join(', ')]));
+  assert.deepEqual(names('megaphone'), { Megaphone: 'Clip Gain, Direct Level, Volume', Radio: 'Drive, Sampling Rate, Low Cut, High Cut', 'BBD Chorus': 'Mode, Depth, Effect Level, Noise Level', Strobo: 'Wave Shape, Rate, Depth, Level' });
+  assert.deepEqual(names('vocoder'), { Vintage: 'Release, Tone, Consonant, Effect Level', Advanced: 'Release, Tone, OSC Color, Effect Level', 'Talk Box': 'Release, Formant Depth, OSC Color, Effect Level', 'Spell Toy': 'Release, Tone, OSC Color, Effect Level' });
+  assert.deepEqual(Object.keys(names('reverb')), ['Reverb', 'Echo', 'Delay', 'Dub echo', 'Deep reverb', 'VT reverb']); assert.equal(names('reverb').Delay, 'Mode, Sync Note, Low Cut, High Cut');
+  assert.match(P(O.system, 'midiInMode').help, /holds/); assert.equal(P(O.system, 'routing').label, 'PITCH & FORMANT ROUTING'); assert.match(P(O.system, 'mute').help, /BYPASS/); assert.match(P(O.system, 'monitor').help, /PHONES/);
+});

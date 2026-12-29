@@ -12,6 +12,7 @@ import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, clamp, tidy, nearestName } from './translate-helpers.js';
 import * as D from './roland-ea7-data.js';
 import { listPage } from './roland-ea7-page.js';
+import { ea7Remote, describeEa7, isScale } from './roland-arranger-remote.js';
 
 const ID = 'roland-ea7', N = 'E-A7', { PARTS, byKey } = D, get = (d, key) => readParam(d, byKey.get(key)), put = (d, key, v) => writeParam(d, byKey.get(key), v);
 
@@ -65,7 +66,7 @@ const programObject = {
   key: 'program', page: 'User Program', icon: '▦', label: 'User Program', size: D.SIZE, cols: 3, patchKinds: ['performance', 'patch'], libraryParams: 'shown',
   init: () => D.initProgram(), params: D.PARAMS, sections: D.SECTIONS, name: (d) => D.nameOf(d),
   nameField: { length: D.SHOWN, get: (d) => D.nameOf(d), set: (d, t) => D.setName(Uint8Array.from(d), String(t).slice(0, D.SHOWN)), help: 'The name in the UPG List' },
-  note: `Tones, tone edit, levels, tuning and effects sound at once. The ${N} takes all other settings from a UPG List only: save the file and load it on the unit.`,
+  note: `Tones, tone edit, levels, tuning, scale tune and effects sound at once. The ${N} takes all other settings from a UPG List only: save the file and load it on the unit.`,
   groupInfo: {
     Equalizer: { note: 'Works from the file only', eq: (ps) => { const k = ps[0].key.replace(/eq\w+$/, 'eq'); return { range: 15, bands: [{ type: 'lowshelf', freq: `${k}Lf`, gain: `${k}Lg`, on: `${k}On`, label: 'Low' }, { type: 'peak', freq: `${k}Mf`, gain: `${k}Mg`, q: `${k}Mq`, on: `${k}On`, label: 'Mid' }, { type: 'highshelf', freq: `${k}Hf`, gain: `${k}Hg`, on: `${k}On`, label: 'High' }] }; } },
     Notes: { wide: true, note: 'The cents of a key work when its switch is on.', pattern: ({ params }) => {
@@ -77,18 +78,18 @@ const programObject = {
     { label: 'Open file...', title: 'Opens a User Program from a UPG List of the unit (.UPS)', run: openFile },
     { label: 'Save file...', title: 'Saves a new UPG List with this User Program. To change a list, use the page UPG List', run: saveFile },
   ],
-  sendAll: { memory: false, label: 'Send sounds', title: 'Sends the tones, levels, tuning and effects. The unit keeps them until you choose another User Program. To keep them, press WRITE on the unit', build: (d) => D.liveMessages(d) },
+  sendAll: { memory: false, label: 'Send sounds', title: 'Sends the tones, levels, tuning and effects. The unit keeps them until you choose another User Program. To keep them, press WRITE on the unit', build: (d) => [...D.liveMessages(d), ...D.scaleMessages(d)] },
   toCommon, fromCommon,
 };
 
 // ------------------------------------------------------------------ messages by name
 const LIVE = new Map(PARTS.map((p) => [p.ch, p])), STYLE = new Map(D.STYLEPARTS.map(([t, ch], i) => [ch, [t, i]])), EFFECT = { 2: 'multi effect', 4: 'chorus', 6: 'reverb' };
 const CCS = { 0: 'bank', 5: 'portamento time', 7: 'volume', 10: 'pan', 32: 'bank LSB', 71: 'resonance', 72: 'release', 73: 'attack', 74: 'cutoff', 75: 'decay', 76: 'vibrato rate', 77: 'vibrato depth', 78: 'vibrato delay', 91: 'reverb', 93: 'chorus', 126: 'mono', 127: 'poly' }, RPNS = ['bender range', 'fine tune', 'coarse tune'];
-const isOwn = (b) => b?.[0] === 0xf0 && b[1] === 0x41 && b[2] === 0x10 && b[3] === 0 && b[4] === 0 && b[5] === 0 && b[6] === 0x1f, isRpn = (b) => b.length === 13 && b[1] === 0x65 && b[2] === 0 && b[3] === 0x64;
+const isEngine = (b) => b?.[0] === 0xf0 && b[1] === 0x41 && b[2] === 0x10 && b[3] === 0 && b[4] === 0 && b[5] === 0 && b[6] === 0x1f, isRpn = (b) => b.length === 13 && b[1] === 0x65 && b[2] === 0 && b[3] === 0x64, isOwn = (b) => isEngine(b) || isScale(b);
 function describe(b) {
   if (!b?.length) return null;
-  if (isOwn(b)) { return `${N} ${b[8] === 0x18 && b[10] < 8 ? EFFECT[b[10] & 14] ?? 'sound engine' : 'sound engine'}`; }
-  if (b[0] >= 0xf0) return null; const kind = b[0] & 0xf0, s = STYLE.get(b[0] & 15); if (kind === 0xb0 && b[1] === 7 && s) return `${N} ${s[0]} volume ${b[2]}`; const p = LIVE.get(b[0] & 15); if (!p) return null;
+  if (isEngine(b)) { return `${N} ${b[8] === 0x18 && b[10] < 8 ? EFFECT[b[10] & 14] ?? 'sound engine' : 'sound engine'}`; }
+  const more = describeEa7(b); if (more) return `${N} ${more}`; if (b[0] >= 0xf0) return null; const kind = b[0] & 0xf0, s = STYLE.get(b[0] & 15); if (kind === 0xb0 && b[1] === 7 && s) return `${N} ${s[0]} volume ${b[2]}`; const p = LIVE.get(b[0] & 15); if (!p) return null;
   if (kind === 0xb0 && isRpn(b)) return `${N} ${p.label} ${RPNS[b[4]] ?? 'tuning'}`; if (kind === 0xb0 && CCS[b[1]]) return `${N} ${p.label} ${CCS[b[1]]} ${b[2]}`; return kind === 0xc0 ? `${N} ${p.label} program ${b[1] + 1}` : null;
 }
 
@@ -96,7 +97,7 @@ function describe(b) {
 const EDITAT = { 71: 0xdd, 72: 0xf0, 73: 0xe4, 74: 0xd6, 75: 0xea, 76: 0xc4, 77: 0xca, 78: 0xd0 }, PORTA = { 0: 0x1e8, 1: 0x1e9 }, MONO = { 0: 32, 1: 16 }; // of the other parts the sound changes, not the User Program
 const IDENTITY = [0xf0, 0x7e, 0x10, 6, 2, 0x41, 0x1f, 3, 0, 0, 0, 7, 1, 0, 0xf7];
 export function simulate() {
-  const st = { data: D.initProgram('User Program'), bank: {}, rpn: {} };
+  const st = { data: D.initProgram('User Program'), bank: {}, rpn: {}, scale: {} };
   const control = (p, n, v) => {
     const d = st.data, hand = p.n < 7; if (hand && EDITAT[n]) d[EDITAT[n] + p.n] = v; else if (n === 7 || n === 10 || n === 91 || n === 93) { const o = { 7: 0, 10: 0x11, 91: 0x1a, 93: 0x23 }[n] + p.i; d[o] = (d[o] & 128) | v; } else if (n === 0 || n === 32) (st.bank[p.ch] ??= [0, 0])[n ? 1 : 0] = v;
     else if (n === 5 && PORTA[p.n]) d[PORTA[p.n]] = v; else if (n === 126 && MONO[p.n]) d[0x76] |= MONO[p.n]; else if (n === 127 && MONO[p.n]) d[0x76] &= ~MONO[p.n]; else if (n === 101 || n === 100) (st.rpn[p.ch] ??= [127, 127])[n === 101 ? 0 : 1] = v;
@@ -111,7 +112,7 @@ export function simulate() {
     if (block === 1) d[0x157] = d[0x159]; else if (block === 3) d[0xfe] = d[0x100] === 1 ? 4 + d[0x102] : Math.max(0, D.REVENGINE.indexOf(d[0x100]));
   };
   return { state: st, handle(b) {
-    if (isOwn(b)) { engine(Uint8Array.from(b)); return []; } if (b[1] === 0x7e && (b[2] === 0x7f || b[2] === 0x10) && b[3] === 6 && b[4] === 1) return [IDENTITY]; if (b[0] >= 0xf0) return b[0] === 0xf0 ? [] : null; const kind = b[0] & 0xf0, s = STYLE.get(b[0] & 15); if (s) { if (kind === 0xb0 && b[1] === 7) st.data[8 + s[1]] = (st.data[8 + s[1]] & 128) | b[2]; return null; }
+    if (isScale(b)) { st.scale[b[6] & 15] = [...b.slice(8, 20)]; return []; } if (isEngine(b)) { engine(Uint8Array.from(b)); return []; } if (b[1] === 0x7e && (b[2] === 0x7f || b[2] === 0x10) && b[3] === 6 && b[4] === 1) return [IDENTITY]; if (b[0] >= 0xf0) return b[0] === 0xf0 ? [] : null; const kind = b[0] & 0xf0, s = STYLE.get(b[0] & 15); if (s) { if (kind === 0xb0 && b[1] === 7) st.data[8 + s[1]] = (st.data[8 + s[1]] & 128) | b[2]; return null; }
     const p = LIVE.get(b[0] & 15); if (!p) return null; if (kind === 0xb0) for (let i = 1; i + 1 < b.length; i += 2) control(p, b[i], b[i + 1]);
     if (kind === 0xc0) { const [hi, lo] = st.bank[p.ch] ?? [0, 0], i = p.tone, d = st.data; if (D.known(hi, lo, b[1])) { d[i] = hi | (p.n === 7 ? d[i] & 128 : 0); d[i + 1] = lo; d[i + 2] = b[1]; d[0x338] = (d[0x338] & ~(1 << p.n)) | ([111, 92, 125].includes(hi) ? 1 << p.n : 0); } }
     return null;
@@ -120,11 +121,12 @@ export function simulate() {
 
 export default {
   id: ID, name: N, defaultChannel: PARTS[0].ch, // Upper 1
-  unitSetup: [{ name: 'MIDI channels', value: 'the channels from the factory', required: true, need: 'tones, levels and effects from here.', where: 'MENU, MIDI, Edit Tone Parts', more: 'Upper 1 = 4, Upper 2 = 6, Upper 3 = 13, Lower = 11, Melody Intelligent = 15.' }],
-  coverage: 'Edits all of a User Program: keyboard parts with equalizers, style and arranger, Melody Intelligent, 84 multi effects, reverb and chorus, scale tune, six pads, pedals and switches. Opens, changes and saves the UPG Lists of the unit (.UPS). Tones, levels, tuning and effects sound at once by MIDI; the unit sends no data back. From its own OS 2.02 in an emulator: no unit was connected.',
+  unitSetup: [{ name: 'MIDI channels', value: 'the channels from the factory', required: true, need: 'tones, levels and effects from here.', where: 'MENU, MIDI, Edit Tone Parts', more: 'Upper 1 = 4, Upper 2 = 6, Upper 3 = 13, Lower = 11, Melody Intelligent = 15.' },
+    { name: 'RX SYSEX', value: 'On', need: 'the scale tune from here.', where: 'MENU, MIDI, Edit System, Param' }],
+  coverage: 'Edits all of a User Program: keyboard parts with equalizers, style and arranger, Melody Intelligent, 84 multi effects, reverb and chorus, scale tune, six pads, pedals and switches. Opens, changes and saves the UPG Lists of the unit (.UPS). Tones, levels, tuning, scale tune and effects sound at once by MIDI, and the page Remote switches parts on and off; the unit sends no data back. From its own OS 2.02 in an emulator; scale tune by MIDI and the page Remote from the MIDI Implementation: no unit was connected.',
   minGap: 4, link: ({ output = '' } = {}) => ({ key: 'midi', label: `MIDI ("${output}")`, short: 'MIDI', can: ['sysex', 'cc', 'nrpn', 'pc', 'notes', 'bend'], note: `The ${N} answers no request for data: the editor sends, nothing comes back. User Programs go in and out as files.` }),
   linkNeeds: { reply: `an answer, which the ${N} does not give` }, identity: { family: [0x1f, 3], model: [0, 0] }, ports: { output: /\bE-?A7\b/i }, sds: false, simulate, describe, isOwn, recognise: () => false,
   libraryItems: (msgs) => msgs.map((m, i) => ({ key: String(i), label: describe(m) ?? `Message ${i + 1}`, object: null, name: '', msgs: [m] })),
   readFile: (_name, bytes) => { const all = D.readFile(bytes); return all?.length ? all.map((d, i) => ({ key: `program${i}`, object: 'program', label: `User Program ${i + 1}`, name: D.nameOf(d), data: d })) : null; },
-  objects: [programObject], pages: [listPage], midiNotes: [`The ${N} answers no request for data by MIDI. Its User Programs go in and out as files.`, 'Each keyboard part has its own MIDI channel: see the tab Parts.'], _test: { toneFor },
+  objects: [programObject, ea7Remote], pages: [listPage], midiNotes: [`The ${N} answers no request for data by MIDI. Its User Programs go in and out as files.`, 'Each keyboard part has its own MIDI channel: see the tab Parts.'], _test: { toneFor },
 };

@@ -4,20 +4,31 @@
 // arpeggios and rhythm patterns, two sound banks more (DS). It takes a write to a user memory at any time and saves it by itself.
 
 import { fantom } from './roland-fantom.js';
-import * as fw from './roland-juno-ds-fw.js';
+import { ROWS as FX_ROWS } from './roland-fantom-fw.js';
+import * as tables from './roland-juno-ds-fw.js';
+
+const { ROWS } = tables;
+/** Its performance has the Voice Reserve bytes of the Fantom-X (MIDI Implementation, Performance Common 00 10 - 00 1F); the generated file calls them reserved. */
+const fw = { ...tables, ROWS: { ...ROWS, perform: ROWS.perform.map((r, i) => (/^Voice Reserve/.test(FX_ROWS.perform[i][0]) ? FX_ROWS.perform[i] : r)) } };
 
 const A = (s) => s.split(' ').reduce((n, x) => n * 128 + parseInt(x, 16), 0);
 const names = (s) => s.split('|');
+/** The sounds of its expansions: [EXP number, first bank LSB, patches (MSB 93), kits (MSB 92)]. From the MIDI Implementation. */
+const EXP = [[1, 15, 361, 16], [2, 11, 406, 0], [3, 19, 407, 10], [4, 1, 50, 0], [5, 26, 50, 0], [6, 2, 128, 12], [7, 23, 100, 0], [8, 3, 128, 0], [9, 24, 42, 0], [10, 7, 449, 5]];
+const expansion = (msb, column) => EXP.flatMap(([n, lsb, ...counts]) => {
+  const all = counts[column], id = `EXP${String(n).padStart(2, '0')}`;
+  return Array.from({ length: Math.ceil(all / 128) }, (_, k) => { const from = k * 128, count = Math.min(128, all - from); return { label: all > 128 ? `${id} ${from + 1}-${from + count}` : id, msb, lsb: lsb + k, from, count, board: id }; });
+});
 
-/** Its bank buttons: DS, PRST, GM, USER. The unit numbers its user memories from 501. A bank of an expansion loaded into the unit shows with its bank numbers. */
+/** Its bank buttons: DS, PRST, GM, USER. The unit numbers its user memories from 501. Then the expansions, which sound when loaded into the unit. */
 function banks(fixed, user, S, gm, gmKits) {
   const own = (msb, kind) => user(msb, kind).map((b) => ({ ...b, plus: 500, label: kind === 'rhythm' ? 'USER' : `USER ${501 + b.from}-${500 + b.from + b.count}` }));
   const run = (label, msb, lsb, list) => list.map((s, k) => { const b = fixed('', msb, lsb + k, names(s)); return { ...b, from: k * 128, label: list.length > 1 ? `${label} ${k * 128 + 1}-${k * 128 + b.count}` : label }; });
   return {
     patch: [...own(87, 'patch'), ...run('DS', 87, 73, S.patch.slice(9)), ...run('PRST', 87, 64, S.patch.slice(0, 9)),
-      ...gm.flatMap((l, lsb) => (l ? [fixed(lsb ? `GM variation ${lsb}` : 'GM', 121, lsb, Array.from({ length: 128 }, (_, i) => l[i] ?? ''))] : []))],
+      ...gm.flatMap((l, lsb) => (l ? [fixed(lsb ? `GM variation ${lsb}` : 'GM', 121, lsb, Array.from({ length: 128 }, (_, i) => l[i] ?? ''))] : [])), ...expansion(93, 0)],
     rhythm: [...own(86, 'rhythm'), ...run('DS', 86, 65, S.rhythm.slice(1)), ...run('PRST', 86, 64, S.rhythm.slice(0, 1)),
-      fixed('GM', 120, 0, Array.from({ length: 57 }, (_, i) => names(S.rhythmGM)[gmKits.indexOf(i + 1)] ?? ''))],
+      fixed('GM', 120, 0, Array.from({ length: 57 }, (_, i) => names(S.rhythmGM)[gmKits.indexOf(i + 1)] ?? '')), ...expansion(92, 1)],
     performance: [...own(85, 'performance'), ...run('DS', 85, 65, S.performance.slice(1)), ...run('PRST', 85, 64, S.performance.slice(0, 1))],
   };
 }

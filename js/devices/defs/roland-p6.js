@@ -4,6 +4,7 @@ import { soundPage, patternPage, def08, SWITCH, MIDDLE } from './roland-air-08.j
 import { table, list, limit, upTo, wholeTranslator } from './roland-air-control.js';
 import { patternText, compactSetup } from './roland-s1.js';
 import { readParam } from '../../core/model/memmap.js';
+import { filePages, files, _test as FILES } from './roland-p6-files.js';
 
 const UNIT = 'P-6', G = { sample: 'Sample', pitch: 'Pitch', grain: 'Grains', filter: 'FILTER', env: 'T.Env', mix: 'MIXER', lofi: 'Lo-Fi', fx: 'DELAY / REVERB' };
 export const PADS = [...'ABCDEFGH'].flatMap((b) => upTo(6).map((i) => `${b}-${i + 1}`));
@@ -56,15 +57,15 @@ const pads = {
 
 const MENU = 'hold SHIFT, press OCT+ (MENU)';
 export default def08({
-  unit: UNIT, port: /(^|[^A-Z0-9])P-6(?![0-9])/i, defaultChannel: 3, pages: [granular.page, pads, patternPage(UNIT, { count: 64, label: patternText, channel: ['Program channel', '"Pc.Ch"'] })],
-  coverage: 'Plays every controller: the granular sound, delay and reverb. Plays the sample pads and selects patterns. Keeps granular sounds in this app. Built from the manual and the MIDI chart, not checked on hardware. The unit has no message for samples or stored sounds.',
+  unit: UNIT, port: /(^|[^A-Z0-9])P-6(?![0-9])/i, defaultChannel: 3, pages: [granular.page, pads, patternPage(UNIT, { count: 64, label: patternText, channel: ['Program channel', '"Pc.Ch"'] }), ...filePages], files,
+  coverage: 'Plays every controller: the granular sound, delay and reverb. Plays the sample pads and selects patterns. Keeps granular sounds in this app. Opens and saves the pad and pattern files of its backup. Built from the manual, the MIDI chart and files of the unit, not checked on hardware. The unit has no message for samples or stored sounds.',
   unitSetup: [
     { name: 'G.CH', value: 'the channel chosen here', where: `${MENU}, "G.CH"`, need: 'the Granular page.', required: true, more: 'The unit starts with channel 4. OS 1.01 takes controllers only on "A.CH", which starts with 15.' },
     { name: 'S.CH', value: 'the channel of the Pads page', where: `${MENU}, "S.CH"`, need: 'playing the pads from here.', more: 'The unit starts with channel 11.' }, ...compactSetup(MENU),
   ],
   midiNotes: [
     'Program change 0-63 selects a pattern, 1-01 to 4-16, on its own channel.', 'Notes on the granular channel play the granular sound in pitch. Notes 48-95 on the sampler channel play the pads A-1 to H-6.',
-    'Pad settings, effects, delay and reverb details and Chop have no controller. Set them on the unit.',
+    'Pad settings, effects, delay and reverb details and Chop have no controller. Set them on the unit, or in its backup files (pages Pad file and Pattern file).',
   ],
-  sds: false, _test: { granular, SAMPLE, PADS },
+  sds: false, _test: { granular, SAMPLE, PADS, FILES },
 });

@@ -87,6 +87,14 @@ test('setups take edits live', { skip }, async () => {
   assert.ok(sweep(b, p, 'setup', 13, (i) => i >= HEAD + S.SEG1 + 2 && i < HEAD + S.SEG1 + 18) > 20);
 });
 
+test('an organ from the editor plays over a plain program and over another organ', { skip }, async () => { // (without a factory organ first, the OS stops: kurzweil-pc3-def.js, organ)
+  const b = await boot(), p = page(b, 'program'), own = (i) => i - M.layerAt(0) >= 0x122 && i - M.layerAt(0) <= 0x135; // the keymap's name, put there by the unit
+  for (const over of ['a plain program', 'another organ']) {
+    p.api.setData(p.o.setName(newKb3(), 'Organ')); p.to(p.o.sendAll.build(p.api.data, p.ctx)); assert.deepEqual(p.refused, [], over);
+    assert.deepEqual(differences(b, 'program', p.api.data).filter((i) => !own(i)).map((i) => i.toString(16)), [], over);
+  }
+});
+
 test('the global settings are live; a channel\'s volume and pan reach it as controllers, locked or not', { skip }, async () => {
   const b = await boot(), p = page(b, 'master'), read = await p.o.fetch(p.api), at = (c, o) => channelAt(c) + o; p.api.setData(read);
   const param = (key) => p.o.params.find((q) => q.key === key), agrees = (why) => assert.deepEqual(differences(b, 'master', p.api.data).filter((i) => i >= channelAt(0)), [], why);

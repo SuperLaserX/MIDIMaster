@@ -13,6 +13,8 @@
 //            the objects of a bank read: an empty bank then records nothing),
 //            record(msg) -> true for the step's own request messages that belong in the dump: kept first,
 //            so sending the dump back repeats them (e.g. a Matrix-1000 bank select before the bank's patches),
+//            twice((got) => true for a reading that is whole) (the reply says nothing of its own damage, and damage would be harmful: read it until two readings are the
+//            same, three times at most; else nothing is recorded, and the step is listed as unsure (result.unsure), its slot by name),
 //            entry (the Branch Library entry the step's sounds go into: steps of one bank that each fetch one
 //            sound, e.g. the EX5's 128 voice requests of Internal 1, name the bank; without it a step is an
 //            entry of its own, as a step that fetches a whole bank is),
@@ -42,6 +44,15 @@
 // step's request goes out again: a device busy sending may drop a request (the TG33 does).
 
 import { splitSysex } from '../../core/midi/describe.js';
+
+/**
+ * Why a complete dump of this device cannot be made at all, or null. def.noDump (text): the unit has nothing to send, not from
+ * its panel either; def.noSysex says it for a unit without SysEx.
+ */
+export function noDumpText(def, model = 'unit') {
+  if (!def || def.sendOnly || fullDumpSteps(def) || def.panelDump || typeof def.completeDump === 'function') return null;
+  return def.noDump || (def.noSysex ? `The ${model} sends no data over MIDI, so there is no complete dump.` : null);
+}
 
 /** The steps of a complete dump for definition `def`, or null when it has no requests. */
 export function fullDumpSteps(def) {
@@ -190,6 +201,19 @@ export function optionalGroups(steps) {
   return out;
 }
 
+const sameReading = (a, b) => a.length === b.length && a.every((m, i) => m.length === b[i].length && m.every((v, k) => v === b[i][k]));
+/** step.twice: read again until two readings are the same. again(n): the next reading. -> the reading, or an empty one with `unsure`. */
+async function confirmed(step, first, again) {
+  const seen = [first];
+  for (let n = 2; n <= 3; n++) {
+    const got = await again(n);
+    if (!got) return []; // stopped: what only one reading says is not kept
+    if (got.length && step.twice(got) && seen.some((x) => sameReading(x, got))) return got;
+    seen.push(got);
+  }
+  return Object.assign([], { unsure: true });
+}
+
 /** Estimated seconds for `steps` (the definition's own estimates; steps without one count 1 s). */
 export const estimateSeconds = (steps) => steps.reduce((n, s) => n + (s.seconds ?? 1), 0);
 
@@ -202,10 +226,10 @@ export function durationText(sec) {
 
 /**
  * Run every step. Returns {messages, results: [{label, count, bytes}], cancelled}.
- * hooks: onStep(i, step), onProgress(messages, bytes), cancelled() -> bool; signal: an AbortSignal
+ * hooks: onStep(i, step), onAgain(i, step, n) (the nth reading of a step with `twice`), onProgress(messages, bytes), cancelled() -> bool; signal: an AbortSignal
  * that stops it at once
  */
-export async function runFullDump(io, steps, { onStep = () => {}, onProgress = () => {}, cancelled = () => false, signal = null } = {}) {
+export async function runFullDump(io, steps, { onStep = () => {}, onAgain = () => {}, onProgress = () => {}, cancelled = () => false, signal = null } = {}) {
   const messages = [];
   const results = [];
   let total = 0;
@@ -223,13 +247,16 @@ export async function runFullDump(io, steps, { onStep = () => {}, onProgress = (
   };
   for (let i = 0; i < steps.length && !stop(); i++) {
     onStep(i, steps[i]);
-    const got = await requestAndRecord(io, steps[i], { cancelled, signal, late: waiting, onLate, progress: (n, b) => onProgress(messages.length + n, total + b) });
+    const read = () => requestAndRecord(io, steps[i], { cancelled, signal, late: waiting, onLate, progress: (n, b) => onProgress(messages.length + n, total + b) });
+    let got = await read();
+    if (steps[i].twice && got.length) got = await confirmed(steps[i], got, async (n) => { if (stop()) return null; onAgain(i, steps[i], n); const x = await read(); return stop() ? null : x; });
     const bytes = got.reduce((a, m) => a + m.length, 0);
     messages.push(...got);
     total += bytes;
-    const r = { label: steps[i].label, count: got.length, bytes, messages: got, step: steps[i], ...(got.refused ? { refused: got.refused } : {}) };
+    const r = { label: steps[i].label, count: got.length, bytes, messages: got, step: steps[i], ...(got.refused ? { refused: got.refused } : {}), ...(got.unsure ? { unsure: true } : {}) };
     results.push(r);
-    if (steps[i].accept && !stepComplete(steps[i], got)) waiting.push(r);
+    // (a late reply to a step with `twice` would be one reading only)
+    if (steps[i].accept && !steps[i].twice && !stepComplete(steps[i], got)) waiting.push(r);
   }
   return { messages, results, cancelled: stop() };
 }

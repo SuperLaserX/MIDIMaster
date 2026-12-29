@@ -149,6 +149,30 @@ export function findEnvelopes(group, params) {
   return out.length > 1 ? out.map((e) => ({ ...e, label: e.label || 'Envelope' })) : out.map((e) => ({ ...e, label: '' }));
 }
 
+// "Rate 1", "PAN EG L4", "Level 3 (held)", "P EG Rate 2": the name in front, time / rate / level, the number of the stage
+const NUMBERED = /^(.*?)\s*\b(time|rate|level|t|r|l)\s*(\d)(?:\s*\([^)]*\))?$/i, KIND = { t: 'times', r: 'rates', l: 'levels' };
+/**
+ * The envelopes of numbered stages in a card, from its labels: Rate 1-4 and Level 1-4 (or Time), as many of one as of
+ * the other, three stages or more. The last but one is held (envelopeShape's default). A pitch or pan envelope is drawn
+ * around its centre and starts where it ends; the others start at zero. Other shapes need a groupInfo.envelope.
+ */
+export function findStages(group, params) {
+  const sets = new Map();
+  for (const p of params) {
+    const m = p.knob && NUMBERED.exec(String(p.label).trim()); if (!m || !/\b(env|eg|envelope|peg)\b/i.test(`${group} ${m[1]}`)) continue;
+    const id = m[1].toLowerCase(), set = sets.get(id) ?? sets.set(id, { name: m[1], times: [], rates: [], levels: [] }).get(id), list = set[KIND[m[2][0].toLowerCase()]], at = Number(m[3]) - 1;
+    if (at < 0 || list[at]) set.no = true; else list[at] = p.key;
+  }
+  const out = [], whole = (l) => l.length >= 3 && Array.from(l).every(Boolean);
+  for (const s of sets.values()) {
+    const by = whole(s.rates) && !s.times.length ? 'rates' : whole(s.times) && !s.rates.length ? 'times' : null;
+    if (s.no || !by || !whole(s.levels) || s.levels.length !== s[by].length) continue;
+    const centred = /pitch|\bpan\b|\bp ?eg\b/i.test(`${group} ${s.name}`);
+    out.push({ [by]: s[by], levels: s.levels, start: centred ? s.levels.at(-1) : 0, bipolar: centred, label: s.name });
+  }
+  return out.length > 1 ? out : out.map((e) => ({ ...e, label: '' }));
+}
+
 const words = (s) => String(s ?? '').trim().split(/\s+/).filter(Boolean);
 
 /**

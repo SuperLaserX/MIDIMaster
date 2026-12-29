@@ -5,11 +5,15 @@
 //
 // cfg: name, id, waves {[group ID]: names}, waveLabels, presets (number of preset patch banks), rhythmPresets [[label,
 //   name on the display, how many, the patch bank with its bank select]], rhythmTags [user, card], patchLabel(bank, number), head (bytes of a pattern's head), keyboard (keyboard mode in the pattern), ccNames,
-//   identity [8 bytes], unitSetup, coverage, words(row): what this unit calls a value's choices, where the two differ
+//   For the MC-307 (from its manual): presetMsb (bank select of the fifth preset bank on), lastPreset (patches of the last preset bank), card: false,
+//   patchNames / rhythmNames {[bank]: names}, pattern: false (its format is not in the manual), reserved(block, byte): hides a byte the unit ignores,
+//   scaleR: false: no scale tune of part R, setupOnly: effects are in the setup only, fixedChannels: parts have no MIDI channel of their own.
+//   identity [8 bytes], unitSetup, coverage, words(row, block, byte): what this unit calls a value's choices, where the two differ
 import { named, readParam } from '../../core/model/memmap.js';
 import { dt1, dt1Chunks, rq1, parseDt1, readBlock, intToAddr, addrToInt } from '../../core/midi/roland.js';
 import { RANGES, TEXTS, EFX, EFX_LISTS } from './roland-mc505-fw.js';
 import { LISTS as JV } from './roland-jv2080-ui.js';
+import { DELAY_MODES } from './roland-jv-family.js';
 import { jvTranslator, setJvName } from './roland-jv2080-translate.js';
 import { byteName, charRange, paramChanges } from '../generic/namefield.js';
 import * as P from './roland-mc505-pattern.js';
@@ -44,9 +48,10 @@ const JV_ONLY = 'Kept values without a screen';
 export const LONG_TIMES = ['1/16', '1/8T', '1/16.', '1/8', '1/4T', '1/8.', '1/4', '1/2T', '1/4.', '1/2'];
 export const delayTime = (long, v) => (!long ? (TEXTS.shortDelay[v] ? `${TEXTS.shortDelay[v]} ms` : String(v)) : v <= 60 ? `${200 + 5 * v} ms` : v <= 110 ? `${500 + 10 * (v - 60)} ms` : LONG_TIMES[v - 111] ?? String(v));
 
+const TYPES = [...EFX, { name: 'ISOLATOR', params: [['Low Gain', 64, 127, 'n'], ['Mid Gain', 64, 127, 'n'], ['High Gain', 64, 127, 'n'], ['Pan', 64, 127, 'pan'], ['Level', 127, 127, 'n']] }]; // the last one is the MC-307's
 /** Label, range and texts of parameter slot (0-11) of an EFX type; hidden when it has none. */
 export function efxLook(type, slot) {
-  const x = EFX[type]?.params[slot];
+  const x = TYPES[type]?.params[slot];
   if (!x) return { hidden: true };
   const [label, , max, kind] = x, texts = EFX_LISTS[kind], range = { label, min: 0, max };
   if (texts) {
@@ -56,7 +61,7 @@ export function efxLook(type, slot) {
   const format = kind === 'pan' ? PAN : kind === '+' ? plus : kind === '1' ? (v) => String(v + 1) : kind === 'x2' ? (v) => plus((v - 50) * 2) : /^-\d+$/.test(kind) ? (v) => plus(v + Number(kind)) : null;
   return format ? { ...range, format } : range;
 }
-export const efxFirst = (type) => upTo(12).map((i) => EFX[type]?.params[i]?.[1] ?? 0);
+export const efxFirst = (type) => upTo(12).map((i) => TYPES[type]?.params[i]?.[1] ?? 0);
 export const efxParams = () => upTo(12).map((slot) => p(`EFX parameter ${slot + 1}`, { dynamic: (d, _ctx, q) => efxLook(d[q.offset - slot - 1], slot) }));
 export const efxType = () => p('EFX type', {
   ...list(EFX.map((x) => x.name)), relayout: true, help: 'A new type starts with its own first values.',
@@ -96,7 +101,7 @@ const SENDS = [p('Output assign', list(TEXTS.out)), p('EFX send level'), p('Dela
 const RANDOM_PAN = p('Random pan', { control: 'switch', options: [[0, 'OFF'], [63, 'ON']], get: null });
 const TONE = (wave) => [
   onoff('Tone switch'), ...wave, p('Wave gain', list(TEXTS.waveGain.map(dB))), onoff('FXM switch'), p('FXM color', list(['1', '2', '3', '4'])), p('FXM depth', { format: (v) => String(v + 1) }),
-  p('Delay mode', list(JV[38])), p('Tone delay time'), p('Velocity cross fade'), p('Velocity range lower'), p('Velocity range upper'), p('Key range lower', { format: NOTE }), p('Key range upper', { format: NOTE }),
+  p('Delay mode', list(DELAY_MODES)), p('Tone delay time'), p('Velocity cross fade'), p('Velocity range lower'), p('Velocity range upper'), p('Key range lower', { format: NOTE }), p('Key range upper', { format: NOTE }),
   ...['Redamper', 'Volume', 'Hold-1', 'Pitch bend'].map((n) => onoff(`${n} control`)), p('Pan control', list(JV[40])),
   ...['Mod', 'Bend', 'Aft'].flatMap((c) => [1, 2, 3, 4].flatMap((n) => [p(`${c} control ${n}`, list(TEXTS.dest.map((x, i) => (DEST[i] ? `${x} (${DEST[i]})` : x)))), s63(`${c} depth ${n}`)])),
   ...lfo(1), ...lfo(2),
@@ -140,22 +145,22 @@ export function mc505Family(cfg) {
   // Patch groups as the unit's bank select converter gives them: type 0 IDs 3 and up are preset banks, type 3 IDs 1-2 user, 3-6 card
   const letters = (n) => 'ABCDEFGH'.slice(0, n).split('');
   const BANKS = [
-    ...letters(cfg.presets).map((l, i) => ({ label: `Preset ${l}`, short: 'P', at: i, type: 0, id: 3 + i, msb: i < 4 ? 81 : 82, lsb: i < 4 ? i : i - 4 })),
+    ...letters(cfg.presets).map((l, i) => ({ label: `Preset ${l}`, short: 'P', at: i, type: 0, id: 3 + i, msb: i < 4 ? 81 : cfg.presetMsb ?? 82, lsb: i < 4 ? i : i - 4, ...(cfg.lastPreset && i === cfg.presets - 1 ? { count: cfg.lastPreset } : {}) })),
     ...letters(2).map((l, i) => ({ label: `User ${l}`, short: 'U', at: i, type: 3, id: 1 + i, msb: 85, lsb: i })),
-    ...letters(4).map((l, i) => ({ label: `Card ${l}`, short: 'C', at: i, type: 3, id: 3 + i, msb: 86, lsb: i, card: true })),
+    ...letters(cfg.card === false ? 0 : 4).map((l, i) => ({ label: `Card ${l}`, short: 'C', at: i, type: 3, id: 3 + i, msb: 86, lsb: i, card: true })),
   ];
   const RHYTHM_BANKS = [
     ...cfg.rhythmPresets.map(([label, tag, count, lsbOf], i) => ({ ...BANKS[lsbOf], label, tag, count, id: 3 + i })), // the second one has ID 4 for part R
-    { ...BANKS[cfg.presets], label: 'User', tag: cfg.rhythmTags?.[0] ?? 'U:', count: 20 }, { ...BANKS[cfg.presets + 2], label: 'Card', tag: cfg.rhythmTags?.[1] ?? 'C:', count: 20 },
+    { ...BANKS[cfg.presets], label: 'User', tag: cfg.rhythmTags?.[0] ?? 'U:', count: 20 }, ...(cfg.card === false ? [] : [{ ...BANKS[cfg.presets + 2], label: 'Card', tag: cfg.rhythmTags?.[1] ?? 'C:', count: 20 }]),
   ];
   const R_PART = 9;
   const banksOf = (part) => (part === R_PART ? RHYTHM_BANKS : BANKS);
   const bankAt = (part, type, id) => banksOf(part).findIndex((b) => b.type === type && b.id === id);
   const slotText = (part, b, i) => (part === R_PART ? `${b.tag}${String(i + 1).padStart(3, '0')}` : cfg.patchLabel(b, i));
-  const known = (part, ctx, bank, i) => ctx?.names?.[part === R_PART ? 'rhythm' : 'patch']?.get(`${bank}:${i}`) ?? '';
+  const known = (part, ctx, bank, i) => cfg[part === R_PART ? 'rhythmNames' : 'patchNames']?.[bank]?.[i] ?? ctx?.names?.[part === R_PART ? 'rhythm' : 'patch']?.get(`${bank}:${i}`) ?? '';
   const partOf = (q) => Number(q.section.slice(1));
   const PATCH_REF = [
-    p('Patch group type', { relayout: true, dynamic: (d, _c, q) => ({ options: [[0, 'Preset'], [3, 'User or card'], ...([0, 3].includes(d[q.offset]) ? [] : [[d[q.offset], `Type ${d[q.offset]}`]])] }), after: (d, v, _c, q) => settle(d, q, v), together: [0, 4] }),
+    p('Patch group type', { relayout: true, dynamic: (d, _c, q) => ({ options: [[0, 'Preset'], [3, cfg.card === false ? 'User' : 'User or card'], ...([0, 3].includes(d[q.offset]) ? [] : [[d[q.offset], `Type ${d[q.offset]}`]])] }), after: (d, v, _c, q) => settle(d, q, v), together: [0, 4] }),
     p('Patch group ID', { relayout: true, dynamic: (d, _c, q) => { const t = d[q.offset - 1], o = banksOf(partOf(q)).filter((b) => b.type === t).map((b) => [b.id, b.label.split(' ')[1] ?? b.label]); return { label: 'Bank', options: o.some(([v]) => v === d[q.offset]) ? o : [...o, [d[q.offset], `Bank ${d[q.offset]}`]] }; }, together: [1, 4] }),
     p('Patch number', { nibbles: 2, max: 127, together: [2, 4], dynamic: (d, ctx, q) => {
       const part = partOf(q), bank = bankAt(part, d[q.offset - 2], d[q.offset - 1]), b = banksOf(part)[bank];
@@ -207,7 +212,7 @@ export function mc505Family(cfg) {
       b.rows.forEach((row, i) => {
         if (!row) return;
         const [first, min, max] = b.ranges[i], two = row.nibbles === 2, low = b.ranges[i + 1];
-        const { together, after, dynamic, get: ownGet, ...rest } = { ...row, ...cfg.words?.(row) };
+        const { together, after, dynamic, get: ownGet, ...rest } = { ...row, ...cfg.words?.(row, b, i), ...(cfg.reserved?.(b, i) ? { hidden: true, dynamic: undefined } : {}) };
         const q = { key: `${b.key}_${i}`, group: b.group(i), section: b.section, min: two ? 0 : min, max: two ? max * 16 + low[2] : max, default: two ? first * 16 + low[0] : first, ...rest, offset: offset + i, address: b.address + i };
         if (ownGet === null) { q.get = (d) => (d[q.offset] ? 63 : 0); q.set = (d, v) => { d[q.offset] = v; }; } // shown as a switch: any amount is ON
         if (dynamic) q.dynamic = (d, ctx) => dynamic(d, ctx, q);
@@ -269,13 +274,13 @@ export function mc505Family(cfg) {
     ...upTo(4).map((n) => ({ key: `t${n}`, ranges: RANGES.tone, rows: TONE(WAVE), address: PATCH + A('00 00 10 00') + n * A('00 00 02 00'), section: `t${n}`, group: inGroup(TONE_GROUPS) })),
   ], (a) => a + edit.part * STEP);
   const setupBuilt = build([
-    { key: 'c', ranges: RANGES.setup, rows: SETUP_COMMON, address: SETUP, section: 'common', group: (i) => (i < 12 ? 'Name' : i < 0x22 ? 'EFX' : i < 0x2f ? 'Delay, reverb and tempo' : i === 0x2f || i > 0x3f ? JV_ONLY : 'Voice reserve') },
+    { key: 'c', ranges: RANGES.setup, rows: SETUP_COMMON, address: SETUP, section: 'common', group: (i) => (i < 12 ? (cfg.setupOnly ? JV_ONLY : 'Name') : i < 0x22 ? 'EFX' : i < 0x2f ? 'Delay, reverb and tempo' : i === 0x2f || i > 0x3f ? JV_ONLY : 'Voice reserve') },
     ...PARTS.map((n) => ({ key: `p${n}`, ranges: RANGES.part, rows: PART, address: SETUP + A('00 00 10 00') + n * 128, section: `p${n}`, group: (i) => (i < 6 ? 'Patch' : i < 14 ? 'Level and output' : i < 0x13 ? 'MIDI and range' : JV_ONLY) })),
   ]);
   const systemBuilt = build([
     { key: 's', ranges: RANGES.system, rows: SYSTEM, address: 0, section: 'common', group: (i) => (i < 6 ? 'Selected' : i < 12 || i > 0x5f ? 'Tuning and effects' : i > 0x13 && i < 0x1c ? 'MIDI receive' : JV_ONLY) },
-    { key: 'sp', ranges: RANGES.scale, rows: SCALE, address: A('00 00 20 00'), section: 'scale', group: () => 'Scale tune, patch mode' },
-    ...PARTS.map((n) => ({ key: `sc${n}`, ranges: RANGES.scale, rows: SCALE, address: A('00 00 10 00') + n * 128, section: 'scale', group: () => `Scale tune ${partName(n)}` })),
+    ...(cfg.scaleR === false ? [] : [{ key: 'sp', ranges: RANGES.scale, rows: SCALE, address: A('00 00 20 00'), section: 'scale', group: () => 'Scale tune, patch mode' }]),
+    ...PARTS.filter((n) => n !== R_PART || cfg.scaleR !== false).map((n) => ({ key: `sc${n}`, ranges: RANGES.scale, rows: SCALE, address: A('00 00 10 00') + n * 128, section: 'scale', group: () => `Scale tune ${partName(n)}` })),
   ]);
   const KEYS = upTo(64).map((i) => 35 + i);
   const rhythmBuilt = build([
@@ -329,6 +334,7 @@ export function mc505Family(cfg) {
     recall: (bank, i, ctx) => select(channelOf(ctx, partNow()), banksOf(partNow())[bank], i),
     play: (api, bank, i) => chooseOrSay(api, partNow(), banksOf(partNow())[bank], i),
     fetch: async (api, bank, i) => { await chooseOrSay(api, partNow(), banksOf(partNow())[bank], i); return fetchParts(api, built); },
+    ...(cfg.patchNames ? { names: (bank) => cfg[kind === 'rhythm' ? 'rhythmNames' : 'patchNames'][bank] ?? null } : {}),
     scanBank: (api, bank, onName, stop) => scan(api, partNow(), built, bank, banksOf(partNow())[bank].count ?? 128, onName, stop),
     scanNote: () => `The ${N} gives a name only for what is selected: each one is selected in turn, then ${partName(partNow())} gets its own back, with any edits.`,
     note: (bank) => `Play selects it on ${partName(partNow())}. To keep what you edit, press WRITE on the ${N}: MIDI cannot store here.${kind === 'rhythm' && banksOf(R_PART)[bank]?.count === 128 ? ' Numbers past the last set do nothing.' : ''}`,
@@ -338,7 +344,7 @@ export function mc505Family(cfg) {
   const TR = jvTranslator({ patch: patchBuilt.params, perf: setupBuilt.params, rhythm: rhythmBuilt.params }, {
     id: cfg.id, name: N, family: 'roland-mc505', efxFirst, waves: cfg.waves,
     synthWaves: { saw: ['Synth Saw 1', 'Synth Saw 2', 'JP-8 Saw', 'MG Saw', 'P5 Saw', 'OB Saw', 'D-50 Saw', 'TB Saw'], square: ['JP-6 Square', 'MG Square', 'P5 Square', 'TB Square 1', 'TB Square 2'], pulse: ['JP-8 Pulse', 'JP-6 Pulse', 'MG Pulse', '260 Pulse'], triangle: ['MG Triangle'], noise: ['MG White Nz'] },
-    effects: effectsFor,
+    effects: cfg.setupOnly ? setupEffects : effectsFor,
   });
   /** Waves of a group this unit does not have (the JX-305's C) become its first one, and the report says so. */
   function patchIn(c, base) {
@@ -363,16 +369,17 @@ export function mc505Family(cfg) {
     fetch: (api) => fetchParts(api, systemBuilt), receive: receiver(systemBuilt), sendAll: { label: `Send to ${N}`, build: (d, ctx) => writeParts(systemBuilt, d, ctx.deviceId) },
     toSyx: (d, ctx) => writeParts(systemBuilt, d, ctx.deviceId, same).flat(), fromSyx: fromSyx(systemBuilt, (a) => (a >> 21 === 0 ? 0 : null)),
   };
+  const sends = cfg.setupOnly ? { memory: false } : {}; // what plays now: nothing is stored
   const setupObj = {
-    key: 'setup', page: 'Setup', icon: '▦', label: 'Setup', size: setupBuilt.size, autoLoad: true, init: initSetup, params: setupBuilt.params, setName: setJvName,
-    toCommon: (d) => TR.perfToCommon(d), fromCommon: (c, base) => TR.perfFromCommon(c, base), name: nameOf, nameField: nameField(setupBuilt),
+    key: 'setup', page: 'Setup', icon: '▦', label: 'Setup', size: setupBuilt.size, autoLoad: true, init: initSetup, params: setupBuilt.params, ...(cfg.setupOnly ? {} : { setName: setJvName }),
+    toCommon: (d) => TR.perfToCommon(d), fromCommon: (c, base) => TR.perfFromCommon(c, base), ...(cfg.setupOnly ? {} : { name: nameOf, nameField: nameField(setupBuilt) }),
     sections: [{ key: 'common', label: 'Common' }, ...PARTS.map((i) => ({ key: `p${i}`, label: partName(i) }))], sectionLabel: 'Part', cols: 3, groupInfo: { [JV_ONLY]: { note: KEPT_NOTE } },
     note: `The parts and effects being played. A pattern brings its own when it is selected on the ${N}. To keep them: WRITE on the unit.`,
-    fetch: (api) => fetchParts(api, setupBuilt), receive: receiver(setupBuilt), sendAll: { label: `Send to ${N}`, build: (d, ctx) => writeParts(setupBuilt, d, ctx.deviceId) },
+    fetch: (api) => fetchParts(api, setupBuilt), receive: receiver(setupBuilt), sendAll: { label: `Send to ${N}`, ...sends, build: (d, ctx) => writeParts(setupBuilt, d, ctx.deviceId) },
     toSyx: (d, ctx) => writeParts(setupBuilt, d, ctx.deviceId, same).flat(), fromSyx: fromSyx(setupBuilt, (a) => (a >> 21 === 1 ? 0 : null)),
     multi: {
       page: 'MIDI channels', label: 'Parts', count: PARTS.length, section: (i) => `p${PARTS[i]}`, partLabel: (i) => partName(PARTS[i]),
-      columns: [{ label: 'Receive', params: ['Receive switch'], role: 'on' }, { label: 'Channel', params: ['Receive channel'], role: 'channel' }, { label: 'Patch', params: ['Patch group type', 'Patch group ID', 'Patch number'], role: 'patch' },
+      columns: [{ label: 'Receive', params: ['Receive switch'], role: 'on' }, ...(cfg.fixedChannels ? [] : [{ label: 'Channel', params: ['Receive channel'], role: 'channel' }]), { label: 'Patch', params: ['Patch group type', 'Patch group ID', 'Patch number'], role: 'patch' },
         { label: 'Level', params: ['Part level'], role: 'level' }, { label: 'Pan', params: ['Part pan'], role: 'pan' }, { label: 'Delay', params: ['Delay send level'], role: 'send' }, { label: 'Reverb', params: ['Reverb send level'], role: 'send' }],
       note: 'The parts are those of the PART buttons.',
       drumPart: (i) => PARTS[i] === R_PART, drumLabel: 'Rhythm set', drumKits: rhythmKits,
@@ -386,7 +393,7 @@ export function mc505Family(cfg) {
     sections: [{ key: 'common', label: 'Common' }, ...upTo(4).map((n) => ({ key: `t${n}`, label: `Tone ${n + 1}` }))], cols: 3, groupInfo: SOUND_INFO,
     target: { label: 'Edit', title: 'The part whose patch is edited', options: () => PATCH_PARTS.map((i) => [String(i), partName(i)]), value: () => String(edit.part), set: (v) => { edit.part = Number(v); } },
     note: `Changes are heard at once and last until another patch or pattern is selected. To keep the patch: WRITE on the ${N}.`,
-    fetch: (api) => fetchParts(api, patchBuilt), receive: receiver(patchBuilt), sendAll: { label: `Send to ${N}`, title: 'Send the whole patch to the part, to hear it', build: (d, ctx) => writeParts(patchBuilt, d, ctx.deviceId) },
+    fetch: (api) => fetchParts(api, patchBuilt), receive: receiver(patchBuilt), sendAll: { label: `Send to ${N}`, ...sends, title: 'Send the whole patch to the part, to hear it', build: (d, ctx) => writeParts(patchBuilt, d, ctx.deviceId) },
     toSyx: (d, ctx) => writeParts(patchBuilt, d, ctx.deviceId, same).flat(), fromSyx: fromSyx(patchBuilt, (a) => { const aa = a >> 21, base = a - (a % STEP); return (aa === 2 && base !== RHYTHM) || aa === 3 || aa === 0x11 ? base - PATCH : null; }),
     slots: slotsOf('patch', patchBuilt, () => edit.part),
   };
@@ -395,12 +402,12 @@ export function mc505Family(cfg) {
     toCommon: (d) => TR.rhythmToCommon(d), fromCommon: rhythmIn, name: nameOf, nameField: nameField(rhythmBuilt),
     sections: KEYS.map((k) => ({ key: `k${k}`, label: `${NOTE(k)} ${P.KIT.map.find((x) => x.note === k)?.sound ?? ''}`.trim() })), sectionLabel: 'Key', cols: 3, groupInfo: SOUND_INFO,
     note: `The rhythm set of part R. The words by the keys are the unit's rhythm groups. To keep it: WRITE on the ${N}.`,
-    fetch: (api) => fetchParts(api, rhythmBuilt), receive: receiver(rhythmBuilt), sendAll: { label: `Send to ${N}`, build: (d, ctx) => writeParts(rhythmBuilt, d, ctx.deviceId) },
+    fetch: (api) => fetchParts(api, rhythmBuilt), receive: receiver(rhythmBuilt), sendAll: { label: `Send to ${N}`, ...sends, build: (d, ctx) => writeParts(rhythmBuilt, d, ctx.deviceId) },
     toSyx: (d, ctx) => writeParts(rhythmBuilt, d, ctx.deviceId, same).flat(), fromSyx: fromSyx(rhythmBuilt, (a) => { const aa = a >> 21, base = a - (a % STEP); return base === RHYTHM || (aa === 0x10 && base - A('10 40 00 00') >= 0) ? base - RHYTHM : null; }),
     slots: slotsOf('rhythm', rhythmBuilt, () => R_PART),
   };
   const patternCfg = { ...cfg, bankOf: (msb, lsb) => BANKS.find((b) => b.msb === msb && b.lsb === lsb), BANKS, RHYTHM_BANKS, slotText, known, select, R_PART };
-  const patternObj = patternObject(patternCfg);
+  const patternObj = cfg.pattern === false ? null : patternObject(patternCfg);
 
   // ------------------------------------------------------------------ files, dumps, monitor text
   const isPattern = P.isPatternMessage;
@@ -434,7 +441,7 @@ export function mc505Family(cfg) {
   // an answer stops where parts 8 and 9 would be: part R has a request of its own
   const ask = (...spans) => (ctx) => { const out = spans.map(([at, size]) => rq1(MODEL, ctx.deviceId, intToAddr(at), size)); return out.length > 1 ? out : out[0]; };
   const ofR = (at) => [at + A('00 00 10 00') + R_PART * 128, 128];
-  const SPANS = { system: [[0, A('00 00 21 00')], ofR(0)], setup: [[SETUP, A('00 00 20 00')], ofR(SETUP)], patch: (i) => [[PATCH + i * STEP, A('00 00 18 00')]], rhythm: [[RHYTHM, STEP]] };
+  const SPANS = { system: [[0, A('00 00 21 00')], ...(cfg.scaleR === false ? [] : [ofR(0)])], setup: [[SETUP, A('00 00 20 00')], ofR(SETUP)], patch: (i) => [[PATCH + i * STEP, A('00 00 18 00')]], rhythm: [[RHYTHM, STEP]] };
   const bytesIn = (raws, inside) => raws.reduce((n, raw) => { const m = parseDt1(raw, MODEL); return n + (m?.ok && inside(addrToInt(m.addr)) ? m.data.length : 0); }, 0);
   const step = (entry, label, spans, built) => {
     const inside = (a) => spans.some(([at, size]) => a >= at && a < at + size);
@@ -443,7 +450,7 @@ export function mc505Family(cfg) {
   const fullDump = [
     step('System', 'System', SPANS.system, systemBuilt), step('Setup', 'Setup', SPANS.setup, setupBuilt),
     ...PATCH_PARTS.map((i) => step('Patches', `Patch of ${partName(i)}`, SPANS.patch(i), patchBuilt)), step('Rhythm set', 'Rhythm set', SPANS.rhythm, rhythmBuilt),
-    { entry: 'Pattern', group: 'Pattern', label: 'Pattern in use', bytes: (ctx) => P.patternRequest(ctx.deviceId), accept: isPattern, timeout: 3000, quiet: 1200, retry: 1, seconds: 8 },
+    ...(patternObj ? [{ entry: 'Pattern', group: 'Pattern', label: 'Pattern in use', bytes: (ctx) => P.patternRequest(ctx.deviceId), accept: isPattern, timeout: 3000, quiet: 1200, retry: 1, seconds: 8 }] : []),
   ];
 
   // ------------------------------------------------------------------ simulator (demo mode, tests)
@@ -456,7 +463,7 @@ export function mc505Family(cfg) {
     mem.set(partAt(R_PART) + 3, 3);
     for (const i of PATCH_PARTS) mem.set(partAt(i) + 3, 3);
     nameAt(SETUP, 'Demo setup'); nameAt(RHYTHM, 'Demo rhythm'); nameAt(PATCH, 'Demo patch');
-    const sim = { mem, pattern: P.initPattern(cfg.head), receiving: false, taken: null };
+    const sim = { mem, pattern: patternObj ? P.initPattern(cfg.head) : null, receiving: false, taken: null };
     const load = (part) => { const [t, id, h, l] = [2, 3, 4, 5].map((k) => mem.get(partAt(part) + k)), b = banksOf(part)[bankAt(part, t, id)], at = PATCH + part * STEP; if (part === R_PART) store(rhythmBuilt, initRhythm()); else store(patchBuilt, initPatch(), part * STEP); nameAt(at, b ? slotText(part, b, h * 16 + l) : 'No patch'); };
     sim.handle = (d) => {
       const st = d[0] & 0xf0, ch = d[0] & 15;
@@ -476,12 +483,12 @@ export function mc505Family(cfg) {
       const m = parseDt1(d, MODEL);
       if (m) {
         const a = m.ok ? addrToInt(m.addr) : -1;
-        if (isPattern(d)) { if (sim.receiving) { if (m.addr.join() === '48,0,0,0') sim.taken = P.collector(cfg.head); sim.taken?.take(d); if (sim.taken?.complete()) sim.pattern = P.noted(sim.taken.data(), cfg.head); } return []; }
+        if (isPattern(d) && patternObj) { if (sim.receiving) { if (m.addr.join() === '48,0,0,0') sim.taken = P.collector(cfg.head); sim.taken?.take(d); if (sim.taken?.complete()) sim.pattern = P.noted(sim.taken.data(), cfg.head); } return []; }
         if (a >= 0) { m.data.forEach((b, i) => mem.set(a + i, b)); const part = (a - partAt(0)) >> 7; if (a > SETUP && PARTS.includes(part) && a <= partAt(part) + 5 && a + m.data.length > partAt(part) + 2) load(part); }
         return [];
       }
       const at = addrToInt(Array.from(d.slice(6, 10))), size = addrToInt(Array.from(d.slice(10, 14)));
-      if (at >> 21 === 0x30) return P.patternMessages(sim.pattern, cfg.head, d[2]);
+      if (at >> 21 === 0x30) return !patternObj ? [] : P.patternMessages(sim.pattern, cfg.head, d[2]);
       const blocks = [...systemBuilt.parts, ...setupBuilt.parts, ...PATCH_PARTS.flatMap((i) => patchBuilt.parts.map((x) => ({ ...x, address: x.address + i * STEP }))), ...rhythmBuilt.parts].filter((x) => x.address < at + size && x.address + x.size > at).sort((x, y) => x.address - y.address);
       return blocks.flatMap((x) => { const a = Math.max(at, x.address), n = Math.min(at + size, x.address + x.size) - a; return [dt1(MODEL, d[2], intToAddr(a), upTo(n).map((i) => mem.get(a + i) ?? 0))]; }); // one message for a block, 129 bytes too, as the unit
     };
@@ -495,7 +502,7 @@ export function mc505Family(cfg) {
     describe, isOwn, isRequest: (raw) => isOwn(raw) && raw[5] === 0x11, recognise: (raw) => !!parseDt1(raw, MODEL)?.ok, libraryItems,
     // both units have one model ID: the size of a pattern's head, the waves and the banks tell a file's unit
     prefer: (msgs) => {
-      let score = 1;
+      let score = cfg.score ?? 1;
       for (const raw of msgs) {
         const m = parseDt1(raw, MODEL);
         if (!m?.ok) continue;
@@ -511,18 +518,30 @@ export function mc505Family(cfg) {
       `Knob movements are controllers: ${[7, 10, 85, 91, 94, 74, 71, 73, 72].map((c) => `${c} ${cfg.ccNames[c]}`).join(', ')}.`,
       'Changes made here reach what is being played. The unit has no message that stores: use WRITE on it.',
     ],
-    objects: [patchObj, rhythmObj, setupObj, patternObj, systemObj],
+    objects: [patchObj, rhythmObj, setupObj, patternObj, systemObj].filter(Boolean),
     requests: [
       { label: 'Setup', bytes: ask(SPANS.setup[0]), needs: 'reply' }, { label: 'Setup, part R', bytes: ask(SPANS.setup[1]), needs: 'reply' }, { label: 'Patch of part 1', bytes: ask(...SPANS.patch(0)), needs: 'reply' },
-      { label: 'Rhythm set', bytes: ask(...SPANS.rhythm), needs: 'reply' }, { label: 'System', bytes: ask(SPANS.system[0]), needs: 'reply' }, { label: 'System, scale tune of part R', bytes: ask(SPANS.system[1]), needs: 'reply' }, { label: 'Pattern in use', bytes: (ctx) => P.patternRequest(ctx.deviceId), needs: 'reply' },
+      { label: 'Rhythm set', bytes: ask(...SPANS.rhythm), needs: 'reply' }, { label: 'System', bytes: ask(SPANS.system[0]), needs: 'reply' }, ...(cfg.scaleR === false ? [] : [{ label: 'System, scale tune of part R', bytes: ask(SPANS.system[1]), needs: 'reply' }]), ...(patternObj ? [{ label: 'Pattern in use', bytes: (ctx) => P.patternRequest(ctx.deviceId), needs: 'reply' }] : []),
     ],
     templates: [{ label: 'GM System On', bytes: () => [0xf0, 0x7e, 0x7f, 0x09, 0x01, 0xf7] }],
     fullDump,
   };
-  def.groove = patternGroove(patternCfg, def);
+  if (patternObj) def.groove = patternGroove(patternCfg, def);
   return { def, _test: { patchBuilt, setupBuilt, systemBuilt, rhythmBuilt, edit, BANKS, RHYTHM_BANKS, bytesIn, stateOf, writeParts, defaults, initPatch, initRhythm, initSetup, select, choose } };
 }
 export const partName = (i) => (i === 9 ? 'Part R' : `Part ${i + 1}`);
+
+/** The MC-307's effects are in the setup: a patch has none (`tones` is null for a setup's own call, a list for a patch's). */
+function setupEffects(tools) {
+  const fx = effectsFor(tools);
+  return {
+    of: (g, on) => (on ? {} : fx.of(g, on)),
+    into(set, effects, r, tones, get) {
+      if (!tones.length) { fx.into(set, effects, r, tones, get); return; }
+      if (Object.values(effects || {}).some((x) => x?.level > 0)) r.dropped.push('Effects (they are in the setup, not in the patch)');
+    },
+  };
+}
 
 /** This family's effects in the shared model: EFX, delay and reverb (roland-jv2080-translate.js). */
 const REVERB_OF = (name) => (/ROOM/.test(name) ? 0 : /STAGE|PLATE/.test(name) ? 2 : 4);

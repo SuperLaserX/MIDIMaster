@@ -24,7 +24,7 @@ export const signed = (v) => (v > 0 ? `+${v}` : String(v));
 export function table(fields) {
   let at = 0;
   const params = fields.map(([key, label, group, what, first, help, { min = 0, ...more } = {}]) => {
-    const max = what.options ? what.options.at(-1)[0] : what, size = max - min > 255 ? 2 : 1;
+    const max = what.options ? what.options.at(-1)[0] : what, size = more.size ?? (max - min > 255 ? 2 : 1);
     const p = { key, label, group, offset: at, size, min, max, default: first, help, control: what.options ? 'select' : 'knob', ...(what.options ? what : {}), ...more };
     if (min) p.bias = -min;
     at += size;
@@ -83,7 +83,7 @@ export function wholeTranslator(family, kind, init, nameText) {
 export const fileText = (bytes) => Array.from(bytes, (b) => String.fromCharCode(b)).join('');
 const bytesOf = (text) => Uint8Array.from(text, (c) => c.charCodeAt(0) & 255);
 /** The lines of a file: [[name, the rest]]. "END_STEP<tab>= 15" (Boutique) and "LAST_A(15);" (TR-8). */
-export const linesOf = (text) => text.split(/\r?\n/).map((l) => /^\s*([A-Za-z0-9_]+(?: +\d+)?)\s*=\s*(.*)$/.exec(l) ?? /^\s*([A-Za-z0-9_]+)\s*\((.*)\);\s*$/.exec(l)).filter(Boolean).map((m) => [m[1].replace(/ +/, ' '), m[2].trim()]);
+export const linesOf = (text) => text.split(/\r?\n/).map((l) => /^\s*([A-Za-z0-9_.-]+(?: +\d+)?)\s*=\s*(.*)$/.exec(l) ?? /^\s*([A-Za-z0-9_]+)\s*\((.*)\);\s*$/.exec(l)).filter(Boolean).map((m) => [m[1].replace(/ +/, ' '), m[2].trim()]);
 /** The values of a line "REST=0 TIE=1 NOTE=60:90 NOTE=64:80" as {REST: ['0'], TIE: ['1'], NOTE: ['60:90', '64:80']}. */
 export const partsOf = (s) => { const r = {}; for (const m of s.matchAll(/([A-Z]+)\s*=\s*([^\s,]+)/g)) (r[m[1]] ??= []).push(m[2]); return r; };
 export const line = (name, value) => `${name}\t= ${value}\n`;
@@ -216,6 +216,12 @@ export function airDef({ unit, pages, extra = {}, programs = 0, tempo = false, .
     return { key: usb ? 'usb' : 'din', label: usb ? 'USB' : `MIDI IN ("${output}")`, short: usb ? 'USB' : 'MIDI IN', can: ['cc', 'notes', 'bend', 'pc', ...(tempo && usb ? ['tempo'] : [])], note: `The ${unit} takes and sends controllers and notes. Its patterns travel as files.` };
   }
 }
+/** A memory of the unit, chosen from a list: options [[value, name]], message(ctx, value). */
+export const chooser = (unit, what, options, message, more = '') => ({ label: `${what}…`, title: `Changes to another ${what.toLowerCase()} on the ${unit}. ${more}`.trim(), run: async (api) => {
+  const r = await api.form(`${what} on the unit`, [{ key: 'n', label: what, type: 'select', value: String(options[0][0]), options: options.map(([v, name]) => ({ value: String(v), label: name })) }], 'Change');
+  if (r) await api.send(message(api.ctx, Number(r.n)));
+} });
+export const programOf = (ctx, n) => [0xc0 | channelOf(ctx), n];
 /** Start and stop of the sequencer. */
 export const transport = (unit) => [
   { label: 'Play', title: `Starts the sequencer of the ${unit}. Its sync must follow this connection.`, run: (api) => api.send([0xfa]) },

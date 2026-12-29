@@ -10,6 +10,7 @@ import { originalFile } from '../core/mainlib/packs/index.js';
 import { fromBase64, newSubName, deviceRef } from '../core/mainlib/format.js';
 import { findDuplicates, applyDedup, addKnown, skipKnown } from '../core/mainlib/dedup.js';
 import { sameDevice } from '../core/mainlib/compatible.js';
+import { LOGUE_KIND, PLACES, UNIT_KINDS, modelOf, takesUnit, unitFile } from '../core/mainlib/logue-units.js';
 import { splitSysex } from '../core/midi/describe.js';
 import { dataMessages } from '../devices/patches.js';
 import { CATEGORY_LABEL } from '../core/mainlib/categories.js';
@@ -497,7 +498,7 @@ export function mainLibraryView(root, shell) {
     const dev = deviceSelect(st.importDevice, { first: ['', 'from: detect the device'], onchange: (v) => { st.importDevice = v; } });
     dev.title = 'The device the files are from. Detect reads it from the data. If you select a device, SysEx that no editor reads is kept as data of that device, and a new sub-library gets that device.';
     clear(controls).append(
-      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.aif,.aiff,.json,.j8k,.pat,.pfm,.qpat,.qpre,.wtrs,.map,.pro,.pgdata,.wt,.op6program,.op6all,.op6lib,.nlas,.nlap,.nlab,.nl4s,.nl4p,.nl4b,.mnfbank,.skt,.mmp,.fav,.mnlgxdprog,.mnlgxdlib,.nts1mkiiprog,.svz,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Select files...'),
+      h('button.btn.primary', { disabled: st.busy, onclick: guard(async () => { const files = await pickFiles('.syx,.mid,.midi,.krz,.k25,.k26,.wav,.aif,.aiff,.json,.j8k,.pat,.pfm,.qpat,.qpre,.wtrs,.map,.pro,.pgdata,.wt,.op6program,.op6all,.op6lib,.nlas,.nlap,.nlab,.nl4s,.nl4p,.nl4b,.mnfbank,.skt,.mmp,.fav,.mnlgxdprog,.mnlgxdlib,.nts1mkiiprog,.prlgunit,.mnlgxdunit,.ntkdigunit,.nts1mkiiunit,.nts3unit,.drmlgunit,.svz,.zip,.iso,.bin,.cue,.img,.ima', true); if (files?.length) await runImport([...files], into.value); }, 'Import') }, 'Select files...'),
       canPickFolders ? h('button.btn', { disabled: st.busy, title: 'Import every supported file in a folder and its sub-folders', onclick: guard(async () => { const r = await pickFolderFiles(); if (r) await runImport(r.files, into.value, r.name); }, 'Import') }, 'Select a folder...') : null,
       into, split, dev,
       h('span.grow'));
@@ -505,7 +506,7 @@ export function mainLibraryView(root, shell) {
   }
   function renderImport() {
     renderImportControls();
-    const drop = h('div.dropzone', { title: 'SysEx (.syx, .mid), Kurzweil .krz/.k25/.k26, .wav, .aif, .json, Quantum / Iridium .qpat .qpre .wtrs .map, 3rd Wave .pro .pgdata .wt .bin, JP-8000/8080 .pat .pfm .j8k, V-Synth XT .p00 .p02 .P10, opsix .op6program .op6all .op6lib, Nord Lead A1 .nlas .nlap .nlab, Nord Lead 4 .nl4s .nl4p .nl4b, MiniFreak .mnfbank, Alesis Strike .skt, Moog Muse .mmp,.fav, minilogue xd .mnlgxdprog .mnlgxdlib, NTS-1 mkII .nts1mkiiprog, ZEN-Core .svz and .bin banks, .zip archives, and disk or CD images (.iso, .bin with its .cue, .img)' }, st.busy ? 'Importing...' : 'Drop patch files, folders, archives or disk images here');
+    const drop = h('div.dropzone', { title: 'SysEx (.syx, .mid), Kurzweil .krz/.k25/.k26, .wav, .aif, .json, Quantum / Iridium .qpat .qpre .wtrs .map, 3rd Wave .pro .pgdata .wt .bin, JP-8000/8080 .pat .pfm .j8k, V-Synth XT .p00 .p02 .P10, opsix .op6program .op6all .op6lib, Nord Lead A1 .nlas .nlap .nlab, Nord Lead 4 .nl4s .nl4p .nl4b, MiniFreak .mnfbank, Alesis Strike .skt, Moog Muse .mmp,.fav, minilogue xd .mnlgxdprog .mnlgxdlib, NTS-1 mkII .nts1mkiiprog, logue user units .prlgunit .mnlgxdunit .ntkdigunit .nts1mkiiunit .nts3unit .drmlgunit, ZEN-Core .svz and .bin banks, .zip archives, and disk or CD images (.iso, .bin with its .cue, .img)' }, st.busy ? 'Importing...' : 'Drop patch files, folders, archives or disk images here');
     drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', () => drop.classList.remove('over'));
     drop.addEventListener('drop', guard(async (e) => {
@@ -548,12 +549,14 @@ export function mainLibraryView(root, shell) {
     const rows = [];
     const made = []; // {subId, name, count, dupes, samples}
     let dupes = 0;
+    let units = false; // some of them are user units, which the library has in another sub-library
     setBusy(`Reading ${usable.length} file(s)...`);
     try {
       for (const [i, g] of groups.entries()) {
         const r = await importGroup(g, into, groups.length > 1 ? `${i + 1}/${groups.length} ${g.label}: ` : '');
         rows.push(...r.rows);
         dupes += r.dupes;
+        units ||= !!r.units;
         if (r.subId) made.push(r);
       }
     } finally {
@@ -561,7 +564,7 @@ export function mainLibraryView(root, shell) {
       if (skipped.length > 50) rows.push({ file: `${skipped.length - 50} more`, note: 'skipped' });
       const count = made.reduce((n, r) => n + r.count, 0);
       const samples = made.reduce((n, r) => n + r.samples, 0);
-      const already = dupes ? `${dupes} already in the sub-library: skipped` : '';
+      const already = dupes ? `${dupes} already in the ${units ? 'library' : 'sub-library'}: skipped` : '';
       if (!made.length) st.report = { title: already ? `Nothing new to import (${already})` : 'Nothing to import', rows };
       else {
         st.f.sub = made.length === 1 ? made[0].subId : ''; // show what came in
@@ -612,13 +615,19 @@ export function mainLibraryView(root, shell) {
         if (p) await addKnown(known, p);
       }
     }
-    const { keep, dupes } = await skipKnown(r.patches, known);
-    for (const d of dupes.slice(0, 50)) rows.push({ file: d.patch.source?.file || '', note: `"${d.patch.name}" is already in the sub-library: skipped` });
-    if (dupes.length > 50) rows.push({ file: `${dupes.length - 50} more`, note: 'already in the sub-library: skipped' });
+    const { keep: fresh, dupes } = await skipKnown(r.patches, known);
+    // a user unit is in the whole library once
+    const once = await st.lib.sortUnits(fresh), keep = once.keep;
+    for (const d of once.known.slice(0, 50)) rows.push({ file: d.patch.source?.file || '', note: `"${d.patch.name}" is already in the library: skipped` });
+    dupes.push(...once.known);
+    const inSub = dupes.length - once.known.length;
+    for (const d of dupes.slice(0, Math.min(50, inSub))) rows.push({ file: d.patch.source?.file || '', note: `"${d.patch.name}" is already in the sub-library: skipped` });
+    if (inSub > 50) rows.push({ file: `${inSub - 50} more`, note: 'already in the sub-library: skipped' });
+    if (once.known.length > 50) rows.push({ file: `${once.known.length - 50} more`, note: 'already in the library: skipped' });
     const sampleCount = r.samples.length + (r.streamed || 0);
     if (!keep.length) {
       if (made) await st.lib.removeSub(made).catch(() => {});
-      return { rows, subId: null, name, count: 0, dupes: dupes.length, samples: 0 };
+      return { rows, subId: null, name, count: 0, dupes: dupes.length, units: once.known.length, samples: 0 };
     }
     // samples only the left-out patches used stay out too
     const used = new Set(keep.flatMap((p) => (p.samples || []).map((x) => x.id ?? x)));
@@ -632,7 +641,7 @@ export function mainLibraryView(root, shell) {
     if (made && device && !st.importDevice) await st.lib.editSub(made, { device, name });
     setBusy(`${step}Saving ${keep.length} item(s)${samples.length ? ` and ${samples.length} sample(s)` : ''}...`, 0);
     await st.lib.addPatches(subId, keep, samples, { onProgress: (d, n) => setBusy(`${step}Saving ${d}/${n}`, d / n) });
-    return { rows, subId, name: st.lib.subs().find((x) => x.id === subId)?.name || name, count: keep.length, dupes: dupes.length, samples: sampleCount };
+    return { rows, subId, name: st.lib.subs().find((x) => x.id === subId)?.name || name, count: keep.length, dupes: dupes.length, units: once.known.length, samples: sampleCount };
   }
 
   // ------------------------------------------------------------ browsing
@@ -663,8 +672,8 @@ export function mainLibraryView(root, shell) {
       cells: (r) => {
         const box = h('input', { type: 'checkbox', checked: st.checked.has(keyOf(r)), onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); keepScroll(browseBox, renderBrowse); } });
         return [h('td', box),
-          h('td', r.name, r.samples ? h('span.small.muted', `  ${r.samples} smp`) : null, ' ', openBadge(openCount(r), openTitle(r)), h('div.brief.small.muted', [CATEGORY_LABEL[r.category] || r.category, r.model, kindLabel(r.kind), subName.get(r.sub)].filter(Boolean).join(', '))),
-          h('td.small.roomy', CATEGORY_LABEL[r.category] || r.category),
+          h('td', r.name, r.samples ? h('span.small.muted', `  ${r.samples} smp`) : null, ' ', openBadge(openCount(r), openTitle(r)), h('div.brief.small.muted', [categoryText(r), r.model, kindLabel(r.kind), subName.get(r.sub)].filter(Boolean).join(', '))),
+          h('td.small.roomy', categoryText(r)),
           h('td.small.roomy', r.model),
           h('td.small.roomy', kindLabel(r.kind)),
           h('td.small.muted.roomy', subName.get(r.sub) || '')];
@@ -717,6 +726,8 @@ export function mainLibraryView(root, shell) {
   }
 
   async function bulkCategory(rows) {
+    rows = rows.filter((r) => r.kind !== LOGUE_KIND); // a user unit is no sound: it has no category
+    if (!rows.length) { toast('Logue units have no category.', 'info', 4000); return; }
     let pick = rows[0].category;
     const r = await dialog(`Category of ${rows.length} item(s)`, h('label.field', 'Category', categorySelect(pick, (v) => { pick = v; })), [
       { label: 'Cancel', value: null }, { label: 'Set', value: true, primary: true }]);
@@ -919,16 +930,16 @@ export function mainLibraryView(root, shell) {
       ['Device', `${patch.device.maker} ${patch.device.model}`.trim()],
       ['Device type', (patch.device.types || []).join(', ')],
       ['Kind', kindLabel(patch.kind)],
-      ['Category from', { device: 'the device', 'name-prefix': 'the name prefix', 'name-word': 'a word in the name', manual: 'set by hand', none: '-' }[patch.category.source] || patch.category.source],
+      ...(patch.unit ? [] : [['Category from', { device: 'the device', 'name-prefix': 'the name prefix', 'name-word': 'a word in the name', manual: 'set by hand', none: '-' }[patch.category.source] || patch.category.source]]),
       ['From', [src.file, src.bank, src.slot].filter(Boolean).join(', ')],
       ['Imported', src.imported ? new Date(src.imported).toLocaleString() : ''],
-      ['Shared model', patch.common ? 'yes: can be translated' : 'no'],
+      ...(patch.unit ? [] : [['Shared model', patch.common ? 'yes: can be translated' : 'no']]),
       ...(patch.links || []).map((l) => [`${l.role} ${kindLabel(l.kind).toLowerCase()}`, l.name]),
     ].filter(([, v]) => v);
     detailBox.append(h('div.card.col',
       h('div.card-head.row', h('h2.grow', patch.name), h('button.btn.small', { onclick: () => { st.open = null; renderDetail(); keepScroll(browseBox, renderBrowse); } }, 'Close')),
       h('label.field', 'Name', name),
-      h('label.field', 'Category', categorySelect(cat, (v) => { cat = v; })),
+      patch.unit ? null : h('label.field', 'Category', categorySelect(cat, (v) => { cat = v; })),
       h('label.field', 'Tags', tags),
       notes,
       h('div.row', h('button.btn.primary', { onclick: save }, 'Save changes'),
@@ -940,12 +951,14 @@ export function mainLibraryView(root, shell) {
         h('button.btn.small', { onclick: guard(() => moveOne(row), 'Move') }, 'Move to...'),
         h('button.btn.small', { onclick: () => downloadBlob(JSON.stringify(patch, null, 1), `${safeFileName(patch.name)}.json`, 'application/json') }, 'JSON'),
         patch.native?.bytes || patch.native?.syx ? h('button.btn.small', { title: 'Save the patch as SysEx for its device', onclick: guard(() => exportSyx(patch), 'Export') }, '.syx') : null,
+        patch.unit ? h('button.btn.small', { title: 'Save the unit as a file for its instrument', onclick: guard(async () => { const f = await unitFile(patch); downloadBlob(f.bytes, f.name, 'application/octet-stream'); }, 'Export') }, 'Unit file') : null,
         patch.native?.gz ? h('button.btn.small', { title: 'Save the file it came from, unchanged', onclick: guard(async () => downloadBlob(await originalFile(patch, async (id) => (await lib.getSample(row.sub, id))?.bytes), patch.native.file, 'application/octet-stream'), 'Export') }, 'Original file') : null,
         h('button.btn.small.danger', { onclick: guard(async () => { if (await confirmDialog('Delete', `Delete "${patch.name}"?`, 'Delete', true)) await lib.deletePatch(row.sub, row.id); }, 'Delete') }, 'Delete')),
       h('div.ml-kv', info.flatMap(([k, v]) => [h('span.muted', k), h('span', v)])),
       h('div.col',
         h('b', 'Loads into'),
-        targets === null ? h('div.small.muted', 'Checking...') : targets.length
+        patch.unit ? h('div.row', Object.keys(PLACES).filter((p) => takesUnit(p, patch.unit)).map((p) => h('a.badge.live', { href: `#/d/${encodeURIComponent(PLACES[p].device)}/${PLACES[p].page}`, title: `Open this page of the ${modelOf(p)} and click Load on a slot` }, modelOf(p))))
+          : targets === null ? h('div.small.muted', 'Checking...') : targets.length
           ? h('div.row', targets.map((t) => h('a.badge' + (t.mode === 'native' ? '.live' : '.ram'), {
             href: `#/d/${encodeURIComponent(t.id)}/librarian`, title: `To load it, open the ${t.model} Branch Library and use its Head Library card`,
           }, `${t.model}${t.mode === 'native' ? '' : ' (translated)'}`)))
@@ -1000,6 +1013,9 @@ export function mainLibraryView(root, shell) {
 
   return { destroy() { st.destroyed = true; clearTimeout(st.openTimer); au.stop(); off?.(); } };
 }
+
+/** The category of a row; of a user unit what it is: "Oscillator". */
+const categoryText = (r) => (r.unit ? UNIT_KINDS[r.unit.kind] ?? 'Unknown' : CATEGORY_LABEL[r.category] || r.category);
 
 /** Open translation choices of an index row (all devices), and which devices they are for. */
 const openCount = (r) => Object.values(r.open || {}).reduce((a, b) => a + b, 0);

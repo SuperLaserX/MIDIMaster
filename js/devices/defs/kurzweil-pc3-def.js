@@ -27,9 +27,10 @@ export const KINDS = {
 export const RAW = { [T.SONG]: ['Song', 'Songs'], [T.KEYMAP]: ['Keymap', 'Keymaps'], [T.KEYACTION]: ['Key Action', 'Key Actions'], [T.KEYACTION2]: ['Key Action Map', 'Key Action Maps'], [T.PANTABLE]: ['Pan Table', 'Pan Tables'], [T.EXCLUSIVE]: ['Exclusive Zone Map', 'Exclusive Zone Maps'], [T.REMAP]: ['Drum Remap', 'Drum Remaps'] };
 
 /** One of them. unitId: its ID here; UNIT: its name; X: its parameters. The rest is where an SP4 differs: M: its model; MODEL_ID; kinds, raw:
- *  its objects; DATA: its algorithms and functions; banks(type, the PC3's); FULL: what a complete dump reads (kurzweil-vast-def.js); setupFamily: whose setups it takes whole; byName: with the zones' programs by their names; SETUP: what it calls a setup; movedBy: another table than MOVED_BY;
+ *  its objects; DATA: its algorithms and functions; banks(type, the PC3's); FULL: what a complete dump reads (kurzweil-vast-def.js); setupFamily: whose setups it takes whole; byName: with the zones' programs by their names; SETUP: what it calls a setup; movedBy: another table than MOVED_BY; entryPart: whether its edit buffer takes the entry values as a part of their own;
+ *  organ: one of its factory KB3 programs, chosen before a KB3 goes into the edit buffer (over another kind of program the OS stops);
  *  without: {setup: pages it does not have}, titles: other names of pages; start(d): its own global settings into new ones; coverage, unitSetup, extra; more(tools): more actions. */
-export function pc3Def({ UNIT, unitId, X = pc3Params(), M = PC3_MODEL, DATA = D, kinds = KINDS, raw = RAW, setupFamily, byName, SETUP, movedBy = null, without = {}, titles = {}, start = (d) => d, more = () => [], ...o }) {
+export function pc3Def({ UNIT, unitId, X = pc3Params(), M = PC3_MODEL, DATA = D, kinds = KINDS, raw = RAW, setupFamily, byName, SETUP, movedBy = null, entryPart = true, organ = 899, without = {}, titles = {}, start = (d) => d, more = () => [], ...o }) {
 const { HEAD, P, S, C, G, REST, LIVE, SIZE, label, put16, u16, hexBytes, layersOf, layerAt, isKb3, zonesOf, zoneAt, boxAt, infoBytes, infoOf, setInfo, vpsOf, takeZone, FIRST = 0, slotId, slotOf, build, parameter } = M;
 const { view, FACTORY, startEffect, putFunction, channelAt } = X;
 /** The banks of 128: the unit's own ones from 1025 first. */
@@ -80,11 +81,11 @@ function newMaster() {
 /** The entry values an SP4 gives to a program that has none, when it is selected: one for each control the program names, moved by the MIDI
  *  controller that its own sliders and buttons send for it. */
 const MOVED_BY = { 6: 14, 13: 15, 14: 16, 15: 24, 16: 25, 17: 26, 18: 27, 19: 28, 22: 19, 23: 20, 24: 21, 25: 23, 26: 17, 27: 22, 28: 18, 29: 80, 70: 88, 71: 87, 72: 89, 73: 86, 88: 90, 92: 81, 93: 83, 94: 85, 95: 82 };
-const standardEntries = (d) => infoOf(d).filter((x) => x.cc < 128).slice(0, 32).flatMap(({ cc, start }) => [1, cc, P.STARTS[cc] && d[HEAD + P.STARTS[cc]] !== 255 ? d[HEAD + P.STARTS[cc]] : start ?? 255, (movedBy ?? MOVED_BY)[cc] ?? cc]);
+const standardEntries = (d) => infoOf(d).filter((x) => x.cc < 128).slice(0, 32).flatMap(({ cc, start }) => [1, cc, entryPart && P.STARTS[cc] && d[HEAD + P.STARTS[cc]] !== 255 ? d[HEAD + P.STARTS[cc]] : start ?? 255, (movedBy ?? MOVED_BY)[cc] ?? cc]);
 function setEntries(d, list) { d.fill(0, HEAD + P.VPS); put16(d, HEAD + P.VPS, list.length >> 2); d.set(list, HEAD + P.VPS + 2); return d; }
 
 const own = (tools) => {
-const { firstOf, dev, chan, small, NEW, newChain, padName, askSegment, setLive, readFrom, plainPart, masterSegment } = tools;
+const { choose, firstOf, dev, chan, small, NEW, newChain, padName, askSegment, setLive, readFrom, plainPart, masterSegment } = tools;
 // ------------------------------------------------------------------ live: what the unit's edit buffers hold, as far as this editor put or read it
 const values = (rows) => { const out = new Map(); for (const [off, bytes, st, inst, no, lo, hi] of rows) for (let i = 0; i < bytes; i++) out.set(off + i, { off, bytes, st, inst, no, lo, hi }); return out; };
 const V = { common: values(D.K_COMMON), layer: values(D.K_LAYER), arp: values([...D.K_ARP, [0x24, 2, 7, 0, 0, -1, 4223]]), zone: values(D.K_ZONE) }, ARP_AT = P.ARP + 6;
@@ -111,12 +112,28 @@ function partMsg(part, n, d, ctx) {
     case 'common': return seg(LIVE.PROGRAM, c, 0, 0, cut(HEAD + 5, 133), padName(d));
     case 'layer': return seg(LIVE.PROGRAM, c, 1, n, cut(layerAt(n), P.LAYER));
     case 'kb3': return seg(LIVE.PROGRAM, c, 2, 0, cut(HEAD + P.KB3, P.KB3_SIZE));
-    case 'info': { const b = infoBytes(d); return seg(LIVE.PROGRAM, c, 4, 0, [0, 0, b.length >> 8, b.length & 255, ...b]); }
-    case 'vps': return seg(LIVE.PROGRAM, c, 5, 0, entriesForm(d));
+    case 'info': return entryPart ? infoMsg(infoBytes(d), ctx) : entriesByInfo(d, ctx);
+    case 'vps': return entryPart ? seg(LIVE.PROGRAM, c, 5, 0, entriesForm(d)) : entriesByInfo(d, ctx);
     case 'setup': return n ? seg(LIVE.SETUP, 0, 1, 0, cut(HEAD + S.SEG1, S.COMMON - S.SEG1)) : seg(LIVE.SETUP, 0, 0, 0, cut(HEAD + S.SEG0, S.SEG1 - S.SEG0), padName(d));
     case 'zone': return seg(LIVE.SETUP, 0, 2, n, cut(zoneAt(n), S.ZONE));
     default: return masterSegment(d, n, ctx);
   }
+}
+const infoMsg = (b, ctx) => build.segment(dev(ctx), LIVE.PROGRAM, chan(ctx), 4, 0, 1, [0, 0, b.length >> 8, b.length & 255, ...b]);
+/** Where the edit buffer has no part for the entry values: it drops those of a control that leaves the list of controls and makes one for a control
+ *  that comes into it, from the first value in the list. So: an empty list, the list with the entry values as first values, the list as it is. */
+function entriesByInfo(d, ctx) {
+  const list = infoOf(d), v = vpsOf(d), entry = new Map();
+  for (let i = 0; i < v.length; i += 4) if (v[i] === 1) entry.set(v[i + 1], v[i + 2] === 255 ? null : v[i + 2]);
+  const first = list.map((x) => (entry.has(x.cc) ? { ...x, start: entry.get(x.cc) } : x)), same = list.every((x, i) => x.start === first[i].start);
+  return [M.infoForm([]), ...(same ? [] : [M.infoForm(first)]), infoBytes(d)].map((b) => infoMsg(b, ctx));
+}
+/** The table of entry values after the list of controls has changed, as such an edit buffer keeps it. */
+function entriesFollow(d) {
+  const v = vpsOf(d), kept = new Map(), chains = []; // (those of the effects chains stay)
+  for (let i = 0; i < v.length; i += 4) if (v[i] === 1) kept.set(v[i + 1], v.slice(i, i + 4)); else chains.push(...v.slice(i, i + 4));
+  const all = standardEntries(d), out = []; for (let i = 0; i < all.length; i += 4) out.push(...(kept.get(all[i + 1]) ?? all.slice(i, i + 4)));
+  return setEntries(d, [...out, ...chains].slice(0, 4 * P.VPS_MAX));
 }
 /** The entry values as the edit buffer has them. */
 function entriesForm(d) { const own = vpsOf(d), b = own.length ? own : standardEntries(d), len = b.length + 4; return [0, 0, len >> 8, len & 255, 0, 3, 0, b.length >> 2, ...b]; }
@@ -124,7 +141,7 @@ function entriesForm(d) { const own = vpsOf(d), b = own.length ? own : standardE
 function whole(key, d, ctx) {
   if (key === 'setup') return [partMsg('setup', 0, d, ctx), partMsg('setup', 1, d, ctx), ...range(0, zonesOf(d)).map((z) => partMsg('zone', z, d, ctx))];
   const arp = [...new Set(V.arp.values())].flatMap((v) => numbered('arp', 0, v, d, ctx) ?? []);
-  return [partMsg('common', 0, d, ctx), ...range(0, layersOf(d)).map((n) => partMsg('layer', n, d, ctx)), ...(isKb3(d) ? [partMsg('kb3', 0, d, ctx)] : []), partMsg('info', 0, d, ctx), ...(P.VPS ? [partMsg('vps', 0, d, ctx)] : []), ...arp];
+  return [...(isKb3(d) ? choose(organ, ctx) : []), partMsg('common', 0, d, ctx), ...range(0, layersOf(d)).map((n) => partMsg('layer', n, d, ctx)), ...(isKb3(d) ? [partMsg('kb3', 0, d, ctx)] : []), ...(entryPart ? [partMsg('info', 0, d, ctx), ...(P.VPS ? [partMsg('vps', 0, d, ctx)] : [])] : entriesByInfo(d, ctx)), ...arp];
 }
 
 const INFO_END = HEAD + P.INFO + 2 + P.INFO_MAX;
@@ -143,7 +160,8 @@ async function readPlaying(api) {
   if (isKb3(d)) d.set((await askSegment(api, LIVE.PROGRAM, c, 2)).data.subarray(0, P.KB3_SIZE), HEAD + P.KB3);
   const info = (await askSegment(api, LIVE.PROGRAM, c, 4)).data, len = u16(info, 2);
   if (len <= P.INFO_MAX && info.length >= 4 + len && info[4] === 1) { d.fill(0, HEAD + P.INFO, INFO_END); put16(d, HEAD + P.INFO, len); d.set(info.subarray(4, 4 + len), HEAD + P.INFO + 2); }
-  if (P.VPS) { const e = (await askSegment(api, LIVE.PROGRAM, c, 5)).data, many = u16(e, 6); if (e.length >= 8 + 4 * many && many <= P.VPS_MAX) setEntries(d, e.slice(8, 8 + 4 * many)); }
+  if (P.VPS && entryPart) { const e = (await askSegment(api, LIVE.PROGRAM, c, 5)).data, many = u16(e, 6); if (e.length >= 8 + 4 * many && many <= P.VPS_MAX) setEntries(d, e.slice(8, 8 + 4 * many)); }
+  if (P.VPS && !entryPart && vpsOf(d).length) entriesFollow(d); // (it does not tell them: those of the stored program)
   view.layer = 0; setLive('program', id, d);
   return d;
 }
@@ -182,8 +200,8 @@ function part(st, m) {
   const d = m.cmd === LIVE.SETUP ? st.setup : st.program.d;
   if (m.cmd === LIVE.SETUP) return plainPart(d, ...([[HEAD + S.SEG0, S.SEG1 - S.SEG0], [HEAD + S.SEG1, S.COMMON - S.SEG1], [zoneAt(m.inst), S.ZONE]][m.seg] ?? [0, 0]), m.seg === 0);
   if (m.cmd !== LIVE.PROGRAM) return null;
-  if (m.seg === 5 && P.VPS) return { read: () => [entriesForm(d), null], write: ({ data }) => setEntries(d, data.slice(8, 8 + 4 * u16(data, 6))) };
-  if (m.seg === 4) return { read: () => { const b = infoBytes(d); return [[0, 0, b.length >> 8, b.length & 255, ...b], null]; }, write: ({ data }) => { const len = u16(data, 2); d.fill(0, HEAD + P.INFO, INFO_END); put16(d, HEAD + P.INFO, len); d.set(data.subarray(4, 4 + len), HEAD + P.INFO + 2); } };
+  if (m.seg === 5 && P.VPS && entryPart) return { read: () => [entriesForm(d), null], write: ({ data }) => setEntries(d, data.slice(8, 8 + 4 * u16(data, 6))) };
+  if (m.seg === 4) return { read: () => { const b = infoBytes(d); return [[0, 0, b.length >> 8, b.length & 255, ...b], null]; }, write: ({ data }) => { const len = u16(data, 2); d.fill(0, HEAD + P.INFO, INFO_END); put16(d, HEAD + P.INFO, len); d.set(data.subarray(4, 4 + len), HEAD + P.INFO + 2); if (P.VPS && !entryPart) entriesFollow(d); } };
   return plainPart(d, ...([[HEAD + 5, 133], [layerAt(m.inst), P.LAYER], [HEAD + P.KB3, P.KB3_SIZE]][m.seg] ?? [0, 0]), m.seg === 0);
 }
 const page = (key, list) => list.filter((s) => !without[key]?.includes(s.key)).map((s) => (titles[s.key] ? { ...s, label: titles[s.key] } : s)); // (the pages it has)

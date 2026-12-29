@@ -85,3 +85,8 @@ test('kits and the shared model', () => {
   assert.deepEqual([v(0, 0), v(0, 11), v(0, 14, 2)], [50, -15, 36]); assert.equal(F.instOf(data, 1), 80); assert.equal(v(18, 14, 2), 75); assert.equal(F.instOf(data, 9), F.OFF); assert.ok(report.mapped.length); assert.equal(setup.mainlib, false);
 });
 test('the simulated unit', () => { const s = T.simulate(); assert.equal(s.handle([0xf0, 0x7e, 0x7f, 6, 1, 0xf7])[0][6], 0x2d); s.handle([0xc9, 12]); assert.equal(s.state.kit, 12); });
+test('notes: the pads on the set channel, the percussion set always on channel 11 (Owner\'s Manual)', () => {
+  const [pads, perc] = G.parts, ctx = { g: { channel: 3 } };
+  assert.deepEqual([pads.key, perc.key], ['pads', 'perc']); assert.deepEqual([G.audition(pads, 36, 90, ctx)[0], G.audition(perc, 60, 90, ctx)[0]], [[0x93, 36, 90], [0x9a, 60, 90]]); assert.equal(G.preview.channel(perc), 10);
+  assert.equal(T.KIT.find((p) => p.key === 'xstickswitch').group, 'Kit');
+});

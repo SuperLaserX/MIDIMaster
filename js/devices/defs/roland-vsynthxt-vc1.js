@@ -117,10 +117,10 @@ const PARTIAL = [
   [0x13, N('TVF ENV Velocity Range'), plain, 'TVF ENV'],
   [0x14, N('TVF ENV Depth Keyfollow'), plain, 'TVF ENV'],
   [0x15, N('TVF ENV Time Keyfollow'), plain, 'TVF ENV'],
-  ...[1, 2, 3, 4, 5].map((k) => [0x15 + k, N(`TVF ENV Time ${k}`), plain, 'TVF ENV Time']),
-  ...[1, 2, 3].map((k) => [0x1a + k, N(`TVF ENV Level ${k}`), plain, 'TVF ENV Level']),
-  [0x1e, N('TVF ENV Sustain Level'), plain, 'TVF ENV Level'],
-  [0x1f, N('TVF ENV End Level'), V.endLevel, 'TVF ENV Level'],
+  ...[1, 2, 3, 4, 5].map((k) => [0x15 + k, N(`TVF ENV Time ${k}`), plain, 'TVF ENV']),
+  ...[1, 2, 3].map((k) => [0x1a + k, N(`TVF ENV Level ${k}`), plain, 'TVF ENV']),
+  [0x1e, N('TVF ENV Sustain Level'), plain, 'TVF ENV'],
+  [0x1f, N('TVF ENV End Level'), V.endLevel, 'TVF ENV'],
   [0x20, N('TVF Mod LFO Select'), V.lfoSelect, 'TVF Modulation'],
   [0x21, N('TVF Mod LFO Depth'), plain, 'TVF Modulation'],
   [0x22, N('TVF Mod Aftertouch Range'), signed(7), 'TVF Modulation'],
@@ -128,10 +128,10 @@ const PARTIAL = [
   [0x24, N('TVA Velocity Range'), signed(50), 'TVA'],
   [0x25, N('TVA Bias Point/Dir'), V.bias, 'TVA'],
   [0x26, N('TVA Bias Level'), signed(12), 'TVA'],
-  ...[1, 2, 3, 4, 5].map((k) => [0x26 + k, N(`TVA ENV Time ${k}`), plain, 'TVA ENV Time']),
-  ...[1, 2, 3].map((k) => [0x2b + k, N(`TVA ENV Level ${k}`), plain, 'TVA ENV Level']),
-  [0x2f, N('TVA ENV Sustain Level'), plain, 'TVA ENV Level'],
-  [0x30, N('TVA ENV End Level'), V.endLevel, 'TVA ENV Level'],
+  ...[1, 2, 3, 4, 5].map((k) => [0x26 + k, N(`TVA ENV Time ${k}`), plain, 'TVA ENV']),
+  ...[1, 2, 3].map((k) => [0x2b + k, N(`TVA ENV Level ${k}`), plain, 'TVA ENV']),
+  [0x2f, N('TVA ENV Sustain Level'), plain, 'TVA ENV'],
+  [0x30, N('TVA ENV End Level'), V.endLevel, 'TVA ENV'],
   [0x31, N('TVA ENV Velocity Follow'), plain, 'TVA ENV'],
   [0x32, N('TVA ENV Time Keyfollow'), plain, 'TVA ENV'],
   [0x33, N('TVA Mod LFO Select'), V.lfoSelect, 'TVA Modulation'],
@@ -150,10 +150,10 @@ const COMMON = [
   [0x2f, N('Partial Balance'), plain, 'Structure'],
   [0x0b, N('P-ENV Velocity Range'), plain, 'P-ENV'],
   [0x0c, N('P-ENV Time Keyfollow'), plain, 'P-ENV'],
-  ...[1, 2, 3, 4].map((k) => [0x0c + k, N(`P-ENV Time ${k}`), plain, 'P-ENV Time']),
-  ...[0, 1, 2].map((k) => [0x11 + k, N(`P-ENV Level ${k}`), signed(50), 'P-ENV Level']),
-  [0x14, N('P-ENV Sustain Level'), signed(50), 'P-ENV Level'],
-  [0x15, N('P-ENV End Level'), signed(50), 'P-ENV Level'],
+  ...[1, 2, 3, 4].map((k) => [0x0c + k, N(`P-ENV Time ${k}`), plain, 'P-ENV']),
+  ...[0, 1, 2].map((k) => [0x11 + k, N(`P-ENV Level ${k}`), signed(50), 'P-ENV']),
+  [0x14, N('P-ENV Sustain Level'), signed(50), 'P-ENV'],
+  [0x15, N('P-ENV End Level'), signed(50), 'P-ENV'],
   [0x16, N('P-Mod LFO Depth'), plain, 'Pitch Mod'],
   [0x17, N('P-Mod Lever'), plain, 'Pitch Mod'],
   [0x18, N('P-Mod Aftertouch'), plain, 'Pitch Mod'],
@@ -221,6 +221,17 @@ for (const blk of BLOCKS) {
     });
   }
 }
+// The envelopes: stage k goes to Level k in Time k, stage 4 to the sustain level, the last one, after the key, to the end level
+const stages = (prefix, { start = 0, bipolar = false, times = 5, levels }) => (ps) => {
+  const key = (label) => ps.find((p) => p.name === `${prefix} ${label}`)?.key;
+  const t = Array.from({ length: times }, (_, i) => key(`Time ${i + 1}`)), l = [...levels, 'Sustain Level', 'End Level'].map(key);
+  return [...t, ...l].some((x) => !x) ? false : { times: t, levels: l, start: typeof start === 'string' ? key(start) : start, sustain: times - 2, bipolar };
+};
+export const ENVELOPES = {
+  'TVF ENV': { envelope: stages('TVF ENV', { levels: ['Level 1', 'Level 2', 'Level 3'] }) },
+  'TVA ENV': { envelope: stages('TVA ENV', { levels: ['Level 1', 'Level 2', 'Level 3'] }) },
+  'P-ENV': { envelope: stages('P-ENV', { times: 4, start: 'Level 0', levels: ['Level 1', 'Level 2'], bipolar: true }) },
+};
 /** The parameter of block `blk` (u1 u2 uc l1 l2 lc pt) named `name`. */
 export const pOf = (blk, name) => {
   const p = params.find((x) => x.block === blk && x.name === name);
@@ -533,7 +544,7 @@ export default {
       key: 'patch', page: 'Patch', icon: '◆', label: 'Patch', size: PATCH_SIZE, autoLoad: true,
       init: patchDefaults,
       fetch: (api) => readBlock(api.g.client, MODEL, api.ctx.deviceId, intToAddr(TEMP, ALEN), PATCH_SIZE),
-      params,
+      params, groupInfo: ENVELOPES,
       receive,
       sections: [
         { key: 'patch', label: 'Patch' }, { key: 'upper', label: 'Upper tone' }, { key: 'u1', label: 'Upper partial 1' }, { key: 'u2', label: 'Upper partial 2' },

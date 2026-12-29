@@ -175,7 +175,7 @@ export function poly800Def(L, texts) {
         S('Settings', 'seqMode', 'Sequencer Mode', 1, { options: P.opts('1 once', '2 repeat'), help: 'Setting 85.' }),
         S('Settings', 'seqClock', 'Sequencer Clock', 2, { options: P.opts('1 INT', '2 EXT'), help: 'Setting 86. EXT: the sequencer follows the MIDI clock.' }),
       ] : []),
-      ...(L.bend ? [S('Settings', 'bend', 'Bend Range', 4, { max: 64, help: 'Setting 87. How far pitch bend messages move the pitch.' })] : []),
+      ...(L.bend ? [S('Settings', 'bend', 'Bend Range', 4, { max: 64, help: 'Setting 87. How far pitch bend messages move the pitch: 7 semitones at 64.' })] : []),
       ...upTo(7).map((k) => S('Chord Memory', `chord${k}`, `Note ${k + 2}`, 5 + k, { options: [[0, '-'], ...upTo(48).map((n) => [n + 1, `+${n + 1}`])], control: 'list', help: 'Semitones above the key played.' })),
     ],
     groupInfo: { 'Chord Memory': { note: 'The chord that one key plays in CHORD mode: the key and up to 7 notes above it.' } },

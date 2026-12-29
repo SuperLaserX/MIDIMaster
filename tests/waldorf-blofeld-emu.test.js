@@ -174,3 +174,20 @@ test('a wavetable: 64 waves taken and named', opts, async () => {
   settle(u, 3000); u.dsp.send([0xf5, 0, 8, P.USER_SHAPE + 7, 0xf7]); settle(u, 300);
   assert.equal(u.panel.value(8, P.USER_SHAPE + 7).trim(), 'MY TABLE 7');
 });
+
+test('two faults of the Studiologic Sledge, whose OS is related, are not in OS 1.25: stores into a full flash page, the tempo of a whole sound', opts, async () => {
+  const u = new Unit(); const { api, send } = connect(u); const S = obj('sound'); const d = demoSound(9); let erased = 0;
+  const { dsp } = u; const strobe = dsp.strobe.bind(dsp); dsp.strobe = (a, b) => { const e = dsp.y5 === 0xd0 && !(a & 0x200) && (b & 0x200) && (b & 0x400); strobe(a, b); if (e && dsp.erased === 0x580) erased++; };
+  for (let k = 0; k < 60; k++) { // each store adds its changes to the page of the sound; a full page is written anew
+    [161, 78, 80, 199, 201, 202, 211, 217].forEach((b, j) => { d[b] = (k * 13 + j * 29) % 128; });
+    send(S.slots.store(3, 4, api.ctx, d)); settle(u, 400); assert.equal(await S.slots.stored(api, 3, 4, d), true, `store ${k}`);
+  }
+  assert.ok(erased >= 2, `${erased} full pages`);
+  const notes = (tempo) => {
+    const v = new Unit(); const { x } = v.dsp.cpu; const s = X.initSound(); s[311] = 1; s[315] = 0; s[314] = 5; s[214] = s[217] = 0; s[326] = tempo;
+    list(S.sendAll.build(s, api.ctx)).forEach((m) => v.midi(m)); settle(v); v.midi([0x90, 60, 100], 6);
+    let [n, was] = [0, false]; for (let i = 0; i < 1500; i++) { settle(v, 4); let now = false; for (let r = 0x6d2; x[r] & 0xffff; r++) now ||= !!x[(x[r] & 0xffff) + 8]; if (now && !was) n++; was = now; }
+    return n;
+  };
+  const [slow, fast] = [notes(0), notes(127)]; assert.ok(slow >= 3 && fast > 5 * slow, `${slow} and ${fast} notes`);
+});

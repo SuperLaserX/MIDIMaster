@@ -15,7 +15,7 @@ import { splitSysex, manufacturerName, manufacturerId, describeMessage } from '.
 import { hex } from '../../../core/bits.js';
 import { isDamagedRoland, DAMAGED } from '../../../core/midi/roland.js';
 import { waitUntil } from '../../../core/midi/schedule.js';
-import { fullDumpSteps, optionalGroups, estimateSeconds, durationText } from '../fulldump.js';
+import { fullDumpSteps, noDumpText, optionalGroups, estimateSeconds, durationText } from '../fulldump.js';
 import { startCapture, startCompleteDump, startMissingParts, forgetMissing, missingText, joinMsgs } from '../dumpjob.js';
 import { dumpFamily, missingOf } from '../dumpparts.js';
 import { watchAnswer } from '../answers.js';
@@ -27,6 +27,7 @@ import { beforeWrite } from '../beforewrite.js';
 import { sendPaceBps } from '../speedtest.js';
 
 const QUIET_MS = 2500;
+const PATIENCE_MS = 180000; // a dump started on the panel: when nothing at all came by then, the recording ends and says so
 
 export function librarianView(root, g, params = {}) {
   const lib = g.host.library;
@@ -85,7 +86,8 @@ export function librarianView(root, g, params = {}) {
     try {
       startCapture(g, {
         requestBytes, splitSysex, quiet: QUIET_MS, ...opts,
-        text: opts.text || (requestBytes ? 'Request sent, waiting for the reply.' : `Start the dump on the ${g.entry.model} now (usually under MIDI, Utility or System). Recording stops ${QUIET_MS / 1000} s after the last message.`),
+        text: opts.text || (requestBytes ? 'Request sent, waiting for the reply.' : `Start the dump on the ${g.entry.model} now (usually under MIDI, Utility or System). Recording stops ${QUIET_MS / 1000} s after the last message.${requestBytes ? '' : ` If nothing arrives in ${PATIENCE_MS / 60000} minutes, it ends.`}`),
+        ...(requestBytes ? {} : { patience: PATIENCE_MS }),
       });
     } catch (err) { g.error(err, 'Record'); }
   }
@@ -94,6 +96,7 @@ export function librarianView(root, g, params = {}) {
   // The definition's fullDump requests in turn (see ../fulldump.js); devices without mapped
   // requests record a front-panel "dump all" instead.
   const fullSteps = () => fullDumpSteps(g.def);
+  const noDump = noDumpText(g.def, g.entry.model); // nothing to dump: the button is off and says why
 
   // requests and complete dumps need SysEx (def.requestNeeds overrides) where the connection matters (def.link)
   const reqNeeds = () => g.def?.requestNeeds ?? 'sysex';
@@ -103,6 +106,7 @@ export function librarianView(root, g, params = {}) {
   // network link, samples) runs its own; standard() is the usual flow below, for one that adds to it.
   // def.completeDumpTitle: the button's tooltip for it.
   async function completeDump() {
+    if (noDump) { toast(noDump, 'warn', 6000); return; }
     if (g.job) { toast(`A ${g.job.title.toLowerCase()} is running. Wait for it, or stop it first.`, 'warn'); return; }
     if (typeof g.def?.completeDump === 'function') {
       try { await g.def.completeDump(g, { standard: standardDump }); } catch (err) { g.error(err, 'Complete dump'); }
@@ -124,8 +128,8 @@ export function librarianView(root, g, params = {}) {
       record(null, {
         name: 'Complete dump', notes: 'complete dump started on the device',
         quiet, expect: pd?.expect ?? null,
-        text: pd ? `Start the complete dump on the ${g.entry.model} now: ${pd.text}. Recording stops ${pd.expect ? 'when it is complete, or ' : ''}${quiet / 1000} s after the last message.`
-          : `Start a complete dump on the ${g.entry.model} now: the option that sends everything (All, All Data, Bulk Dump All...) under MIDI, Utility or System. Recording stops ${QUIET_MS / 1000} s after the last message.`,
+        text: pd ? `Start the complete dump on the ${g.entry.model} now: ${pd.text}. Recording stops ${pd.expect ? 'when it is complete, or ' : ''}${quiet / 1000} s after the last message. If nothing arrives in ${PATIENCE_MS / 60000} minutes, it ends.`
+          : `Start a complete dump on the ${g.entry.model} now: the option that sends everything (All, All Data, Bulk Dump All...) under MIDI, Utility or System. Recording stops ${QUIET_MS / 1000} s after the last message. If nothing arrives in ${PATIENCE_MS / 60000} minutes, it ends.`,
       });
       return;
     }
@@ -149,10 +153,10 @@ export function librarianView(root, g, params = {}) {
     try { headLib = await Promise.race([g.host.shell?.mainLibrary?.(), new Promise((r) => setTimeout(() => r(null), 2000))]); } catch { headLib = null; }
     const headBox = headLib ? h('input', { type: 'checkbox', checked: headLib.state === 'connected' }) : null;
     const ok = await dialog('Complete dump', h('div.col',
-      h('p.small', `Reads everything from the ${g.entry.model} into the Branch Library, one entry per bank of sounds. Nothing on the ${g.entry.model} changes.`),
+      h('p.small', `Reads everything from the ${g.entry.model} into the Branch Library, ${g.def?.dumpKeeps ? 'in one entry' : 'one entry per bank of sounds'}. Nothing on the ${g.entry.model} changes.`),
       h('details.small', h('summary', `What is read (${mandatory.length} part${mandatory.length === 1 ? '' : 's'})`), h('div.small.muted', `${mandatory.join('; ')}.`)),
       groups.length ? h('div.col', groups.map((x, i) => h('label.row', boxes[i], `${x.group} (${x.steps.length} request${x.steps.length === 1 ? '' : 's'}${x.seconds ? `, ${durationText(x.seconds)}` : ''})`))) : null,
-      headBox ? h('label.row.check', { title: `Each bank becomes its own sub-library, named after the ${g.entry.model}.${headLib.state === 'connected' ? '' : ' No library folder is selected: the Head Library keeps them in this browser.'}` }, headBox, h('span', 'Also add the sounds to the Head Library')) : null,
+      headBox ? h('label.row.check', { title: `Each bank becomes its own sub-library, named after the ${g.entry.model}.${headLib.state === 'connected' ? '' : ' No library folder is selected: the Head Library keeps them in this browser.'}` }, headBox, h('span', g.def?.dumpKeeps ? `Also add ${g.def.dumpKeeps} to the Head Library` : 'Also add the sounds to the Head Library')) : null,
       h('div.small.muted', { title: pace }, `Pace: ${g.client.s.minGap} ms between requests${sp ? ' (measured)' : ''}.`),
       estimate), [{ label: 'Cancel', value: false }, { label: 'Start', value: true, primary: true }]);
     if (!ok) return;
@@ -473,7 +477,7 @@ export function librarianView(root, g, params = {}) {
   }
 
   function renderList() {
-    if (!st.items.length) { clear(list).append(emptyState({ icon: 'book', title: 'The library is empty', text: g.def?.sendOnly ? 'Import .syx files.' : 'Record a dump from the unit or import .syx files.' })); return; }
+    if (!st.items.length) { clear(list).append(emptyState({ icon: 'book', title: 'The library is empty', text: g.def?.sendOnly || noDump ? 'Import .syx files.' : fullDumpSteps(g.def) ? 'Make a complete dump, record a dump from the unit, or import .syx files.' : 'Record a dump from the unit or import .syx files.' })); return; }
     // SysEx dumps, and entries of a file kind whose def.files entry gives Head Library patches (patches(bytes))
     const sysexItems = st.items.filter((e) => !fileKind(e) || fileKind(e).patches);
     const checked = sysexItems.filter((e) => st.checked.has(e.id));
@@ -598,7 +602,7 @@ export function librarianView(root, g, params = {}) {
         reqBtn = h('button.btn', {
           onclick: () => { if (blocked()) { toast(blocked(), 'warn', 6000); return; } try { record(requestBytes()); } catch (err) { g.error(err, 'Request'); } },
         }, 'Send request and record')),
-      requests.length || g.def?.completeDump || g.def?.sendOnly ? null : h('div.small.muted', 'No dump requests are mapped for this device. Start the dump on the panel of the unit, then click Record a dump.')),
+      requests.length || g.def?.completeDump || g.def?.fullDump || g.def?.sendOnly ? null : noDump ? h('div.small.muted', noDump) : h('div.small.muted', 'No dump requests are mapped for this device. Start the dump on the panel of the unit, then click Record a dump.')),
     captureBox,
     openBox,
     list,
@@ -609,6 +613,7 @@ export function librarianView(root, g, params = {}) {
   // what the connection cannot carry (def.link): the dump and request buttons say why
   const gates = () => {
     const why = blocked();
+    if (noDump && dumpBtn) { dumpBtn.disabled = true; dumpBtn.title = noDump; }
     for (const [b, title] of [[dumpBtn, dumpBtn?.dataset.title], [reqBtn, '']]) {
       if (!b) continue;
       if (b === dumpBtn && (!fullSteps() || g.def?.completeDump)) continue; // a panel dump is started on the unit; def.completeDump checks its own needs

@@ -508,7 +508,7 @@ export function makeMpx({ id: ID, model: MODEL, h100, product: PROD, coverage, u
     init: () => M.startSystem(h100), request: (ctx) => M.askDump(PROD, chOf(ctx), CLS.system), match: (raw) => parse(raw)?.cls === CLS.system, decode: (raw) => { const s = M.systemFrom(parse(raw).bytes, h100); if (!s) throw new Error('The answer is damaged.'); if (!h100) unit.os = s.os; return s.data; },
     receive: (raw, d) => { const m = parse(raw); if (m?.cls === CLS.system) return M.systemFrom(m.bytes, h100)?.data ?? null; const v = valueIn(raw), i = v ? rows.findIndex((r) => sysHas(r, v.path)) : -1; if (i < 0) return null; const o = Uint8Array.from(d); o[i] = v.value; return o; },
     params: sysParams, sections: [{ key: 'main', label: 'Settings' }, { key: 'learn', label: 'Controllers' }],
-    note: 'Each change goes to the unit at once and is kept there.',
+    note: 'Each change goes to the unit at once. Lexicon says: change one setting on the panel too, or the unit forgets it at power off.',
     sendAll: { label: 'Send', title: 'Write all settings', memory: true, question: () => `Replace the settings of the ${MODEL}, its MIDI channel and learned controllers too?`, build: (d, ctx) => [systemMessage(d, ctx)] },
     toSyx: (d, ctx) => systemMessage(d, ctx), fromSyx: (msgs) => { for (const raw of msgs) { const m = parse(raw), s = m?.cls === CLS.system && M.systemFrom(m.bytes, h100); if (s) return s.data; } return null; },
   };

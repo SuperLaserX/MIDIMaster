@@ -5,6 +5,7 @@ import { h, clear } from '../../../core/ui/dom.js';
 import { mappingTable, editMapping } from '../../../core/ui/mappings.js';
 import { targetText } from '../../../core/midi/functions.js';
 import { slotsOf } from '../../../core/midi/inputs.js';
+import { withArticle } from '../../../core/article.js';
 
 /** Every parameter of device module g a controller can set, by object: [{object, objectLabel, key, label, full}]
  *  (the mapping dialog's list; also shell.mapControl's). */
@@ -48,7 +49,7 @@ export function inputsView(root, g) {
           h('td', targetText(m.target), h('div.brief.small.muted', exact || over ? 'overridden below' : onDevice(m.target))),
           h('td.small.roomy', exact || over ? h('span.muted', 'overridden below') : onDevice(m.target)),
           h('td', exact ? null : h('button.btn.small', {
-            title: `Make a ${g.entry.model} mapping for this controller (it overrides the global one here)`,
+            title: `Make ${withArticle(g.entry.model)} mapping for this controller (it overrides the global one here)`,
             onclick: async () => {
               const r = m.target.type === 'function' ? g.resolveMapped(m.target.fn) : null;
               const seed = { ...structuredClone(m), id: undefined, target: r ? { type: 'param', object: r.obj.key, param: r.p.key } : structuredClone(m.target) };

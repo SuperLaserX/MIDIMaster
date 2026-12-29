@@ -1,6 +1,6 @@
-// The phase8's program and global settings, byte for byte as its program 1.3 loads and builds them (docs/devices/korg-phase8.md,
-// tests/korg-phase8*.test.js). A program: 21 lanes (a value, motion on, 768 values: 8 steps of 96 ticks), the steps of two
-// patterns, the active steps, Quantize, Mute. All bytes are 7 bits wide and go through MIDI as they are.
+// The phase8's program and global settings, byte for byte as its program 1.3 loads and builds them, with the names of its manual
+// (docs/devices/korg-phase8.md, tests/korg-phase8*.test.js). A program: 21 lanes (a value, motion on, 768 values: 8 steps of 96
+// ticks), the steps of the variations A and B, the steps that are not skipped, Quantize, Mute. All bytes are 7 bits wide and go through MIDI as they are.
 export const NAME = 'phase8', PRODUCT = 0x7b, SIZE = 0x4b92, VOICES = 8, STEPS = 8, TICKS = 96, LENGTH = STEPS * TICKS, PROGRAMS = 8, GLOBAL = 0x1e, EVENTS = 8;
 export const upTo = (n) => Array.from({ length: n }, (_, i) => i), OFF_ON = [[0, 'Off'], [1, 'On']], ON_OFF = [[0, 'On'], [1, 'Off']];
 const LANE = 0x302, SHIFTS = 0x3f2e, NOTES = 0x3f3a, ACTIVE = 0x4b3a, QUANTIZE = 0x4b7a, MUTE = 0x4b8a, SHIFT_LANE = 0x3c2c;
@@ -10,7 +10,7 @@ export const LANES = [
   ...upTo(VOICES).map((v) => ({ key: `v${v}env`, label: 'Envelope', at: 4 + LANE * v, cc: 20 + v, voice: v })),
   ...upTo(VOICES).map((v) => ({ key: `v${v}vel`, label: 'Velocity', at: 0x1814 + LANE * v, cc: 12 + v, voice: v })),
   { key: 'depth', label: 'Depth', at: 0x3024, cc: 28 }, { key: 'rate', label: 'Rate', at: 0x3326, cc: 29 }, { key: 'mod', label: 'Mod Type', at: 0x3628, cc: 92 },
-  { key: 'hold', label: 'Hold', at: 0x392a, cc: 30 }, { key: 'shift', label: 'Shift', at: SHIFT_LANE, cc: 90 },
+  { key: 'air', label: 'Air', at: 0x392a, cc: 30 }, { key: 'shift', label: 'Shift', at: SHIFT_LANE, cc: 90 },
 ];
 export const BY_CC = new Map(LANES.map((l) => [l.cc, l]));
 const word = (d, o, t) => { for (let i = 0; i < 4; i++) d[o + i] = t.charCodeAt(i); }, hasWord = (d, o, t) => upTo(4).every((i) => d[o + i] === t.charCodeAt(i));
@@ -23,30 +23,37 @@ export function initProgram() {
 }
 /** As the unit keeps a value: it takes the two ends a little wider. */
 export const kept = (v) => (v === 1 ? 0 : v === 126 ? 127 : v), modKept = (v) => (v < 32 ? 0 : v < 96 ? 63 : 127);
-const MODS = [[0, 'Tremolo'], [1, 'Audio rate, low'], [2, 'Audio rate, high']], modOf = (v) => (v < 32 ? 0 : v < 96 ? 1 : 2), modValue = (i) => [0, 63, 127][i];
+const MODS = [[0, 'Tremolo'], [1, 'AM pitch envelope / vibrato'], [2, 'AM polyphonic']], modOf = (v) => (v < 32 ? 0 : v < 96 ? 1 : 2), modValue = (i) => [0, 63, 127][i];
+
+/** Shift as the unit counts it: the echo comes 0-72 ticks after the hit (0: no echo); 96 ticks are a step. */
+export const echoTicks = (v) => (v / 127 < 0.05 ? 0 : Math.floor((v / 127 - 0.05) * 74.7368392944336 + 1.0001));
+const echo = (v) => { const t = echoTicks(v); return t ? `${t}/${TICKS} step` : 'Off'; }, ECHO = 'An echo of every hit, this long after it.';
+/** The Tempo knob as its program counts it, in quarter notes a minute; slow: Tempo Range is Slow. */
+export const bpm = (v, slow) => 6e7 / (2 * TICKS * ((slow ? 1736 : 520) + Math.floor((1 - v / 127) * (slow ? 13889 : 4688))));
 
 const HELP = {
-  Envelope: 'How long the voice rings.', Velocity: 'How hard the voice is hit.', depth: 'How strong the modulation is.', rate: 'The speed of the modulation.', mod: 'Slow tremolo, or modulation at the speed of a tone.',
-  hold: 'A level the sound does not fall below.', shift: 'The delay of the hits. The unit uses it for all voices while Shift Motion is On.',
+  Envelope: 'From a short pluck to a long sound. Above the middle it sustains.', Velocity: 'How hard the voice is hit. Above the middle a wavefolder adds harmonics.', depth: 'How strong the modulation is.', rate: 'The speed of the modulation.', mod: 'Tremolo moves the volume. The two AM types use a tone tuned to each bar. Pitch envelope or vibrato: Global, Mod Type 2.',
+  air: 'How much of the pickups is always heard.', shift: `${ECHO} The unit uses this one for all voices while Shift Motion is On.`,
 };
+export const VARIATIONS = ['A', 'B'];
 const PER_STEP = 4, CELL = TICKS / PER_STEP, CELLS = STEPS * PER_STEP, percent = (v) => String(v);
 export function programParams() {
   const ps = [], add = (key, label, group, section, offset, o) => ps.push({ key, label, group, section, offset, size: 1, ...o });
   for (const l of LANES) {
-    const own = l.voice !== undefined, section = own ? `v${l.voice}` : 'main', group = own ? `Voice ${l.voice + 1}` : l.key === 'shift' ? 'Timing' : l.key === 'hold' ? 'Level' : 'Modulation', help = HELP[own ? l.label : l.key];
-    add(l.key, l.key === 'shift' ? 'Shift of All Voices' : l.label, group, section, l.at, l.key === 'mod' ? { options: MODS, cc: l.cc, help, get: (d) => modOf(d[l.at]), set: (d, v) => { d[l.at] = modValue(v); } } : { min: 0, max: 127, cc: l.cc, help });
+    const own = l.voice !== undefined, section = own ? `v${l.voice}` : 'main', group = own ? `Voice ${l.voice + 1}` : l.key === 'shift' ? 'Timing' : l.key === 'air' ? 'Level' : 'Modulation', help = HELP[own ? l.label : l.key];
+    add(l.key, l.key === 'shift' ? 'Shift of All Voices' : l.label, group, section, l.at, l.key === 'mod' ? { options: MODS, cc: l.cc, help, get: (d) => modOf(d[l.at]), set: (d, v) => { d[l.at] = modValue(v); } } : { min: 0, max: 127, cc: l.cc, help, ...(l.key === 'shift' ? { format: echo } : {}) });
     const mg = own ? `${l.label} Motion ${l.voice + 1}` : `${l.label} Motion`, ms = own ? section : 'motion';
     add(`${l.key}on`, `${l.label} Motion`, mg, ms, l.at + 1, { options: OFF_ON, control: 'switch', relayout: true, help: 'On: the setting follows the values below as the steps play.' });
     for (const c of upTo(CELLS)) {
       const o = l.at + 2 + CELL * c, label = `${l.label} ${Math.floor(c / PER_STEP) + 1}.${c % PER_STEP + 1}`;
-      add(`${l.key}m${c}`, label, mg, ms, o, { min: 0, max: 127, size: CELL, get: (d) => d[o], set: (d, v) => { d.fill(v, o, o + CELL); }, format: l.key === 'mod' ? (v) => MODS[modOf(v)][1] : percent });
+      add(`${l.key}m${c}`, label, mg, ms, o, { min: 0, max: 127, size: CELL, get: (d) => d[o], set: (d, v) => { d.fill(v, o, o + CELL); }, format: l.key === 'mod' ? (v) => MODS[modOf(v)][1] : l.key === 'shift' ? echo : percent });
     }
   }
   for (const v of upTo(VOICES)) {
-    add(`v${v}shift`, 'Shift', `Voice ${v + 1}`, `v${v}`, SHIFTS + v, { min: 0, max: 127, help: 'The delay of the hits of this voice. Used while Shift Motion is Off.', set: (d, x) => { d[SHIFTS + v] = x; if (!v && !d[SHIFT_LANE + 1]) d[SHIFT_LANE] = x; } });
+    add(`v${v}shift`, 'Shift', `Voice ${v + 1}`, `v${v}`, SHIFTS + v, { min: 0, max: 127, format: echo, help: `${ECHO} Used while Shift Motion is Off.`, set: (d, x) => { d[SHIFTS + v] = x; if (!v && !d[SHIFT_LANE + 1]) d[SHIFT_LANE] = x; } });
     add(`v${v}mute`, `Mute ${v + 1}`, 'Mute', 'main', MUTE + v, { options: OFF_ON, control: 'switch', help: 'The steps of the voice are silent.' });
-    for (const b of [0, 1]) add(`q${b}v${v}`, `Quantize ${v + 1}`, `Quantize Pattern ${b + 1}`, 'main', QUANTIZE + 8 * b + v, { options: OFF_ON, control: 'switch', help: 'The hits of the voice play on the steps and half steps.' });
-    for (const s of upTo(STEPS)) add(`a${v}s${s}`, `Voice ${v + 1} Step ${s + 1}`, 'Active Steps', 'main', ACTIVE + 8 * v + s, { options: OFF_ON, control: 'switch', help: 'Off: the voice jumps over this step.' });
+    for (const b of [0, 1]) add(`q${b}v${v}`, `Quantize ${v + 1}`, `Quantize ${VARIATIONS[b]}`, 'main', QUANTIZE + 8 * b + v, { options: OFF_ON, control: 'switch', help: 'The hits of the voice play on the nearest 1/16.' });
+    for (const s of upTo(STEPS)) add(`a${v}s${s}`, `Voice ${v + 1} Step ${s + 1} Active`, 'Skip', 'main', ACTIVE + 8 * v + s, { options: OFF_ON, control: 'switch', help: 'Off: the voice jumps over this step.' });
   }
   return ps;
 }
@@ -94,26 +101,28 @@ export const programWord = (d) => { const n = [0, 1].map((b) => upTo(VOICES).red
 // ------------------------------------------------------------------ global settings: "GLOB" and switches; sending stores them
 export const initGlobal = () => { const d = new Uint8Array(GLOBAL); word(d, 0, 'GLOB'); return d; };
 export const isGlobal = (d) => d?.length === GLOBAL && d.every((x) => x < 128);
-const G = (key, label, group, offset, options, help) => ({ key, label, group, section: 'main', offset, size: 1, options, ...(options.length === 2 && options[0][1].length < 4 ? { control: 'switch' } : {}), help });
+/** ON_OFF: a byte that switches something off; the page shows it as On and Off all the same. */
+const G = (key, label, group, offset, options, help) => ({ key, label, group, section: 'main', offset, size: 1, ...(options === ON_OFF ? { options: OFF_ON, get: (d) => (d[offset] ? 0 : 1), set: (d, v) => { d[offset] = v ? 0 : 1; } } : { options }), ...(options.length === 2 && options[0][1].length < 4 ? { control: 'switch' } : {}), help });
 export const GLOBAL_PARAMS = [
   G('channel', 'MIDI Channel', 'MIDI', 0x1c, upTo(16).map((i) => [i, String(i + 1)]), 'Select the same channel in this editor after you send it.'),
-  G('notes', 'Notes', 'MIDI', 0x0c, [[0, 'Eight in a row'], [1, 'From the tuning']], 'The notes that play voices 1 to 8.'),
-  G('base', 'First Note', 'MIDI', 0x18, [[0, 'C2 (36)'], [1, 'C4 (60)']], 'The note of voice 1 with eight notes in a row.'),
+  G('notes', 'MIDI Note Assignment', 'MIDI', 0x0c, [[0, 'Static'], [1, 'Frequency Based']], 'The notes of voices 1 to 8. Static: eight notes in a row. Frequency Based: the pitch of each bar.'),
+  G('base', 'MIDI Transpose', 'MIDI', 0x18, [[0, 'Off (36 to 43)'], [1, '+2 octaves (60 to 67)']], 'The notes of voices 1 to 8 with Static notes.'),
   G('local', 'Local Control', 'MIDI', 0x16, ON_OFF, 'Off: its own knobs only send MIDI.'),
-  G('din', 'MIDI Sockets', 'MIDI', 0x0d, ON_OFF, 'Off: MIDI over USB only.'),
-  G('ccin', 'Receive Knobs', 'MIDI', 0x10, ON_OFF, 'This editor needs On.'), G('ccout', 'Send Knobs', 'MIDI', 0x11, ON_OFF, 'On: this editor follows its knobs.'),
-  G('pcin', 'Receive Program Change', 'MIDI', 0x12, ON_OFF, 'This editor needs On to select a program.'), G('pcout', 'Send Program Change', 'MIDI', 0x13, ON_OFF, 'On: a program selected there is sent.'),
-  G('runin', 'Receive Start and Stop', 'Clock', 0x0e, ON_OFF, 'It follows Start and Stop of MIDI.'), G('runout', 'Send Start and Stop', 'Clock', 0x0f, ON_OFF, 'It sends Start and Stop.'), G('clockout', 'Send Clock', 'Clock', 0x14, ON_OFF, 'It sends its clock.'),
-  G('clockusb', 'Clock from USB', 'Clock', 0x1b, ON_OFF, 'It follows a clock at USB.'), G('clocksync', 'Clock from SYNC IN', 'Clock', 0x1a, ON_OFF, 'It follows a clock at SYNC IN.'),
-  G('syncin', 'SYNC IN', 'Clock', 0x08, [[0, '2 a quarter note'], [1, '4 a quarter note']], 'Pulses a quarter note.'), G('syncout', 'SYNC OUT', 'Clock', 0x09, [[0, '2 a quarter note'], [1, '4 a quarter note']], 'Pulses a quarter note.'),
-  G('syncpol', 'SYNC OUT Polarity', 'Clock', 0x0b, [[0, 'Normal'], [1, 'Inverted']], 'The direction of the pulses.'), G('tempo', 'Tempo Knob', 'Clock', 0x15, [[0, 'Fast (48 to 480)'], [1, 'Slow (16 to 144)']], 'The range of the knob.'),
-  { ...G('cv', 'CV IN Moves', 'Unit', 0x1d, [[0, 'Off'], [1, 'All: voice knobs, row 1'], [2, 'All: voice knobs, row 2'], [3, 'Hold'], [4, 'Shift'], [5, 'Air'], [6, 'Depth'], [7, 'Rate'], ...upTo(16).map((i) => [8 + i, `Voice ${i % 8 + 1}, row ${i < 8 ? 1 : 2}`])], 'The knob that a voltage at CV IN moves.') },
-  G('skip', 'Skip', 'Unit', 0x04, [[0, 'Single steps'], [1, 'Length']], 'What a step button does in Skip: that step alone, or all steps after it.'),
+  G('din', 'MIDI Route', 'MIDI', 0x0d, [[0, 'USB + MIDI'], [1, 'USB']], 'USB: the MIDI sockets are off.'),
+  G('ccin', 'MIDI CC RX', 'MIDI', 0x10, ON_OFF, 'This editor needs On.'), G('ccout', 'MIDI CC TX', 'MIDI', 0x11, ON_OFF, 'On: this editor follows its knobs.'),
+  G('pcin', 'MIDI Prog Change RX', 'MIDI', 0x12, ON_OFF, 'This editor needs On to select a program.'), G('pcout', 'MIDI Prog Change TX', 'MIDI', 0x13, ON_OFF, 'On: a program selected there is sent.'),
+  G('runin', 'MIDI Transport RX', 'Clock', 0x0e, ON_OFF, 'It follows Start and Stop of MIDI.'), G('runout', 'MIDI Transport TX', 'Clock', 0x0f, ON_OFF, 'It sends Start and Stop.'), G('clockout', 'MIDI Timing Clock TX', 'Clock', 0x14, ON_OFF, 'It sends its clock.'),
+  G('clockusb', 'USB-MIDI Clock Ignore', 'Clock', 0x1b, OFF_ON, 'On: it does not follow a clock at USB.'), G('clockdin', 'TRS-MIDI Clock Ignore', 'Clock', 0x1a, OFF_ON, 'On: it does not follow a clock at MIDI IN. A cable in SYNC IN always comes first.'),
+  G('syncin', 'Sync In PPQN', 'Clock', 0x08, [[0, '2 a quarter note'], [1, '4 a quarter note']], 'Pulses a quarter note.'), G('syncout', 'Sync Out PPQN', 'Clock', 0x09, [[0, '2 a quarter note'], [1, '4 a quarter note']], 'Pulses a quarter note.'),
+  G('syncinpol', 'Sync In Polarity', 'Clock', 0x0a, [[0, 'Rise'], [1, 'Fall']], 'The edge of a pulse at SYNC IN that counts.'), G('syncpol', 'Sync Out Polarity', 'Clock', 0x0b, [[0, 'Rise'], [1, 'Fall']], 'The edge of a pulse at SYNC OUT that is on the beat.'),
+  G('tempo', 'Tempo Range', 'Clock', 0x15, [[0, 'Default (60 to 600)'], [1, 'Slow (20 to 180)']], 'The range of the Tempo knob, in BPM.'),
+  { ...G('cv', 'CV Route', 'Unit', 0x1d, [[0, 'Master amplitude'], [1, 'Envelope, all voices'], [2, 'Velocity, all voices'], [3, 'Air'], [4, 'Shift'], [5, 'Tempo'], [6, 'Depth'], [7, 'Rate'], ...upTo(16).map((i) => [8 + i, `${i < 8 ? 'Envelope' : 'Velocity'} ${i % 8 + 1}`])], 'What a voltage at CV IN moves, while a cable is in.') },
+  G('skip', 'Skip Sequence Length Mode', 'Unit', 0x04, OFF_ON, 'What a key does in SKIP. Off: it skips that step. On: it skips all steps after it.'),
   G('power', 'Auto Power Off', 'Unit', 0x17, ON_OFF, 'It switches itself off when nothing plays.'),
-  G('tune', 'Tuning at Power On', 'Unit', 0x06, [[0, 'Measured'], [1, 'As before']], 'It measures its bars at each power on, or uses the last result.'),
-  G('drive', 'Long Envelopes', 'Unit', 0x07, [[0, 'Driven'], [1, 'Free']], 'Driven: the unit keeps the bar in motion while the envelope is long.'),
-  G('modwave', 'Audio Rate, Low', 'Unit', 0x05, [[0, 'By speed'], [1, 'By a sine']], 'How this Mod Type moves the pitch of the drive.'),
-  G('unknown', 'Switch 22', 'Unit', 0x19, OFF_ON, 'Its use is not known. Leave it as it is.'),
+  G('tune', 'Skip Calibration on Power On', 'Unit', 0x06, OFF_ON, 'On: it does not measure its bars at power on, but uses the last result.'),
+  G('drive', 'Feedback Sustain', 'Unit', 0x07, ON_OFF, 'On: the unit keeps a bar in motion while its envelope is long.'),
+  G('modwave', 'Mod Type 2', 'Unit', 0x05, [[0, 'Pitch envelope'], [1, 'AM vibrato']], 'What the middle position of MOD TYPE does.'),
+  G('pluck', 'Pluck', 'Unit', 0x19, ON_OFF, 'Off: PLUCK does not record hits by hand.'),
 ];
 
 // ------------------------------------------------------------------ messages: F0 42 3n 00 01 7B fn [n 0] data F7

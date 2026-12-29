@@ -4,7 +4,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { paramIO, tidy, hashBytes, clamp } from './translate-helpers.js';
 
 const FAMILY = 'roland-sh01a', num = Number.isFinite;
-const LFO = ['sine', 'triangle', 'saw', 'square', 'sample-hold', 'random'], WAVE = { 'saw-down': 2, 'saw-up': 2, ...Object.fromEntries(LFO.map((w, i) => [w, i])) };
+const LFO = ['saw', 'saw-down', 'triangle', 'square', 'sample-hold', 'random'], WAVE = { 'saw-up': 0, ...Object.fromEntries(LFO.map((w, i) => [w, i])) };
 const BEND = 20; // units of BENDER VCO for a semitone: an estimate, 240 for the octave the panel shows
 
 export function sh01aTranslator(t) {
@@ -59,7 +59,7 @@ export function sh01aTranslator(t) {
     if (e) { u('EnvAttack', e.attack, 'envelope'); u('EnvDecay', e.decay); u('EnvSustain', e.sustain ?? 1); u('EnvRelease', e.release ?? 0); if (f?.env && a?.env && ['attack', 'decay', 'sustain', 'release'].some((k) => Math.abs((f.env[k] ?? 0) - (a.env[k] ?? 0)) > 0.05)) r.approximated.push('one envelope for filter and amplifier'); }
     if (a) { set('VcaEnvMode', 1); if (a.lfo1) r.dropped.push('LFO to the volume'); }
     if (p) { u('VcoModDepth', Math.abs(p.lfo1 ?? 0), p.lfo1 && 'LFO to the pitch'); if (p.envDepth) r.dropped.push('pitch envelope'); }
-    if (l) { u('LfoRate', l.rate, 'LFO speed'); if (l.wave) { set('LfoWaveform', WAVE[l.wave] ?? 1, 'LFO waveform'); if (WAVE[l.wave] === undefined) r.approximated.push(`LFO ${l.wave} as triangle`); } if (l.fade) r.dropped.push('LFO fade'); }
+    if (l) { u('LfoRate', l.rate, 'LFO speed'); if (l.wave) { set('LfoWaveform', WAVE[l.wave] ?? 2, 'LFO waveform'); if (WAVE[l.wave] === undefined) r.approximated.push(`LFO ${l.wave} as triangle`); } if (l.fade) r.dropped.push('LFO fade'); }
     if (v) {
       if (v.mode) set('AsgnMode', { mono: 0, legato: 0, unison: 1, poly: 2 }[v.mode] ?? 2, 'voice mode'); if (v.portamento) { set('PortamentoMode', v.portamento.on ? 0 : 2, v.portamento.on && 'portamento'); if (v.portamento.on) u('PortamentoTime', v.portamento.time ?? 0.3); }
       if (num(v.bendUp)) { set('BendDepthVco', clamp(BEND * v.bendUp, 0, 240)); r.approximated.push('the bend range'); }

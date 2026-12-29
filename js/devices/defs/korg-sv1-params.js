@@ -8,7 +8,7 @@ export const FN = { set: 0x00, value: 0x01, ask: 0x02, reset: 0x20, run: 0x40, e
 /** Groups: what is selected and the effect types, the sound that plays, the whole unit, one for the settings of each effect. */
 export const G = { edit: 0, sound: 1, unit: 2, pre: 6, amp: 7, cab: 9, mod: 10, rev: 11, total: 13 };
 const low = (v) => [v & 127, (v >> 7) & 127];
-export const isOurs = (b) => b?.length >= 9 && HEAD.every((x, i) => b[i] === x) && b.at(-1) === 0xf7;
+export const isOurs = (b) => b?.length >= 9 && HEAD.every((x, i) => b[i] === x) && b[5] < 0x60 && b.at(-1) === 0xf7; // 60h and up: the SV-2
 export const fnOf = (b) => (isOurs(b) ? b[5] : null);
 export const is = (fn, g, i) => (b) => fnOf(b) === fn && (g === undefined || b[6] === g) && (i === undefined || (b[7] | (b[8] << 7)) === i);
 const m = (fn, g, i, ...data) => [...HEAD, fn, g, ...low(i), ...data, 0xf7];

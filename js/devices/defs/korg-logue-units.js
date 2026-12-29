@@ -1,8 +1,9 @@
 // User units (own oscillators and effects of the logue SDK) read from a unit, saved as files, loaded from files. One module for every Korg that takes them.
 // Messages and head of a unit: korg-prologue-units.js. logueUnits(T) makes the functions for one unit; T says what differs:
 //   name; product: its model byte; platform: its word in a file; mark: its number in a unit's head; file: the ending of its files; message(channel, fn, ...x);
-//   params(unit): how it shows an oscillator's settings; inTurn: one exchange after the other; tries: how often it is read back until the store is written;
-// The check sum a unit sends is not the CRC-32 of its content (read on an NTS-1 1.20: all 35 slots; the prologue's program), so a unit is read twice.
+//   params(unit): how it shows an oscillator's settings; inTurn: one exchange after the other; tries: how often it is read back at most: a reading can be damaged (below), or the store is not written yet;
+// The check sum a unit sends is not the CRC-32 of its content (read on an NTS-1 1.20: all 35 slots; the prologue's program), so a unit is read
+// until two readings are the same. Damage is real: an NTS-1 on USB lost 3 bytes of a unit (one USB-MIDI packet) in 1 of 192 readings.
 // Checks: the programs of the NTS-1 1.20 (0x0802AC40) and the prologue 2.10 (0x080145EC), the same in both.
 //   4A module slot, size (4), check sum (4), unit, packed 7 in 8 -> 23 done, 24 busy, 26 + n refused. What a unit sends has one more byte, 0,
 //   after the slot: its own message does not go back as it is.
@@ -33,11 +34,13 @@ const FOR = { prologue: 'the prologue', 'minilogue-xd': 'the minilogue xd', 'nut
 /** The check sum that the ZIP archive holds for an entry: in its directory, 16 bytes from the start of the entry's record. */
 const sumOf = (d, e) => { for (let i = d.length - 46; i >= 0; i--) if (u32(d, i) === 0x02014b50 && u32(d, i + 42) === e.local) return u32(d, i + 16); return null; };
 const WHY = { 0x24: 'it is busy', 0x27: 'the unit is too big', 0x29: 'it is for another kind of slot', 0x2a: 'it needs another system', 0x2b: 'its code is too big', 0x2e: 'a setting has no valid range', 0x2f: 'it could not write it' };
+/** Where the old unit was kept before a load, for the questions and errors. */
+export const keptText = (kept, name) => (kept === 'library' ? `${name} is kept in the Head Library.` : `A copy of ${name} was saved as a file.`), keptWhere = (kept) => (kept === 'library' ? 'from the library' : 'from its saved file');
 const equal = (a, b) => a?.length === b?.length && a.every((v, i) => v === b[i]);
 
 /** T: see above. -> { readNames, readUnit, fileOf, unitOf, refused, loadMessage, loadUnit } */
 export function logueUnits(T) {
-  const { name: NAME, product: PRODUCT, platform: PLATFORM, mark, file: FILE, message, params = paramsOf, inTurn = (run) => run(), tries = 1 } = T;
+  const { name: NAME, product: PRODUCT, platform: PLATFORM, mark, file: FILE, message, params = paramsOf, inTurn = (run) => run(), tries = 3 } = T;
   const asker = (g) => async (_api, bytes, fn, module, slot, timeout) => {
     const match = (_m, raw) => !!answerOf(raw, PRODUCT, fn, module, slot), r = await g.client.request(bytes, { timeout, match }); return answerOf(Uint8Array.from(r.raw ?? r), PRODUCT, fn, module, slot);
   };
@@ -51,11 +54,15 @@ export function logueUnits(T) {
     if (unit.length !== size) throw partly(module, slot);
     return unit;
   }
-  const partly = (module, slot) => new Error(`${slotLabel(module, slot)} did not arrive whole. Read it again.`);
-  /** One whole unit as it lies in the unit; null: the slot is empty. Damaged on the way: an error. */
+  const partly = (module, slot) => Object.assign(new Error(`${slotLabel(module, slot)} did not arrive whole. Read it again.`), { partly: true });
+  /** One whole unit as it lies in the unit; null: the slot is empty. Two readings must be the same; three at most, else an error. */
   async function readUnit(g, channel, module, slot) {
-    const u = await readOnce(g, channel, module, slot); if (u && !equal(u, await readOnce(g, channel, module, slot))) throw partly(module, slot);
-    return u;
+    const seen = [];
+    for (let n = 0; n < 3; n++) {
+      let u; try { u = await readOnce(g, channel, module, slot); } catch (err) { if (!err.partly) throw err; continue; }
+      if (!u && !n) return null; if (u && seen.some((x) => equal(x, u))) return u; seen.push(u);
+    }
+    throw partly(module, slot);
   }
 
   /** A unit as a file: Korg's own form (manifest.json and payload.bin), and unit.bin, the unit byte for byte. */
@@ -68,18 +75,19 @@ export function logueUnits(T) {
     };
     return { name: dir + FILE, bytes: zipBytes([{ name: `${dir}/manifest.json`, bytes: new TextEncoder().encode(JSON.stringify(json, null, 2)) }, { name: `${dir}/payload.bin`, bytes: u.slice(HEAD, HEAD + u32(u, HEAD - 4)) }, { name: `${dir}/unit.bin`, bytes: u }]) };
   }
-  /** The unit in a file: unit.bin when it is there (saved here), else made from the manifest and the payload. Refused: another platform, a damaged file. */
+  /** The unit in a file: unit.bin when it is there (saved here), else made from the manifest and the payload. Refused: a platform that this instrument does not take (PLACES in core/mainlib/logue-units.js, as in the library), a damaged file. */
   async function unitOf(bytes) {
     if (!isZip(bytes)) throw new Error('Not a user unit file.');
     const damaged = () => new Error('The file is damaged.'), zip = await readZip(new BytesSource(bytes));
     const get = async (n) => { const e = zip.entries.find((x) => x.name.split('/').pop() === n); if (!e) return null; let d; try { d = await zip.read(e); } catch { throw damaged(); } if (d.length !== e.size || crc32(d) !== sumOf(bytes, e)) throw damaged(); return d; };
     const [m, code, whole] = [await get('manifest.json'), await get('payload.bin'), await get('unit.bin')]; if (!m || !code) throw new Error('Not a user unit file: its manifest or payload is missing.');
     let x; try { x = JSON.parse(new TextDecoder().decode(m)).header; } catch { throw damaged(); } x ??= {};
-    if (x.platform !== PLATFORM) throw new Error(`This file is for ${FOR[x.platform] ?? 'another unit'}, not for the ${NAME}.`);
+    const { PLACES, takesPlatform } = await import('../../core/mainlib/logue-units.js');
+    if (!takesPlatform(PLATFORM, x.platform)) throw new Error(`This file is for ${FOR[x.platform] ?? 'another unit'}, not for the ${NAME}.`);
     if (whole) return whole;
     const u = new Uint8Array(HEAD + code.length + REST), module = Number(Object.keys(MODULES).find((k) => MODULES[k] === x.module)), letters = (t, n) => upTo(n).map((i) => String(t).charCodeAt(i) & 127 || 0);
     if (!module) throw new Error(`Not a unit for the ${NAME}.`); if ((x.params ?? []).length > 6 || (x.num_param ?? 0) > 6) throw new Error('The file is damaged: too many settings.');
-    u.set([module, mark, ...three(x.api), ...le32(Number(x.dev_id) || 0), ...le32(Number(x.prg_id) || 0), ...three(x.version)]); u.set(letters(x.name, 13), 18);
+    u.set([module, PLACES[x.platform].mark, ...three(x.api), ...le32(Number(x.dev_id) || 0), ...le32(Number(x.prg_id) || 0), ...three(x.version)]); u.set(letters(x.name, 13), 18);
     const ps = module === 4 ? x.params ?? [] : []; u[32] = ps.length; ps.slice(0, 6).forEach(([n, lo, hi, type], i) => { u.set([lo & 255, hi & 255, type === '%' ? (lo < 0 ? 1 : 0) : 2, ...letters(n, 12)], 36 + 16 * i); });
     u.set(le32(code.length), HEAD - 4); u.set(code, HEAD); return u;
   }
@@ -101,7 +109,8 @@ export function logueUnits(T) {
   }
   const loadMessage = (channel, module, slot, u) => message(channel, LOAD, module, slot, ...pack(Uint8Array.from([...le32(u.length), ...le32(crc32(u)), ...u])));
   /**
-   * Loads a unit: checks the file, reads what is in the slot and hands it to keep(old), asks, writes, reads back.
+   * Loads a unit: checks the file, reads what is in the slot and hands it to keep(old), asks, writes, reads back. keep returns 'library'
+   * when the Head Library holds the old unit now, else it was saved as a file (the texts say which).
    * -> { loaded, old }; { loaded: false } when the answer is no.
    * "loaded" only when the unit read back is the one sent. If not, the old unit goes back at once, and the error says
    * whether the slot is safe to select.
@@ -109,12 +118,16 @@ export function logueUnits(T) {
   async function loadUnit(g, channel, module, slot, u, { ask, keep }) {
     const no = refused(u, module); if (no) throw new Error(no);
     if (!(slot >= 0 && slot < KINDS[kindOf(module)].slots)) throw new Error('No such slot.');
-    const old = await readUnit(g, channel, module, slot); if (old) await keep(old);
-    if (!await ask(old ? `This replaces ${nameOf(old)} in ${slotLabel(module, slot)} with ${nameOf(u)}. A copy of ${nameOf(old)} was saved as a file.` : `This loads ${nameOf(u)} into ${slotLabel(module, slot)}, which is empty.`)) return { loaded: false, old };
+    const old = await readUnit(g, channel, module, slot), kept = old ? await keep(old) : null;
+    if (!await ask(old ? `This replaces ${nameOf(old)} in ${slotLabel(module, slot)} with ${nameOf(u)}. ${keptText(kept, nameOf(old))}` : `This loads ${nameOf(u)} into ${slotLabel(module, slot)}, which is empty.`)) return { loaded: false, old };
     const write = async (x) => {
       const r = await inTurn(() => g.client.request(loadMessage(channel, module, slot, x), { timeout: 30000, match: (_m, raw) => raw[0] === 0xf0 && raw[5] === PRODUCT && raw[6] >= DONE && raw[6] <= 0x2f && raw.length === 8 })), a = (r.raw ?? r)[6];
       if (a !== DONE) throw new Error(`The ${NAME} did not take it: ${WHY[a] ?? `answer ${a.toString(16)}`}.`);
-      for (let k = 1; !equal(await readOnce(g, channel, module, slot), x); k++) { if (k >= tries) throw new Error('What it read back is not what was sent.'); await pause(700); }
+      // one reading that is the unit sent proves the load; a cut or different one alone does not prove a bad load
+      for (let k = 1; ; k++) {
+        let now; try { now = await readOnce(g, channel, module, slot); } catch (err) { if (!err.partly) throw err; }
+        if (equal(now, x)) return; if (k >= tries) throw new Error('What it read back is not what was sent.'); await pause(tries > 3 ? 700 : 100);
+      }
     };
     const place = slotLabel(module, slot), dont = `Do not select ${place} on the ${NAME}`;
     try { await write(u); } catch (err) {
@@ -122,7 +135,7 @@ export function logueUnits(T) {
       let now; try { now = await readUnit(g, channel, module, slot); } catch { now = undefined; }
       if (now !== undefined && (equal(now, old) || !now && !old)) throw new Error(`${err.message} The slot is as it was.`);
       if (!old) throw new Error(`${err.message} ${dont}: it can hold a damaged unit. Load a unit into it again.`);
-      try { await write(old); } catch { throw new Error(`${err.message} The old unit could not be put back. ${dont}: load its saved file first.`); }
+      try { await write(old); } catch { throw new Error(`${err.message} The old unit could not be put back. ${dont}: load ${nameOf(old)} ${keptWhere(kept)} first.`); }
       throw new Error(`${err.message} The old unit is back in ${place}.`);
     }
     return { loaded: true, old };

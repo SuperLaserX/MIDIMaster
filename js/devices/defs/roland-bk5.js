@@ -12,6 +12,7 @@ import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, clamp, tidy, nearestName } from './translate-helpers.js';
 import * as D from './roland-bk5-data.js';
 import { listPage } from './roland-bk5-page.js';
+import { bk5Remote, describeBk5 } from './roland-arranger-remote.js';
 
 const ID = 'roland-bk5', N = 'BK-5', { PARTS, byKey } = D, get = (d, key) => readParam(d, byKey.get(key)), put = (d, key, v) => writeParam(d, byKey.get(key), v);
 
@@ -82,7 +83,7 @@ const isOwn = (b) => b?.[0] === 0xf0 && b[1] === 0x41 && b[2] === 0x10 && b[3] =
 function describe(b) {
   if (!b?.length) return null;
   if (isOwn(b)) { return `${N} ${b[7] === 0x18 && b[9] < 8 ? EFFECT[b[9] & 14] ?? 'sound engine' : 'sound engine'}`; }
-  if (b[0] >= 0xf0) return null; const kind = b[0] & 0xf0, s = STYLE.get(b[0] & 15); if (kind === 0xb0 && b[1] === 7 && s) return `${N} ${s[0]} volume ${b[2]}`; const p = LIVE.get(b[0] & 15); if (!p) return null;
+  if (b[0] >= 0xf0) return null; const own = describeBk5(b); if (own) return `${N} ${own}`; const kind = b[0] & 0xf0, s = STYLE.get(b[0] & 15); if (kind === 0xb0 && b[1] === 7 && s) return `${N} ${s[0]} volume ${b[2]}`; const p = LIVE.get(b[0] & 15); if (!p) return null;
   if (kind === 0xb0 && isRpn(b)) return `${N} ${p.label} ${RPNS[b[4]] ?? 'tuning'}`; if (kind === 0xb0 && CCS[b[1]]) return `${N} ${p.label} ${CCS[b[1]]} ${b[2]}`; return kind === 0xc0 ? `${N} ${p.label} program ${b[1] + 1}` : null;
 }
 
@@ -112,11 +113,12 @@ export function simulate() {
 
 export default {
   id: ID, name: N, defaultChannel: PARTS[0].ch, // Upper 1
-  unitSetup: [{ name: 'MIDI channels', value: 'the channels from the factory', required: true, need: 'tones, levels and effects from here.', where: 'MENU, MIDI, Edit Tone Parts', more: 'Upper 1 = 4, Upper 2 = 6, Lower = 11, Melody Intelligence = 15.' }],
-  coverage: 'Edits all of a Performance: keyboard parts with equalizers, rhythm and arranger, Melody Intelligence, 84 multi effects, reverb and chorus, pedals and switches. Opens, changes and saves the Performance Lists of the unit (.UPS). Tones, levels, tuning and effects sound at once by MIDI; the unit sends nothing back. From its own OS 1.05 in an emulator: no unit was connected.',
+  unitSetup: [{ name: 'MIDI channels', value: 'the channels from the factory', required: true, need: 'tones, levels and effects from here.', where: 'MENU, MIDI, Edit Tone Parts', more: 'Upper 1 = 4, Upper 2 = 6, Lower = 11, Melody Intelligence = 15. MIDI Set, Key/Rhythm gives the factory channels back.' },
+    { name: 'Performance PC Rx, Rhythm PC Rx, Rhythm Volume Rx', value: 'On', need: 'the page Remote.', where: 'MENU, MIDI, Edit System, Basic and Rhythm' }],
+  coverage: 'Edits all of a Performance: keyboard parts with equalizers, rhythm and arranger, Melody Intelligence, 84 multi effects, reverb and chorus, pedals and switches. Opens, changes and saves the Performance Lists of the unit (.UPS). Tones, levels, tuning and effects sound at once by MIDI, and the page Remote chooses rhythms, their sections and performances; the editor reads nothing back. From its own OS 1.05 in an emulator, the page Remote from the Owner\'s Manual: no unit was connected.',
   minGap: 4, link: ({ output = '' } = {}) => ({ key: 'midi', label: `MIDI ("${output}")`, short: 'MIDI', can: ['sysex', 'cc', 'nrpn', 'pc', 'notes', 'bend'], note: `The ${N} answers no request: the editor sends, nothing comes back. Performances go in and out as files.` }),
   linkNeeds: { reply: `an answer, which the ${N} does not give` }, ports: { output: /\bBK-?5\b/i }, sds: false, simulate, describe, isOwn, recognise: () => false,
   libraryItems: (msgs) => msgs.map((m, i) => ({ key: String(i), label: describe(m) ?? `Message ${i + 1}`, object: null, name: '', msgs: [m] })),
   readFile: (_name, bytes) => { const all = D.readFile(bytes); return all?.length ? all.map((d, i) => ({ key: `performance${i}`, object: 'performance', label: `Performance ${i + 1}`, name: D.nameOf(d), data: d })) : null; },
-  objects: [performanceObject], pages: [listPage], midiNotes: [`The ${N} answers no request by MIDI. Its performances go in and out as files.`, 'Each keyboard part has its own MIDI channel: see the tab Parts.'], _test: { toneFor },
+  objects: [performanceObject, bk5Remote], pages: [listPage], midiNotes: [`The ${N} answers no request by MIDI. Its performances go in and out as files.`, 'Each keyboard part has its own MIDI channel: see the tab Parts.'], _test: { toneFor },
 };

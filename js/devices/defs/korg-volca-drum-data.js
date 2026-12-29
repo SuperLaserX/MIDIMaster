@@ -57,8 +57,8 @@ export function initKit() {
 const OFF_ON = [[0, 'Off'], [1, 'On']], list = (l) => l.map((x, i) => [i, x]);
 const panText = (v) => (v ? `${v < 0 ? 'L' : 'R'}${Math.abs(v)}` : 'Center'), sign = (v) => (v > 0 ? `+${v}` : String(v));
 const HELP = {
-  srca: 'What the layer sounds with.', srcb: 'What moves the pitch: a fall from Mod Amount, an oscillation, or random steps.', srcc: 'How the level falls.',
-  dry: 'How much of the part goes out without the wave guide.', send: 'How much of the part goes into the wave guide.', quant: 'Pitch goes in semitones.', bits: 'Fewer bits, a rougher sound.', fold: 'Wave folder.',
+  srca: 'What the layer sounds with.', srcb: 'What moves the pitch: a rise and fall, an oscillation, or random steps.', srcc: 'Shape of attack and release.',
+  dry: 'Gain of the part before the mix (GAN).', send: 'How much of the part goes into the wave guide.', quant: 'Pitch goes in semitones (QPI).', bits: 'Fewer bits, a rougher sound (BIT).', fold: 'Wave folder (FLD).', drive: 'Overdrive (DRV).',
 };
 export function kitParams() {
   const ps = [], add = (key, label, group, section, offset, what, o = {}) => ps.push({ key, label, group, section, offset, size: 1, ...(what === 's' ? { signed: true, min: -100, max: 100, format: key.endsWith('pan') ? panText : sign } : what === 'sw' ? { options: OFF_ON, control: 'switch' } : { min: 0, max: 255 }), ...o });

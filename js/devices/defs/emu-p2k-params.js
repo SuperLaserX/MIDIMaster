@@ -5,6 +5,8 @@
 // (docs/devices/emu-commandstation.md). Their preset is kept as the family's with the four behind it, so presets go between them.
 // M.a2k: the Audity 2000 (OS 2.01): no beats, riffs or post-delay, 16 multisetups, fewer cords (docs/devices/emu-audity2000.md). Its
 // preset is kept as the family's too; its dump has no word for the post-delay.
+// M.kb: the keyboards (PK-6, MK-6, XK-6, Halo), from E-mu's "Proteus Family SysEx 2.2" only (docs/devices/emu-p2kkeyboards.md): the
+// Command Stations' preset, no sequencer, and a setup kept by its numbers, whatever dump the unit has.
 // A preset's bytes are those of its dump: 16 characters, then the values as words of 14 bits, low seven bits first.
 import * as FW from './emu-p2k-fw.js';
 
@@ -87,13 +89,15 @@ export const COMMON_WORDS = total(COMMON), LAYER_WORDS = total(LAYER), PRESET_SI
 const place = (blocks, num) => { let i = 0; for (const [from, n] of blocks) { if (num >= from && num < from + n) return i + num - from; i += n; } return -1; };
 /** The controllers M-P of a Command Station: in its dump after number 966, here behind everything else. */
 const CS_CTL = 967, CS_CTL_BYTES = 8, CS_CTL_AT = NAME_LENGTH + 2 * COMMON[0][1];
-export const presetSize = (M) => PRESET_SIZE + (M?.cs ? CS_CTL_BYTES : 0);
+export const presetSize = (M) => PRESET_SIZE + (M?.cs || M?.kb ? CS_CTL_BYTES : 0);
+/** Does a keyboard's preset have the four controllers M-P? Its own dump tells (layout.wire). */
+const shortWire = (M, ctx) => !!M?.kb && (ctx ? layoutOf(M, ctx) : M.known?.() ?? M.layout).wire === PRESET_SIZE;
 /** A preset as the unit sends it, and back; the other kind of unit's preset gets the four controllers (off) or loses them. */
-export const presetOut = (d, M) => (M?.a2k ? Uint8Array.from([...d.subarray(0, presetAt(1043)), ...d.subarray(presetAt(1043) + 2)]) : d.length > PRESET_SIZE ? Uint8Array.from([...d.subarray(0, CS_CTL_AT), ...d.subarray(PRESET_SIZE), ...d.subarray(CS_CTL_AT, PRESET_SIZE)]) : d);
+export const presetOut = (d, M) => (shortWire(M) ? d.subarray(0, PRESET_SIZE) : M?.a2k ? Uint8Array.from([...d.subarray(0, presetAt(1043)), ...d.subarray(presetAt(1043) + 2)]) : d.length > PRESET_SIZE ? Uint8Array.from([...d.subarray(0, CS_CTL_AT), ...d.subarray(PRESET_SIZE), ...d.subarray(CS_CTL_AT, PRESET_SIZE)]) : d);
 export const presetIn = (d) => (d.length === PRESET_SIZE - 2 ? Uint8Array.from([...d.subarray(0, presetAt(1043)), 0, 0, ...d.subarray(presetAt(1043))]) : d.length > PRESET_SIZE ? Uint8Array.from([...d.subarray(0, CS_CTL_AT), ...d.subarray(CS_CTL_AT + CS_CTL_BYTES), ...d.subarray(CS_CTL_AT, CS_CTL_AT + CS_CTL_BYTES)]) : d);
 /** The Audity 2000's dump: without the word of number 1043. */
 export const A2K_WIRE = PRESET_SIZE - 2;
-export const wireSize = (M) => (M?.a2k ? A2K_WIRE : presetSize(M));
+export const wireSize = (M) => (M?.a2k ? A2K_WIRE : shortWire(M) ? PRESET_SIZE : presetSize(M));
 /** A preset of another kind of unit, as this model has them: what it has not is off or at its nearest. */
 export function fitPreset(M, from) {
   const d = Uint8Array.from(fitSize(M, from)), names = (l) => new Set(l.map(([v]) => v)), only = (num, ok, layer) => { if (!ok.has(pv(d, num, layer))) setPv(d, num, 0, layer); }, near = (num, max, layer) => setPv(d, num, Math.max(-max, Math.min(max, pv(d, num, layer))), layer);
@@ -159,8 +163,9 @@ function effectParams(put, posOf, A, B, alg0, zero = []) {
 export function presetParams(M) {
   const out = [];
   const add = (num, section, group, label, more, layer) => { const p = { key: layer === undefined ? `p${num}` : `l${layer + 1}.${num}`, num, layer, section, group, label, ...at(presetAt(num, layer)), ...more }; out.push(p); return p; };
-  const pos = (num) => presetAt(num), KEY_FADE = 127, from = (l) => list(M.cs ? l.flatMap((x) => (x[0] === 43 ? [x, ...FW.CS_FROM] : [x])) : l);
-  CONTROLLERS.concat(M.cs ? [...'MNOP'].map((l, i) => [CS_CTL + i, l]) : []).forEach(([n, l]) => add(n, 'common', 'Initial controllers', `Controller ${l}`, { min: OFF, max: 127, format: (v) => (v < 0 ? 'off' : digits(v, 3)), help: 'Sent when the preset is selected; the MIDI number is on the Setup page' }));
+  const pos = (num) => presetAt(num), KEY_FADE = 127, from = (l) => list(M.cs || M.kb ? l.flatMap((x) => (x[0] === 43 ? [x, ...FW.CS_FROM] : [x])) : l);
+  CONTROLLERS.concat(M.cs || M.kb ? [...'MNOP'].map((l, i) => [CS_CTL + i, l]) : []).forEach(([n, l]) => add(n, 'common', 'Initial controllers', `Controller ${l}`, { min: OFF, max: 127, format: (v) => (v < 0 ? 'off' : digits(v, 3)), help: 'Sent when the preset is selected; the MIDI number is on the Setup page' }));
+  if (M.kb) out.filter((p) => p.num >= CS_CTL && p.num < CS_CTL + 4).forEach((p) => hide(p, (_d, ctx) => shortWire(M, ctx ?? {})));
   add(923, 'common', 'Keyboard and tempo', 'Keyboard tuning', { ...list(FW.TUNINGS), help: 'User1-12: the User tunings page' });
   add(930, 'common', 'Keyboard and tempo', 'Tempo offset', list([[-1, 'use current tempo / 2'], [0, 'use current tempo'], [1, 'use current tempo X 2']]));
   if (M.a2k) [928, 929, 1043].forEach((n) => add(n, 'common', 'Keyboard and tempo', 'Reserved', { hidden: true, min: -8192, max: 8191 })); // (no page: a riff, and the post-delay its dump has not)
@@ -254,11 +259,27 @@ const triggersAt = (M) => channelsAt(M) + 18 * M.channels + 4, partsAt = (M) => 
 const CS_GROUPS = [[142, 16, 1, 0], [257, 4, 1, 16], [264, 26, 1, 20], [385, 4, 1, 46], [391, 19, 1, 50], [411, 13, 1, 69], [513, 16, 1, 82], [641, 21, 1, 98], [139, 3, 1, 119], [130, 6, 32, 122], [137, 2, 32, 314], [170, 6, 16, 378], [179, 3, 16, 474], [160, 2, 24, 522], [164, 3, 16, 570]];
 const CS_DATA = 9 + 8 * CS_GROUPS.length, CS_SETUP = CS_DATA + 2 * 618 + 1;
 export const PADS = 16; // (a Command Station's trigger buttons, and its knobs)
-export const setupSize = (M) => (M.cs ? CS_SETUP : M.a2k ? A2K_SETUP_SIZE : partsAt(M) + 6 * PARTS);
+/** A keyboard's setup, two bytes a value: numbers that are there once, and those of a channel (130 on) or a trigger (160 on). */
+const KB_ONE = [...seq(142, 157), ...seq(257, 260), ...seq(264, 269), ...seq(271, 289), 385, 386, 388, ...seq(391, 409), ...seq(411, 417), 421, ...seq(513, 528), ...seq(641, 661), 139, 140, 141];
+const KB_MANY = [[130, 6, 16], [137, 2, 16], [160, 2, 24], [164, 3, 16], [170, 5, 16], [190, 5, 16]].map((g, i, l) => [...g, KB_ONE.length + l.slice(0, i).reduce((a, [, n, each]) => a + n * each, 0)]);
+const KB_WORDS = KB_MANY.reduce((a, [, n, each]) => a + n * each, KB_ONE.length);
+/** Every number of a keyboard's setup as [number, element]; the element is undefined for a number that is there once. */
+export const KB_NUMBERS = [...KB_ONE.map((n) => [n]), ...KB_MANY.flatMap(([n, count, each]) => seq(0, each - 1).flatMap((k) => seq(n, n + count - 1).map((x) => [x, k])))];
+/** The number that chooses an element: the channel, or the layer, which chooses triggers and parts too. */
+export const kbSelect = (num) => (num < 139 ? 129 : 898);
+/** The values of a setup dump 60 as [number, element, value]: its groups say what is in it. */
+export function readGroups(d) {
+  const groups = [], n = wordAt(d, 7), out = []; let o = 9 + 8 * n; if (n < 1 || n > 64 || d.length < o) return null;
+  for (let i = 0; i < n; i++) groups.push([0, 2, 4, 6].map((k) => wordAt(d, 9 + 8 * i + k)));
+  for (const [num, count, first, each] of groups) for (let k = first; k < first + each; k++) for (let i = 0; i < count; i++, o += 2) { if (o + 1 >= d.length) return null; out.push([num + i, k, wordAt(d, o)]); }
+  return out;
+}
+export const setupSize = (M) => (M.kb ? 2 * KB_WORDS : M.cs ? CS_SETUP : M.a2k ? A2K_SETUP_SIZE : partsAt(M) + 6 * PARTS);
 /** Multisetups the user may store; the factory one comes behind them. */
 export const userSetups = (M) => (M.a2k ? 15 : 63);
 /** Where a setup number is; index: the channel, trigger or part of a number that has one. */
 export function setupAt(M, num, index) {
+  if (M.kb) { const g = KB_MANY.find(([n, count, each]) => num >= n && num < n + count && (index ?? 0) < each), i = KB_ONE.indexOf(num); return g ? 2 * (g[3] + (index ?? 0) * g[1] + num - g[0]) : i < 0 ? -1 : 2 * i; }
   if (M.cs) { const g = CS_GROUPS.find(([n, count, each]) => num >= n && num < n + count && (index ?? 0) < each); return g ? CS_DATA + 2 * (g[3] + (index ?? 0) * g[1] + num - g[0]) : -1; }
   if (index === undefined) { const i = setupOrder(M).indexOf(num); return i < 0 ? -1 : SETUP_DATA + 2 * i; }
   if (M.a2k && num > 138) return -1;
@@ -270,18 +291,18 @@ export const sv = (M, d, num, index) => wordAt(d, setupAt(M, num, index));
 /** Channels as the unit names them: 01A to 16B, or 01 to 16 on a unit with one MIDI input. */
 export const channelName = (M, c) => (M.channels > 16 ? `${digits((c & 15) + 1, 2)}${c > 15 ? 'B' : 'A'}` : digits(c + 1, 2));
 const TRIGGER_NAMES = [...seq(1, 16).map((n) => `Part ${n}`), ...seq(1, 4).map((n) => `Group ${n}`), 'Start / stop', 'Clear parts', 'Mute', 'Trigger hold'];
-export const setupSections = (M) => [{ key: 'common', label: 'Master' }, { key: 'midi', label: 'Controllers' }, ...(M.cs ? [{ key: 'panel', label: 'Keys and pads' }] : []), { key: 'fx', label: 'Effects' }, { key: 'arp', label: 'Arpeggiator' }, ...(M.a2k ? [] : [{ key: 'beats', label: 'Beats' }]), ...seq(0, M.channels - 1).map((c) => ({ key: `ch${c}`, label: `Channel ${channelName(M, c)}` }))];
+export const setupSections = (M) => [{ key: 'common', label: 'Master' }, { key: 'midi', label: 'Controllers' }, ...(M.cs || M.kb ? [{ key: 'panel', label: M.kb ? 'Keys and triggers' : 'Keys and pads' }] : []), { key: 'fx', label: 'Effects' }, { key: 'arp', label: 'Arpeggiator' }, ...(M.a2k ? [] : [{ key: 'beats', label: 'Beats' }]), ...seq(0, M.channels - 1).map((c) => ({ key: `ch${c}`, label: `Channel ${channelName(M, c)}` }))];
 
 export function setupParams(M) {
-  const CS = !!M.cs, out = [], pos = (n) => setupAt(M, n), chans = seq(0, M.channels - 1).map((c) => [c, channelName(M, c)]);
-  const add = (num, section, group, label, more, index) => { const p = { key: index === undefined ? `s${num}` : `${num < 139 ? 'c' : num < 162 ? 't' : num < 167 ? 'b' : num < 176 ? 'g' : 'k'}${index + 1}.${num}`, num, index, section, group, label, ...at(setupAt(M, num, index)), ...more }; out.push(p); return p; };
+  const CS = !!M.cs, KB = !!M.kb, out = [], pos = (n) => setupAt(M, n), chans = seq(0, M.channels - 1).map((c) => [c, channelName(M, c)]);
+  const add = (num, section, group, label, more, index) => { const p = { key: index === undefined ? `s${num}` : `${num < 139 ? 'c' : num < 162 ? 't' : num < 167 ? 'b' : num < 176 ? 'g' : 'k'}${index + 1}.${num}`, num, index, section, group, label, ...at(setupAt(M, num, index)), ...more }; out.push(p); return KB ? hide(p, (_d, ctx) => !!layoutOf(M, ctx).absent?.includes(num)) : p; }; // (a keyboard: what it does not answer is not shown)
   const arp = (p) => hide(p, (_d, ctx) => !hasArp(M, ctx));
   add(385, 'common', 'MIDI', 'Mode', { ...list(['omni', 'poly', 'multi']), help: 'multi: every channel plays its own preset' });
   add(139, 'common', 'MIDI', 'Basic channel', { options: chans, help: 'The channel the display shows. The Preset page edits its preset' });
   add(386, 'common', 'MIDI', 'Mode change', { ...list(['ignored', 'accepted']), help: 'Mode messages from MIDI' });
   add(388, 'common', 'MIDI', 'Device ID', { options: seq(0, 126).map((n) => [n, digits(n, 3)]), readOnly: true, help: 'Set it on the unit (MIDI SYSEX DEVICE ID)' });
   add(405, 'common', 'MIDI', 'SysEx packet delay', { min: 0, max: 8000, input: 'number', control: 'number', format: (v) => `${v} ms`, help: 'Milliseconds between the parts of a preset dump' });
-  add(404, 'common', CS ? 'MIDI out' : 'MIDI', 'Knobs MIDI out', list(["don't transmit", 'transmit']));
+  add(404, 'common', CS || KB ? 'MIDI out' : 'MIDI', 'Knobs MIDI out', list(["don't transmit", 'transmit']));
   if (CS) {
     add(415, 'common', 'MIDI out', 'Keyboard MIDI out', list(["don't transmit", 'transmit']));
     add(416, 'common', 'MIDI out', 'Transmit MIDI clock', list(['off', 'on - MIDI A Out', 'on - MIDI B Out', 'on - MIDI A & B Out']));
@@ -292,22 +313,27 @@ export function setupParams(M) {
     add(423, 'common', 'Sequencer', 'Chained patterns', list(['keep constant tempo', 'change to new tempo']));
     add(387, 'common', 'MIDI', 'Reserved', { hidden: true, ...upto(1) });
   }
+  if (KB) {
+    add(415, 'common', 'MIDI out', 'Keyboard MIDI out', list(["don't transmit", 'transmit']));
+    add(416, 'common', 'MIDI out', 'Transmit MIDI clock', list(['off', 'MIDI out A', 'MIDI out B', 'both']));
+    add(417, 'common', 'MIDI out', 'Merge MIDI in to out', ONOFF);
+  }
   // (without arps the unit's page has riffs only, its two choices the first and third of the others)
   if (M.a2k) add(657, 'common', 'MIDI', 'Arp MIDI out', list(["don't transmit", 'transmit']));
-  else { const outs = add(657, 'common', CS ? 'MIDI out' : 'MIDI', 'Arp / riff MIDI out', list(["don't transmit", 'transmit arps', 'transmit riff', 'transmit both'])); outs.dynamic = (_d, ctx) => (hasArp(M, ctx) ? {} : { label: 'Riff MIDI out', options: [[1, "don't transmit"], [2, 'transmit']] }); }
+  else { const outs = add(657, 'common', CS || KB ? 'MIDI out' : 'MIDI', 'Arp / riff MIDI out', list(["don't transmit", 'transmit arps', 'transmit riff', 'transmit both'])); outs.dynamic = (_d, ctx) => (hasArp(M, ctx) ? {} : { label: 'Riff MIDI out', options: [[1, "don't transmit"], [2, 'transmit']] }); }
   add(658, 'common', CS ? 'Sequencer' : 'MIDI', 'Song start', list(M.a2k ? ['disabled', 'enabled'] : ['disabled', 'resyncs arps', 'resyncs riff', 'resyncs arps & riffs']));
   add(257, 'common', 'Playing', 'Base tempo', { min: 0, max: 300, format: (v) => (v ? `${v} bpm` : CS ? 'ext' : 'use MIDI'), help: '0: MIDI clock' });
   add(259, 'common', 'Playing', 'Transpose', { ...signed(24), help: 'Semitones' }); add(260, 'common', 'Playing', 'Tune', { ...signed(63), help: '1/64 of a semitone' });
   add(264, 'common', 'Playing', 'Bend range', { options: seq(0, 12).map((n) => [n, `+/- ${n} semitones`]) }); add(265, 'common', 'Playing', 'Velocity curve', list(['linear', ...seq(1, 13).map(String)]));
   if (!M.a2k) { add(275, 'common', 'Playing', 'Riff tempo', list(['use riff tempo', 'use current tempo'])); add(276, 'common', 'Playing', 'Riff controllers', list(['use riff controllers', 'ignore riff controllers'])); }
   add(267, 'common', 'Panel and output', 'Preset quick edit', { ...ABLE, help: 'The knobs edit the preset from the main screen' }); add(268, 'common', 'Panel and output', 'Deep edit', { ...ABLE, help: 'The knobs edit the values on the display' }); add(269, 'common', 'Panel and output', 'Edit all layers', ABLE);
-  add(266, 'common', 'Panel and output', 'Output format', { ...(M.a2k ? list(['analog', 'S/PDIF', 'AES pro']) : list(['S/PDIF', 'AES pro'], 1)), help: 'Of the digital output', ...(M.digital ? {} : { hidden: true }) }); // (kept by the 64-voice units too, without a page)
+  add(266, 'common', 'Panel and output', 'Output format', { ...(M.a2k ? list(['analog', 'S/PDIF', 'AES pro']) : list(['S/PDIF', 'AES pro'], 1)), help: 'Of the digital output', ...(M.digital || KB ? {} : { hidden: true }) }); // (kept by the 64-voice units too, without a page)
   if (!M.a2k) add(279, 'common', 'Panel and output', 'Multisetup', { ...upto(63), readOnly: true, help: 'The multisetup restored last' });
 
   const CTL = { options: [...seq(1, 31), ...seq(64, 95)].map((n) => [n, String(n)]), control: 'cc' };
   [...'ABCDEFGH'].forEach((l, i) => add(391 + i, 'midi', 'Realtime controllers', `Controller ${l}`, CTL)); [...'IJKL'].forEach((l, i) => add(406 + i, 'midi', 'Realtime controllers', `Controller ${l}`, CTL));
   for (let i = 0; i < 3; i++) add(399 + i, 'midi', 'Footswitches', `Footswitch ${i + 1}`, { options: seq(64, 95).map((n) => [n, String(n)]), control: 'cc' });
-  if (CS) [...'MNOP'].forEach((l, i) => add(411 + i, 'midi', 'Realtime controllers', `Controller ${l}`, CTL));
+  if (CS || KB) [...'MNOP'].forEach((l, i) => add(411 + i, 'midi', 'Realtime controllers', `Controller ${l}`, CTL));
   const TEMPO = list([[-3, 'off'], [-2, 'mono pressure (Mpr)'], [-1, 'pitch wheel (Pwh)'], ...seq(1, 31).map((n) => [n, `controller ${n}`])]);
   add(402, 'midi', 'Tempo controllers', 'Tempo up', TEMPO); add(403, 'midi', 'Tempo controllers', 'Tempo down', TEMPO); add(141, 'midi', 'Tempo controllers', 'Channel', { options: chans });
 
@@ -327,6 +353,23 @@ export function setupParams(M) {
     }
     for (let i = 0; i < PADS; i++) { const N = (n, label, more) => add(n, 'panel', 'Programmable knobs', `K${i + 1} ${label}`, more, i); N(179, 'controller', { options: seq(1, 119).map((n) => [n, String(n)]), control: 'cc' }); N(180, 'channel', to); N(181, 'goes to', { ...WHERE, help: places }); }
   }
+  if (KB) {
+    const to = { options: [[-1, 'Basic'], ...chans] }, K = (n, label, more) => add(n, 'panel', 'Keyboard', label, more), CURVE = { min: 0, max: 17, control: 'number', help: 'How many there are depends on the model' };
+    K(280, 'Keyboard channel', to); K(285, 'Keyboard transpose', { ...signed(36), help: 'Semitones' }); K(284, 'Local control', ONOFF); K(421, 'Local control change', { ...list(['ignored', 'accepted']), help: 'Controller 122 from MIDI' });
+    K(283, 'Keyboard velocity curve', { ...CURVE, min: 1 }); K(281, 'Channel aftertouch curve', { ...CURVE, max: 4 }); K(282, 'Poly aftertouch curve', { ...CURVE, max: 4 });
+    [286, 287].forEach((n, i) => add(n, 'panel', 'Pedals', `Footswitch ${i + 1} function`, list(['foot controller', 'start / stop', 'play', 'stop', 'punch in / out', 'tap tempo', 'channel up', 'channel down', 'sequence up', 'sequence down', 'preset up', 'preset down']))); add(288, 'panel', 'Pedals', 'Pedal function', list(['foot controller', 'channel volume', 'master volume']));
+    add(289, 'panel', 'Trigger buttons', 'Trigger buttons function', { ...list(['play notes', 'play beats']), help: 'More choices are shown with their number if the unit has them' }).dynamic = (d, ctx) => { const top = Math.max(layoutOf(M, ctx).triggers ?? 1, wordAt(d, pos(289))); return { options: seq(0, top).map((n) => [n, ['play notes', 'play beats'][n] ?? `setting ${n + 1} of the unit`]), hidden: !!layoutOf(M, ctx).absent?.includes(289) }; };
+    for (let i = 0; i < PADS; i++) {
+      const T = (n, label, more) => add(n, 'panel', 'Trigger buttons', `T${i + 1} ${label}`, more, i);
+      T(170, 'note', KEY); T(171, 'velocity', { ...upto(127), control: 'number' }); T(173, 'latch', ONOFF); T(172, 'channel', to); T(174, 'goes to', { ...list(['int', 'ext', 'both', 'seq']), help: 'int: the sounds; ext: MIDI out; both: the two of them' });
+    }
+    const SENDS = { options: [[-1, 'off'], ...seq(0, 127).map((n) => [n, String(n)])] };
+    for (let i = 0; i < PADS; i++) {
+      const S = (n, label, more) => add(n, 'panel', 'Preset select buttons', `T${i + 1} ${label}`, more, i);
+      S(190, 'preset', { ...refParam(M, setupAt(M, 190, i), setupAt(M, 191, i), (l, ctx) => presetChoices(l, ctx, false), 'preset'), rom: 191 });
+      S(192, 'sends bank MSB', SENDS); S(193, 'sends bank LSB', SENDS); S(194, 'sends program', SENDS);
+    }
+  }
   add(258, 'fx', 'Effects', 'FX mode', list(['bypassed', 'enabled']));
   add(140, 'fx', 'Effects', 'FX multimode control', { options: [[-1, 'use master settings'], ...chans.map(([c, n]) => [c, `preset on channel ${n.replace(/^0/, '')}`])], help: 'In multi mode: whose effects are heard' });
   const fx = (num, k, label, more) => add(num, 'fx', k === 'A' ? 'Master effect A' : 'Master effect B', label, more);
@@ -341,7 +384,7 @@ export function setupParams(M) {
     arp(add(271, 'beats', G, 'Status', list(['off', 'on', 'P (preset)', 'M (master)']))); const basic = { options: [[-1, 'Basic'], ...chans] };
     arp(add(272, 'beats', G, 'Beats channel', basic)); arp(add(273, 'beats', G, 'Trigger channel', basic)); arp(add(274, 'beats', G, 'Trigger offset', { ...signed(127), help: 'Keys' }));
     arp(add(278, 'beats', G, 'Master riff', { ...refParam(M, pos(278), pos(277), (l) => romChoices(l, 'riffs', 3), 'riff'), rom: 277 }));
-    add(270, 'beats', G, 'Reserved', { hidden: true, ...upto(1) });
+    if (!KB) add(270, 'beats', G, 'Reserved', { hidden: true, ...upto(1) });
     for (let i = 0; i < PARTS; i++) {
       const P = (num, label, more) => arp(add(num, 'beats', 'Beats parts', `Part ${i + 1} ${label}`, more, i));
       P(164, 'velocity', { min: -1, max: 120, format: (v) => (v < 0 ? 'trigger vel' : `${v}%`) }); P(165, 'transpose', { ...signed(36), help: 'Semitones' }); P(166, 'group', list(['none', '1', '2', '3', '4']));
@@ -356,12 +399,12 @@ export function setupParams(M) {
     C(133, 'Mix output', list([[-1, 'use preset'], [0, 'Send1 ~ main'], [1, 'Send2'], [2, 'Send3'], [3, 'Send4']]));
     arp(C(134, 'Arp', list([[-2, 'off'], [-1, 'on'], [0, 'P (preset)'], [1, 'M (master)']])));
     C(137, 'Program change', { ...ONOFF, help: 'Takes program changes' });
-    if (!CS) C(136, 'Reserved', { hidden: true, ...upto(127) });
+    if (!CS && !KB) C(136, 'Reserved', { hidden: true, ...upto(127) });
   }
   return out;
 }
 /** Where the characters of a setup's name are. */
-export const setupChars = (d) => seq(0, 15).map((i) => (d.length === CS_SETUP ? CS_DATA + 2 * i : SETUP_NAME + i));
+export const setupChars = (d) => seq(0, 15).map((i) => (d.length === 2 * KB_WORDS ? 2 * i : d.length === CS_SETUP ? CS_DATA + 2 * i : SETUP_NAME + i));
 export const setupName = (d) => String.fromCharCode(...setupChars(d).map((i) => Math.max(32, d[i]))).trimEnd();
 export function setSetupName(d, name) { const s = String(name ?? '').padEnd(16).slice(0, 16); setupChars(d).forEach((at, i) => { const c = s.charCodeAt(i); d[at] = c >= 32 && c <= 127 ? c : 32; }); return d; }
 /** The head of a Command Station's setup dump, and its sum. */
@@ -371,16 +414,20 @@ export const csSetup = (d) => { const x = Uint8Array.from(d); x[CS_SETUP - 1] = 
 export const isCsSetup = (d) => d.length === CS_SETUP && csFrame(new Uint8Array(CS_SETUP)).every((x, i) => (i > 2 && i < 7) || i >= CS_DATA || d[i] === x);
 export function initSetup(M) {
   if (M.a2k) { const d = new Uint8Array(A2K_SETUP_SIZE); A2K_HEAD.forEach((v, i) => setWordAt(d, 2 * i, v)); FW.A2K_SETUP.forEach(([n, v]) => setWordAt(d, setupAt(M, n), v)); for (let c = 0; c < M.channels; c++) [[130, c], [131, 127], [132, 64], [133, -1], [135, 1], [137, 1]].forEach(([n, v]) => setWordAt(d, setupAt(M, n, c), v)); return setSetupName(d, 'User Setup'); }
-  const d = new Uint8Array(setupSize(M)), rom = M.layout.roms[0]?.id ?? 0, put = (n, v, i) => setWordAt(d, setupAt(M, n, i), v);
-  if (M.cs) csFrame(d); else [20, 22, 16, 21, 3, M.channels, 9].forEach((v, i) => setWordAt(d, 2 * i, v));
+  const d = new Uint8Array(setupSize(M)), rom = M.layout.roms[0]?.id ?? 0, put = (n, v, i) => { if (!M.kb || setupAt(M, n, i) >= 0) setWordAt(d, setupAt(M, n, i), v); };
+  if (M.cs) csFrame(d); else if (!M.kb) [20, 22, 16, 21, 3, M.channels, 9].forEach((v, i) => setWordAt(d, 2 * i, v));
   setSetupName(d, 'User Setup');
   [[257, 128], [258, 1], [264, 2], [266, 1], [267, 1], [271, 2], [272, -1], [273, -1], [277, rom], [385, 0], [386, 1], [399, 64], [400, 65], [401, 66], [402, 17], [403, 16], [405, 300], [406, 78], [407, 79], [408, 91], [409, 93],
     [513, 1], [514, 40], [515, 96], [517, 10], [518, 20], [519, 30], [520, 1], [521, 32], [523, 60], [644, 10], [646, 1], [648, 1], [656, 127], [657, 1], [658, 3], [140, -1], [141, M.channels - 1]].forEach(([n, v]) => put(n, v));
   for (let i = 0; i < 8; i++) put(391 + i, 21 + i);
   for (let c = 0; c < M.channels; c++) [[130, c], [131, 127], [132, 64], [133, -1], [135, 1], [137, 1]].forEach(([n, v]) => put(n, v, c));
-  if (!M.cs) { setWordAt(d, triggersAt(M) - 4, TRIGGERS); setWordAt(d, triggersAt(M) - 2, 2); setWordAt(d, partsAt(M) - 4, PARTS); setWordAt(d, partsAt(M) - 2, 3); }
+  if (!M.cs && !M.kb) { setWordAt(d, triggersAt(M) - 4, TRIGGERS); setWordAt(d, triggersAt(M) - 2, 2); setWordAt(d, partsAt(M) - 4, PARTS); setWordAt(d, partsAt(M) - 2, 3); }
   for (let i = 0; i < TRIGGERS; i++) put(160, 36 + i, i);
   for (let i = 0; i < PARTS; i++) { put(164, -1, i); put(166, 1 + (i >> 2), i); }
+  if (M.kb) {
+    [[269, 1], [280, -1], [281, 1], [282, 0], [283, 1], [284, 1], [411, 1], [412, 3], [413, 82], [414, 83], [415, 1], [421, 1]].forEach(([n, v]) => put(n, v));
+    for (let i = 0; i < PADS; i++) { put(170, 60 + i, i); put(171, 64, i); put(172, -1, i); put(174, 0, i); put(190, i, i); [192, 193, 194].forEach((n) => put(n, -1, i)); }
+  }
   if (M.cs) { // (what a new unit has otherwise)
     [[269, 1], [280, -1], [281, 1], [283, 5], [284, 1], [288, 1], [289, 1], [385, 2], [386, 0], [391, 74], [392, 71], [393, 25], [394, 26], [395, 73], [396, 75], [397, 85], [398, 72], [407, 77], [408, 27], [409, 28], [411, M.controllers?.[0] ?? 1], [412, M.controllers?.[1] ?? 3], [413, 82], [414, 83], [415, 1], [422, 1],
       [521, 0], [522, 3], [523, 0], [641, 1], [657, 0]].forEach(([n, v]) => put(n, v));

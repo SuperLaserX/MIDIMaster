@@ -54,3 +54,13 @@ test('translators: exact in the family; a sound goes to Upper 1, a split perform
   const one = o.fromCommon({ kind: 'patch', name: 'Lead', osc: [{ wave: 'rom:Clav. 2' }], voice: { mode: 'mono' }, amp: { level: 0.5 } }, o.init()); assert.match(shown('u1tone', one.data), /Clav\. 2/); assert.deepEqual([get(one.data, 'u1mono'), get(one.data, 'u1vol'), get(one.data, 'u2on')], [1, 64, 0]);
   const two = o.fromCommon({ kind: 'performance', name: 'Split', splitPoint: 60, parts: [{ on: true, name: 'NaturalPiano', low: 60, high: 127 }, { on: true, name: 'Ac.Bass', low: 0, high: 59 }], tempo: 98 }, o.init()); assert.match(shown('u1tone', two.data), /NaturalPiano/); assert.deepEqual([get(two.data, 'kbMode'), get(two.data, 'split'), get(two.data, 'lwon'), get(two.data, 'tempo'), D.nameOf(two.data)], [2, 36, 1, 98, 'Split']);
 });
+
+test('the page Remote: nothing before a channel is set; rhythm, section and performance as in the manual', () => {
+  const r = def.objects.find((x) => x.key === 'remote'), d = r.init(), p = (k) => r.params.find((x) => x.key === k); for (const x of r.params) assert.deepEqual(x.send(readParam(d, x), {}, d), [], x.key); assert.ok(p('rhythm').dynamic(d).hidden);
+  writeParam(d, p('rch'), 10); writeParam(d, p('bch'), 13); assert.deepEqual([p('rhythm').options.length, p('rhythm').options[0]], [305, [0, '001 Flood Pop']]); assert.deepEqual(p('rhythm').send(0, {}, d), [[0xb9, 0, 6], [0xb9, 32, 1], [0xc9, 0]]);
+  writeParam(d, p('section'), 2); assert.deepEqual(p('section').send(2, {}, d), [[0xc9, 64]]); assert.deepEqual(p('rvol').send(90, {}, d), [[0xb9, 7, 90]]); writeParam(d, p('perf'), 1023); assert.deepEqual(p('perf').send(1023, {}, d), [[0xbc, 0, 122], [0xbc, 32, 7], [0xcc, 127]]); assert.match(def.describe([0xbc, 0, 122]), /performance/);
+});
+
+test('the numbers of the tones are those of the tone list in the manual', () => {
+  const at = (n) => D.FLAT.find((t) => t[5] === n)?.slice(0, 4); assert.deepEqual([at(64), at(144), at(1037), at(1175)], [['B3 Sermon', 12, 4, 16], ['Warm Drive', 65, 4, 29], ['Steel Drums', 0, 4, 114], ['Footsteps', 5, 4, 126]]); assert.deepEqual(D.FLAT.map((t) => t[5]).filter(Boolean), Array.from({ length: 1175 }, (_, i) => i + 1)); assert.equal(D.FLAT.find((t) => t[0] === 'Pro Stage' && t[2] === 4 && t[3] === 4 && t[1] === 83)[4], 10);
+});

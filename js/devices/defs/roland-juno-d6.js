@@ -1,5 +1,6 @@
 // Roland JUNO-D6, JUNO-D7 and JUNO-D8 (2024): ZEN-Core keyboards. A scene has seven tone parts and a rhythm part (Part R),
-// arpeggiators and an eight-part step sequencer. Addresses, ranges and texts from Roland's MIDI Implementation 1.00; preset,
+// arpeggiators and an eight-part step sequencer. Addresses, ranges and texts from Roland's MIDI Implementation 1.00, names of
+// scenes, arpeggio styles, chord forms and rhythm groups from its Sound List and Parameter Guide; preset,
 // wave and instrument names, effect types and the vocoder's settings from the readable files of update 1.20. The main program
 // is encrypted: docs/devices/roland-juno-d6.md. Only what plays now can be reached, no user memory has an address.
 
@@ -95,6 +96,13 @@ const L_CTL = { ...FUNCS, 'Transmit Program Change': 'Tx PC', 'Transmit Bank Sel
 const ctlGroup = (l) => (/^Pad/.test(l) ? 'Pads' : /^Transmit/.test(l) ? 'MIDI Tx' : funcGroup(l) ?? 'Keyboard');
 const L_EQ = { ...SCREEN.eq, 'EQ Switch': 'EQ Sw' };
 
+// Names of the Parameter Guide 1.20 (p. 46, 47 and 50); their numbers are those of the address map
+const RHYTHMS = `Pop 1|Pop 2|Pop 3|Pop 4|Pop 5|Rock 1|Rock 2|Funk1|Funk2|Jazz 1|Jazz 2|Bossa|Reggae|6/8 Pop 1|6/8 Pop 2|Shuffle|12/8 Jazz|Jazz Waltz|EDM|House 1|House 2|Trance 1|Trance 2|Hip Hop|R&B|Disco|Drum'n Bs|Future Bass|Lo-Fi|Trap`.split('|');
+const CHORDS = `Pop 1|Pop 2|Jazz 1|Jazz 2|Jazz 3|Blues|Trad Maj|Trad Min 1|Trad Min 2|Pop Min 1|Pop Min 2|Jazz Min 1|Jazz Min 2|Oct Stack|4th Stack|5th Stack|Scale Set`.split('|');
+const ARPS = `SIMPLE|1/8BASIC1|1/8BASIC2|1/8BASIC3|1/8BASIC4|1/8BASIC5|1/8SYNC11|1/8SYNC12|1/8SYNC13|1/8SYNC14|1/8SYNC15|1/8SYNC21|1/8SYNC22|1/8SYNC23|1/8SYNC24|1/8SYNC25|1/8DRIVE1|1/8DRIVE2|1/8DRIVE3|1/8DRIVE4|1/8DRIVE5|1/8VARI1|1/8VARI2|1/8VARI3|1/8VARI4|1/8VARI5|1/16BASIC1|1/16BASIC2|1/16BASIC3|1/16BASIC4|1/16BASIC5|1/16SYN11|1/16SYN12|1/16SYN13|1/16SYN14|1/16SYN15|1/16SYN21|1/16SYN22|1/16SYN23|1/16SYN24|1/16SYN25|1/16DRIVE1|1/16DRIVE2|1/16DRIVE3|1/16DRIVE4|1/16DRIVE5|RHYTHM X1|RHYTHM X2|RHYTHM X3|RHYTHM X4|RHYTHM X5|RHYTHM X6|RHYTHM X7|RHYTHM X8|CYCLES3RD|CYCLES4TH|CYCLES5TH|CYCLESMAJ|CYCLESMIN|CYCMAJ/MN|AG PROGR1|AG PROGR2|AG CUTTIN|AG 3FINGR|AG ARPEGG|AG SPANS1|AG SPANS2|AG RIFFS|EG CUTTIN|EG RIFFS|EG ODRIF1|EG ODRIF2|EG ARPEGG|BLUES GTR|GTR TRILL|BASS PHR|BS SHUFFL|FRETLESBS|WALKINGBS|BALLADBAS|EP PROGR1|EP PROGR2|LTN PIANO|FUNKCLAV1|FUNKCLAV2|SYNTHLEAD|DANCE SYN|HARP|SYN BASS1|SYN BASS2|SYN BASS3|SYN LINE1|SYN LINE2|SYN LINE3|LEADLINE1|LEADLINE2|LEADLINE3|SEQUENCE1|SEQUENCE2|SEQUENCE3|CHORDS 1|CHORDS 2|CHORDS 3|SHORTIES1|SHORTIES2|SHORTIES3|FATTIES 1|FATTIES 2|FATTIES 3|SHRT&FAT1|SHRT&FAT2|FAT&SHRT1|FAT&SHRT2|MIXTURE 1|MIXTURE 2|MIXTURE 3|COMBINAT1|COMBINAT2|COMBINAT3|COMBINAT4|COMBINAT5|COMBINAT6|COMBINAT7|COMBINAT8|PLEXI 1|PLEXI 2|PLEXI 3|PLEXI 4`.split('|');
+const CHORD_KEYS = ['G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#']; // -5 to +6
+const numbered = (names, digits) => names.map((n, i) => `${num(i + 1, digits)} ${n}`);
+
 // ------------------------------------------------------------------ the scene
 const partRows = (i) => (off) => {
   const w = { prefix: `z${i + 1}_`, section: `part${i + 1}` };
@@ -102,16 +110,16 @@ const partRows = (i) => (off) => {
   rows.splice(2, 0, ...tonePicker(off + 2, i === RHYTHM ? 'kit' : 'tone', w));
   return rows;
 };
-// the engine's own table of the vocoder's 20 parameters: 1 the vocoder, 2 the pitch corrector
+// the engine's own table of the vocoder's 20 parameters: 1 the vocoder, 2 the pitch corrector (the same settings, order and ranges as on p. 13 of the Parameter Guide)
 const MIC = (dry) => [['Mic Dry Level', '0~127', 0, 127, dry], ['Mic Sens', '-24.0~+24.0 [dB]', -48, 48, 0], ['Pan', 'L64~63R', 0, 127, 64], ['Level', '0~127', 0, 127, 127]];
 const KEYS = 'C|C#|D|D#|E|F|F#|G|G#|A|A#|B';
-const VOCODER = [{ name: 'OFF', rows: [] }, { name: 'Vocoder', rows: [['Envelope', 'SHARP|SOFT|LONG', 0, 2, 0], ...MIC(0)] },
+const VOCODER = [{ name: 'Carrier Thru', rows: [] }, { name: 'Vocoder', rows: [['Envelope', 'SHARP|SOFT|LONG', 0, 2, 0], ...MIC(0)] },
   { name: 'Auto Pitch', rows: [['Type', 'SOFT|HARD|ELECTRIC1|ELECTRIC2|ROBOT', 0, 4, 0], ['Scale', 'Chromatic|Major|Minor|Pentatonic|Ryukyu|Aug|#5', 0, 6, 0], ['Key', KEYS, 0, 11, 0], ['Octave', '-1~+1', -1, 1, 0], ['Gender', '-10~+10', -10, 10, 0], ['Note', KEYS, 0, 11, 0], ['Delay', '0~100 [msec]', 0, 100, 0], ['Tone', '-50~+50', -50, 50, 0], ...MIC(0)] }];
 const vocoderRows = (off) => Z.typedParams({ types: VOCODER, base: off, typeAt: 1, first: 2, slots: 20, prefix: 'voc_', section: 'vocoder', group: 'Vocoder', labels: VOCODER.map((t, i) => [i, t.name]),
   fixed: [{ key: 'voc_switch', label: 'Switch', section: 'vocoder', group: 'Vocoder', offset: off, size: 1, options: [[0, 'OFF'], [1, 'ON']], control: 'switch', default: 0 }] });
 const partMore = (i) => ({ section: `part${i + 1}` });
 const SCENE = B.layout('scene', [
-  { struct: 'Scene Common', addr: 0, section: 'common', group: commonGroup, labels: L_COMMON, more: { 'Scene Tempo': SCREEN.tempo, 'Current Part': { ...list(range(PARTS, partName), 1), default: 1 }, 'Rhythm Group': { ...list(range(30, (i) => String(i + 1))), help: 'Roland does not publish which group has which number' } } },
+  { struct: 'Scene Common', addr: 0, section: 'common', group: commonGroup, labels: L_COMMON, more: { 'Scene Tempo': SCREEN.tempo, 'Current Part': { ...list(range(PARTS, partName), 1), default: 1 }, 'Rhythm Group': { ...list(numbered(RHYTHMS, 3)), help: 'The pads play its eight patterns.' }, 'Chord Memory Form': list(numbered(CHORDS, 2), 1), 'Chord Memory Key': list(CHORD_KEYS, -5) } },
   ...range(PARTS, (i) => ({ struct: 'Scene Part', part: i, addr: at(0, 0, 1 + i), params: partRows(i) })),
   ...range(PARTS, (i) => ({ struct: 'Scene EQ', part: i, addr: at(0, 0, 9 + i), prefix: `eq${i + 1}_`, ...partMore(i), group: 'EQ', labels: L_EQ })),
   ...range(PARTS, (i) => ({ fx: 'mfx', part: i, addr: at(0, 0, 0x11 + 2 * i), prefix: `mfx${i + 1}_`, section: `mfx${i + 1}`, group: `MFX ${partName(i)}` })),
@@ -121,7 +129,7 @@ const SCENE = B.layout('scene', [
   { fx: 'reverb', key: 'rev', addr: at(0, 0, 0x2c), prefix: 'rev_', section: 'fx', group: 'Reverb' },
   { struct: 'Vocoder', addr: at(0, 0, 0x2d), params: vocoderRows },
   { struct: 'Arpeggio Common', addr: at(0, 0, 0x2e), prefix: 'arp_', section: 'common', group: 'Arpeggio', labels: { 'Hold Switch': 'Hold' } },
-  ...range(PARTS, (i) => ({ struct: 'Arpeggio Part', part: i, addr: at(0, 0, 0x2f + i), prefix: `a${i + 1}_`, ...partMore(i), group: 'Arpeggio part', labels: L_ARP, more: { 'Arp Style': list(range(128, (n) => num(n + 1, 3)), 1), 'Arp Variation': { input: 'number' } } })),
+  ...range(PARTS, (i) => ({ struct: 'Arpeggio Part', part: i, addr: at(0, 0, 0x2f + i), prefix: `a${i + 1}_`, ...partMore(i), group: 'Arpeggio part', labels: L_ARP, more: { 'Arp Style': list(numbered(ARPS, 3), 1), 'Arp Variation': { input: 'number' } } })),
 ]);
 const PART = SCENE.blocks.filter((b) => b.key === 'Scene Part');
 const put = (L, d, k, v) => writeParam(d, { ...L.p(k), dynamic: undefined }, v);
@@ -283,6 +291,12 @@ const sequenceObject = {
 // ------------------------------------------------------------------ scene and system pages
 const ownKey = (k) => k.replace(/^zone_receive_switch$/, 'part_switch').replace(/^zone_/, 'part_').replace('_control_range', '_range');
 const sceneT = zoneSceneTranslator({ L: SCENE, id: 'roland-juno-d6', zones: PARTS, key: ownKey, kit: RHYTHM, toneOf: (d, i) => { const x = toneAt(d, PART[i].off + 2); return { name: x?.group.names?.[x.i], kit: i === RHYTHM }; } });
+// Names of the 329 preset scenes (Sound List)
+const SCENE_NAMES = [
+  ['Studio Piano', 'Studio Upright', 'Pocket Multi', 'Prog House', 'Lounge Groove', 'Piano Duo', 'Piano-EP Mix', 'City Pop Piano', 'Melt Piano', 'Hard Grv Multi', 'Super MIDI Grand', 'West Coast Piano', 'Piano Cloud', 'Recall Piano', 'JD-800 Piano', 'Release Cut Pno', 'Rev Lo-Fi Piano', 'Night Pad Piano', 'Lo-Fi Piano', 'Warm Pad Piano', 'Piano + Strings', 'Rock Piano', '88 Stage Grand', 'Phased Fav EP', 'Smooth Multi', 'Sweet Pop EP', 'EP Duo', 'East Coast Dyno', 'West Coast EP', 'WestCoastEP Trem', 'Phaser EP 1', 'Phaser EP 2', 'Silk EP', 'Ballad EP', '80s FM EP', 'X-Mod EP', 'SA EP Pad', 'Dig E.Piano', 'SmoothLips Multi', 'Ash E.Piano', 'ElectroHop Wurly', 'Atmos Wurly', 'R&B Flava', "Vibin' Split", 'Lo-Fi Notes', 'Big Psycho EP', 'Psycho E.Piano', 'Flanger E.Piano', 'Liberty EP', 'Wurlgan', 'Cozy Noise EP', 'Lo-Fi Grv Organ', 'Perky Twin B', 'Perc Rotary Org', 'Organ Duo', 'OD Perc Organ', 'Org-EP Wah', 'Attack Organ', 'Blues Perc Organ', 'All Skate Organ', 'Klubb Organ', 'Lord Organ', 'Purple Spin', 'VK Rotary Dist', 'D-50 Organ 1', 'D-50 Organ 2', 'Light Organ', '70s E.Organ', 'Happy 60s', 'Glory Us Rock', 'Pipe Church', 'Pos Org-Ahs', 'Clav Phaser', 'Clav Duo', 'Wow Wah Clav', 'Tropical Keys', 'Harpsichord', 'Musette', 'Acc.Master', 'Pure Celesta', 'Celeste Moderna', 'Summer Tone', 'Celeste-Pizz', 'Mellow Time', 'Hallway Pop', 'Chiptune Split', 'Warm Vibes', 'Moon Vibes', 'Bs&Cym | Vibra', 'Snow Embrace', 'Crispy Bells', 'Fantasia JUNO', 'D-50 Fantasia 1', 'D-50 Fantasia 2', 'X-Mod2 Soft Bell', 'X-Mod2 Mallet', 'Studio Steel', 'Folk Guitar', 'Ac.Guitar', 'Ac.Gtr Cloud', 'Ac.Gtr Duo', 'Nylon Sign', '12 Str Guitar', 'Steel Away', '90s Spirits', 'E.Guitar Amp', 'Palace Fire', 'Peak Key', 'Wah E.Gtr/Mod', 'Searing Guitar', 'Dist Guitar', 'Bright Sitar', 'Soft E.Sitar', 'MG Saws Bass', 'Mini Classic Bs', 'Plastic 44 Bass', 'Super P1 Bass', 'NzSync & Sine Bs', 'Unison & Sine Bs', 'Grit Bass Duo', 'Rizz Bass', 'Flip Bass', 'Sin Sqr Sub Bass', 'House Bass', 'Big Sine', 'Brawny Bass', 'X-Mod2 Bass', 'DnB Wobbler Bass'],
+  ['Side Chain Bass', 'E & Syn Bs Duo', 'Gig Upright', 'Finger Bass', 'Pick Bass', 'Slap Bass', 'Studio Pop Str', 'Str Mrc & Pizz', 'Strings Ens Atk', 'Marcato Str Mix', 'Soft Strings', 'String Cloud', 'Bright Pop Str', 'OctStack Strings', 'Full Strings', 'Stereo Strings', 'Film Octaves', 'Str Atk Trem', 'Strings Stacc', 'D-50 Pizzicato', 'Pizz & Bell', 'Pop Violin', 'JP-8 Strings', 'JX Strings', 'OB Strings', 'SBF Strings', 'Phaser Strings', 'Vintage Strings1', 'Vintage Strings2', 'Oct Strings', 'Brass Section 1', 'Brass Section 2', 'R&R Brass', 'Golden Brass', 'Rar March', 'Trumpet Sample', 'Pop Trumpet', 'Romantic Trumpet', 'Jazzy Mute Tp', 'AX Trombone', 'Delight Brass', 'Pitch Env Brass', 'Epic Brass Atk', 'JP Brass Class', 'Brass Beef', '80s Hero', 'Brass Attack', 'Jump Brass', 'JP-8000 Brass', 'JP-8 Soft Brass', 'Filter Env Brass', 'FM Brass', 'Future Brass', 'Syn Brs & Sweep', 'Minneapolis', 'Phaser Brass', 'Concert Flute', 'Harp | Flute', 'Pan Pipe', 'Shaku-Piper', 'Sax Section', 'Sop Sax Solo', 'Tenor Sax Solo', 'Tenor | Alto Sax', 'Chamber Delay', 'Oboe Vib', 'Bassoon | Oboe', 'Clarinet SlowVib', 'Mega Pipe', 'Soft Choir', 'Choir Aahs', 'Angel Calm Voice', 'DJ Soft Vox', 'Heavens Sing', 'Uh-Ah/Mod', 'Large Chorus', 'Hop Baroque', 'Jazz Scat', 'Jazz Scat Dly', 'Jazz Doos', 'VP-330 Choir', 'Liquid DnB Lead', 'Groovy House', 'Slaying Lead', 'Huge Saw Lead', 'Melodic Dubstep', 'Psy Trance', 'Chill Pop', 'S-Saw Stack', 'Wide Super Saw', 'S-Saw Pluck', 'Dance Saw/Mod', 'Deep House', 'Lo-Fi Lead', 'Hard DnB Multi', 'Filthy Lead', 'Flight Split', 'Saw OD Lead', 'Synth Slayer', 'Grow Step Lead', 'Bang Multi', 'Sunset Ld Multi', 'HooverSaw Lead', 'Sleek Syn Lead', 'Morning Split', 'Synth Powerplay', 'Dictate Split', 'Vintage Keys', 'Bright Pluck', 'Flash Memory', 'Nickel Shot', 'Riddim Set', 'Per Pluck/Vel', 'Starry Sine', 'Trescape', 'Tri Stack Lead', 'Bulb Synth', 'Killshot Syn Ld', 'Piercer Lead', 'Super Sync Lead', 'Retro Lead', 'Mega Buzz Ld', 'Chiptune Lead', 'Silky Lead', 'Velo Dister', 'Flaw Filler', 'Stadium Synth', 'OSC Sync Lead'],
+  ['Unison Lead', 'Edge Boost', 'Palm Tape', 'DistSeq | Syn Ld', 'Lotus Split', 'Robo Battle', '5th Stack LFO Ld', 'Acid Lead', 'Vowel/Mod', 'Syn Vox Lead', 'Epic Pad', 'Sweep Pad', 'Boreal Pad', 'PWM Sweep Pad', 'Stone Pad', 'Motion Pad', 'Liquid Atmos', 'Breaks Pad', 'Pad Blanket', 'Pulse Dreamer', 'Phased JP Pad', 'Angels Cloud', 'Precious Sigh', 'Grace Pad', '5th Paradigm', '5th Pad', 'Stack Pad', 'E-Motion Pad', 'Reso Pad', 'Syn Vox Pad', 'JP-8 Hollow', 'Airborne', 'Detune Soft Pad', 'Moving Pad', 'Soft Pad', 'The Shore', 'Phase&Flanger Pd', 'PWM Strings/Mod', 'Ambi Reverse', 'Cinematic 5th', 'Shifty Pad', 'Lunar Pad', 'Distant Rev Syn', 'Heartbeat Echo', 'Arpg Up Min7', 'Coin FX', 'Whippit', 'Pulse Stacking', 'Attack Kick', 'Gated Drum', 'Elevate Mono', 'Tube Passing', 'Kompakt Voice', 'Water Drop', 'One Note Strings', 'JUNO Stab', 'Orchestra Hit', 'Impact', 'Voc:Robot', 'Voc:5th Stack', 'Voc:Ensemble', 'Voc:Wizard Lead', 'Voc:Brass Stab', 'Voc:Auto Vib', 'Voc:Choir', 'Voc:Saw', 'Voc:Sqr', 'Voc:Movement', 'StepLFO Slicer', 'Dist Seq', 'Sin Nz Rhythm', 'Ducking Pad | Bs', 'Step Beat'],
+];
 const SCENE_BANKS = [['USER', 0, 128], ['PR-A', 64, 128], ['PR-B', 65, 128], ['PR-C', 66, 73]];
 const recallScene = (dev, b, i) => A.setBytes(dev, SETUP_AT, [85, SCENE_BANKS[b][1], i]);
 const MFX_CARDS = [...range(PARTS, (i) => `MFX ${partName(i)}`), 'IFX'];
@@ -295,7 +309,7 @@ const sceneObject = {
   groupInfo: {
     ...Object.fromEntries(MFX_CARDS.slice(0, PARTS).map((g) => [g, { note: 'Heard when Follow Tone MFX of the part is OFF. With ON the tone\'s own MFX plays.' }])),
     IFX: { note: 'For the parts whose Output is IFX.' }, Chorus: { note: 'Heard when Chorus Source is SCENE.' }, Reverb: { note: 'Heard when Reverb Source is SCENE.' }, Pedals: sceneSource, Knobs: sceneSource, 'Bend and modulation': sceneSource,
-    'Arpeggio part': { note: 'Roland does not publish which style has which number.' }, 'MIDI out': { note: 'The settings after Tx Mode are used when it is MKB.' },
+    'Chord memory': { note: 'A form gives each key from C to B its own chord.' }, 'MIDI out': { note: 'The settings after Tx Mode are used when it is MKB.' },
   },
   ...withName(() => SCENE_AT),
   sendAll: { label: `Send to ${N}`, title: 'Write the whole scene into the one being played, without its sequences', memory: false, build: (d, ctx) => A.write(ctx.deviceId, SCENE, SCENE_AT, d) },
@@ -308,7 +322,7 @@ const sceneObject = {
     note: 'The channels belong to the scene. Program changes on Ctrl Ch (System page) change the scene.',
   },
   slots: {
-    label: 'Scenes', banks: SCENE_BANKS.map(([n], b) => [b, n]), count: (b) => SCENE_BANKS[b][2], slotLabel: (b, i) => num(i + 1, 3), needs: 'sysex', name: nameOf, writable: () => false,
+    label: 'Scenes', banks: SCENE_BANKS.map(([n], b) => [b, n]), count: (b) => SCENE_BANKS[b][2], slotLabel: (b, i) => `${'UABC'[b]}${num(i + 1, 3)}`, names: (b) => SCENE_NAMES[b - 1] ?? null, needs: 'sysex', name: nameOf, writable: () => false,
     scanNote: () => 'The unit has to call each scene up to tell its name: about 3 minutes. The scene in use comes back after that, without its unsaved changes. Stop playing first.',
     scanBank: async (api, b, onName, stop) => {
       const was = Array.from(await A.readBytes(api, SETUP_AT, 3));
@@ -328,7 +342,7 @@ const systemObject = {
   sections: [{ key: 'system', label: 'System' }, { key: 'control', label: 'Controls' }, { key: 'mic', label: 'Mic' }, { key: 'fx', label: 'Chorus / Reverb' }, { key: 'eq', label: 'EQ' }],
   layout: ['General', 'MIDI', 'Tempo and effect sources', 'Control sources', 'Metronome', 'Keyboard', 'MIDI Tx', 'Pedals', 'Knobs', 'Bend and modulation', 'Mic noise suppressor', 'Mic compressor', 'Mic reverb', 'Chorus', 'Reverb', 'EQ'].map((g) => ({ group: g })).concat({ group: 'Pads', wide: true, rows: range(PARTS, (i) => ({ label: `Pad ${i + 1}`, keys: ['part', 'note_number', 'velocity'].map((k) => `ctl_pad_${i + 1}_${k}`) })) }),
   groupInfo: { Pedals: systemSource, Knobs: systemSource, 'Bend and modulation': systemSource, Chorus: { note: 'Heard when Chorus Source is SYSTEM.' }, Reverb: { note: 'Heard when Reverb Source is SYSTEM.' } },
-  note: `${NOT_TRIED} Whether the ${N} keeps changes made over MIDI after power-off is not documented.`,
+  note: `${NOT_TRIED} Changes are lost at power off: press [WRITE] on the ${N}, SYSTEM WRITE, to keep them.`,
 };
 
 // ------------------------------------------------------------------ simulator
@@ -364,9 +378,10 @@ function simulate() {
 export const def = {
   identity: { family: IDENTITY.slice(6, 8), model: IDENTITY.slice(8, 10) },
   describeIdentity: (raw) => (raw?.length === 15 && raw[5] === 0x41 && raw[6] === 0x0a && raw[7] === 5 && raw[10] < 3 ? `Roland JUNO-D${6 + raw[10]}, revision ${Array.from(raw.slice(11, 14), (b) => b.toString(16).padStart(2, '0')).join(' ')}` : null),
-  ports: { input: /juno-?d[678]/i, output: /juno-?d[678]/i }, // the model names; the USB port's real name is not documented
+  ports: { input: /juno-?d([678]|\b)/i, output: /juno-?d([678]|\b)/i }, // the model names, and "JUNO-D": its USB audio device in the manual (p. 43). The MIDI port's name is not documented
   unitSetup: [
     { name: 'Rx Exclusive', value: 'ON', where: 'SYSTEM EDIT: COMMON, MIDI', need: 'everything this editor reads and sends.', required: true },
+    { name: 'USB Driver Select', value: 'GENERIC', where: 'MENU: SYSTEM EDIT, COMMON; press [WRITE], then switch the unit off and on', need: 'MIDI over the USB cable without a driver from Roland.', when: 'over USB', more: 'With VENDOR, install Roland\'s driver first.' },
   ],
   coverage: 'Edits the scene of a JUNO-D6, D7 or D8 with its parts, arpeggios, sequences, vocoder and effects, the tones, the drum kit and the system settings. Built from Roland\'s documents and the readable files of update 1.20: the OS is encrypted. Not checked on hardware.',
   sysex: { manufacturer: [0x41], model: Z.model, deviceIdDefault: 0x10 }, minGap: 20, speedTest: { only: true, read: { dump: 'scene' } },

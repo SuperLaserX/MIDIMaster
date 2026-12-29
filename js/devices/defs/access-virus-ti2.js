@@ -733,7 +733,8 @@ export const singleReceiver = (getPart) => (raw, data, ctx) => {
   const ch = (ctx?.channel ?? 0) & 15;
   const st = raw[0] & 0xf0;
   if ((raw[0] & 15) !== ch || part !== SINGLE_PART) return null;
-  if (st === 0xb0 && byOffset.has(raw[1]) && !STANDARD_CC[raw[1]]) { const d = Uint8Array.from(data); d[raw[1]] = raw[2]; return d; }
+  // (controller 0 is a bank select here: byte 0 of a sound is its format number)
+  if (st === 0xb0 && raw[1] !== 0 && byOffset.has(raw[1]) && !STANDARD_CC[raw[1]]) { const d = Uint8Array.from(data); d[raw[1]] = raw[2]; return d; }
   if (st === 0xa0 && byOffset.has(128 + raw[1])) { const d = Uint8Array.from(data); d[128 + raw[1]] = raw[2]; return d; }
   return null;
 };

@@ -53,6 +53,8 @@ test('SEQTRAK: the editor and the operating system agree', { skip }, async (t) =
       const back = C.apply(key, got, new Uint8Array(o.size)).data, arp = C.at(key, 0x31, 0x50);
       for (let i = 0; i < d.length; i++) if (i < arp || i >= arp + 32) assert.equal(back[i], d[i], `${key} byte ${i}`);
     }
+    // a place without a sound: the unit sends the sound before again (the editor asks its lists)
+    const none = await group(C.userPlace(900)); assert.equal(C.nameOf(C.apply('dx', none, new Uint8Array(obj('dx').size)).data, 0, 40), 'Mine 6');
   });
 
   await t.test('presets by bank select and program change', async () => {

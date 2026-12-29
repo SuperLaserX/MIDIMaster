@@ -4,6 +4,8 @@
 import * as D from './korg-nts1-data.js';
 import * as U from './korg-nts1-units.js';
 import { unitsEntry } from './korg-logue-units.js';
+import { unitDump } from './korg-logue-dump.js';
+import { korgRefusal } from './korg-refusal.js';
 import * as T from './korg-nts1-translate.js';
 import { simulate } from './korg-nts1-sim.js';
 import { formatParam } from '../../core/model/memmap.js';
@@ -37,14 +39,14 @@ function describe(b) {
   if (!isOwn(b)) return null; const slot = U.kindOf(b[7]) ? U.slotLabel(b[7], b[8]) : '';
   return `${NAME} ${{ 0x17: 'version request', 0x47: 'version', 0x18: 'room request', 0x48: 'room for user units', 0x19: `${slot}: request`, 0x49: `${slot}: ${b.length > 12 ? 'name' : 'empty'}`, 0x1a: `${slot}: request`, 0x4a: `${slot}: user unit`, 0x23: 'done', 0x24: 'busy', 0x26: 'not taken' }[b[6]] ?? `message ${b[6].toString(16).toUpperCase()}h`}`;
 }
-const ASKED = new Set([0x17, 0x18, 0x19, 0x1a]);
+const ASKED = new Set([0x17, 0x18, 0x19, 0x1a]), dump = unitDump({ U: U.UNITS, product: PRODUCT });
 export default {
   simulate, deviceId: false, deviceIds: ['korg-nts-1'],
   unitSetup: [
     { name: 'MIDI channel (CHn)', value: 'the channel selected here', need: 'everything this editor sends and reads.', required: true },
     { name: 'Short messages (sHr)', value: 'On', need: 'the settings of the sound.', required: true },
   ],
-  coverage: `Edits every setting of the ${NAME} that MIDI reaches live, with your own oscillators and effects by name, loads those from files and saves them. The ${NAME} keeps no sounds and does not send its settings.`,
+  coverage: `Edits every setting of the ${NAME} that MIDI reaches live, with your own oscillators and effects by name, loads and saves those. A complete dump reads all user units; the ${NAME} keeps no sounds and does not send its settings.`,
   link, linkNeeds: { reply: 'the USB connection' }, ports: { output: USB, input: USB },
   isOwn, recognise: (raw) => isOwn(raw), describe,
   identity: (b) => b?.[0] === 0xf0 && b[1] === 0x7e && b[3] === 6 && b[4] === 2 && b[5] === 0x42 && b[6] === PRODUCT && b[7] === 1,
@@ -56,9 +58,10 @@ export default {
   },
   // the places of the lists depend on what is loaded, so the names are read before the first change
   connectTasks: [{ label: 'Reading the user units', needs: READ, enabled: (ctx) => !ctx.settings?.logueUnits, run: names }],
-  libraryItems: (l) => l.map((m, i) => ({ key: String(i), label: isOwn(m) && b4a(m) ? U.slotLabel(m[7], m[8]) : `Message ${i + 1}`, name: '', msgs: [m] })),
+  // it has no other data to ask for: a complete dump is every slot for own oscillators and effects
+  requestNeeds: READ, dumpKeeps: 'the user units', isRequest: (b) => isOwn(b) && ASKED.has(b[6]), refusal: korgRefusal((b) => (isOwn(b) ? b[6] : undefined), { 0x24: 'it is busy', 0x22: null }), fullDump: dump.steps,
+  libraryItems: (l) => dump.items(l, (x) => x.map((m, i) => ({ key: String(i), label: describe(m) ?? `Message ${i + 1}`, name: '', msgs: [m] }))),
   objects: [sound],
   pages: [unitsEntry(U.UNITS, 'then take its power off and on, it starts with its own sound.')],
 };
-function b4a(m) { return m[6] === U.LOAD && !!U.kindOf(m[7]); }
 export const _test = { sound, all, cc, isOwn, link };

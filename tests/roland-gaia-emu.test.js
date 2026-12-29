@@ -79,11 +79,15 @@ test('the unit\'s own functions: empty patch, knobs of the panel, arpeggio patte
   assert.ok(user() === was, 'none of it writes the user patches');
 });
 
-test('selecting: presets by their names, a user patch, no USB memory', { skip }, async () => {
+test('selecting: presets by their names, a user patch, the USB memory bank', { skip }, async () => {
   const u = E.on(), s = patch.slots;
   for (const i of [0, 33, 63]) assert.equal(text(await s.fetch(u.api, 1, i)), FW.PRESETS[i]);
   assert.equal(text(await s.fetch(u.api, 0, 5)), 'INIT PATCH');
-  await assert.rejects(() => s.fetch(u.api, 2, 0), /no USB memory/);
+  // 87 / 32 is a bank of its own: a marked user patch does not show there; without a USB memory its places are empty patches
+  u.send([dt1(MODEL, 0x10, intToAddr(T.userAt(0)), [...'MARKED'.padEnd(12)].map((c) => c.charCodeAt(0)))]); u.u.b.run(4e7);
+  assert.equal(text(await s.fetch(u.api, 0, 0)), 'MARKED');
+  for (const i of [0, 63]) assert.equal(text(await s.fetch(u.api, 2, i)), 'INIT PATCH');
+  assert.deepEqual([...(await system.fetch(u.api)).slice(0, 3)], [87, 32, 63]);
 });
 
 test('patch files: the OS writes what the editor makes, and loads it', { skip }, async () => {

@@ -16,17 +16,18 @@
 import { readText } from '../../core/model/memmap.js';
 import { rq1, dt1, readBlock, intToAddr, addrToInt, parseDt1, isDamaged, DAMAGED } from '../../core/midi/roland.js';
 import { byteName } from '../generic/namefield.js';
-import { snBlocks, withNow, lookOf } from './roland-sn-blocks.js';
+import { snBlocks, withNow, lookOf, withVoiceReserve } from './roland-sn-blocks.js';
 import { jupiterTranslator } from './roland-jupiter80-translate.js';
 import { jupiterStore, MODE_AT, OPEN, SAVE } from './roland-jupiter80-store.js';
 
 /**
  * U: { id, N, MODEL, family: the first byte of the family in the identity reply, os: its version, FW: the unit's fw file,
  *      knobs: { card, names: the knobs on the panel, parts: the masks of parts a knob can have }, hidden: more [block, name] that no code of this OS reads,
+ *      voiceReserve: where its Voice Reserve bytes lie, setup: where its system settings lie in its menus (Owner's Manual),
  *      store: what differs in the times of the store, likes: catalog ids of units with the same live set and tone bytes }
  */
 export function jupiterEditor(U) {
-  const { N, MODEL, FW } = U;
+  const { N, MODEL } = U, FW = U.voiceReserve ? withVoiceReserve(U.FW, U.voiceReserve) : U.FW;
   const CMD = 3 + MODEL.length, HEAD = CMD + 5; // where the command and the data of a message start
   const range = (n, f) => Array.from({ length: n }, (_, i) => f(i));
   const A = (s) => addrToInt(s.split(' ').map((x) => parseInt(x, 16)));
@@ -115,7 +116,7 @@ export function jupiterEditor(U) {
     mastering: first([[/^USB Song/, 'Mastering of USB songs', strip(/^USB Song /)], [/./, 'Mastering']]),
     sreverb: REVERB, lreverb: REVERB, rreverb: REVERB,
     controller: first([[/^Transmit|^Local|^Remote/, 'MIDI'], [/^Keyboard|^Aftertouch/, 'Keyboard', strip(/^Keyboard /)], [/^(D-BEAM|Beam)/, 'D Beam', strip(/^(D-BEAM|Beam) /)], [/Pedal/, 'Pedals'], [/./, 'Keyboard']]),
-    lcommon: first([[/^MFX\d Switch|^Reverb Switch/, 'Effects on'], [/^MFX|^Tone Control/, 'Control sources'], [/^Common/, 'Live set'], [/^Phrase/, 'Preview', (n) => (n === 'Phrase Number' ? 'Phrase' : n.replace(/^Phrase /, ''))], [/^Live Set Category Key/, 'Category keys', strip(/^Live Set Category /)], [/./, 'Live set', strip(/^Live Set /)]]),
+    lcommon: first([[/^Voice Reserve/, 'Voice reserve', (n) => `Layer ${n.slice(-1)}`], [/^MFX\d Switch|^Reverb Switch/, 'Effects on'], [/^MFX|^Tone Control/, 'Control sources'], [/^Common/, 'Live set'], [/^Phrase/, 'Preview', (n) => (n === 'Phrase Number' ? 'Phrase' : n.replace(/^Phrase /, ''))], [/^Live Set Category Key/, 'Category keys', strip(/^Live Set Category /)], [/./, 'Live set', strip(/^Live Set /)]]),
     lmfx: first([[/./, 'MFX', (n) => (n === 'MFX Type' ? n : n.replace(/^MFX /, ''))]]),
     layer: (name, o) => (name === 'Layer Assign Sw' ? ['Layer', 'Layer Section Switch'] : LAYER(name, o)), upper: LAYER,
     offsets: (name, o) => { // the cards by the descriptor's names, the labels as the unit's page has them
@@ -125,7 +126,7 @@ export function jupiterEditor(U) {
     modify: first([[/./, 'Modify']]), umodify: first([[/./, 'Modify']]),
     blender: first([[/./, 'Tone Blender', strip(/^Tone Blender Dest /)]]),
     lmore: first([[/^AutoHarmony/, 'Harmony', strip(/^Auto/)], [/./, 'Live set']]),
-    rcommon: first([[/./, 'Registration', strip(/^Registration /)]]),
+    rcommon: first([[/^Voice Reserve/, 'Voice reserve', (n) => ['Solo part', 'Percussion part'][n.slice(-1) - 1]], [/./, 'Registration', strip(/^Registration /)]]),
     rfx: (name, o) => (o === 0 ? ['Reverb', name] : o < 23 ? ['Rotary', name] : ['EQ', name]),
     part: first([[/^Tx/, 'Controllers', strip(/^Tx /)], [/./, 'Part', strip(/^Part /)]]),
     zone: first([[/^External Program Number$/, 'Zone', () => 'Program Change Sent'], [/./, 'Zone', strip(/^(External|Part) (?=.)/)]]),
@@ -142,7 +143,7 @@ export function jupiterEditor(U) {
       [/^FILTER|^HPF|^Cutoff/, 'Filter', strip(/^FILTER /)], [/^AMP|^Level After/, 'Amplifier', strip(/^AMP /)],
     ]),
   };
-  const { build, defaults: firstValues, writeParts, lay, nameFieldOf, cardOrder } = snBlocks({ sysex: MODEL, fw: FW, cards: CARDS });
+  const { build, defaults: firstValues, writeParts, lay, nameFieldOf, cardOrder } = snBlocks({ sysex: MODEL, fw: FW, cards: CARDS, screenNames: !!U.setup });
 
   // ------------------------------------------------------------------ objects
   const target = { liveset: { n: 0 }, tone: { n: 0, chosen: false } }; // Upper or Lower; the place whose tone the page edits
@@ -641,9 +642,9 @@ export function jupiterEditor(U) {
   const def = {
     coverage: `Edits what the ${N} plays now: the registration with its four parts, 16 external zones and effects, the live sets of the Upper and Lower parts with four layers each, the SuperNATURAL synth tones of the layers and of the Solo part, and the system settings its messages reach. Reads all stored registrations, live sets and synth tones for a backup. Stores a registration, live set or SN synth tone in the user memory, with a warning: the unit writes its whole user memory for it. Checked with its own OS ${U.os} in an emulator, not on hardware.`,
     unitSetup: [
-      // names and values from the OS (its system settings); where they lie in the menus is not known here
-      { name: 'Device ID', value: '17', where: 'System settings of the unit', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },
-      { name: 'Receive Exclusive', value: 'ON', where: 'System settings of the unit', need: 'reading and sending sounds.', required: true },
+      // names and values from the OS (its system settings); the places from the Owner's Manual (U.setup)
+      { name: 'Device ID', value: '17', where: U.setup?.id ?? 'System settings of the unit', need: 'an answer. The Connect page counts from 0: 17 is 16 there.', required: true },
+      { name: 'Receive Exclusive', value: 'ON', where: U.setup?.rx ?? 'System settings of the unit', need: 'reading and sending sounds.', required: true, ...(U.setup ? { more: U.setup.keep } : {}) },
       { name: 'USB Driver', value: 'GENERIC (MIDI only)', where: 'System settings of the unit; write the system, then restart it', need: 'the USB port without Roland\'s driver.', more: 'The other value works with Roland\'s driver only. The MIDI sockets need no setting.' },
     ],
     sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },

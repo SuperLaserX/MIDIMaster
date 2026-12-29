@@ -91,7 +91,7 @@ test('the blocks are the sizes the OS answers with, and every byte has a paramet
     params += o.params.length;
   }
   assert.deepEqual(['studio', ...T.KINDS].map((k) => T.BUILT[k].parts.length), [53, 2, 6, 65, 8, 92]);
-  assert.equal(params, 1369 + 112 + 252 + 958 + 714 + 13523 + 29);
+  assert.equal(params, 1385 + 112 + 252 + 958 + 714 + 13523 + 29);
 });
 
 test('every parameter starts in its range and in its list, with a text for every value', () => {
@@ -401,4 +401,17 @@ test('translators: exact within the INTEGRA-7, the main settings for other instr
   assert.match(kit.report.dropped[0], /note 20/);
   const pc = obj('studio').toCommon(obj('studio').init());
   assert.deepEqual([pc.kind, pc.parts.length, pc.parts[15].channel], ['performance', 16, 15]);
+});
+
+test('voice reserves: 0 to 63 and FULL, at the addresses of the MIDI Implementation', async () => {
+  const { default: unit } = await import('../js/devices/defs/roland-integra7.js');
+  for (const [key, group, at] of [["studio", 16, [50331672, 50331673, 50331674, 50331675, 50331676, 50331677, 50331678, 50331679, 50331680, 50331681, 50331682, 50331683, 50331684, 50331685, 50331686, 50331687]]]) {
+    const list = unit.objects.find((o) => o.key === key).params.filter((p) => p.group === 'Voice reserve');
+    assert.deepEqual(list.map((p) => p.address), at);
+    const p = list[0], d = unit.objects.find((o) => o.key === key).init();
+    d[p.offset] = 64;
+    assert.equal(p.read(d), 64);
+    assert.equal(list.length, group);
+    assert.deepEqual([p.min, p.max, p.format ? p.format(64) : p.options.find(([v]) => v === 64)[1]], [0, 64, 'FULL']);
+  }
 });

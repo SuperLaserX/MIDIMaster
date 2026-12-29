@@ -5,6 +5,7 @@ import * as C from './yamaha-seqtrak-common.js';
 import * as P from './yamaha-seqtrak-params.js';
 import * as S from './yamaha-seqtrak-sound.js';
 import * as J from './yamaha-seqtrak-project.js';
+import { contentsSimulator } from './yamaha-seqtrak-contents-sim.js';
 
 const KINDS = { reverb: [0x41], delay: [0x42], insert: [0x43, 0x49], filter: [0x44, 0x45], comp: [0x46], lphp: [0x4a] };
 const effectAt = (hi, mid) => (hi === 0x30 ? Object.keys(KINDS).find((k) => KINDS[k].includes(mid)) : hi === 0x31 && mid >> 4 === 2 ? 'insert' : hi === 0x31 && mid >> 4 === 3 ? 'lphp' : null);
@@ -39,6 +40,8 @@ export function simulator() {
     if (!entries.length) return [C.bulk(at, [0, 0, 0, 0])];
     return [C.bulk(at, [0, 1, 0, 0, ...entries.flatMap(([n, name]) => { const e = new Uint8Array(LIST); e.set([n >> 7, n & 127]); C.setName(e, 25, 40, name); return Array.from(e); })])];
   };
+  const contents = contentsSimulator(2);
+  let sentBefore = null; // the unit answers for an empty place with the sound that it sent before
   let open = null, into = null; // a whole object that comes in
   const change = (m) => {
     const [hi, mid, lo] = m.at;
@@ -54,7 +57,7 @@ export function simulator() {
     m.data.forEach((v, i) => { project[o + i] = v; });
   };
   return {
-    project, system, user, stored, number,
+    project, system, user, stored, number, contents,
     handle(raw) {
       const d = Array.from(raw);
       if (d[0] < 0xf0) {
@@ -66,6 +69,8 @@ export function simulator() {
       if (d[1] === 0x7e && d[3] === 6 && d[4] === 1) return [[0xf0, 0x7e, 0x7f, 6, 2, 0x43, 0, 0x41, 0x64, 6, 0x0a, 0, 0, 0x7f, 0xf7]];
       const m = C.parse(d);
       if (!m?.ok || m.model !== C.MODEL || C.blocked(d)) return [];
+      const whole = contents.handle(m);
+      if (whole) return whole;
       if (m.kind === 'request') {
         const [hi, mid, lo] = m.at;
         if (hi === 0 && mid === 0) { const p = J.SYSTEM.find((x) => x.lo === lo); return p ? [C.change(m.at, Array.from(system.slice(lo, lo + p.bytes)), {})] : []; }
@@ -80,7 +85,8 @@ export function simulator() {
         if (mid === 0) return C.projectMessages(project, {});
         if (mid === 1) return lo < C.PROJECTS ? C.projectMessages(stored[lo] ?? J.init(''), {}, lo) : [];
         if (mid === 2) return lo < 11 ? C.soundMessages(kindFor(lo), soundOf(lo), {}, { track: lo }) : [];
-        const n = C.userOf(m), x = n === null ? null : user.get(n) ?? empty;
+        const n = C.userOf(m), x = n === null ? null : user.get(n) ?? sentBefore ?? empty;
+        if (x && n !== null) sentBefore = x;
         return x ? C.soundMessages(kindOf(x), x, {}, { user: n }) : [];
       }
       if (m.kind === 'change') { change(m); return []; }

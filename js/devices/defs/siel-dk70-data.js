@@ -49,7 +49,7 @@ const LIST = [
     [64, 'Square 16\'', lo(0), SQUARE], [65, 'Square 8\'', hi(0), SQUARE], [66, 'Square 4\'', lo(1), SQUARE], [67, 'Square 2\'', hi(1), SQUARE],
     [8, 'DCO mode', mode, { ...pick([1, 'Whole'], [2, 'Double']), relayout: true, help: 'Double: two oscillators for each key. Amplifier B is for the second one.' }],
     [21, 'Interval', [(d) => Math.min(61, d[13]), (d, v) => { d[13] = v; }], { min: 0, max: 61, unit: ' semitones', help: 'Of the second oscillator.' }],
-    [22, 'Fine tune', hi(19), { ...k15, when: (d) => !chorus[0](d), help: 'Of the second oscillator. The unit has it only while the chorus is off.' }],
+    [22, 'Fine tune', hi(19), { ...k15, when: (d) => !chorus[0](d), help: 'The speed of a slow up and down movement, 0: none. The chorus is the same movement at speed 2, so the unit has this only while the chorus is off.' }],
   ]],
   ['Noise', [[23, 'Level', lo(12), k15], [24, 'Destination', bits(19, 2, 1, 1), pick([1, 'VCA'], [2, 'VCF'])]]],
   ['Amplifier A', [[1, 'Attack', lo(4), SOUNDS], [2, 'Decay', hi(4), SOUNDS], [3, 'Break point', hi(9), { ...SOUNDS, ...twice }], [4, 'Slope', lo(3), SOUNDS], [5, 'Sustain', lo(9), { ...SOUNDS, ...twice }], [6, 'Release', hi(3), SOUNDS], [7, 'Damper pedal', bits(21, 4), sw]]],

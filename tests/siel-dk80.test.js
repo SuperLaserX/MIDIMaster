@@ -78,5 +78,9 @@ test('files: a dump gives its programs, the monitor names the messages', () => {
 test('translator: its own sound exactly, another one in range', () => {
   const d = demoProgram(10), c = T.program.toCommon(d); assert.deepEqual(T.program.fromCommon(c, D.initProgram()).data, d); assert.equal(c.osc.length, 2);
   delete c.extra; const { data } = T.program.fromCommon(c, D.initProgram()); for (const k of ['a62', 'b62', 'a71', 'a72', 'a11', 'a31', 'a51', 'a81', 'p21']) assert.equal(D.BY_KEY.get(k).get(data), D.BY_KEY.get(k).get(d), k);
+  // fine tune lowers voice B, about 3 cents a step: a pair is turned so that voice B is the lower one
+  const pair = (coarse, fine) => { const x = T.program.fromCommon({ osc: [{ wave: 'saw' }, { wave: 'saw', coarse, fine }] }, D.initProgram()).data; return ['p21', 'p22'].map((k) => D.BY_KEY.get(k).get(x)); };
+  assert.deepEqual([pair(0, 0), pair(0, 9), pair(0, -9), pair(5, -30), pair(4, 70), pair(5, 5)], [[0, 0], [0, 3], [0, 3], [5, 10], [5, 10], [5, 0]]);
+  const low = D.initProgram(); D.BY_KEY.get('p22').set(low, 4); assert.equal(T.program.toCommon(low).osc[1].fine, -12);
   const one = T.program.fromCommon({ osc: [{ wave: 'pulse', coarse: -12 }], filter: { cutoff: 1, envDepth: -1 }, voice: { mode: 'mono' }, effects: { reverb: { type: 'Hall', level: 1 } } }, D.initProgram()); assert.equal(D.BY_KEY.get('b61').get(one.data), 61); assert.equal(D.BY_KEY.get('a64').get(one.data), 15); assert.ok(one.report.dropped.length >= 3);
 });

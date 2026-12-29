@@ -124,3 +124,25 @@ test('the wave lists of a tone show the names of samples and multisamples', () =
   assert.equal(at(/^SAMP/, ctx).input, 'number');
   assert.equal(at(/^MSAM/, { ...ctx, names }).options[201][1], '201 Keys');
 });
+
+test('voice reserves: 0 to 63 and FULL, at the addresses of the MIDI Implementation', async () => {
+  const { default: unit } = await import('../js/devices/defs/roland-juno-ds.js');
+  for (const [key, group, at] of [["performance", 16, [33554448, 33554449, 33554450, 33554451, 33554452, 33554453, 33554454, 33554455, 33554456, 33554457, 33554458, 33554459, 33554460, 33554461, 33554462, 33554463]]]) {
+    const list = unit.objects.find((o) => o.key === key).params.filter((p) => p.group === 'Voice reserve' && !p.hidden);
+    assert.deepEqual(list.map((p) => p.address), at);
+    const p = list[0], d = unit.objects.find((o) => o.key === key).init();
+    d[p.offset] = 64;
+    assert.equal(p.read(d), 64);
+    assert.equal(list.length, group);
+    assert.deepEqual([p.min, p.max, p.format ? p.format(64) : p.options.find(([v]) => v === 64)[1]], [0, 64, 'FULL']);
+  }
+});
+
+test('the expansions have the bank numbers and counts of the MIDI Implementation', async () => {
+  const { _test: t } = await import('../js/devices/defs/roland-juno-ds.js');
+  const total = (kind) => { const n = {}; for (const b of t.BANKS[kind].filter((x) => x.board)) n[b.board] = (n[b.board] ?? 0) + b.count; return n; };
+  assert.deepEqual(total('patch'), { EXP01: 361, EXP02: 406, EXP03: 407, EXP04: 50, EXP05: 50, EXP06: 128, EXP07: 100, EXP08: 128, EXP09: 42, EXP10: 449 });
+  assert.deepEqual(total('rhythm'), { EXP01: 16, EXP03: 10, EXP06: 12, EXP10: 5 });
+  const place = (msb, lsb) => [...t.BANKS.patch, ...t.BANKS.rhythm].find((b) => b.msb === msb && b.lsb === lsb)?.label;
+  assert.deepEqual([place(93, 17), place(93, 22), place(93, 26), place(92, 7)], ['EXP01 257-361', 'EXP03 385-407', 'EXP05', 'EXP10']);
+});

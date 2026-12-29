@@ -22,6 +22,8 @@
 //
 //   const SC = soundCanvas88({ id, name, data, tables, kits, identity, deviceIds, unitSetup, pro })   SC.def, SC.memory()
 //     tables: the module of tones and starting values; pro: { EFFECTS, EFX_TEXTS, PATCHES, USER_EFFECTS, USER_PATCHES } (SC-88Pro, SK-88Pro);
+//     plain: { absent(ad), eq, note } an instrument with the same engine and no user memories (G-800, G-1000): only the addresses of its manual, one
+//     read of everything (0C 00 00, size 0). mapText: the names of the tone maps. A kit whose values are not known has null for them.
 //     pro.inputKeepsKit: a drum part whose MIDI input changes keeps its kit number (SK-88Pro)
 
 import { dt1, rq1, parseDt1, readBlock, addrToInt, intToAddr } from '../../core/midi/roland.js';
@@ -139,7 +141,7 @@ const SETUP = [
 ];
 
 export function soundCanvas88(cfg) {
-  const { name, data: D, tables: T, pro } = cfg;
+  const { name, data: D, tables: T, pro, plain } = cfg;
   const { TONES, NOTES, VALUES, REVERB_PRESETS, CHORUS_PRESETS, DELAY_PRESETS } = T;
   // four: the SC-8850. 64 parts in groups A-D, always one unit: one system, drum maps that go with the group. Messages reach
   // the groups of the input they come in on (A or B); C and D, whose inputs exist on USB only, take the bulk messages 68 / 69 / 78 / 79.
@@ -152,9 +154,9 @@ export function soundCanvas88(cfg) {
   const set = (addr, data, ctx) => dt1(GS_MODEL, dev(ctx), addr, data);
 
   // ---------------------------------------------------------------- tones and kits; map 1: SC-55, 2: SC-88, 3: SC-88Pro
-  const MAP_TEXT = ['', 'SC-55', 'SC-88', 'SC-88Pro', cfg.ownMap ?? 'SC-8850'];
+  const MAP_TEXT = cfg.mapText ?? ['', 'SC-55', 'SC-88', 'SC-88Pro', cfg.ownMap ?? 'SC-8850'];
   const MAP_BUTTON = cfg.mapButton ?? `the MAP button${TOP > 2 ? 's' : ''}`; // false: the unit has none
-  const hasUser = (map) => map > 1; // user instruments and drum sets
+  const hasUser = (map) => !plain && map > 1; // user instruments and drum sets
   const toneName = (map, bank, pc) => TONES[map - 1]?.[pc]?.find(([b]) => b === bank)?.[1] ?? null;
   const number = (bank, pc) => `${pad(pc + 1)}${bank ? `-${bank}` : ''}`;
   const TONE_OPTIONS = TONES.map((t) => t.flatMap((list, pc) => list.map(([bank, n]) => [bank * 256 + pc, `${number(bank, pc)} ${n}`])));
@@ -164,7 +166,7 @@ export function soundCanvas88(cfg) {
   const ALL_TONES = MAPS_DOWN.flatMap((map) => TONE_OPTIONS[map - 1].map(([v, l]) => [map * 65536 + v, `${l}${inMapText(map)}`]));
   const KITS = cfg.kits.map((list, i) => list.map(([pc, kit, notes, values]) => ({ map: i + 1, pc, name: kit, notes: NOTES[notes], values })));
   const ALL_KITS = MAPS_DOWN.flatMap((map) => KITS[map - 1]);
-  const kitValues = (k) => fromBase64(VALUES[k.values]); // tables and name
+  const kitValues = (k) => (k.values === null ? null : fromBase64(VALUES[k.values])); // tables and name
   const kitOf = (map, pc) => KITS[map - 1]?.find((k) => k.pc === pc) ?? null;
   const kitNote = (map, pc, note) => kitOf(map, pc)?.notes.find(([n]) => n === note)?.[1] ?? null;
   const userKitName = (ctx, i) => { const d = ctx?.loaded?.has?.('gsUserKits') ? ctx.data?.gsUserKits : null; return d ? ascii(d.subarray(i * KIT + 0x580, i * KIT + 0x58c)) : ''; };
@@ -234,12 +236,12 @@ export function soundCanvas88(cfg) {
     fx('dlyLevel', 'Level', 0x58, 0x43, 'Delay', { help: 'The level of all three.' });
     fx('dlyFb', 'Feedback', 0x59, 0x44, 'Delay', { format: signed(64) });
     fx('dlyToRev', 'Send to reverb', 0x5a, 0x45, 'Delay');
-    [['eqLowF', 'EQ low frequency', { options: [[0, '200 Hz'], [1, '400 Hz']] }], ['eqLowG', 'EQ low gain', { min: 0x34, max: 0x4c, format: signed(64) }],
-      ['eqHighF', 'EQ high frequency', { options: [[0, '3 kHz'], [1, '6 kHz']] }], ['eqHighG', 'EQ high gain', { min: 0x34, max: 0x4c, format: signed(64) }]].forEach(([key, label, extra], i) => sys(key, label, 2, i, E + i, 'EQ', extra));
+    [['eqLowF', 'EQ low frequency', { options: named(plain?.eq[0] ?? ['200 Hz', '400 Hz']) }], ['eqLowG', 'EQ low gain', { min: 0x34, max: 0x4c, format: signed(64) }],
+      ['eqHighF', 'EQ high frequency', { options: named(plain?.eq[1] ?? ['3 kHz', '6 kHz']) }], ['eqHighG', 'EQ high gain', { min: 0x34, max: 0x4c, format: signed(64) }]].forEach(([key, label, extra], i) => sys(key, label, 2, i, E + i, 'EQ', extra));
     const used = new Set(SYSTEM.filter((p) => p.section === M).flatMap((p) => [p.offset, ...(p.size === 2 ? [p.offset + 1] : [])]));
     for (let i = 0; i < 136; i++) if (!used.has(S + i) && !(i >= 8 && i < 24) && !(fxs && !m && i >= 72 + 4 && i < 72 + 4 + FX)) SYSTEM.push({ key: `${M}_x${i}`, label: `Byte ${i}`, offset: S + i, section: M, readOnly: true, hidden: true, group: 'Not used' });
   }
-  SYSTEM.push({ key: 'mode', label: 'System mode', offset: MODE_AT, section: 'A', group: 'Whole unit', options: MODES, readOnly: true, hidden: four, help: 'Changed with the System mode button above: it resets the unit.' });
+  SYSTEM.push({ key: 'mode', label: 'System mode', offset: MODE_AT, section: 'A', group: 'Whole unit', options: MODES, readOnly: true, hidden: four || !!plain, help: 'Changed with the System mode button above: it resets the unit.' });
   SYSTEM.push({ key: 'unitVolume', label: 'Volume', offset: MODE_AT + 1, section: 'A', group: 'Whole unit', ...(four ? { readOnly: true, hidden: true } : { ad: [0, 0, 4] }), min: 0, max: 127, help: 'Over the levels of A and B. No page of the unit shows it.' });
   const FX_AT = fxs ? within('gsSystem', EQ[0]) + 4 : -1; // the insertion effect, of module A
   if (fxs) {
@@ -329,7 +331,7 @@ export function soundCanvas88(cfg) {
     for (const [a, label, bit] of RX) p(0x10, a, `Receive ${label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`, o + 2, { size: 2, shift: bit, bits: 1, options: OFFON, control: 'switch', group: 'Receive', sendAt: (d) => [[[hh, 0x10 | b, a], [(((d[o + 2] << 8) | d[o + 3]) >> bit) & 1]]] });
     const flag = (a, label, bit, off, extra) => p(0x10, a, label, o + 0x18, { options: OFFON, control: 'switch', group: 'Receive', get: (d) => ((d[o + 0x18] >> bit) & 1) ^ off, set: (d, v) => { d[o + 0x18] = (d[o + 0x18] & ~(1 << bit)) | ((v ^ off) << bit); }, sendAt: (d) => [[[hh, 0x10 | b, a], [((d[o + 0x18] >> bit) & 1) ^ off]]], ...extra });
     flag(0x23, 'Receive bank select', 0, 1, { help: 'CC 0 selects a variation of the tone.' });
-    flag(0x24, 'Receive bank select LSB', 1, 1, { help: 'CC 32 selects the tone map: 1 is SC-55, 2 is SC-88'.concat(TOP > 3 ? `, 3 is SC-88Pro, 4 is ${MAP_TEXT[4]}.` : TOP > 2 ? ', 3 is SC-88Pro.' : '.') });
+    flag(0x24, 'Receive bank select LSB', 1, 1, { help: plain ? `CC 32 selects the tone map: ${MAP_CHOICES.map(([v, l]) => `${v} is ${l}`).join(', ')}.` : 'CC 32 selects the tone map: 1 is SC-55, 2 is SC-88'.concat(TOP > 3 ? `, 3 is SC-88Pro, 4 is ${MAP_TEXT[4]}.` : TOP > 2 ? ', 3 is SC-88Pro.' : '.') });
     flag(0x25, 'Tone that is missing', 2, 0, { options: [[0, 'Silent'], [1, 'Keep the last']], control: 'list', help: 'What a program change to a variation without a tone does.' });
     flag(0x26, '40 1x 26', 7, 0, { readOnly: true, hidden: true, group: 'Not used' });
     p(0x10, 0x1f, 'CC1 controller', o + 0x26, { control: 'cc', max: 0x5f, group: 'Receive', help: 'The controller number the CC1 page answers to.' });
@@ -593,8 +595,8 @@ export function soundCanvas88(cfg) {
   const readPatch = (api, p = cur.patch) => readNibbles(api, patchBulkAddr(p, 0), PATCH);
   /** SC-8850: the bytes of a packet of its dumps, into the memory; how many packets each dump has. */
   const groupOf = (hh) => (hh >> 4) - 4, isGroup = (hh) => hh >= 0x48 && hh < 0x80 && (hh & 15) === 8, isGroupDrum = (hh) => hh >= 0x49 && hh < 0x80 && (hh & 15) === 9;
-  function packetInto(r, [hh, mm, ll], data) {
-    if (hh > 0x48 && isGroup(hh) && mm === 0x1d && !ll && data.length > 16) return; // the common part of 48 once more
+  function packetInto(r, [hh, mm, ll], data, whole) {
+    if (!whole && hh > 0x48 && isGroup(hh) && mm === 0x1d && !ll && data.length > 16) return; // the common part of 48 once more
     const i = mm * 128 + ll, put = (at, bytes) => r.set(Uint8Array.from(bytes), at);
     if (hh === 8) put((mm ? COMMON_2 - 64 : 0) + i / 2, fromNibbles(data));
     else if (hh === 0x28 || hh === 0x29) put((hh === 0x28 ? USER_TONE_AT : USER_KIT_AT) + (mm >> 4) * (hh === 0x28 ? TONE_BANK : KIT) + (mm & 15) * 128 + ll, data);
@@ -611,8 +613,26 @@ export function soundCanvas88(cfg) {
     if (!done()) throw new Error('Part of the answer is missing');
     return r;
   }
-  const readParts = async (api) => gather(four ? await readDump(api, 2) : await imageOf(api), 'gsParts');
+  /** G-800: everything in one answer. The manual does not print its packets: those of the Sound Canvas, or single settings by their address. */
+  const all = { at: -Infinity, r: null };
+  async function readAll(api) {
+    if (all.r && Date.now() - all.at < 5000) return all.r;
+    const mem = memory(), blocks = new Set();
+    const take = (raw) => {
+      const x = parseDt1(raw, GS_MODEL, 3);
+      if (!x?.ok) return false;
+      if (x.addr[0] === 8 || isGroup(x.addr[0]) || isGroupDrum(x.addr[0])) packetInto(mem.ram, x.addr, x.data, true); else mem.write(x.addr, x.data);
+      blocks.add(x.addr[0]);
+      return true;
+    };
+    await api.g.client.request(rq1(GS_MODEL, dev(api.ctx), [0x0c, 0, 0], 0), { timeout: READ.timeout, quiet: READ.quiet, resolveOnQuiet: true, collect: (m, raw) => take(raw ?? m.raw) });
+    for (const pair of [[0x48, 0x40], [0x58, 0x50], [0x49, 0x41], [0x59, 0x51]]) if (!pair.some((b) => blocks.has(b))) throw new Error('Part of the answer is missing');
+    all.r = mem.ram.slice(); all.at = Date.now();
+    return all.r;
+  }
+  const readParts = async (api) => gather(plain ? await readAll(api) : four ? await readDump(api, 2) : await imageOf(api), 'gsParts');
   async function readSystem(api) {
+    if (plain) return gather(await readAll(api), 'gsSystem');
     if (four) return gather(await readDump(api, 0x11), 'gsSystem');
     const r = Uint8Array.from(init);
     r.set(await readCommon(api), 0);
@@ -621,6 +641,7 @@ export function soundCanvas88(cfg) {
     return gather(r, 'gsSystem');
   }
   async function readDrums(api) {
+    if (plain) return gather(await readAll(api), 'gsDrums');
     if (four) return gather(await readDump(api, 1), 'gsDrums');
     const d = defaults('gsDrums')();
     for (let i = 0; i < 4; i++) { const hh = i > 1 ? 0x59 : 0x49, mid = (i & 1) * 16, o = within('gsDrums', MAPS_AT[i] + TABLES_AT); d.set(await readNibbles(api, [hh, mid, 0], MAP), o); d.set(await ask(api, [hh, mid + 15, 0], 128), o + MAP); }
@@ -630,7 +651,9 @@ export function soundCanvas88(cfg) {
   const readTone = async (api, slot = cur.tone) => { const d = new Uint8Array(TONE); for (let t = 0; t < TONE; t++) d[t] = (await ask(api, toneAddr(t, slot), 1))[0]; return d; };
   const nibbled = ([hh, mm]) => hh === 8 || hh === 0x2b || hh === 0x48 || hh === 0x58 || ((hh === 0x49 || hh === 0x59) && (mm & 15) < 15);
   const accept4 = (test) => (b) => { const p = parseDt1(b, GS_MODEL, 3); return !!p && test(p.addr[0]); };
-  const REQUESTS = four ? [
+  const REQUESTS = plain ? [
+    { label: 'Parts, effects and drum maps', seconds: 15, accept: (b) => { const p = parseDt1(b, GS_MODEL, 3); return !!p && p.addr[0] !== 0x0c; }, bytes: (ctx) => rq1(GS_MODEL, dev(ctx), [0x0c, 0, 0], 0) },
+  ] : four ? [
     { label: 'Parts, effects and drum maps', code: 1, expect: DUMPS[1], seconds: Math.round(7.5 * G), accept: accept4((x) => x === 8 || isGroup(x) || isGroupDrum(x)) },
     ...[0, 1].map((s) => ({ label: `User instruments, bank ${64 + s}`, code: 0xc0 + s, expect: 11, seconds: 2, group: 'User instruments', entry: 'User instruments', accept: accept4((x) => x === 0x28) })),
     ...[0, 1].map((s) => ({ label: `User drum set ${s + 1}`, code: 0x140 + s, expect: 12, seconds: 2, group: 'User drum sets', entry: 'User drum sets', accept: accept4((x) => x === 0x29) })),
@@ -747,7 +770,7 @@ export function soundCanvas88(cfg) {
         const own = mem.drum[m * 16 + b], a = MAPS_AT[own], us = !bank && hasUser(map) && (pc === 64 || pc === 65), k = us ? null : !bank && map ? kitOf(map, pc) : null;
         if (!us && !k) return;
         if (us) userKitInto(r, pc - 64, a);
-        else { r.set(kitValues(k), a + TABLES_AT); if (cfg.kitClearsDelay) r.fill(0, a + DELAY_AT, a + DELAY_AT + 128); } // on the SC-88 the delay sends stay
+        else { const own = kitValues(k); if (own) r.set(own, a + TABLES_AT); if (cfg.kitClearsDelay) r.fill(0, a + DELAY_AT, a + DELAY_AT + 128); } // on the SC-88 the delay sends stay
         r.set([map, us ? pc : ALL_KITS.indexOf(k), pc], a + KIT_NOW);
         for (let i = 0; i < COUNT; i++) if (mem.drum[i] === own && ramRhythm(r, i >> 4, i & 15)) { const q = ramPart(r, i >> 4, i & 15); r.set([0, pc], q.o); r.set([m0, m1], q.x); mem.pending[i] = [m0, m1]; r[q.o + 5] = (r[q.o + 5] & 0xfc) | noteMode(map); }
         return;
@@ -943,6 +966,14 @@ export function soundCanvas88(cfg) {
       }
       return out.length ? out : null;
     };
+    /** G-800: 0C 00 00, everything, as the packets of the Sound Canvas. */
+    mem.dumpAll = () => {
+      const r = mem.ram, out = [], add = (hh, from, bytes) => { for (let i = 0; i < bytes.length; i += 128) out.push([intToAddr(addrToInt([hh, 0, 0]) + from + i, 3), Array.from(bytes.slice(i, i + 128))]); };
+      add(8, 0, toNibbles(r.subarray(0, 64)));
+      for (const m of [0, 1]) add(groupAt(m), 0, toNibbles(r.subarray(SYS[m], SYS[m] + 0x988)));
+      for (const i of MAPS) { const a = MAPS_AT[i]; add(groupAt(i >> 1) + 1, (i & 1) * 2048, toNibbles(r.subarray(a + TABLES_AT, a + TABLES_AT + MAP))); add(groupAt(i >> 1) + 1, (i & 1) * 2048 + 1920, r.subarray(a + DELAY_AT, a + DELAY_AT + 128)); }
+      return out;
+    };
     /** [[addr, data], ...]: what the unit answers, or null. */
     mem.read = (addr, size) => {
       const [hh, mm, ll] = addr, start = addrToInt(addr), r = mem.ram;
@@ -1053,12 +1084,13 @@ export function soundCanvas88(cfg) {
         const kit = kitOf(mapOf(parts, u.m, u.b), parts[P(u.m, u.b) + 1]);
         api.send(chooseAgain(parts, u.m, u.b, api.ctx));
         if (!kit) return;
+        if (!kitValues(kit)) { api.toast?.('Get from device shows the values.'); return; }
         const d = Uint8Array.from(api.g.objectData?.gsDrums ?? defaults('gsDrums')()), o = within('gsDrums', MAPS_AT[map] + TABLES_AT);
         d.set(kitValues(kit), o);
         if (cfg.kitClearsDelay) d.fill(0, o + MAP, o + MAP + 128);
         api.setData(d);
       },
-    }, {
+    }, ...(plain ? [] : [{
       label: 'Store as user drum set', title: 'The unit copies this map into one of its two user drum sets',
       run: async (api, map) => {
         const r = await api.form('Store as user drum set', [{ key: 'to', label: 'User drum set', type: 'select', value: 0, options: [[0, '1 (program 65)'], [1, '2 (program 66)']] }], 'Store', `The set is overwritten in the ${name}'s memory.`);
@@ -1067,7 +1099,7 @@ export function soundCanvas88(cfg) {
         api.g.loadedKeys?.delete?.('gsUserKits');
         api.toast?.(`${MAP_LABEL[map]} stored as user drum set ${Number(r.to) + 1}.`);
       },
-    }],
+    }])],
   };
   /** SC-8850: a drum map as a user drum set, made here: its OS takes the copy command and does nothing. */
   async function kitFromMap(api, map) {
@@ -1093,6 +1125,11 @@ export function soundCanvas88(cfg) {
   };
 
   // ---------------------------------------------------------------- the objects
+  // an address its manual does not have: not shown, not sent
+  if (plain) for (const p of [...SYSTEM, ...PARTS]) {
+    if (p.ad && (p.section === 'B' || plain.absent(p.ad))) Object.assign(p, { ad: undefined, sendAt: undefined, dynamic: undefined, control: undefined, readOnly: true, hidden: true, group: 'Not used' });
+    if (p.help) p.help = p.help.replace(/ ?(Not in double module mode|No page of the unit shows it)\.?/g, '');
+  }
   const TR = sc88Translators({ id: cfg.id, name, P, PORT, PARTS, SYSTEM, DRUM, toneName, kitOf, KITS, ALL_KITS, mapOf, isRhythm, drumByte, USER_TABLE, kitNote, defaults, REVERBS, CHORUSES, REVERB_PRESETS, CHORUS_PRESETS, DELAYS, DELAY_PRESETS, DELAY_MS, TONES, TOP, X, fxs, FX_AT, FXP, PATCHP, GROUPS });
   const box = (label, at, length, ad) => ({
     ...(label ? { label } : {}), length, chars: charRange(32, 126), help: `Up to ${length} characters: letters, digits and signs`,
@@ -1100,15 +1137,16 @@ export function soundCanvas88(cfg) {
     set: (d, t) => { const s = String(t ?? '').padEnd(length).slice(0, length); for (let i = 0; i < length; i++) d[at + i] = s.charCodeAt(i); return d; },
     send: (d, ctx) => set(ad, Array.from(d.subarray(at, at + length)), ctx),
   });
-  const sysName = (four ? [0] : [0, 1]).map((m) => box(m ? 'Name of B' : '', within('gsSystem', SYS[m]) + 8, 16, [base(m), 1, 0]));
+  const sysName = (four || plain ? [0] : [0, 1]).map((m) => box(m ? 'Name of B' : '', within('gsSystem', SYS[m]) + 8, 16, [base(m), 1, 0]));
   const flat = (f) => (d, ctx) => f(d, ctx).flat();
   const textMessage = (text, ctx) => dt1(LCD_MODEL, dev(ctx), [0x10, 0, 0], [...String(text ?? '').replace(/[^\x20-\x7e]/g, ' ').slice(0, TEXT_SIZE)].map((c) => c.charCodeAt(0)));
   const reset = (ctx) => set([0x40, 0, 0x7f], [0], ctx);
   const modeMessage = (v, ctx) => set([0, 0, 0x7f], [v], ctx);
-  const again = (api) => { for (const k of ['gsParts', 'gsDrums', 'gsSystem', ...(four ? ['gsUserTone', 'gsUserKits'] : [])]) api.g.loadedKeys?.delete?.(k); };
+  const again = (api) => { all.at = -Infinity; for (const k of ['gsParts', 'gsDrums', 'gsSystem', ...(four ? ['gsUserTone', 'gsUserKits'] : [])]) api.g.loadedKeys?.delete?.(k); };
   const actions = [
-    { label: 'GS reset', title: four ? 'Every part, drum map and effect back to its starting value. Clears the user instruments and drum sets too' : 'Every part, drum map and effect back to its starting value; the user memories stay', run: async (api) => { if (await api.confirm('GS reset', `Every part, drum map and effect of the ${name} goes back to its starting value.${four ? ' The unit clears its user instruments and user drum sets too: save them first.' : ' In double module mode only module A does.'}`, 'Reset')) { api.send(reset(api.ctx)); again(api); } } },
-    ...(four ? [] : [{ label: 'System mode', title: 'One unit of 32 parts, or two of 16 with their own reverb and chorus', run: async (api) => {
+    { label: 'GS reset', title: four ? 'Every part, drum map and effect back to its starting value. Clears the user instruments and drum sets too' : `Every part, drum map and effect back to its starting value${plain ? '' : '; the user memories stay'}`, run: async (api) => { if (await api.confirm('GS reset', `Every part, drum map and effect of the ${name} goes back to its starting value.${four ? ' The unit clears its user instruments and user drum sets too: save them first.' : plain ? ` ${plain.reset}` : ' In double module mode only module A does.'}`, 'Reset')) { api.send(reset(api.ctx)); again(api); } } },
+    ...(plain ? [{ label: 'Arranger mode', title: 'Leave the GM/GS mode (the message "Exit GS Mode")', run: async (api) => { if (await api.confirm('Arranger mode', `The ${name} leaves the GM/GS mode and sets its parts back.`, 'Switch')) { api.send(set([0x40, 0, 0x7f], [0x7f], api.ctx)); again(api); } } }] : []),
+    ...(four || plain ? [] : [{ label: 'System mode', title: 'One unit of 32 parts, or two of 16 with their own reverb and chorus', run: async (api) => {
       const r = await api.form('System mode', [{ key: 'mode', label: 'Mode', type: 'select', value: 0, options: MODES }], 'Change', 'Every part, drum map and effect goes back to its starting value.');
       if (r) { api.send(modeMessage(Number(r.mode), api.ctx)); again(api); }
     } }]),
@@ -1145,7 +1183,7 @@ export function soundCanvas88(cfg) {
   const PART_LIST = GROUPS.flatMap((m) => BLOCK_OF_PART.map((b) => ({ m, b, key: `${'abcd'[m]}${b.toString(16)}` })));
   const objects = [
     {
-      key: 'gsParts', page: 'Parts', icon: '▦', label: 'Parts', size: sizeOf('gsParts'), init: defaults('gsParts'), params: PARTS, fetch: readParts, sendParam, cols: 3, autoLoad: true,
+      key: 'gsParts', page: 'Parts', icon: '▦', label: 'Parts', size: sizeOf('gsParts'), init: defaults('gsParts'), params: PARTS, fetch: readParts, sendParam, cols: 3, autoLoad: !cfg.noAuto,
       sections: PART_LIST.map((x) => ({ key: x.key, label: `Part ${partName(x.m, x.b)}` })), sectionLabel: 'Part',
       groupInfo: { Tone: { envelope: false }, 'From the user instrument': { envelope: false, note: 'What the user instrument sets when the part takes it. Get from device shows the values.' }, 'Scale tuning': { note: four ? 'Each key of the scale up or down, in cents.' : 'Each key of the scale up or down, in cents. Fine: smaller steps for that key, about 0.3 cent.' } },
       multi: {
@@ -1158,7 +1196,7 @@ export function soundCanvas88(cfg) {
         drumPart: (i, d) => isRhythm(d, PART_LIST[i].m, PART_LIST[i].b),
         note: cfg.partsNote ?? (four ? 'Parts A01-A16 play what comes in at MIDI IN 1, B01-B16 what comes in at MIDI IN 2. C and D have inputs of their own over USB only; with MIDI input A or B they play from the MIDI sockets too.' : 'Parts A01-A16 play what comes in at MIDI IN A, B01-B16 what comes in at MIDI IN B, unless MIDI input says otherwise. Selecting a drum part\'s kit loads the kit\'s own values into its drum map.'),
       },
-      sendAll: { label: `Send to ${name}`, title: `Send all ${COUNT} parts. The drum kits go back to their own values.`, build: partsMessages },
+      sendAll: { label: `Send to ${name}`, title: `Send all ${COUNT} parts. The drum kits go back to their own values.`, build: partsMessages, ...(plain ? { memory: false } : {}) },
       toSyx: flat(partsMessages), fromSyx: fromSyx('gsParts'), toCommon: TR.partsToCommon, fromCommon: TR.partsFromCommon, actions,
     },
     {
@@ -1166,16 +1204,16 @@ export function soundCanvas88(cfg) {
       nameField: MAP_LABEL.map((l, i) => ({ ...box(l, NAME_AT[i], 12, [i > 1 ? 0x51 : 0x41, (i & 1) * 16, 0]), ...(i > 3 ? { send: (d, ctx) => drumPages(d, i, MAP - 1, ctx)[0] } : {}) })),
       setName: (d, t) => box('', NAME_AT[0], 12, [0x41, 0, 0]).set(d, t), name: (d) => mapName(d, 0),
       note: 'Selecting a kit for a drum part loads that kit\'s own values into its map.',
-      sendAll: { label: `Send to ${name}`, title: `Send all ${G > 2 ? 'eight' : 'four'} drum maps`, build: drumsMessages },
+      sendAll: { label: `Send to ${name}`, title: `Send all ${G > 2 ? 'eight' : 'four'} drum maps`, build: drumsMessages, ...(plain ? { memory: false } : {}) },
       toSyx: flat(drumsMessages), fromSyx: fromSyx('gsDrums'), toCommon: TR.drumsToCommon, fromCommon: TR.drumsFromCommon, actions,
     },
     {
-      key: 'gsSystem', page: 'Effects and master', icon: '≋', label: 'Effects and master', size: sizeOf('gsSystem'), init: defaults('gsSystem'), params: SYSTEM, fetch: readSystem, sendParam, cols: 3, autoLoad: true,
-      sections: [{ key: 'A', label: four ? 'Reverb, chorus, delay, EQ' : 'Module A' }, ...(fxs ? [{ key: 'E', label: 'Insertion effect' }] : []), ...(four ? [] : [{ key: 'B', label: 'Module B' }])], sectionLabel: four ? 'Page' : 'Module',
+      key: 'gsSystem', page: 'Effects and master', icon: '≋', label: 'Effects and master', size: sizeOf('gsSystem'), init: defaults('gsSystem'), params: SYSTEM, fetch: readSystem, sendParam, cols: 3, autoLoad: !cfg.noAuto,
+      sections: [{ key: 'A', label: four || plain ? 'Reverb, chorus, delay, EQ' : 'Module A' }, ...(fxs ? [{ key: 'E', label: 'Insertion effect' }] : []), ...(four || plain ? [] : [{ key: 'B', label: 'Module B' }])], sectionLabel: four || plain ? 'Page' : 'Module',
       nameField: sysName, name: (d) => sysName[0].get(d), setName: (d, t) => sysName[0].set(d, t),
-      note: four ? `These settings count for all ${COUNT} parts.` : (ctx, g) => (single(g?.objectData?.gsSystem ?? defaults('gsSystem')()) ? 'Single module mode: these settings count for all 32 parts.' : 'Double module mode: modules A and B have their own settings, without delay and EQ.'),
+      note: four || plain ? `These settings count for all ${COUNT} parts.` : (ctx, g) => (single(g?.objectData?.gsSystem ?? defaults('gsSystem')()) ? 'Single module mode: these settings count for all 32 parts.' : 'Double module mode: modules A and B have their own settings, without delay and EQ.'),
       groupInfo: { EQ: { note: 'For the parts whose EQ switch is on.', eq: { bands: [{ type: 'lowshelf', freq: 'A_eqLowF', gain: 'A_eqLowG', label: 'Low' }, { type: 'highshelf', freq: 'A_eqHighF', gain: 'A_eqHighG', label: 'High' }], range: 12 } }, ...(fxs ? { 'Insertion effect': { draw: fxs.picture(FX_AT) }, 'Sends and controllers': { note: 'A part that goes through the effect takes these sends in place of its own.' } } : {}) },
-      sendAll: { label: `Send to ${name}`, build: systemMessages },
+      sendAll: { label: `Send to ${name}`, build: systemMessages, ...(plain ? { memory: false } : {}) },
       toSyx: flat(systemMessages), fromSyx: fromSyx('gsSystem'), toCommon: TR.effectsToCommon, fromCommon: TR.effectsFromCommon, actions,
     },
     {
@@ -1231,7 +1269,7 @@ export function soundCanvas88(cfg) {
       },
       toCommon: TR.patchToCommon, fromCommon: TR.patchFromCommon, actions: actions.slice(-3, -1),
     }] : []),
-  ];
+  ].filter((o) => !plain || !/^gsUser/.test(o.key));
   if (four) for (const p of [...SYSTEM, ...PARTS]) if (p.help) p.help = p.help.replace(/ ?Not in double module mode\.?/, '');
   const byKey = Object.fromEntries(objects.map((o) => [o.key, o]));
 
@@ -1254,8 +1292,9 @@ export function soundCanvas88(cfg) {
           return null;
         }
         const size = data[0] * 16384 + data[1] * 128 + data[2];
+        if (plain && addr[0] === 0x0c && !addr[1] && !addr[2]) return size ? null : st.gs.dumpAll().map(([a, x]) => dt1(GS_MODEL, st.device, a, x));
         if (four && addr[0] === 0x0c && !addr[1] && !addr[2]) return st.gs.dump(size)?.map(([a, x]) => dt1(GS_MODEL, st.device, a, x)) ?? null;
-        if (!four && addr[0] === 0x40 && addr[1] >= 0x30 && addr[1] < 0x40 && !addr[2]) return [dt1(GS_MODEL, st.device, addr, [...[...D.ident.padEnd(32)].map((c) => c.charCodeAt(0)), 0])];
+        if (!four && !plain && addr[0] === 0x40 && addr[1] >= 0x30 && addr[1] < 0x40 && !addr[2]) return [dt1(GS_MODEL, st.device, addr, [...[...D.ident.padEnd(32)].map((c) => c.charCodeAt(0)), 0])];
         return st.gs.read(addr, size)?.map(([a, x]) => dt1(GS_MODEL, st.device, a, x)) ?? null;
       },
     };
@@ -1264,13 +1303,13 @@ export function soundCanvas88(cfg) {
   const def = {
     deviceIds: cfg.deviceIds ?? [cfg.id],
     simulate,
-    coverage: `Edits every setting the ${name} keeps: the ${COUNT} parts, the ${G > 2 ? 'eight' : 'four'} drum maps, reverb, chorus, delay, EQ, master settings${fxs ? ', the insertion effect' : ''}, the 256 user instruments and both user drum sets${userMem ? ', the 64 user effects and 16 user patches' : ''}. Tones and drum kits by name. Checked with its own OS in an emulator, not on hardware.`,
+    coverage: cfg.coverage ?? `Edits every setting the ${name} keeps: the ${COUNT} parts, the ${G > 2 ? 'eight' : 'four'} drum maps, reverb, chorus, delay, EQ, master settings${fxs ? ', the insertion effect' : ''}, the 256 user instruments and both user drum sets${userMem ? ', the 64 user effects and 16 user patches' : ''}. Tones and drum kits by name. Checked with its own OS in an emulator, not on hardware.`,
     sysex: { manufacturer: [0x41], model: GS_MODEL, deviceIdDefault: 0x10 },
     // the SC-88Pro and the SK-88Pro differ in the first revision byte only (00, 03)
     identity: !cfg.identity ? false : pro ? (raw) => raw?.[3] === 6 && raw[4] === 2 && cfg.identity.slice(0, 6).every((b, i) => raw[5 + i] === b) : { family: cfg.identity.slice(1, 3), model: cfg.identity.slice(3, 5) },
     minGap: 40,
     unitSetup: cfg.unitSetup ?? SETUP,
-    probe: four ? undefined : { bytes: (ctx) => rq1(GS_MODEL, dev(ctx), [0x40, 0x30, 0], 32), match: (b) => { const p = parseDt1(b, GS_MODEL, 3); return !!p?.ok && ascii(p.data) === D.ident; } },
+    probe: four || plain ? undefined : { bytes: (ctx) => rq1(GS_MODEL, dev(ctx), [0x40, 0x30, 0], 32), match: (b) => { const p = parseDt1(b, GS_MODEL, 3); return !!p?.ok && ascii(p.data) === D.ident; } },
     recognise: carries, isOwn: carries,
     isRequest: (b) => b?.[0] === 0xf0 && b[1] === 0x41 && b[3] === GS_MODEL[0] && b[4] === 0x11,
     describe, libraryItems, objects,

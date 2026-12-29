@@ -16,8 +16,10 @@ import { fitFor, sendToDevice, fileActions, runFileAction, sendKeeps, sendAsks }
 import { auditionSwitch, patchRows } from '../audition.js';
 import { choicesForm, settleChoices, rememberOpen, openBadge } from './choices.js';
 import { fullDumpSteps } from '../fulldump.js';
+import { UNIT_KINDS, registerUnits } from '../../../core/mainlib/logue-units.js';
 import { icon } from '../../../core/ui/icons.js';
 import { entryName } from '../dumpjob.js';
+import { withArticle } from '../../../core/article.js';
 
 /**
  * The bank of a Branch Library entry, for "each bank its own sub-library": a complete dump saved before its steps
@@ -58,7 +60,9 @@ export async function patchesOfMessages(g, name, msgs) {
 /**
  * Add Branch Library entries to the Head Library with the defaults and no dialog (the Complete dump tick and the
  * button of a saved dump's message, dumpjob.js): each bank its own new sub-library, named after the device.
- * Returns {patches, subs}: how many patches went into how many new sub-libraries.
+ * User units go to the one sub-library for them, each once (core/mainlib/logue-units.js).
+ * Returns {patches, subs, units, known}: how many patches went into how many new sub-libraries, how many new user units were
+ * added, and how many were there already.
  */
 export async function addEntriesQuiet(g, lib, entries) {
   const def = g.def;
@@ -67,14 +71,18 @@ export async function addEntriesQuiet(g, lib, entries) {
   for (const e of entries) { const b = bankOf(e.name); if (!banks.has(b)) banks.set(b, []); banks.get(b).push(e); }
   let patches = 0;
   let subs = 0;
+  let units = 0;
+  let known = 0;
   let done = 0;
   try {
     for (const [bank, list] of banks) {
-      const found = [];
+      let found = [];
       for (const e of list) {
         g.setBusy(1, `Adding to the Head Library ${++done}/${entries.length}: ${e.name}`);
         found.push(...await entryPatchesOf(g, e));
       }
+      const own = found.filter((p) => p.unit);
+      if (own.length) { const r = await registerUnits(lib, own); units += r.added; known += r.known; found = found.filter((p) => !p.unit); }
       if (!found.length) continue;
       const sub = await lib.createSub(newSubName(bank, { model: g.entry.model, bank: isBank(def, bank), subs: lib.subs() }), { device: deviceRef(g.entry) });
       subs++;
@@ -82,10 +90,11 @@ export async function addEntriesQuiet(g, lib, entries) {
       patches += found.length;
     }
   } finally { g.setBusy(0); }
-  return { patches, subs };
+  return { patches, subs, units, known };
 }
 
 const PAGE = 200;
+const categoryText = (r) => (r.unit ? UNIT_KINDS[r.unit.kind] ?? 'Unknown' : CATEGORY_LABEL[r.category] || r.category); // of a user unit: what it is
 // performances (and combinations, multis) are not listed here: the panel offers sounds (2026-11-30)
 const PERFORMANCE_KINDS = ['performance', 'combination', 'multi'];
 
@@ -248,8 +257,8 @@ export function mainLibraryPanel(g, { sendMessages }) {
     const box = h('input', { type: 'checkbox', checked: st.checked.has(keyOf(r)), disabled: !m?.obj, onclick: (ev) => ev.stopPropagation(), onchange: () => { if (box.checked) st.checked.add(keyOf(r)); else st.checked.delete(keyOf(r)); render(); } });
     return [
       h('td', box),
-      h('td', r.name, h('div.small.muted', subName.get(r.sub) || ''), h('div.brief.small.muted', [CATEGORY_LABEL[r.category] || r.category, r.model, kindLabel(r.kind)].filter(Boolean).join(', '))),
-      h('td.small.roomy', CATEGORY_LABEL[r.category] || r.category),
+      h('td', r.name, h('div.small.muted', subName.get(r.sub) || ''), h('div.brief.small.muted', [categoryText(r), r.model, kindLabel(r.kind)].filter(Boolean).join(', '))),
+      h('td.small.roomy', categoryText(r)),
       h('td.small.roomy', r.model),
       h('td.small.roomy', kindLabel(r.kind)),
       h('td', badge, openBadge(r.open?.[g.entry.id] || 0, `Translation choices for the ${g.entry.model} left for later: Load it to set them`)),
@@ -257,7 +266,7 @@ export function mainLibraryPanel(g, { sendMessages }) {
         m?.obj ? h('button.btn.small.primary', { title: 'Put it in the editor (nothing is sent)', onclick: guard(() => load(r), 'Load') }, 'Load') : null,
         ...fileActions(m).map((a) => h('button.btn.small.primary', { title: a.title, onclick: guard(() => runFileAction(g, st.lib, r, a), a.label) }, a.label)),
         m?.obj?.sendAll ? h('button.btn.small', { title: sendKeeps(m.obj) ? `Load it and send it to the ${g.entry.model}. This replaces data in its memory: it asks first.` : `Load it and send it to the ${g.entry.model}'s edit buffer (heard at once; no memory slot changes)`, onclick: guard(() => sendToBuffer(r), 'Send to device') }, 'Send to device') : null,
-        canStore ? h('button.btn.small', { title: `Write it into a ${g.entry.model} memory slot`, onclick: guard(() => storeTo(r), 'Store') }, 'Store to...') : null,
+        canStore ? h('button.btn.small', { title: `Write it into ${withArticle(g.entry.model)} memory slot`, onclick: guard(() => storeTo(r), 'Store') }, 'Store to...') : null,
         m?.mode === 'data' ? h('button.btn.small', { title: `Send the stored SysEx to the ${g.entry.model}`, onclick: guard(() => sendData(r), 'Send') }, 'Send') : null)];
   }
 
@@ -441,15 +450,19 @@ export function mainLibraryPanel(g, { sendMessages }) {
     let target = r.mode === 'one' ? r.sub || null : null;
     let n = 0;
     let subsMade = 0;
+    let there = 0;
     let done = 0;
     try {
       for (const [bank, list] of banks) {
         // one bank: its entries' patches together, added in one go
-        const patches = [];
+        let patches = [];
         for (const e of list) {
           g.setBusy(1, `Adding to the Head Library ${++done}/${entries.length}: ${e.name}`);
           patches.push(...await entryPatches(e));
         }
+        const once = await lib.sortUnits(patches); // a user unit that the library has already is not added again
+        patches = once.keep;
+        there += once.known.length;
         if (!patches.length) continue;
         let sub = target;
         if (!sub) {
@@ -461,10 +474,12 @@ export function mainLibraryPanel(g, { sendMessages }) {
         n += patches.length;
       }
     } finally { g.setBusy(0); }
-    toast(`Added ${n} patch${n === 1 ? '' : 'es'} from ${entries.length} dump${entries.length === 1 ? '' : 's'}${r.mode === 'one' ? ` to "${lib.subs().find((x) => x.id === target)?.name || ''}"` : ` as ${subsMade} sub-librar${subsMade === 1 ? 'y' : 'ies'}`}.`, 'good', 6000);
+    toast(`Added ${n} patch${n === 1 ? '' : 'es'} from ${entries.length} dump${entries.length === 1 ? '' : 's'}${r.mode === 'one' ? ` to "${lib.subs().find((x) => x.id === target)?.name || ''}"` : ` as ${subsMade} sub-librar${subsMade === 1 ? 'y' : 'ies'}`}.${there ? ` ${there} user unit${there === 1 ? ' was' : 's were'} there already.` : ''}`, 'good', 6000);
   }
 
   async function addTo(patches, samples, name) {
+    const once = await st.lib.sortUnits(patches);
+    if (once.known.length) { patches = once.keep; toast(`The library has ${once.known.length} of these user units already.`, 'info', 5000); if (!patches.length) return; }
     const counts = {};
     for (const p of patches) counts[p.kind] = (counts[p.kind] || 0) + 1;
     const what = Object.entries(counts).map(([k, n]) => `${n} ${kindLabel(k).toLowerCase()}${n === 1 ? '' : 's'}`).join(', ');

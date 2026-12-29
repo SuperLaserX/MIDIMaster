@@ -264,6 +264,9 @@ const message = (cmd, addr, size, data = [], more = 0) => close([0x50, cmd, 4, 0
 export const ask = (addr, size) => message(CMD.ask, addr, size);
 export const write = (addr, data) => message(CMD.write, addr, data.length, data);
 export const isOwn = (b) => b[0] === 0xf0 && b[1] === 0x50 && [0x21, 0x22, 0x23, 0x27, 0x28, 0x29, 0x2b, 0x2c, 0x2d, 0x7e].includes(b[2]) && (b.length === 5 ? b[3] === 0x7e : b[2] === 0x7e ? b.length > 5 : b[3] === 4 && b[4] < 2 && b[5] === 0x11);
+let mine = false;
+/** For files with dumps of several models: a part of a dump and an end mark have no model, so they go with the message before them. */
+export const follows = (b) => { if (b[0] !== 0xf0 || b[1] !== 0x50) return false; const mark = b.length === 5 || b[2] === CMD.more; if (!mark) mine = isOwn(b); return mine && isOwn(b); };
 export const isEnd = (b) => b[1] === 0x50 && b[2] === CMD.done && b.length === 5;
 export const isNo = (b) => b[0] === 0xf0 && b[1] === 0x50 && b[2] === CMD.no && b.length === 5;
 const bytesOf = (n) => { const o = new Uint8Array(n.length >> 1); for (let i = 0; i < o.length; i++) o[i] = (n[2 * i] << 4) | (n[2 * i + 1] & 15); return o; };

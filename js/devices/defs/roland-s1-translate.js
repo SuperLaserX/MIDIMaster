@@ -12,7 +12,7 @@ const PAIRS = [
   ...Object.entries({ lfoRate: 'LfoRate', oscLfo: 'VcoModDepth', pwm: 'VcoPulseWidth', square: 'MixPwmLevel', saw: 'MixSawLevel', sub: 'MixSubLevel', noise: 'MixNoiseLevel', cutoff: 'VcfCutoff', reso: 'VcfResonance', filterEnv: 'VcfEnvDepth', filterLfo: 'VcfModDepth', filterKey: 'VcfKeyFollow',
     attack: 'EnvAttack', decay: 'EnvDecay', sustain: 'EnvSustain', release: 'EnvRelease', portaTime: 'PortamentoTime', modDepth: 'ModDepth', bendFilter: 'BendDepthVcf' }).map(([a, b]) => [a, b, ...wide]),
   ['bendOsc', 'BendDepthVco', (v) => Math.min(240, 2 * v), (v) => v >> 1], ['range', 'VcoRange', ...same], ['amp', 'VcaEnvMode', ...same], ['poly', 'AsgnMode', ...same],
-  ['lfoWave', 'LfoWaveform', ...pick([2, 2, 1, 3, 4, 5], [2, 2, 0, 3, 4, 5])], ['pwmSource', 'VcoPwmSource', ...pick([2, 0, 1], [1, 2, 0])], ['subType', 'MixSubType', ...pick([2, 0, 1], [1, 2, 0])], ['trigger', 'EnvTrgMode', ...pick([1, 0, 2], [1, 0, 2])], ['porta', 'PortamentoMode', ...pick([2, 0, 1], [1, 2, 0])],
+  ['lfoWave', 'LfoWaveform', ...same], ['pwmSource', 'VcoPwmSource', ...pick([2, 0, 1], [1, 2, 0])], ['subType', 'MixSubType', ...pick([2, 0, 1], [1, 2, 0])], ['trigger', 'EnvTrgMode', ...pick([1, 0, 2], [1, 0, 2])], ['porta', 'PortamentoMode', ...pick([2, 0, 1], [1, 2, 0])],
 ];
 const FX = [['delay', 'delayTime'], ['reverb', 'reverbTime']], PITCH = /^the pitch to the octave$|^detuning$/, tone = (o) => o?.wave && o.level !== 0 && !/noise|white|pink/i.test(o.wave);
 const pitchOf = (o) => (Number(o.coarse) || 0) + (Number(o.fine) || 0) / 100;
@@ -23,9 +23,9 @@ export function s1Translator({ T, page, init }) {
   return {
     toCommon(d) {
       const c = patch.toCommon(there(d)), cents = Math.round((at(d, 'fine') - 64) * 1200 / 63), semis = Math.round(cents / 100), kind = at(d, 'chorus');
-      const osc = c.osc.map((o) => (tone(o) && cents ? { ...o, coarse: o.coarse + semis, fine: cents - 100 * semis } : o)), wave = at(d, 'lfoWave') === 1 ? 'saw-down' : c.lfo[0].wave;
+      const osc = c.osc.map((o) => (tone(o) && cents ? { ...o, coarse: o.coarse + semis, fine: cents - 100 * semis } : o));
       const effects = { ...(kind ? { modulation: { type: 'Chorus', level: 0.5 } } : {}), ...Object.fromEntries(FX.filter(([k]) => at(d, k)).map(([k, t]) => [k, { type: k === 'delay' ? 'Delay' : 'Reverb', level: at(d, k) / 127, time: at(d, t) / 127 }])) };
-      return { ...c, name: page.name(d), osc, lfo: [{ ...c.lfo[0], wave }], effects, extra: { family: FAMILY, model: FAMILY, sound: toBase64(Uint8Array.from(d)), match: hashBytes(Uint8Array.from(d)) } };
+      return { ...c, name: page.name(d), osc, effects, extra: { family: FAMILY, model: FAMILY, sound: toBase64(Uint8Array.from(d)), match: hashBytes(Uint8Array.from(d)) } };
     },
     fromCommon(c, base) {
       const own = c?.extra?.family === FAMILY && c.extra.sound ? fromBase64(c.extra.sound) : null, size = page.size;
@@ -33,7 +33,6 @@ export function s1Translator({ T, page, init }) {
       const d = Uint8Array.from(base?.length === size ? base : init()), { effects: fx = {}, ...rest } = c ?? {}, { data, report: r } = patch.fromCommon(rest, there(d));
       for (const [k, key, , back] of PAIRS) put(d, k, back(readParam(data, PATCH.by.get(key))));
       put(d, 'draw', 0); put(d, 'overtone', 0); // a sound of another device has neither
-      if (c?.lfo?.[0]?.wave === 'saw-down') put(d, 'lfoWave', 1);
       const root = (c?.osc ?? []).filter(tone).sort((a, b) => (b.level ?? 1) - (a.level ?? 1))[0];
       if (root && num(pitchOf(root))) {
         const over = pitchOf(root) - 12 * (at(d, 'range') - 3); put(d, 'fine', clamp(64 + Math.round(over * 63 / 12), 0, 127));

@@ -144,7 +144,6 @@
 "novation-xiosynth":{"program":"f0 00 20 29 01 42"},
 "novation-x-station":{"program":"f0 00 20 29 01 42"},
 "moog-little-phatty":{"preset":"f0 04 05 04 03 01"},
-"moog-sub-phatty":{"preset":"f0 04 06 04 07 00"},
 "moog-minitaur":{"preset":"f0 04 08 04 01 00"},
 "moog-sub-37":{"preset":"f0 04 0c 04 07 00"},
 "moog-taurus-3":{"preset":"b0 4a 2b"},

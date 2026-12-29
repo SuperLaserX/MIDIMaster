@@ -5,7 +5,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { adsr, clamp, effectKind, hashBytes, paramIO, tidy } from './translate-helpers.js';
 import * as P from './korg-poly800-params.js';
 
-const { FAMILY } = P, FEET = [-12, 0, 12, 24], TRACK = [0, 0.5, 1], num = (v) => Number.isFinite(v);
+const { FAMILY } = P, FEET = [-12, 0, 12, 24], TRACK = [0, 0.5, 1], num = (v) => Number.isFinite(v), CENT = 20 / 3; // Detune lowers DCO 2: 20 cents at 3 (Korg's manuals)
 
 export function programToCommon(L, d) {
   const { get } = paramIO(P.programParams(L)), v = (k) => get(d, k), u = (k, m = 31) => v(k) / m, both = v('mode') === 1;
@@ -13,7 +13,7 @@ export function programToCommon(L, d) {
   const eg = (n) => { const b = u(`bp${n}`), s = u(`sustain${n}`), a = u(`decay${n}`), sl = u(`slope${n}`); return adsr(u(`attack${n}`), b > s + 0.05 ? Math.max(a, sl) : a, s, u(`release${n}`)); };
   const osc = [1, 2].slice(0, both ? 2 : 1).flatMap((n) => {
     const on = FEET.filter((_, k) => v(`f${n}${k}`));
-    return on.length && v(`level${n}`) ? [{ wave: v(`wave${n}`) ? 'saw' : 'square', coarse: 12 * (v(`oct${n}`) - 1) + on[0] + (n === 2 ? v('interval') : 0), fine: n === 2 ? 5 * v('detune') : 0, level: u(`level${n}`) }] : [];
+    return on.length && v(`level${n}`) ? [{ wave: v(`wave${n}`) ? 'saw' : 'square', coarse: 12 * (v(`oct${n}`) - 1) + on[0] + (n === 2 ? v('interval') : 0), fine: n === 2 ? 0 - Math.round(CENT * v('detune')) : 0, level: u(`level${n}`) }] : [];
   });
   if (v('noise')) osc.push({ wave: 'noise', level: u('noise', 15) });
   const effects = {};
@@ -46,7 +46,9 @@ export function programFromCommon(L, c, base) {
   // oscillators: the lower one is DCO 1, the unit tunes DCO 2 upwards only
   const oscs = (c.osc || []).filter((o) => o?.wave && o.level !== 0), noise = oscs.find((o) => o.wave === 'noise'), tuned = oscs.filter((o) => o.wave !== 'noise');
   const pitchOf = (o) => ({ 'wide-': -24, 'wide+': 24 }[o.coarse] ?? (Number(o.coarse) || 0)) + 12 * (c.voice?.octave || 0) + (Number(o.fine) || 0) / 100;
-  const [one, two] = tuned.slice(0, 2).sort((a, b) => pitchOf(a) - pitchOf(b));
+  let [one, two] = tuned.slice(0, 2).sort((a, b) => pitchOf(a) - pitchOf(b));
+  const apart = two ? pitchOf(two) - pitchOf(one) : 0, over = apart - Math.floor(apart + 0.001);
+  if (over > 0.001 && over < 0.4) [one, two] = [two, one]; // a detuned pair: DCO 2 is the one a little lower
   const place = (n, o, pitch) => { // the octave switch and one footage
     const oct = clamp(pitch / 12, -2, 3), at = clamp(oct, -1, 2);
     P.upTo(4).forEach((k) => set(d, `f${n}${k}`, FEET[k] === 12 * at ? 1 : 0)); set(d, `oct${n}`, 1 + clamp(oct - at, -1, 1), 'oscillator pitch');
@@ -60,9 +62,9 @@ export function programFromCommon(L, c, base) {
     const off = place(1, one, pitchOf(one)); if (Math.abs(off) >= 0.5) r.approximated.push('the tuning of DCO 1 (octaves only)');
     set(d, 'mode', two ? 1 : 0, two && 'both oscillators (DOUBLE, 4 voices)');
     if (two) {
-      const p = pitchOf(two) - off, whole = Math.floor(p + 0.3), step = ((whole % 12) + 12) % 12, cents = Math.round(100 * (p - whole));
-      place(2, two, whole - step); set(d, 'interval', step); set(d, 'detune', cents > 0 ? clamp(cents / 5, 1, 3) : 0);
-      if (cents) r.approximated.push('the detune of DCO 2');
+      const p = pitchOf(two) - off, whole = Math.ceil(p - 0.4), step = ((whole % 12) + 12) % 12, cents = Math.round(100 * (whole - p)), detune = clamp(cents / CENT, 0, 3);
+      place(2, two, whole - step); set(d, 'interval', step); set(d, 'detune', detune, cents > 0 ? 'detune' : undefined);
+      if (Math.abs(cents - CENT * detune) > 4) r.approximated.push('the detune of DCO 2');
     }
   } else if (noise) { set(d, 'mode', 0); set(d, 'level1', 0); }
   u('noise', noise ? noise.level ?? 1 : 0, noise && 'noise', 15);

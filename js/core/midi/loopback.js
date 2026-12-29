@@ -3,6 +3,7 @@
 // the Branch Library can be tried without hardware.
 
 import { Emitter } from '../emitter.js';
+import { withoutCC } from './transport.js';
 
 export class LoopbackTransport extends Emitter {
   constructor(entry, def) {
@@ -27,7 +28,8 @@ export class LoopbackTransport extends Emitter {
   close() {}
 
   send(bytes, at) {
-    const d = Uint8Array.from(bytes);
+    const d = withoutCC(Uint8Array.from(bytes), this.neverCC);
+    if (!d) return;
     this._record('out', d);
     if (this.sim) {
       const replies = this.sim.handle(d);

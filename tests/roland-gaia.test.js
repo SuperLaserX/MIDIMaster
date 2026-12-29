@@ -146,3 +146,13 @@ test('translator: exact within the GAIA, tones, filter and envelopes to and from
   assert.equal(T.P('FILTER Mode', 't0').read(x), 2);
   for (const n of [0, 1, 2]) assert.equal(T.P(`Partial${n + 1} Switch`, 'common').read(x) ? 1 : 0, n < (c.osc.length || 1) ? 1 : 0);
 });
+
+test('bank numbers of the MIDI Implementation', async () => {
+  const s = patch.slots, u = await unit(), ctx = u.api.ctx;
+  const sent = (b, i) => Array.from(s.recall(b, i, ctx)[0]).slice(11, 14);
+  assert.deepEqual([sent(0, 63), sent(1, 0), sent(2, 5), sent(3, 7)], [[87, 0, 63], [87, 64, 0], [87, 32, 5], [88, 64, 7]]);
+  assert.deepEqual([s.count(2), s.count(3), s.slotLabel(3, 7), s.writable(3)], [64, 8, '8', false]);
+  await s.play(u.api, 3, 1);
+  await assert.rejects(() => s.fetch(u.api, 3, 1), /no patch to read/);
+  u.done();
+});

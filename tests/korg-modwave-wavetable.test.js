@@ -68,7 +68,7 @@ test('the hook: limits, fitting (float: no quantizing), read / send wrappers, fi
   await hook.send({}, fitted, 7);
   assert.equal(sent[0].slot, 7);
   assert.equal(K.readItem(sent[0].bytes).frames.length, 64, 'sent as a WaveTable item');
-  assert.deepEqual(hook.files.map((f) => f.ext), ['.mwwavetable', '.mwbundle', '.mwbackup']);
+  assert.deepEqual(hook.files.map((f) => f.ext), ['.mwwavetable', '.korgwavetable', '.mwbundle', '.mwbackup']);
   assert.equal(hook.files[0].read(K.writeFile(table(1)).buffer)[0].frames.length, 1);
   assert.ok(hook.toDevice(fitted) instanceof Uint8Array);
 });

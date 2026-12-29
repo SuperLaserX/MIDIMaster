@@ -59,6 +59,18 @@ for (const id of ['mc505', 'jx305']) {
     T.edit.part = 0;
   });
 
+  test(`${id}: the tone delay mode has eight values, named as the JV-1080's display names the first seven`, { skip }, () => {
+    const u = new emu.Unit(id), o = obj.patch, p = o.params.find((q) => q.section === 't0' && q.label === 'Delay mode'), d = o.init();
+    assert.deepEqual(p.options, ['NORMAL', 'HOLD', 'PLAYMATE', 'CLOCK-SYNC', 'TAP-SYNC', 'KEY-OFF-N', 'KEY-OFF-D', 'TEMPO-SYNC'].map((s, v) => [v, s]));
+    const ask = def.fullDump.find((x) => x.label === 'Patch of Part 1');
+    for (let v = 0; v <= 8; v++) {
+      const m = Array.from(asList(p.send(0, ctx, d))[0]), at = m.length - 3;
+      m[at] = v; m[at + 1] = -m.slice(6, at + 1).reduce((a, b) => a + b, 0) & 127;
+      assert.equal(u.rx(m).length, v > 7 ? 1 : 0);
+      assert.equal(o.fromSyx(asList(ask.bytes(ctx)).flatMap((x) => u.request(x)).map((x) => Uint8Array.from(x)))[p.offset], Math.min(v, 7));
+    }
+  });
+
   test(`${id}: names on the display and in the file`, { skip }, () => {
     const u = new emu.Unit(id), o = obj.patch, d = o.init(), e = Uint8Array.from(d);
     o.nameField.set(e, 'Acid 303 {|}');

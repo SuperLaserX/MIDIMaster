@@ -9,7 +9,7 @@ import { wrongHeaders } from './roland-header.js';
 
 const GS_RESET = (T) => (ctx) => T.GS.reset(ctx);
 /** @param o { file: in tools/roland/atelier, def, T, EFFECTS, MIDI_TONES, at: addresses, named: tones that must have a name record, model: in the answer of the part that runs, start: (ctx) => its first messages } */
-export async function atelierTests({ file, def, T, EFFECTS, MIDI_TONES, at: { PART, SYS, RESERVE, FX, DRUM_MAPS, EFFECT, NAMES }, named, model = def.identity.model, start = GS_RESET(T) }) {
+export async function atelierTests({ file, def, T, EFFECTS, MIDI_TONES, at: { PART, SYS, RESERVE, FX, DRUM_MAPS, EFFECT, NAMES }, named, model = T.ANSWER.model, start = GS_RESET(T) }) {
   const TOOL = new URL(`../../tools/roland/atelier/${file}`, import.meta.url), tool = existsSync(TOOL) ? await import(TOOL) : null, opts = tool?.haveFiles() ? {} : { skip: 'the organ\'s OS files or tools/ are not here' };
   const { GS } = T, ctx = { deviceId: 0x10 }, list = (x) => (typeof x[0] === 'number' ? [x] : x), hex = (x) => Buffer.from(x).toString('hex');
   const obj = (key) => def.objects.find((o) => o.key === key), KEYS = ['gsSystem', 'gsParts', 'gsDrums', 'gsEffect'];
@@ -89,7 +89,7 @@ export async function atelierTests({ file, def, T, EFFECTS, MIDI_TONES, at: { PA
     bright(); send(obj('gsParts').sendParam(tone, 48, obj('gsParts').init(), ctx), 4e7); assert.deepEqual([r8(LSB), ...many(P1 + 8, 2)], [0, 0, 48]);
     bright(); send(T.partsMessages(obj('gsParts').init()), 4e7); assert.equal(r8(LSB), 0);
     for (const e of EFFECTS) { send([[0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 3, 0, ...e.type, (128 - (0x43 + e.type[0] + e.type[1]) % 128) % 128, 0xf7]], 8e6); assert.equal(hex(many(EFFECT, 22)), hex([...e.type, ...e.start]), e.name); }
-    const who = send([0xf0, 0x7e, 0x7f, 6, 1, 0xf7], 4e7)[0]; assert.deepEqual([...who.slice(4, 10)], [2, 0x41, ...def.identity.family, ...model]);
+    const who = send([0xf0, 0x7e, 0x7f, 6, 1, 0xf7], 4e7)[0]; assert.deepEqual([...who.slice(4, 10)], [2, 0x41, ...T.ANSWER.family, ...model]);
     const level = P1 + 0x13, good = list(GS.sendParam(GS.PARTS.find((p) => p.block === 1 && p.a === 0x19), 33, obj('gsParts').init(), ctx))[0], before = r8(level), back = list(GS.sendParam(GS.PARTS.find((p) => p.block === 1 && p.a === 0x19), before, obj('gsParts').init(), ctx))[0];
     for (const [what, m] of wrongHeaders(good, [0x42])) { send(m); if (what === 'a wrong checksum') { assert.equal(r8(level), 33, what); send(back); } else assert.equal(r8(level), before, what); } send(good); assert.equal(r8(level), 33);
   });

@@ -107,7 +107,7 @@ function changes(key, d, ctx, pkey) {
   if ([...sent].some((i) => (key === 'program' && i === P.COUNT) || (key === 'setup' && i === S.COUNT))) return wholeMsgs(key, d, ctx);
   const one = (list) => { const out = []; for (const [part, n, v] of list) { const m = O.live.numbered(part, n, v, d, ctx); if (!m) return null; out.push(...m); } return out; };
   const byNumber = O.live.byNumber ?? [], arps = [...single.values()].filter(([part]) => byNumber.includes(part)), short = plain && !mix.size && single.size <= 4 ? one([...single.values()]) : null;
-  return short ?? [...[...parts.values()].filter(([part]) => !byNumber.includes(part)).map(([part, n]) => O.live.partMsg(part, n, d, ctx)).filter(Boolean), ...(mix.size ? mixMsgs(d, [...mix], ctx) : []), ...(one(arps) ?? [])];
+  return short ?? [...[...parts.values()].filter(([part]) => !byNumber.includes(part)).flatMap(([part, n]) => { const m = O.live.partMsg(part, n, d, ctx); return Array.isArray(m) ? m : m ? [m] : []; }), ...(mix.size ? mixMsgs(d, [...mix], ctx) : []), ...(one(arps) ?? [])];
 }
 const sendParam = (key) => (p, v, d, ctx) => {
   const L = live[key];
@@ -346,7 +346,7 @@ const withDev = (b, id) => { const out = Uint8Array.from(b); out[DEV] = id; retu
 const NOTES = {
   shift: 'A step moves the arpeggiator\'s note by this many semitones. Rest: no note.', velpattern: 'A step makes the arpeggiator\'s note louder or softer. Rest: no note.',
 };
-const tools = { UNIT, firstOf, apply, range, same, dev, chan, small, NEW, newChain, form, padName, ask, askSegment, setLive, isLive, label, readFrom, learnNames, common, page, initAction, playing, envelope, listActions, layerActionsFor, zoneActionsFor, plainPart, masterSegments, channelMsgs, masterSegment, readMaster };
+const tools = { UNIT, choose, firstOf, apply, range, same, dev, chan, small, NEW, newChain, form, padName, ask, askSegment, setLive, isLive, label, readFrom, learnNames, common, page, initAction, playing, envelope, listActions, layerActionsFor, zoneActionsFor, plainPart, masterSegments, channelMsgs, masterSegment, readMaster };
 const O = own(tools);
 Object.assign(NEW, O.inits);
 const patterns = (key, icon, shift) => page(key, icon, X.patternParams(shift), { groupInfo: { Pattern: { note: NOTES[key], steps: { end: 'length' } } } });

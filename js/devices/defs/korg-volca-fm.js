@@ -98,7 +98,7 @@ const def = {
   simulate,
   unitSetup: [
     { name: 'MIDI channel', value: '1, or the one you choose above', where: '{power} Switch on holding MEMORY, then a step button', need: 'the knobs and notes. Programs always go, on every channel.' },
-    { name: 'MIDI RX ShortMessage', value: 'MdShrt On', where: '{power} Switch on holding FUNC', need: 'the knobs and notes.', required: true, more: 'On from the factory.' },
+    { name: 'MIDI RX ShortMessage', value: 'MdShrt On', where: '{power} Switch on holding FUNC, keyboard button 7 lit, then REC', need: 'the knobs and notes.', required: true, more: 'On from the factory.' },
   ],
   coverage: `Edits programs (every setting of the DX7 voice) and the eleven knobs live, and sends sequences with every step, note and motion, and all 32 programs at once. The ${NAME} has no MIDI OUT: nothing is read back.`,
   minGap: 20, linkNeeds: { reply: `a MIDI OUT, which the ${NAME} does not have` }, ports: { output: /volca ?fm/i },

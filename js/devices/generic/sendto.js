@@ -17,6 +17,7 @@ import { waitUntil } from '../../core/midi/schedule.js';
 import { choicesForm, settleChoices, rememberOpen } from './views/choices.js';
 import { mapDialog, mapLabel } from './views/mapping.js';
 import { savedMapping } from '../../core/mainlib/mappings.js';
+import { withArticle } from '../../core/article.js';
 
 
 /** The def.files entry of `kind` that has actions for a Head Library row (action.headLibrary), or null. */
@@ -47,6 +48,7 @@ export async function runFileAction(g, lib, r, action, ui = {}, opts = undefined
  * (fileActions, runFileAction), not by an editor object.
  */
 export function fitFor(g, r) {
+  if (r.kind === 'logue-unit') return null; // code for an oscillator or effect slot, no sound: only the page of its instrument loads it
   const def = g.def;
   const same = (id) => id === g.entry.id || (def?.deviceIds || []).includes(id);
   if (r.kind === 'data' || (def?.dataKinds || []).includes(r.kind)) return same(r.device) ? { mode: 'data' } : null;
@@ -356,7 +358,7 @@ export function auditionRefusal(g, obj, data = null) {
   const use = `Use "Send to the ${model}..." for this one.`;
   // sounds only (they have a translator): settings, maps and the like are written for good on many units
   if (!obj.toCommon) return { code: 'memory', why: `Audition takes sounds only. ${use}` };
-  if (!obj.sendAll?.build) return { code: 'buffer', why: `The ${model} has no edit buffer for a ${obj.label.toLowerCase()}. Use "Send to the ${model}..." to store it.` };
+  if (!obj.sendAll?.build) return { code: 'buffer', why: `The ${model} has no edit buffer for ${withArticle(obj.label.toLowerCase())}. Use "Send to the ${model}..." to store it.` };
   const writes = { code: 'memory', why: `Audition is not possible: this send writes into the ${model}'s memory. Use "Send to the ${model}...".` };
   if (obj.sendAll.memory === true) return writes;
   if (!data) return null;

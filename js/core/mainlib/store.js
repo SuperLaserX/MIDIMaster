@@ -599,9 +599,13 @@ export class MainLibrary {
   // -------------------------------------------------------------- patches and samples
   /**
    * Add patches (and their samples: [{id, bytes (WAV), info}]) to a sub-library.
-   * opts.onProgress(done, total) is called as files are written.
+   * opts.onProgress(done, total) is called as files are written. A user unit that the library has already is
+   * left out (sortUnits). Returns how many patches were written.
    */
   async addPatches(subId, patches, samples = [], { onProgress } = {}) {
+    const all = patches.length;
+    if (patches.some((p) => p?.unit?.key)) patches = (await this.sortUnits(patches)).keep;
+    if (!patches.length && all && !samples.length) return 0;
     const f = this.folderOf(subId);
     const sub = await this.getSub(subId);
     const total = patches.length + samples.length;
@@ -619,6 +623,29 @@ export class MainLibrary {
     await this.saveSub(sub);
     this.emit();
     return patches.length;
+  }
+
+  /**
+   * One copy of each user unit (logue-units.js: the same patch.unit.key is the same unit) in the whole library, whichever way it
+   * comes: {keep: the patches that are new, or an entry that is written again, and all that are no units; known: [{patch, same}]}. A
+   * known one that came from another instrument adds that instrument to the entry which is there.
+   */
+  async sortUnits(patches) {
+    if (!patches.some((p) => p?.unit?.key)) return { keep: patches, known: [] };
+    const have = new Map(), keep = [], known = [];
+    for (const r of await this.allRows()) if (r.unit?.key && !have.has(r.unit.key)) have.set(r.unit.key, r);
+    for (const p of patches) {
+      const key = p?.unit?.key, was = key ? have.get(key) : null;
+      // (an entry whose file is gone does not count)
+      const same = !was || was.id === p.id ? null : was.sub ? await this.getPatch(was.sub, was.id) : was;
+      if (!same) { keep.push(p); if (key) have.set(key, p); continue; }
+      known.push({ patch: p, same: { id: same.id, name: same.name } });
+      const more = (p.unit.platforms || []).filter((x) => !same.unit.platforms.includes(x));
+      if (!more.length) continue;
+      same.unit.platforms.push(...more);
+      if (was.sub) await this.addPatches(was.sub, [same]);
+    }
+    return { keep, known };
   }
 
   /** Write samples ({id, bytes (WAV), info}) into a sub-library's folder; the patches that use them are added

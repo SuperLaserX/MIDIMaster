@@ -136,10 +136,15 @@ export function patchOf(list, name = '') {
   return p;
 }
 const keyOf = (type, d) => `${type}:${[0x4a, 0x52, 0x4d, 0x5b, 0x5a].includes(type) ? d[0] >> 6 : 0}`;
-/** The bytes of a patch: the parts it was read with where nothing changed, new ones for the rest. */
-export function bytesOf(p, skip = []) {
+/** The bytes of a patch: the parts it was read with where nothing changed, new ones for the rest. `whole`: every part is there and
+ * in order, as the unit demands of a performance (a slot is read without the keyboard notes and the text). */
+export function bytesOf(p, skip = [], whole = true) {
   const made = sectionsOf(p).filter(([t]) => !skip.includes(t)); if (!p.from) return made.flatMap((s) => s[2]);
   const now = new Map(made.map(([, k, raw]) => [k, raw])), out = [];
+  if (whole && made.some(([, k]) => !p.from.some((f) => f.key === k))) {
+    for (const [, k, raw] of made) { const f = p.from.find((x) => x.key === k); out.push(...(f && raw.join() === f.made ? f.raw : raw)); }
+    for (const f of p.from) if (!now.has(f.key) && !skip.includes(f.type)) out.push(...f.raw); return out;
+  }
   for (const f of p.from) { if (skip.includes(f.type)) continue; const n = now.get(f.key); out.push(...(n && n.join() !== f.made ? n : f.raw)); now.delete(f.key); }
   const base = p.from.length ? new Map(sectionsOf(emptyPatch()).map(([, k, raw]) => [k, raw.join()])) : new Map(); // a part the file had not: only when it holds something
   for (const [k, raw] of now) if (raw.join() !== base.get(k)) out.push(...raw); return out;
@@ -164,7 +169,7 @@ export function globalFrom(d) { const b = new Bits(d); return Array.from({ lengt
 // ---- the editor's files: a text head, two bytes, the sections, a checksum. Files hold 9 variations, the unit 10.
 const FILE_VARS = 9, isRead = (x) => [...x].map((c) => c.charCodeAt(0));
 const fileHead = (perf) => isRead(`Version=Nord Modular G2 File Format 1\r\nType=${perf ? 'Performance' : 'Patch'}\r\nVersion=23\r\nInfo=BUILD 266\r\n\0`);
-const inFile = (p) => { const vars = p.vars; p.vars = FILE_VARS; try { return bytesOf(p); } finally { p.vars = vars; } };
+const inFile = (p) => { const vars = p.vars; p.vars = FILE_VARS; try { return bytesOf(p, [], !p.file); } finally { p.vars = vars; } };
 /** { patch } or { perf, patches } from the bytes of a .pch2 or .prf2 file. */
 export function fromFile(data, name = '') {
   const d = Array.from(data), nul = d.indexOf(0), head = nul > 0 && nul < 400 ? String.fromCharCode(...d.slice(0, nul)) : ''; if (!/Nord Modular G2/.test(head)) throw new Error('This is not a Nord Modular G2 file.');

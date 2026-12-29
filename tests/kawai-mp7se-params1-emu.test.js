@@ -1,0 +1,4 @@
+// Kawai MP7SE against its own program in an emulator: what is checked, and how, is in tests/helpers/kawai-mp7.js.
+import { check } from './helpers/kawai-mp7.js';
+
+await check('mp7se', 'params1', 'params2');

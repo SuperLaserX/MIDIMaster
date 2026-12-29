@@ -45,7 +45,7 @@ test('switches, effects and pads as on the unit', () => {
 });
 
 test('by MIDI only what the unit takes, on the channel of the part; the demo unit has it after', () => {
-  const d = mixed(6), sim = simulate(), msgs = o.sendAll.build(d, {}), s = sim.state.data; for (const m of msgs) { assert.ok([0xb0, 0xc0, 0xf0].includes(m[0] & 0xf0)); assert.ok(m.every((x, i) => !i || i === m.length - 1 || (x >= 0 && x < 128))); assert.ok(def.describe(m), m.join()); sim.handle(Uint8Array.from(m)); if (m[0] === 0xf0) { assert.equal(m.slice(8, -1).reduce((a, b) => a + b, 0) % 128, 0); assert.ok(def.isOwn(m)); } }
+  const d = mixed(6), sim = simulate(), msgs = o.sendAll.build(d, {}), s = sim.state.data; for (const m of msgs) { assert.ok([0xb0, 0xc0, 0xf0].includes(m[0] & 0xf0)); assert.ok(m.every((x, i) => !i || i === m.length - 1 || (x >= 0 && x < 128))); assert.ok(def.describe(m), m.join()); sim.handle(Uint8Array.from(m)); if (m[0] === 0xf0) { assert.equal(m.slice(m[3] === 0x42 ? 5 : 8, -1).reduce((a, b) => a + b, 0) % 128, 0); assert.ok(def.isOwn(m)); } }
   for (const p of D.PARTS) for (const at of [p.i, 0x11 + p.i, 0x1a + p.i, 0x23 + p.i]) assert.equal(s[at] & 127, d[at] & 127, p.key); assert.deepEqual(s.slice(0x159, 0x15d), d.slice(0x159, 0x15d)); for (const [i, p] of D.MFXORDER[d[0x157]].entries()) if (p) assert.equal(s[0x15d + 2 * i], d[0x15d + 2 * i]);
   assert.deepEqual(P('u3vol').send(100, {}, d).map((m) => m[0]), [0xbc]); assert.deepEqual(P('tempo').send(100, {}, d), []); assert.deepEqual(P('mfxDry').send(5, {}, d)[0].slice(0, 13), [0xf0, 0x41, 0x10, 0, 0, 0, 0x1f, 0x12, 0x18, 0, 2, 1, 5]); assert.deepEqual([o.sendAll.memory, def.defaultChannel], [false, 3]);
   assert.deepEqual(sim.handle(Uint8Array.from([0xf0, 0x7e, 0x7f, 6, 1, 0xf7])), [[0xf0, 0x7e, 0x10, 6, 2, 0x41, 0x1f, 3, 0, 0, 0, 7, 1, 0, 0xf7]]);
@@ -55,4 +55,14 @@ test('translators: exact in the family; a sound goes to Upper 1, a split perform
   const d = mixed(7), c = o.toCommon(d); assert.deepEqual(o.fromCommon(c, o.init()).data, d); assert.deepEqual([c.kind, c.parts.length], ['performance', 4]);
   const one = o.fromCommon({ kind: 'patch', name: 'Lead', osc: [{ wave: 'rom:Clav. 2' }], voice: { mode: 'mono' }, amp: { level: 0.5 } }, o.init()); assert.match(shown('u1tone', one.data), /Clav\. ?2/); assert.deepEqual([get(one.data, 'u1mono'), get(one.data, 'u1vol'), get(one.data, 'u2on'), get(one.data, 'u3on')], [1, 64, 0, 0]);
   const two = o.fromCommon({ kind: 'performance', name: 'Split', splitPoint: 60, parts: [{ on: true, name: 'NaturalPiano', low: 60, high: 127 }, { on: true, name: 'Ac.Bass', low: 0, high: 59 }], tempo: 98 }, o.init()); assert.match(shown('u1tone', two.data), /NaturalPiano/); assert.deepEqual([get(two.data, 'kbMode'), shown('split', two.data), get(two.data, 'lwon'), get(two.data, 'tempo'), D.nameOf(two.data)], [2, 'C4', 1, 98, 'Split']);
+});
+
+test('scale tune: the messages of the MIDI Implementation, for the parts and keys that are on', () => {
+  const d = o.init(); for (let i = 0; i < 12; i++) put(d, `scOn${i}`, 1); [-6, 45, -2, -12, -51, -8, 43, -4, 47, 0, -10, -49].forEach((v, i) => put(d, `scVal${i}`, v)); for (const k of ['u1', 'u2', 'u3', 'lw']) put(d, `sc${k}`, k === 'u1' ? 1 : 0);
+  assert.deepEqual(P('scVal0').send(0, {}, d), [[0xf0, 0x41, 0x10, 0x42, 0x12, 0x50, 0x14, 0x40, 0x3a, 0x6d, 0x3e, 0x34, 0x0d, 0x38, 0x6b, 0x3c, 0x6f, 0x40, 0x36, 0x0f, 0x63, 0xf7]]); // the example of the document, for Upper 1
+  put(d, 'scOn1', 0); assert.equal(P('scOn1').send(0, {}, d)[0][9], 64); put(d, 'scu1', 0); assert.deepEqual(P('scu1').send(0, {}, d)[0].slice(8, 20), Array(12).fill(64)); assert.deepEqual(P('scVal0').send(0, {}, d), []); assert.match(def.describe(P('scu1').send(0, {}, d)[0]), /Upper 1 scale/);
+});
+
+test('the page Remote: part switches on the Basic channel, nothing before it is set', () => {
+  const r = def.objects.find((x) => x.key === 'remote'), d = r.init(), up = r.params[1]; for (const x of r.params) assert.deepEqual(x.send(1, {}, d), []); writeParam(d, r.params[0], 13); assert.deepEqual(up.send(0, {}, d), [[0xbc, 0x63, 0x4f, 0x62, 0x10, 6, 0, 0x63, 0x7f, 0x62, 0x7f]]); assert.equal(def.describe(up.send(1, {}, d)[0]), 'E-A7 Upper 1 on'); assert.equal(new Set(r.params.map((x) => x.key)).size, r.params.length);
 });

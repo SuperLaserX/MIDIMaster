@@ -256,3 +256,9 @@ export const preferBySize = (model, place, built, own = ['system', 'patch', 'per
   }
   return proof ? 2 : 1;
 };
+
+/**
+ * Tone delay modes by value: 0-6 as the JV-1080's display routine names them, 7 from the JV-2080 owner's manual (p. 190). The JV-2080's
+ * list of screen texts leaves TAP-SYNC out: no list by value. docs/devices/roland-jv2080.md
+ */
+export const DELAY_MODES = ['NORMAL', 'HOLD', 'PLAYMATE', 'CLOCK-SYNC', 'TAP-SYNC', 'KEY-OFF-N', 'KEY-OFF-D', 'TEMPO-SYNC'];

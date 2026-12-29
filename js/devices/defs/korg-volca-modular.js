@@ -64,10 +64,11 @@ function describe(raw) {
 const def = {
   simulate,
   unitSetup: [
-    { name: 'MIDI channel', value: '1, or the one you choose above', where: '{power} Switch on holding MEMORY, then a step button', need: 'everything: patterns too.', required: true },
-    { name: 'MIDI RX ShortMessage', value: 'On', where: '{power} Switch on holding FUNC', need: 'the knobs and notes.', required: true, more: 'On from the factory.' },
+    { name: 'MIDI input', value: 'Fitted', where: 'Not on the panel', need: 'everything.', required: true, more: 'Korg sells the volca modular without a MIDI jack, and its manual has no MIDI settings. Its program does take MIDI. A unit needs an added MIDI input to use this editor.' },
+    { name: 'MIDI channel', value: '1, or the one you choose above', where: '{power} Switch on holding MEMORY, then a step button', need: 'everything: patterns too.', required: true, more: 'Not in the manual.' },
+    { name: 'MIDI RX ShortMessage', value: 'On', where: '{power} Switch on holding FUNC', need: 'the knobs and notes.', required: true, more: 'On from the factory. Not in the manual.' },
   ],
-  coverage: `Edits the ten knobs live, and every step, tie, motion and tuning of a pattern; sends it to play or stores it in one of the 16 memories. The ${NAME} has no MIDI OUT: nothing is read back.`,
+  coverage: `Edits the ten knobs live, and every step, tie, motion and tuning of a pattern; sends it to play or stores it in one of the 16 memories. Korg fits no MIDI jack: only a unit with an added MIDI input can use this. Nothing is read back.`,
   minGap: 20, linkNeeds: { reply: `a MIDI OUT, which the ${NAME} does not have` }, ports: { output: /volca ?modular/i },
   link: ({ output = '' } = {}) => ({ key: 'din', label: `MIDI IN ("${output}")`, short: 'MIDI IN', can: CAN, note: `The ${NAME} has a MIDI IN only: the editor sends, nothing comes back.` }),
   isOwn: M.isOwn, recognise: (raw) => !!M.parse(raw), describe,

@@ -99,7 +99,7 @@ testByDefs(import.meta.url, 'name fields: every editor that names its sounds has
       for (const f of fields) {
         const what = `${where}${f.label ? ` (${f.label})` : ''}`;
         boxes++;
-        assert.ok(Number.isInteger(f.length) && f.length > 0 && f.length <= 40, `${what}: length`);
+        assert.ok(Number.isInteger(f.length) && f.length > 0 && f.length <= 64, `${what}: length`); // (64: the sub name of a Roland V71 kit)
         assert.ok(typeof f.get === 'function' && typeof f.set === 'function', `${what}: get / set`);
         assert.ok(f.help && nameHint(f).length < 240, `${what}: the rule in the tooltip`);
         // the parameters the box replaces exist

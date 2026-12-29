@@ -103,6 +103,14 @@ test(`${name}: programs and KB3 organs take every kind of edit live, and come ba
   const made = segment(b, 2, 5); assert.deepEqual([...made.slice(8)], [1, 6, 33, 12, 1, 1, 255, 1, 1, 31, 34, 31, 1, 93, 255, 83]); p.to(p.o.sendAll.build(bare, p.ctx)); assert.deepEqual(segment(b, 2, 5), made); assert.deepEqual(p.refused, []);
 });
 
+test(`${name}: an organ from the editor plays over a plain program and over another organ`, { skip }, async () => { // (without a factory organ first, the OS stops: kurzweil-pc3-def.js, organ)
+  const b = boot(), p = page(b, 'program'), own = (i) => i - M.layerAt(0) >= 0x122 && i - M.layerAt(0) <= 0x135; // the keymap's name, put there by the unit
+  for (const over of ['a plain program', 'another organ']) {
+    p.api.setData(p.o.setName(newKb3(), 'Organ')); p.to(p.o.sendAll.build(p.api.data, p.ctx)); assert.deepEqual(p.refused, [], over);
+    assert.deepEqual(differences(b, 'program', p.api.data).filter((i) => !own(i)).map((i) => i.toString(16)), [], over);
+  }
+});
+
 test(`${name}: multis take edits live`, { skip: long }, async () => {
   const b = boot(), p = page(b, 'setup'); multiMode(b); p.api.setData(await p.o.slots.fetch(p.api, 0, 6));
   // the unit's own: the Aux FX channel (only a zone's), which channels have insert effects, and one byte of each foot switch

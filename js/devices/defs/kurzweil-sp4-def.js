@@ -3,7 +3,7 @@
 // (docs/devices/kurzweil-sp4-7.md).
 
 import { SP4 } from './kurzweil-sp4-model.js';
-import { sp4Params } from './kurzweil-sp4-params.js';
+import { sp4Params, startNames } from './kurzweil-sp4-params.js';
 import { TEXTS } from './kurzweil-pc3-data.js';
 import { toast } from '../../core/ui/dom.js';
 import { pc3Def, KINDS, RAW } from './kurzweil-pc3-def.js';
@@ -52,9 +52,12 @@ const more = ({ apply, range }) => [
 ];
 const setTable = (d, list) => { d.fill(0, ENTRIES); put16(d, ENTRIES, list.length >> 2); d.set(list, ENTRIES + 2); };
 
+/** The control each slider moves: its setup "Internal Voices" sends 14-18, the unit's table takes these to the controls. */
+const SLIDERS = { 6: 'Slider A', 13: 'Slider B', 26: 'Slider D', 28: 'Slider E' };
+
 /** One of the two. unitId: its ID here; UNIT: its name; o: what a follower has in place of the SP4's. */
 export const sp4Def = ({ UNIT, unitId, ...o }) => pc3Def({
-  UNIT, unitId, X: o.X ?? sp4Params(), M: SP4, start, more, kinds: OWN_KINDS, raw: { ...RAW, [T.QA]: ['Quick Access Bank', 'Quick Access Banks'], [T.PRESSURE]: ['Pressure Map', 'Pressure Maps'], [T.INTONATION]: ['Intonation Map', 'Intonation Maps'] }, setupFamily: 'kurzweil-sp4-setup',
+  UNIT, unitId, X: o.X ?? sp4Params({ inProgram: startNames(SLIDERS) }), M: SP4, organ: 25, start, more, kinds: OWN_KINDS, raw: { ...RAW, [T.QA]: ['Quick Access Bank', 'Quick Access Banks'], [T.PRESSURE]: ['Pressure Map', 'Pressure Maps'], [T.INTONATION]: ['Intonation Map', 'Intonation Maps'] }, setupFamily: 'kurzweil-sp4-setup',
   titles: { pedals: 'Pedal' },
   banks: (type) => (type === T.PROGRAM ? [1, 0, 8] : type === T.SETUP ? [0, 8] : null),
   FULL: { own: { [T.PROGRAM]: [1, 1], [T.SETUP]: [0, 1] }, more: [8, 1], changed: { [T.PROGRAM]: 1, [T.SETUP]: 0 } },

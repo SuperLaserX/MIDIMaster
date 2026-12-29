@@ -130,10 +130,13 @@ for (const [uid, model, def] of UNITS) {
 
 test('RD-2000 EX: its tones, its own files, and sounds of the RD-2000 as they are', () => {
   const S = ex.objects[0], R = rd2000.objects[0], X = ex._test, Q = rd2000._test, { split, ctx } = tools(ex), text = (T, v) => T.TONE_AT.get(v)?.text;
-  assert.equal(text(X, 2304), '18-01 Recital Upright'); assert.equal(text(X, 2317), '18-14 Resonant Closet'); assert.equal(text(X, 2192), '17-17 Low Lifted Cncrt'); assert.equal(text(Q, 2192), '17-17 Low Lifted Cncrt'); assert.equal(text(Q, 2304), undefined);
+  assert.equal(text(X, 2304), 'SB01 Recital Upright'); assert.equal(text(X, 2317), 'SB14 Resonant Closet'); assert.equal(text(X, 2192), 'SA17 Low Lifted Cncrt'); assert.equal(text(Q, 2192), 'SA17 Low Lifted Cncrt'); assert.equal(text(X, 2058), 'S11 Aco Grand 5'); assert.match(text(Q, 1112), /^1113 /); assert.equal(text(Q, 1113), '2001 1975 Tine EP.'); assert.match(text(Q, 1137), /^2025 /); assert.equal(text(Q, 2304), undefined);
+  for (const o of [S, R, rd800.objects[0]]) { const { options } = o.params.find((p) => p.label === 'Pattern'); assert.equal(options.length, 201); assert.equal(options[1][1], '001 8-Beat Pop1'); assert.equal(options[200][1], '200 Metro (12/8)'); } // the numbers of the Sound List
   assert.equal(X.TONES.length, Q.TONES.length + 14); assert.equal(rd800._test.TONES.some((t) => t.v >= 2048), false);
   const d = X.demo(1); X.tonePut(d, X.blockOf('internal', 5).offset, 2310); const file = split(S.toSyx(d, ctx)); assert.equal(ex.prefer(file), 2); assert.equal(rd2000.prefer(file), 1.5); assert.equal(rd800.prefer(file), 1);
   // the same map: a sound goes over whole when the other unit has its tones, else tone by tone
-  assert.deepEqual([...S.fromCommon(R.toCommon(Q.demo(9)), S.init()).data], [...Q.demo(9)]); assert.deepEqual([...R.fromCommon(S.toCommon(X.demo(9)), R.init()).data], [...X.demo(9)]);
+  assert.deepEqual([...S.fromCommon(R.toCommon(Q.demo(9)), S.init()).data], [...Q.demo(9), ...Array(8).fill(0)]); assert.deepEqual([...R.fromCommon(S.toCommon(X.demo(9)), R.init()).data], [...X.demo(9)].slice(0, R.size));
+  // the tone wheels of a zone (06 78, from its MIDI document) are asked for, sent and shown for tone wheel organs only; the RD-2000 has no such value
+  const w = S.params.find((p) => p.key === 'w1_0'), o = X.demo(1); assert.deepEqual([...w.send(2, ctx, Object.assign(Uint8Array.from(o), { [w.offset]: 2 })).slice(7, 12)], [0x10, 0, 0x2e, 0x78, 2]); assert.ok(w.dynamic(o).hidden); X.tonePut(o, X.blockOf('internal', 1).offset, X.WHEELS[0]); assert.ok(!w.dynamic(o).hidden); assert.ok(!R.params.some((p) => p.label === 'Wheels'));
   X.tonePut(d, X.blockOf('internal', 0).offset, 2310); const over = R.fromCommon(S.toCommon(d), R.init()).data; assert.ok(Q.TONE_AT.has(Q.toneAt(over, Q.blockOf('internal', 0).offset)));
 });
