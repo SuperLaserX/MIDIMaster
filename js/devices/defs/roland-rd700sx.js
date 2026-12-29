@@ -8,6 +8,7 @@ import { A, range, split, listed, around, signed, orOff, OFF_ON, FEET } from './
 import { looks, tonesOf, srx, pick, ccName } from './roland-rdgx.js';
 import { fxLabel, fxLook, typeNames, isNoteSwitch } from './roland-rdgx-texts.js';
 import { rdgxTranslator } from './roland-rdgx-translate.js';
+import { rdCategories } from './roland-rd-category.js';
 
 const N = 'RD-700SX', MODEL = [0x00, 0x00, 0x03], ZERO = 32768, COUNT = 100, HIDDEN = 'Not in the manual.', ZONES = split('Upper 1|Upper 2|Lower 1|Lower 2'), PART_NAMES = range(16, (i) => `Part ${i + 1}`);
 const { MFX, CHORUS, REVERB } = fw, typesOf = { mfx: MFX, chorus: CHORUS, reverb: REVERB };
@@ -404,7 +405,7 @@ const object = (kind) => ({
   receive: (raw, data) => { const d = Uint8Array.from(data); return lay(kind, d, raw) ? d : null; },
   toSyx: (d, ctx) => write(kind, d, ctx.deviceId).flat(), fromSyx: fromSyx(kind), fetch: (api) => fetchBlocks(api, kind),
 });
-const CATS = split('piano|keys|keys|organ|strings|pad|guitar|brass|synth|drums'), EQ = (s) => `c_${nameIn('common', `EQ ${s}`)}`, band = (type, b) => ({ type, freq: EQ(`${b} Frequency`), gain: EQ(`${b} Gain`), q: EQ(`${b} Q`) }), gainDb = (v) => (v - 64) / 5;
+const toneCategory = rdCategories(GROUPS), categoryOf = (v) => (WHEELS.includes(v) ? 'organ' : toneCategory(v)), EQ = (s) => `c_${nameIn('common', `EQ ${s}`)}`, band = (type, b) => ({ type, freq: EQ(`${b} Frequency`), gain: EQ(`${b} Gain`), q: EQ(`${b} Q`) }), gainDb = (v) => (v - 64) / 5;
 const oneEq = (row, key, card) => Object.fromEntries([0, 1].map((n) => { const k = (s) => `${key}${n}_${nameIn(row, s)}`; return [`${card} ${'AB'[n]} equalizer`, { eq: { range: 15, db: gainDb, bands: [{ type: 'peak', freq: k('EQ Frequency'), gain: k('EQ Gain'), q: k('EQ Q') }] } }]; }));
 
 const def = {
@@ -432,7 +433,7 @@ const def = {
   coverage: 'Edits the setup that plays: zones, 16 parts, tone wheels with drawbars, two multi-effects with all 126 types, rhythm and arpeggio. Reads and stores all 100 setups and the system settings. Checked with its own operating system in an emulator, not on hardware.',
   objects: [
     {
-      key: 'setup', page: 'Setup', icon: '♫', label: 'Setup', autoLoad: true, ...object('setup'), name: nameOf, category: (d) => CATS[TONE_AT.get(toneAt(d, toneOffset(d[blockOf('internal').offset + IN.plays] & 15)))?.g] ?? 'keys',
+      key: 'setup', page: 'Setup', icon: '♫', label: 'Setup', autoLoad: true, ...object('setup'), name: nameOf, category: (d) => categoryOf(toneAt(d, toneOffset(d[blockOf('internal').offset + IN.plays] & 15))),
       nameField: { ...NAME, help: 'Up to 12 letters, digits and signs.', send: (d, ctx) => [dt1(MODEL, ctx.deviceId, intToAddr(TEMP), Array.from(d.slice(0, 12)))] }, setName: (d, s) => { NAME.set(d, s); },
       toCommon: (d) => TR.toCommon(d), fromCommon: (c, base) => TR.fromCommon(c, base),
       sections: [{ key: 'zones', label: 'Keyboard' }, ...PART_NAMES.map((label, i) => ({ key: `p${i}`, label })), { key: 'wheels', label: 'Tone wheels' }, { key: 'mfx', label: 'Multi-effects' }, { key: 'fx', label: 'Chorus, reverb and EQ' }, { key: 'play', label: 'Rhythm and arpeggio' }, { key: 'common', label: 'Buttons, pedals and voices' }, ...ZONES.map((s, i) => ({ key: `x${i}`, label: `MIDI ${s}` }))],
@@ -470,6 +471,6 @@ const def = {
       note: 'Used at once. To keep System, Sound Control and V-LINK settings, press [EDIT], then [F1 (WRITE)] on the unit.',
     },
   ],
-  _test: { MODEL, BUILT, GROUPS, TONE_AT, TONES, WHEELS, MFX, FX_NAMES, CHORUS, REVERB, LAY, TR, tables, IN, blockOf, nameIn, toneAt, toneOffset, setFx, mirror, safe, defaults, write, store, commit, writes, packSetup, unpackSetup, recall, fromSyx, demo, typesOf, FIRST },
+  _test: { categoryOf, MODEL, BUILT, GROUPS, TONE_AT, TONES, WHEELS, MFX, FX_NAMES, CHORUS, REVERB, LAY, TR, tables, IN, blockOf, nameIn, toneAt, toneOffset, setFx, mirror, safe, defaults, write, store, commit, writes, packSetup, unpackSetup, recall, fromSyx, demo, typesOf, FIRST },
 };
 export default def;

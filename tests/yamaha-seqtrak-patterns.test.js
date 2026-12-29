@@ -7,6 +7,8 @@ import def from '../js/devices/defs/yamaha-seqtrak.js';
 import * as C from '../js/devices/defs/yamaha-seqtrak-common.js';
 import * as K from '../js/devices/defs/yamaha-seqtrak-contents.js';
 import * as G from '../js/devices/defs/yamaha-seqtrak-tracks.js';
+import { runFullDump, dumpEntries } from '../js/devices/generic/fulldump.js';
+import { view as patternView } from '../js/devices/generic/views/groove-pattern.js';
 import { groove, job, stateOf } from '../js/devices/defs/yamaha-seqtrak-groove.js';
 import { audioFrom, copiesOf, putBackCopy } from '../js/devices/defs/yamaha-seqtrak-page.js';
 import { writeWav, parseWav } from '../js/core/wav.js';
@@ -19,6 +21,7 @@ function desk(answer = true) {
   const request = async (m, o) => { const got = sim.handle(Array.from(m)).map((r) => Uint8Array.from(r)); if (o.collect) { for (const r of got) o.collect(null, r); return got; } return { raw: got.find((r) => o.match(null, r)) }; };
   x.g = { entry: { id: 'yamaha-seqtrak', model: 'SEQTRAK' }, ctx, job: null, client: { hold: null, request }, emit() {}, on: () => () => {}, setBusy() {}, error: (e) => x.errors.push(e.message),
     host: { library: { put: async (e) => { x.kept.push({ created: 1000 + x.kept.length, ...e }); return x.kept.length; }, list: async () => [...x.kept] } }, transport: { send: say, on: (_e, f) => { subs.add(f); return () => subs.delete(f); } } };
+  x.tell = (m) => { for (const f of [...subs]) f(Uint8Array.from(m)); };
   x.api = { g: x.g, ctx, confirm: async (...a) => { x.asked.push(a); return answer; }, send: say };
   return x;
 }
@@ -106,6 +109,67 @@ test('a copy goes back from the Branch Library: by the list and by its own actio
   const kind = def.files[0], entry = x.kept[0]; assert.equal(entry.kind, kind.kind); assert.equal(kind.identify(entry.bytes, 'a.syx').name, 'a'); assert.equal(kind.identify(Uint8Array.from([0xf0, 1, 0xf7]), 'b.syx'), null);
   await kind.actions[0].run({ g: x.g, form: form({ to: '1' }), confirm }, entry); assert.deepEqual(bytes(x.sim.contents.projects[1]), first);
   assert.deepEqual(x.errors, []);
+});
+
+test('what was read stays, and old data says so', async () => {
+  const x = desk(), P = groove.patterns; await P.read(x.api, 0, 0, { auto: true });
+  assert.match(P.age(x.api, 0).text, /^Read [^,]*$/); assert.equal(P.age(x.api, 1), null); assert.equal(await P.current(x.api), 0);
+  // the device opened again: the copy is still there, but the unit may have changed
+  const again = { ...x.g }, api = { ...x.api, g: again }; assert.ok(P.open(api, 0, 1)); assert.match(P.age(api, 0).text, /may be out of date/);
+  // an empty project is asked for once; while the unit plays nothing is read by itself
+  await assert.rejects(P.read(x.api, 6, 0, { auto: true }), (e) => /empty/.test(e.hint)); const n = x.sent.length;
+  await assert.rejects(P.read(x.api, 6, 0, { auto: true }), (e) => /empty/.test(e.hint)); assert.equal(x.sent.length, n);
+  x.sim.handle(C.change([1, 0x10, 0x20], [1], ctx)); await assert.rejects(P.read(x.api, 1, 0, { auto: true }), (e) => /plays/.test(e.hint)); assert.equal(x.sent.length, n);
+  assert.ok(await P.read(x.api, 1, 0)); // asked for by the user
+  // another project opened on the unit, and a state that may be a save
+  let told = 0; const off = P.watch(again, () => { told++; }), say = (v) => { x.g.transport.send([0xb0, 0, 0]); for (const m of v) x.tell(C.change([1, 0x10, 0x18], [m], ctx)); };
+  await P.read(x.api, 0, 0); assert.doesNotMatch(P.age(x.api, 0).text, /out of date/); say([1, 0]); assert.equal(told, 1); assert.doesNotMatch(P.age(x.api, 0).text, /out of date/);
+  say([0x10, 0]); assert.equal(told, 1); assert.match(P.age(x.api, 0).text, /out of date/); off();
+  assert.deepEqual(x.errors, []);
+});
+
+test('the Pattern page reads its project by itself, follows the unit, and mutes at once', async () => {
+  const x = desk(), later = async (f) => { for (let i = 0; i < 4000 && !f(); i++) await new Promise((r) => { setImmediate(r); }); assert.ok(f(), String(f)); };
+  const subs = new Map(); x.g.on = (k, f) => { if (!subs.has(k)) subs.set(k, new Set()); subs.get(k).add(f); return () => subs.get(k).delete(f); }; x.g.emit = (k, v) => { for (const f of [...subs.get(k) ?? []]) f(v); };
+  Object.assign(x.g, { connected: true, def, objectData: {}, settings: {}, demo: false }); x.g.client.send = async (m) => { x.g.transport.send(Array.from(m)); }; x.g.client.sendNow = x.g.client.send;
+  const root = document.createElement('div'), v = patternView(root, x.g, def), st = x.g.grooveState;
+  await later(() => st.pattern.pattern?.events.length > 20 && !x.g.job); assert.equal(st.pattern.dirty, false);
+  const words = () => root.findAll((e) => e.tagName === 'BUTTON').map((b) => b.textContent.trim()); assert.ok(words().includes('Read again'));
+  // the unit opens project 2
+  for (const m of [[0xb0, 0, 64], [0xb0, 32, 0], [0xc0, 1]]) for (const r of x.sim.handle(m)) x.tell(r);
+  await later(() => st.pattern.bank === 1 && st.pattern.pattern?.events.length > 20 && !x.g.job);
+  // Mute and Solo: no edit of the pattern; to the unit only while it plays
+  const press = (label) => root.findAll((e) => e.tagName === 'BUTTON' && e.getAttribute('aria-label') === label)[0].dispatchEvent(new Event('click'));
+  const mix = () => x.sent.map(C.parse).filter((m) => m?.kind === 'change' && m.at[0] === 0x30).map((m) => [...m.at, ...m.data].join());
+  press('Mute Kick'); assert.equal(st.pattern.dirty, false); assert.deepEqual(mix(), []); assert.ok(st.pattern.mutes.has('t0'));
+  st.preview.on = false; press('Solo Snare'); await later(() => mix().length === 2); assert.deepEqual(mix().sort(), ['48,64,104,2', '48,80,41,125']);
+  press('Solo Snare'); press('Mute Kick'); await later(() => mix().length === 4); assert.deepEqual(mix().slice(2).sort(), ['48,64,104,0', '48,80,41,0']);
+  x.tell(C.change([0x30, 0x52, 0x29], [0x7d], ctx)); assert.ok(st.pattern.mutes.has('t2')); // pressed on the unit
+  v.destroy(); assert.deepEqual(x.errors, []);
+});
+
+test('a complete dump holds the projects with their patterns and songs; they go back only by Put back', async () => {
+  const x = desk(), steps = def.fullDump.filter((s) => s.run || /^Project \d$/.test(s.label)); assert.equal(steps.filter((s) => s.run).length, 8);
+  const run = await runFullDump({ transport: x.g.transport, client: { send: async (m) => x.g.transport.send(Array.from(m)) }, ctx }, steps);
+  await def.afterFullDump({ g: x.g, ctx, client: x.g.client, results: run.results });
+  const own = dumpEntries(run.results, () => false).filter((e) => e.kind); assert.deepEqual(own.map((e) => e.label), ['Project 1 with patterns and song', 'Project 2 with patterns and song']);
+  assert.equal(run.results.filter((r) => r.step.run && !r.count).every((r) => r.step.silentOk && !r.refused), true);
+  assert.deepEqual(bytes(K.projectPart(K.fromFile(own[0].messages[0]))), bytes(x.sim.contents.projects[0])); assert.equal(own[0].kind, def.files[0].kind);
+  assert.equal(groove.patterns.open(x.api, 0, 0).events.length > 20, true); assert.match(groove.patterns.open(x.api, 0, 0).name, /^Demo 1/); // the pages have it
+  assert.ok(def.skipOnSend(own[0].messages[0].slice(0, own[0].messages[0].indexOf(0xf7) + 1)));
+  const modes = x.sent.map(C.parse).filter((m) => m?.kind === 'change' && m.at.join() === '1,16,1').map((m) => m.data[0]); assert.equal(modes.length, 16); assert.equal(modes.at(-1), 0);
+  // stopped in the middle: the mode is left
+  const y = desk(), stop = new AbortController(); let k = 0; const half = await runFullDump({ transport: y.g.transport, client: {}, ctx }, steps.filter((s) => s.run), { signal: stop.signal, onProgress: () => { if (++k === 5) stop.abort(); } });
+  await new Promise((r) => { setTimeout(r, 50); }); assert.equal(half.cancelled, true); assert.equal(y.sent.map(C.parse).filter((m) => m?.at?.join() === '1,16,1').at(-1).data[0], 0);
+});
+
+test('a copy with samples: the user says whether they are sent again', async () => {
+  const x = desk(), whole = [...K.aloneParts(0, G.closeProject(G.newProject('Whole')))]; whole[0] = { ...whole[0], data: Uint8Array.from([0, 0, 0, 0, 0, 1, 0, 0, 0, 1, ...K.n28(20)]) };
+  const sample = K.fromAudio({ name: 'In it', rate: 44100, channels: [new Int16Array(4)] }, new Uint8Array(16)); const parts = [whole[0], ...sample.slice(1), whole[1]];
+  const entry = { name: 'Whole', created: 1, bytes: K.toFile(parts, ctx) }, before = x.sim.contents.recordings.size; let text = '';
+  const form = (bring) => async (_t, f) => (f[0].key === 'bring' ? { bring } : { to: '' }), confirm = async (_t, q) => { text = q; return true; };
+  await putBackCopy(x.g, { entry, form: form(''), confirm }); assert.match(text, /project alone/); assert.equal(x.sim.contents.recordings.size, before);
+  await putBackCopy(x.g, { entry, form: form('all'), confirm }); assert.match(text, /1 samples/); assert.deepEqual(x.errors, []); assert.equal(x.sim.contents.recordings.size, before + 1);
 });
 
 test('recordings as WAV files, both ways', async () => {

@@ -6,8 +6,10 @@ import * as C from './yamaha-seqtrak-common.js';
 import * as S from './yamaha-seqtrak-sound.js';
 import * as J from './yamaha-seqtrak-project.js';
 import * as T from './yamaha-seqtrak-translate.js';
-import { PART, PROJECT, FILE_KIND, slotOf, fromFile } from './yamaha-seqtrak-contents.js';
-import { groove } from './yamaha-seqtrak-groove.js';
+import { PART, PROJECT, FILE_KIND, slotOf, fromFile, toFile, projectPart, inContents, readObject } from './yamaha-seqtrak-contents.js';
+import { openProject } from './yamaha-seqtrak-tracks.js';
+import { readParam } from '../../core/model/memmap.js';
+import { groove, keep, stateOf } from './yamaha-seqtrak-groove.js';
 import { simulator } from './yamaha-seqtrak-sim.js';
 
 const UNIT = 'SEQTRAK', track = { awm: 7 }; // the track of the Sound page
@@ -39,7 +41,9 @@ async function readList(api, at, entry) {
   }
   return Array.from({ length: Math.floor(got.length / entry) }, (_, i) => got.slice(i * entry, (i + 1) * entry)).map((e) => ({ number: e[0] * 128 + e[1], name: C.nameOf(e, 25, C.SOUND_NAME.length) }));
 }
-const ENTRY = 228;
+const ENTRY = 228, WAVE = 128;
+/** The names of the user's own recordings (list 2) and samples (list 3), for the lists of waves. */
+const readWaves = async (api) => { const all = [...await readList(api, [0x0e, 2, 0], WAVE), ...await readList(api, [0x0e, 3, 0], WAVE)]; C.waveNames.clear(); for (const x of all) C.waveNames.set(x.number - C.FIRST_SAMPLE, x.name); };
 /** The places of the user sounds that hold a sound. */
 async function usedPlaces(api) {
   const used = new Set();
@@ -139,7 +143,19 @@ const awmObject = {
   category: T.categoryOf, toCommon: T.awm.toCommon, fromCommon: T.awm.fromCommon, slots: soundSlots('awm'), generator: generator('awm'),
 };
 const dxObject = { ...soundObject('dx', { page: 'DX', label: 'DX sound' }), category: T.categoryOf, toCommon: T.dx.toCommon, fromCommon: T.dx.fromCommon, slots: soundSlots('dx'), generator: generator('dx') };
-const samplerObject = { ...soundObject('sampler', { page: 'Sampler', label: 'Sampler', icon: '▦' }), mainlib: false, note: `The seven pads and their settings. The recordings stay in the unit. The track plays on MIDI channel ${C.SAMPLER + 1}.` };
+const { name: _name, setName: _setName, nameField: _nameField, ...sampler } = soundObject('sampler', { page: 'Sampler', label: 'Sampler', icon: '▦' }); // (its sound has no name: the seven samples have)
+const FIRST_KEY = 60, padParam = (pad, key) => sampler.params.find((p) => p.key === (key === 'loop' ? `w${pad + 1}_95` : `e${pad + 1}_${key}`));
+const wavesOf = (d, ctx, pad) => { const p = padParam(pad, 3), v = p.get ? p.get(d) : readParam(d, p); return p.dynamic(d, ctx).options.find(([n]) => n === v)?.[1] ?? ''; };
+const samplerObject = {
+  ...sampler, mainlib: false, note: `The seven pads and their settings. The samples themselves are on the Recordings page. The track plays on MIDI channel ${C.SAMPLER + 1}.`,
+  fetch: async (api) => { const d = await sampler.fetch(api); try { await readWaves(api); } catch (err) { if (err?.cancelled) throw err; } return d; },
+  kit: {
+    section: 'pads', label: 'Pads', places: true, keepOrder: true, channel: () => C.SAMPLER, playButton: true,
+    maps: (d, ctx) => [{ key: 'pads', label: 'Pads', kit: { label: 'Pads', notes: Array.from({ length: C.PADS }, (_, i) => ({ note: FIRST_KEY + i, label: `Pad ${i + 1}`, title: wavesOf(d, ctx, i) })) } }],
+    columns: [{ key: 3, label: 'Sample', help: 'The sample of the pad, by its name on the unit' }, { key: 46, label: 'Level' }, { key: 11, label: 'Pan' }, { key: 79, label: 'Coarse', help: 'Pitch in semitones' }, { key: 80, label: 'Fine', help: 'Pitch in cents' }, { key: 15, label: 'Plays' }, { key: 'loop', label: 'Loop' }],
+    param: (_map, key, note) => padParam(note - FIRST_KEY, key),
+  },
+};
 
 // ------------------------------------------------------------------ project and settings
 const projectObject = {
@@ -189,15 +205,32 @@ const groupStep = (label, place, more) => ({
   accept: (raw) => { const m = C.parse(raw); return !!m?.ok && m.kind === 'bulk' && m.model === C.MODEL && m.at[0] !== 1 && (!(C.isHead(m) || C.isFoot(m)) || R.isAt(m, [m.at[0], ...place])); }, ...more,
 });
 const systemStep = { label: 'Settings', group: 'Settings', entry: 'Settings', seconds: 0.5, timeout: 1500, bytes: (ctx) => J.SYSTEM.map((p) => C.request([0, 0, p.lo], ctx)), expect: J.SYSTEM.length, accept: (raw) => { const m = C.parse(raw); return m?.kind === 'change' && m.model === C.MODEL && m.at[0] === 0 && m.at[1] === 0; } };
+/** A stored project with its patterns, song, sounds and recordings (contents mode: nothing on the unit changes, no project is opened). */
+const wholeStep = (slot) => {
+  const step = { label: `Project ${slot + 1} with patterns and song`, group: 'Patterns, songs and their samples', optional: 'Patterns and songs', separate: true, kind: FILE_KIND, seconds: 17, project: slot, bytes: () => [], run: (io) => inContents(io, io.ctx, async () => {
+    const parts = await readObject(io, PROJECT, slot, io.ctx);
+    if (!parts) step.silentOk = true;
+    return parts ? [toFile(parts, io.ctx)] : [];
+  }) };
+  return step;
+};
 const fullDump = [
   systemStep, groupStep('Open project', [0, 0], { group: 'Projects', entry: 'Projects', seconds: 2 }), ...Array.from({ length: C.PROJECTS }, (_, i) => groupStep(`Project ${i + 1}`, [1, i], { group: 'Projects', entry: 'Projects', seconds: 2 })),
+  ...Array.from({ length: C.PROJECTS }, (_, i) => wholeStep(i)),
   ...Array.from({ length: C.USER }, (_, n) => groupStep(`User sound ${n + 1}`, C.userPlace(n), { group: 'User sounds', entry: userBanks[n >> 7][1], optional: 'User sounds', seconds: 0.055, user: n })),
 ];
 
 /** A piece of a whole project or a recording (contents mode). */
 const isPart = (raw) => { const m = C.parse(raw); return m?.kind === 'bulk' && m.model === C.MODEL && m.at[0] >= PROJECT && m.at[0] <= PART.audio; };
 /** The complete dump without the places that hold no sound (the unit answers for them with the sound before). */
-async function afterFullDump({ ctx, client, results }) {
+async function afterFullDump({ g, ctx, client, results }) {
+  // the Pattern and Song pages show what was read
+  if (g) for (const r of results) {
+    const slot = r.step?.project; if (slot === undefined) continue;
+    const settings = results.find((x) => x.label === `Project ${slot + 1}` && x.count);
+    if (r.count) keep(g, slot, openProject(projectPart(fromFile(r.messages[0]))), settings ? J.projectOf(settings.messages) : undefined);
+    else if (r.step.silentOk) { keep(g, slot, null); stateOf(g).empty.add(slot); }
+  }
   const mine = results.filter((r) => r.step?.user !== undefined && r.count);
   if (!mine.length) return;
   const used = await usedPlaces({ ctx, g: { client } });
@@ -219,6 +252,7 @@ const def = {
   simulate: simulator,
   requests: [{ label: 'Sound of Synth 1', bytes: (ctx) => C.groupRequest([2, 7], ctx) }, { label: 'DX sound', bytes: (ctx) => C.groupRequest([2, C.DX], ctx) }, { label: 'Project', bytes: (ctx) => C.groupRequest([0, 0], ctx) }, { label: 'User sound 1', bytes: (ctx) => C.groupRequest(C.userPlace(0), ctx) }],
   fullDump, afterFullDump, libraryItems,
+  fullDumpNote: 'Patterns and songs come from the projects stored on the unit: save the open project there first. Do not play the unit: reading stops it.',
   groove,
   // copies of stored projects in the Branch Library, and whole projects from files
   files: [{

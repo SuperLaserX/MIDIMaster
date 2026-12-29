@@ -394,7 +394,7 @@ export function gsModule(M) {
       run: async (api, m) => {
         const parts = api.g.objectData?.gsParts ?? partsDefaults();
         const b = mapUser(parts, m), values = b === null ? null : kitValues(parts[b * PART_SIZE + 1]);
-        if (!values) throw new Error('No part plays this map.');
+        if (!values) throw new Error(b === null ? 'No part plays this map.' : 'The editor does not know this kit\'s own values: Get from device reads them.');
         const d = Uint8Array.from(api.g.objectData?.gsDrums ?? drumsDefaults());
         d.set(values, m * MAP_SIZE);
         api.setData(d);

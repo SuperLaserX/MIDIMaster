@@ -15,6 +15,7 @@
 //             change), parameter changes while editing, and the 32 voices with FUNCTION > MIDI TRANSMIT.
 
 import { buildDX } from './yamaha-dx.js';
+import { withResponse } from './yamaha-dx7-response-e.js';
 import * as FW from './yamaha-dx7-fw.js';
 
 const clean = (t) => String(t || '').replace(/=\s*$/, '').replace(/\s+/g, ' ').trim();
@@ -104,4 +105,5 @@ const def = buildDX({
   ],
 });
 
-export default def;
+// The Grey Matter Response E! board: a switch on the Connect page (yamaha-dx7-response-e.js)
+export default withResponse(def);

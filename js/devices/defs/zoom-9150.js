@@ -287,7 +287,7 @@ export default {
         length: F.NAME, get: F.nameOf, set: (d, s) => F.setName(Uint8Array.from(d), s), chars: [...new Set(F.CHARS)].join(''), keys: Array.from({ length: F.NAME }, (_, i) => `name${i}`),
         help: 'Letters, digits, the space and the signs of the display (¥ for \\)', send: (d, ctx) => msg.edit(prepare(d), ctx),
       },
-      category: (d) => F.CATEGORIES[d[F.CATEGORY]] ?? 'none', patchKinds: ['effect'], toCommon, fromCommon, cols: 4, layout: LAYOUT,
+      category: () => 'none', patchKinds: ['effect'], toCommon, fromCommon, cols: 4, layout: LAYOUT,
       note: () => `The SysExDmp page must be open on the unit. ${RATIO}`,
       sendAll: { label: 'Send to edit buffer', title: 'Send the whole patch to the unit to play; nothing is stored', memory: false, build: (data, ctx) => msg.edit(prepare(data), ctx) },
       generator: fxGenerator({ params: patchParams, layout: LAYOUT, alg: MODULES.map((M) => `${M.key}Type`), label: 'Effect types' }),

@@ -26,7 +26,11 @@ test('every choice at the ends of a dynamic control is stored as shown', async (
   // WRITE_SHOWN_PART=1/2: only every second editor, starting with the first (two runs side by side cover them all);
   // WRITE_SHOWN_ONLY=<id>,<id>: these editors only
   const [part, parts] = (process.env.WRITE_SHOWN_PART || '1/1').split('/').map(Number);
-  const editors = [...src.matchAll(/'([\w-]+)':\s*\(\)\s*=>\s*import\('\.\/(defs\/[^']+)'\)/g)].filter((m, i) => (process.env.WRITE_SHOWN_ONLY ? process.env.WRITE_SHOWN_ONLY.split(',').includes(m[1]) : i % parts === part - 1));
+  const every = [...src.matchAll(/'([\w-]+)':\s*\(\)\s*=>\s*import\('\.\/(defs\/[^']+)'\)/g)];
+  const only = process.env.WRITE_SHOWN_ONLY?.split(',').map((x) => x.trim()).filter(Boolean);
+  // An id that the registry of this tree lacks would be checked by nothing and pass: a staged editor needs its staged registry
+  assert.deepEqual((only ?? []).filter((id) => !every.some((m) => m[1] === id)), [], 'not in js/devices/registry.js: nothing would be checked');
+  const editors = every.filter((m, i) => (only ? only.includes(m[1]) : i % parts === part - 1));
   for (const m of editors) {
     const { default: def } = await import(`../js/devices/${m[2]}`);
     const data = {};

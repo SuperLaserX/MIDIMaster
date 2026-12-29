@@ -58,6 +58,19 @@ export function categoryFromName(name = '') {
   return null;
 }
 
+// Words that some editors stored before 2026-12-29 instead of an id: [id, ids that the name of the sound may give instead].
+const OLD_WORDS = {
+  piano: ['ac-piano', ['el-piano']], keys: ['keyboards', ['ac-piano', 'el-piano', 'mallet', 'bell']], pad: ['soft-pad', ['bright-pad', 'strings', 'vox']], guitar: ['el-guitar', ['ac-guitar', 'dist-guitar', 'bass', 'synth-bass', 'plucked']],
+  brass: ['ac-brass', ['synth-brass', 'sax', 'flute', 'wind']], vocal: ['vox', ['other-synth', 'hard-lead', 'soft-pad']], synth: ['other-synth', ['hard-lead', 'soft-lead', 'vox', 'synth-fx']], fx: ['synth-fx', ['sound-fx', 'pulsating']],
+};
+/** The category id of a library entry: an old word becomes an id (the files keep it until the entry is stored again), a word of a device's own 'none'. */
+export function storedCategory(id, name = '') {
+  if (Object.hasOwn(CATEGORY_LABEL, id ?? '')) return id;
+  if (!Object.hasOwn(OLD_WORDS, id ?? '')) return 'none';
+  const [plain, finer] = OLD_WORDS[id], c = categoryFromName(name)?.id;
+  return finer.includes(c) ? c : plain;
+}
+
 /** {id, label, source} from a device category (id), else the name, else none. */
 export function categorize(name, deviceCategory = null) {
   const c = deviceCategory && deviceCategory !== 'none' ? { id: deviceCategory, source: 'device' } : categoryFromName(name) || { id: 'none', source: 'none' };

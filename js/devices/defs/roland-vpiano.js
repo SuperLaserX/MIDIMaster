@@ -432,7 +432,7 @@ const def = {
   coverage: 'Edits the tone that plays with all 88 keys, the setup that plays and the system settings. Reads the 28 presets and 100 user tones, and stores user tones. Stored setups have no MIDI access. Checked with its own operating system in an emulator, not on hardware.',
   objects: [
     {
-      key: 'tone', page: 'Tone', icon: '♫', label: 'Tone', autoLoad: true, ...object('tone'), name: nameOf, category: () => 'piano',
+      key: 'tone', page: 'Tone', icon: '♫', label: 'Tone', autoLoad: true, ...object('tone'), name: nameOf, category: () => 'ac-piano',
       nameField: { ...NAME, help: 'Up to 16 letters, digits and signs.', send: nameSend(TEMP) }, setName: (d, s) => { NAME.set(d, s); }, toCommon, fromCommon,
       sections: [['tone', 'Tone'], ['hammer', 'Hammer'], ['cross', 'Cross resonance'], ['color', 'Tone color'], ['decay', 'Decay'], ['damping', 'Damping'], ['unison', 'Unison tune'], ['stretch', 'Stretch tune'], ['soft', 'Soft pedal'], ['eq', 'Tone EQ']].map(([key, label]) => ({ key, label })),
       layout: ['Tone', 'Resonance', 'Buttons of the tone screen', ...['Hammer Hardness', 'Cross Resonance', 'Tone Color', 'Decay Time', 'Damping Time', 'Unison Tune'].flatMap((s) => [s, `${s} of each key`]), 'Stretch Tune', 'User tuning of each key', 'Soft Pedal Sense', 'Soft Pedal Sense of each key', ...ZONES].map((group) => ({ group })),

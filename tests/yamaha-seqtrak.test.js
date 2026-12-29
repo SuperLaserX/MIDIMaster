@@ -86,8 +86,8 @@ test('a pattern number follows the pattern mode of the project', () => {
 test('whole sounds and the project go out and come back, also as files', async () => {
   const { sim, api } = wire();
   for (const key of ['awm', 'dx', 'sampler', 'project']) {
-    const o = obj(key), d = o.setName(o.init(), 'Abcdefghijk 123');
-    assert.equal(o.name(d), 'Abcdefghijk 123');
+    const o = obj(key), d = o.setName ? o.setName(o.init(), 'Abcdefghijk 123') : o.init();
+    if (o.name) assert.equal(o.name(d), 'Abcdefghijk 123');
     o.sendAll.build(d, ctx).forEach((m) => sim.handle(m));
     assert.deepEqual(Array.from(await o.fetch(api)), Array.from(d), key);
     const bytes = Array.from(o.toSyx(d, ctx)), msgs = []; let from = 0;
@@ -119,7 +119,7 @@ test('memories: 2032 presets by category, 2048 user sounds, 8 projects', async (
 
 test('a complete dump gives the settings, nine projects and the used memories', async () => {
   const { sim, api } = wire(), results = [];
-  for (const s of def.fullDump) {
+  for (const s of def.fullDump.filter((x) => !x.run)) { // (whole projects: yamaha-seqtrak-patterns.test.js)
     const out = s.bytes(ctx), got = list(out).flatMap((m) => sim.handle(m));
     assert.ok(got.length && got.every((m) => s.accept(Uint8Array.from(m))), s.label);
     assert.ok(typeof s.expect === 'function' ? s.expect(got) : got.length === s.expect, s.label);
@@ -131,6 +131,17 @@ test('a complete dump gives the settings, nine projects and the used memories', 
   assert.equal(of('project').length, 9); assert.equal(of('system').length, 1);
   assert.deepEqual([...of('awm'), ...of('dx')].map((x) => [x.bank, x.slot, x.name]), [[100, 0, 'My synth'], [100, 1, 'My DX']]);
   assert.equal(items.filter((x) => !x.object).length, 0);
+});
+
+test('the sampler page: seven pads with the names of their samples, no name of its own', async () => {
+  const { api } = wire(), o = obj('sampler'), d = await o.fetch(api);
+  assert.equal(o.nameField, undefined); assert.equal(o.name, undefined); assert.equal(o.sections[0].key, 'pads');
+  assert.equal(C.waveNames.get(392), 'Demo tone'); // (the list of the unit, read with the page)
+  const wave = (i) => o.kit.param('pads', 3, 60 + i);
+  for (let i = 0; i < 7; i++) writeShown(d, wave(i), i === 6 ? 392 : 10 + i, ctx);
+  const names = o.kit.maps(d, ctx)[0].kit.notes; assert.equal(names.length, 7); assert.equal(new Set(names.map((x) => x.title)).size, 7);
+  assert.equal(names[6].title, 'Demo tone'); assert.match(names[0].title, /^11 [A-Z]/); assert.equal(o.kit.channel(), 10);
+  for (const c of o.kit.columns) for (let i = 0; i < 7; i++) assert.ok(o.params.includes(o.kit.param('pads', c.key, 60 + i)), c.label);
 });
 
 test('changes on the unit move the page of their own track only', () => {

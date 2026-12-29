@@ -8,6 +8,9 @@ import { downloadBlob, pickFiles, safeFileName } from '../../core/ui/dom.js';
 import * as X from './polyend-synth-protocol.js';
 import * as S from './polyend-synth-sound.js';
 import * as C from './polyend-card.js';
+import * as Q from './polyend-synth-scene-protocol.js';
+import * as D from './polyend-synth-scene.js';
+import * as F from './polyend-synth-scenes.js';
 import { toCommon, fromCommon } from './polyend-synth-translate.js';
 
 const ch = (ctx) => ctx?.channel ?? 0, cc = (ctx, n, v) => [0xb0 | ch(ctx), n, v];
@@ -32,12 +35,20 @@ const demoCard = () => {
   for (const [id, name, edit] of [[4, 'Two Saws', { vap5: 0, vap6: 12, vap7: 9 }], [2, 'Wide', { fat0: 6000 }], [1, 'Rubber', { acd1: 6350 }], [5, 'Glass', { wtfm0: 7 }], [7, 'Bent', { phz6: 0 }]]) {
     const d = X.setName(X.initPatch(id), name); for (const [k, v] of Object.entries(edit)) S.PARAMS.find((p) => p.key === k).set(d, v); all[`${X.engineOf(d).name}/${name}`] = X.writePatch(d);
   }
-  return C.memoryCard(all, ['GRAIN/Demo pad.wav', 'WAVS/BasicDigital.wav', 'WAVS/Demo waves.wav', 'DWA/Demo hit.wav']);
+  return C.memoryCard(all, ['GRAIN/Demo pad.wav', 'WAVS/BasicDigital.wav', 'WAVS/Demo waves.wav', 'DWA/Demo hit.wav'], 'Demo card', demoScene(all));
+};
+/** A scene of our own for the demo: two chords, a bass line, an arpeggio. */
+const demoScene = (all) => {
+  const s = Q.initSettings('Demo scene'), at = Q.SETTINGS.at, seq = D.initSequences(), put = (k, i, notes) => { seq[3 * Q.SEQ.size] = k; D.putStep(seq, i, { base: notes[0], bits: Q.bitsOf(notes, notes[0]) }); }, o = {};
+  [['Two Saws', 4], ['Rubber', 1], ['Glass', 5]].forEach(([n, e], k) => { Q.setAt(s, at('slot', k, 'name'), n); Q.setAt(s, at('slot', k, 'engine'), e); Q.setAt(s, at('slot', k, 'voices'), [4, 1, 3][k]); Q.setAt(s, at('mixer', k, 'send', 2), -18); Q.setAt(s, at('program', k, 'name'), n); Q.setAt(s, at('program', k, 'engine'), e); });
+  put(0, 0, [57, 60, 64]); put(0, 8, [53, 57, 60]); [0, 3, 6, 8, 11, 14].forEach((i, k) => put(1, i, [k < 3 ? 33 : 29])); [0, 1].forEach((k) => Q.setAt(D.seqPart(seq, k), Q.SEQ.at('seq', 'count'), 16)); [2, 2, 1].forEach((m, k) => Q.setAt(D.seqPart(seq, k), Q.SEQ.at('head', 'mode'), m));
+  const files = { settings: Q.SETTINGS.write(s), 'chordpack.palette': Q.writePack(Q.initPack()) }; [0, 1, 2].forEach((k) => { files[`${k}.seq`] = Q.writeSeq(D.seqPart(seq, k)); files[`${k}.patch`] = all[['VAP/Two Saws', 'ACD/Rubber', 'WTFM/Glass'][k]]; files[`${k + 3}.patch`] = X.writePatch(X.initPatch(Q.EFFECT_IDS[k])); });
+  for (const [n, b] of Object.entries(files)) o[`Scenes/Demo scene/${n}`] = b; o['ChordPacks/Demo.palette'] = files['chordpack.palette']; o.globalSettings = Q.GLOBALS.write(Q.initGlobals()); return o;
 };
 /** The samples of the card that is open, for the lists; the demo has a card of its own. */
 function ready(g) {
   if (g.demo && !C.cardOf(g)) C.setCard(g, demoCard());
-  const sync = () => S.setWaves(C.cardOf(g)?.waves ?? []); g.polyendWaves ??= g.on?.('polyend-card', sync) ?? true; sync();
+  const sync = () => { const c = C.cardOf(g); S.setWaves(c?.waves ?? []); D.setPatches(c?.items); D.setScenes(F.sceneNames(c)); }; g.polyendWaves ??= g.on?.('polyend-card', sync) ?? true; sync();
 }
 const base = (n) => String(n ?? 'Patch').replace(/^.*[\\/]/, '').replace(/\.patch$/i, '');
 const openFile = async (api) => {
@@ -50,6 +61,27 @@ const saveCard = async (api) => {
   ready(api.g); if (!C.cardOf(api.g) && !await C.chooseCard(api.g, cardOpts)) return;
   const k = await C.saveItem(api.g, Uint8Array.from(api.data), cardOpts); if (k) api.toast(`${k.name} is on the card.`, 'good', 3000);
 };
+
+const needCard = async (api) => { ready(api.g); return C.cardOf(api.g) ?? C.chooseCard(api.g, cardOpts); };
+const down = (api, bytes, name) => (api.download ?? downloadBlob)(bytes, name);
+const openOne = (ext, key, read, what) => async (api) => { const [f] = await (api.pickFiles ?? pickFiles)(ext, false) ?? []; if (!f) return; const d = read(new Uint8Array(await f.arrayBuffer()), api); if (!d) throw new Error(`This is no ${what} that the Synth would load.`); api.g.setObjectData(key, d); api.toast(`${f.name} is open.`, 'good', 2500); };
+const page = (key, page, icon, label, more) => ({ key, page, icon, label, mainlib: false, generator: false, notLive: true, name: () => '', cols: 3, ...more });
+const saveScene = { label: 'Save scene', title: 'The files that you changed in the open scene, read back to check', run: async (api) => { if (!await needCard(api)) return; const r = F.sceneOf(api.g).path ? await F.saveScene(api.g, api.dialogs) : await F.saveNew(api.g, api.dialogs); if (r) api.toast(r.count === 0 ? 'Nothing has changed.' : `${r.name} is on the card.`, 'good', 3000); } };
+const RELOAD = 'Open a scene on the Scenes page. The Synth plays the change when it loads the scene again.', seqNow = (d) => D.seqPart(d, d[3 * Q.SEQ.size]);
+const scene = page('scene', 'Scene', '◫', 'Scene', { size: Q.SETTINGS.size, init: () => Q.initSettings(), name: D.sceneName, params: D.SCENE_PARAMS, sections: D.SCENE_SECTIONS, layout: D.SCENE_LAYOUT, groupInfo: D.SCENE_INFO, note: RELOAD, actions: [saveScene] });
+const sequences = page('seq', 'Sequences', '▦', 'Sequences', { size: D.SEQ_BYTES, init: D.initSequences, params: D.SEQ_PARAMS, layout: D.SEQ_LAYOUT, groupInfo: D.SEQ_INFO, note: `The arpeggiator and the sequence of each synth. ${RELOAD}`, actions: [saveScene,
+  { label: 'Open file', title: 'A single .seq file, for the synth shown', run: openOne('.seq', 'seq', (b, api) => { const q = Q.readSeq(b); if (!q) return null; const d = Uint8Array.from(api.data); seqNow(d).set(q); return d; }, 'sequence') },
+  { label: 'Save as file', title: 'The sequence shown, as a .seq file', run: (api) => down(api, Q.writeSeq(seqNow(api.data)), `${api.data[3 * Q.SEQ.size]}.seq`) }] });
+const chords = page('chords', 'Chords', '♫', 'Chord pack', { size: D.PACK_BYTES, init: D.initChords, params: D.PACK_PARAMS, layout: D.PACK_LAYOUT, groupInfo: D.PACK_INFO, name: D.packName, setName: (d, t) => { D.setPackName(d, t); },
+  nameField: [{ length: D.PACK_NAME, chars: C.NAME_CHARS, help: 'Up to 31 characters', get: D.packName, set: D.setPackName }], note: `The chords for the pads: part of the scene. ${RELOAD}`, actions: [saveScene,
+    { label: 'Save as pack', title: 'Into ChordPacks on the card, for every scene', run: async (api) => { if (!await needCard(api)) return; const n = await F.savePack(api.g, api.data, api.dialogs); if (n) api.toast(`${n} is on the card.`, 'good', 3000); } },
+    { label: 'Open file', title: 'A single .palette file', run: openOne('.palette', 'chords', (b) => { const p = Q.readPack(b); if (!p) return null; const d = D.initChords(); d.set(p); return d; }, 'chord pack') },
+    { label: 'Save as file', title: 'A .palette file on this computer', run: (api) => { const bad = Q.packProblem(D.packPart(api.data)); if (bad) throw new Error(bad); down(api, Q.writePack(D.packPart(api.data)), `${safeFileName(D.packName(api.data)) || 'Chords'}.palette`); } }] });
+const effects = page('effects', 'Effects', '≋', 'Effects', { size: D.EFFECT_BYTES, init: D.initEffects, params: D.EFFECT_PARAMS, layout: D.EFFECT_LAYOUT, note: `The three effects of the scene. How much each synth sends to them: Scene page, Mixer. ${RELOAD}`, actions: [saveScene] });
+const unitPage = page('unit', 'Unit', '⚙', 'Settings of the unit', { size: Q.GLOBALS.size, init: Q.initGlobals, params: D.UNIT_PARAMS, layout: D.UNIT_LAYOUT, groupInfo: D.UNIT_INFO, note: 'The settings that hold for all scenes. Open them on the Scenes page. The Synth reads them when it starts.', actions: [
+  { label: 'Save to card', title: 'Read back to check', run: async (api) => { if (await needCard(api) && await F.saveGlobals(api.g, api.data, api.dialogs)) api.toast('The settings are on the card.', 'good', 3000); } }] });
+const sceneFile = (kind, ext, key, title, read) => ({ kind: `polyend-synth-${key}`, label: `Synth ${kind}`, accept: ext, ext, identify: (b, n) => (String(n ?? '').toLowerCase().endsWith(ext) && read(b) ? { name: base(n), notes: kind } : null),
+  actions: [{ label: 'Open', title: `On the ${title} page`, run: async (api, e) => { const d = Uint8Array.from(api.g.objectData?.[key] ?? (key === 'seq' ? D.initSequences() : D.initChords())), p = read(e.bytes); if (key === 'seq') seqNow(d).set(p); else d.set(p); api.g.setObjectData(key, d); api.toast(`The file is on the ${title} page.`, 'good', 2500); } }] });
 
 const FILE_NAME = 'The name of the file on the card: up to 40 letters, digits and signs, without " * / : < > ? \\ |';
 const patch = {
@@ -66,6 +98,7 @@ const patch = {
   },
   actions: [
     { label: 'Save to card', title: 'Into the folder of its engine, read back to check', run: saveCard },
+    { label: 'Use in the scene', title: 'For one of the three synths of the scene that is open', run: async (api) => { const k = await F.useInScene(api.g, api.data, api.dialogs); if (k != null) api.toast(`Synth ${k + 1} has the patch now. Save scene writes it.`, 'good', 3500); } },
     { label: 'Open file', title: 'A single .patch file', run: openFile },
     { label: 'Save as file', title: 'A .patch file on this computer, without its samples', run: saveFile },
   ],
@@ -97,7 +130,7 @@ export default {
     { name: 'MIDI Channel', value: 'The channel used here', where: 'Main menu, Synths, for each of the three', need: 'live changes and program changes.', required: true, more: 'Each of the three synths has a channel of its own: choose the one to edit.' },
     { name: 'Program Change Mapping', value: 'A patch for each number', where: 'Scene Settings', need: 'the Scene list.', when: 'Program changes' },
   ],
-  coverage: 'Edits every setting of a patch for all ten engines, its macros and samples: live by MIDI where the Synth has a controller, the others through the .patch files on its card (over USB Storage Mode or a card reader).',
+  coverage: 'Edits every setting of a patch for all ten engines, its macros and samples: live by MIDI where the Synth has a controller, the others through the files on its card (over USB Storage Mode or a card reader). Whole scenes too: tempo, mixer, pads, program changes, arpeggiators, sequences, chords and the three effects, and the settings of the unit.',
   recognise: () => false, isOwn: () => false,
   describe: (raw) => {
     if ((raw?.[0] & 0xf0) !== 0xb0) return null;
@@ -110,10 +143,10 @@ export default {
     identify: (b, name) => { const d = X.readPatch(b); return d ? { name: base(name), notes: `${X.engineOf(d).name} patch${X.engineOf(d).samples ? ', without its samples' : ''}` } : null; },
     patches: (b, e) => { const d = X.readPatch(b, C.cleanName(base(e?.name))); return d ? [{ object: 'patch', name: X.nameOf(d), data: d }] : []; },
     actions: [{ label: 'Open', title: 'On the Patch page', run: async (api, e) => { api.g.setObjectData('patch', X.readPatch(e.bytes, C.cleanName(base(e.name)))); api.toast('The patch is on the Patch page.', 'good', 2500); } }],
-  }],
+  }, sceneFile('sequence', '.seq', 'seq', 'Sequences', Q.readSeq), sceneFile('chord pack', '.palette', 'chords', 'Chords', Q.readPack)],
   readFile: (name, b) => { const d = X.readPatch(b, C.cleanName(base(name))); return d ? [{ object: 'patch', name: X.nameOf(d), data: d }] : null; },
   status: (g) => { ready(g); return []; },
-  pages: [{ key: 'card', label: 'Card', icon: '▤', view: (root, g) => { ready(g); return C.cardPage(root, g, cardOpts); } }],
-  objects: [patch, live],
+  pages: [{ key: 'card', label: 'Card', icon: '▤', view: (root, g) => { ready(g); return C.cardPage(root, g, cardOpts); } }, { key: 'scenes', label: 'Scenes', icon: '🗎', view: (root, g) => { ready(g); return F.scenesPage(root, g, () => C.chooseCard(g, cardOpts)); } }],
+  objects: [patch, live, scene, sequences, chords, effects, unitPage],
 };
-export const _parts = { cardOpts, codec, demoCard };
+export const _parts = { cardOpts, codec, demoCard, ready };

@@ -34,11 +34,17 @@ async function readCurve(api) {
   return P.withCurveName(d, P.USER.includes(no) ? P.textOf(await value(api, G.unit, 6 + no)) : P.CURVES[no] ?? '');
 }
 const CARDS = (section) => [...new Set(P.SOUND_PARAMS.filter((p) => p.section === section).map((p) => p.group))].map((group) => ({ group, ...(section === 'effects' ? { wide: true } : {}) }));
-const KINDS = ['el-piano', 'ac-piano', 'keyboards', 'organ', 'strings', 'pad', 'guitar'], WORDS = ['Electric Piano', 'Acoustic Piano', 'Clavier', 'Organ', 'Orchestra', 'Synth', 'Guitar'];
+/** The start of a category of the unit -> the category of the Head Library; the first that fits. The old sounds ("Legacy") of a kind are mixed: their name decides. */
+const KINDS = Object.entries({
+  'Electric Piano': 'el-piano', 'Acoustic Piano: Electric Grand': 'el-piano', 'Acoustic Piano': 'ac-piano', Clavier: 'keyboards', Organ: 'organ', 'Orchestra: Vocal': 'vox', 'Orchestra: Brass': 'ac-brass', 'Orchestra: Mallets': 'mallet', 'Orchestra: Full': 'orchestra', Orchestra: 'strings',
+  'Synth: Brass': 'synth-brass', 'Synth: Lead': 'hard-lead', 'Synth: Bass': 'synth-bass', Synth: 'soft-pad', 'Guitar: Acoustic Guitar': 'ac-guitar', Guitar: 'bass',
+});
+const LEGACY = [[/^Choir/, 'vox'], [/Brass/, 'synth-brass'], [/Lead$/, 'hard-lead'], [/Reso Synth/, 'other-synth'], [/^Elect\. Grand/, 'el-piano']];
+const kindOf = (v) => { const g = P.GROUPS[P.groupOf(v)]?.[0] ?? '', name = P.instrumentName(v); return (/Legacy/.test(g) && LEGACY.find(([re]) => re.test(name))?.[1]) || (KINDS.find(([w]) => g.startsWith(w))?.[1] ?? 'none'); };
 
 const sound = {
   key: 'sound', page: 'Sound', icon: '◆', label: 'Sound', size: P.SOUND, init: () => P.initSound(), params: P.SOUND_PARAMS, cols: 3, autoLoad: true, name: P.nameOf, relayout: true,
-  category: (d) => KINDS[WORDS.findIndex((w) => P.GROUPS[P.by('mainGroup').get(d)]?.[0].startsWith(w))] ?? 'keyboards',
+  category: (d) => kindOf(P.by('mainProgram').get(d)),
   sections: [{ key: 'sound', label: 'Sound' }, { key: 'effects', label: 'Effects' }], layout: [...CARDS('sound'), ...CARDS('effects')],
   note: 'What plays now: changes are heard at once. Store keeps them in a favorite.',
   groupInfo: { Equalizer: { note: 'For the whole sound. Each program has an equalizer of its own on the page Sound.' }, 'Total FX': { note: 'The last effect. The panel of the unit has no control for it.' } },

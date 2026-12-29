@@ -11,7 +11,8 @@
 //     lcd          the display takes texts (model 45h)
 //     sameAs       other units with the same tones, kits and limits (compatible.js)
 //     ident        what the reply to the version request must look like
-//     pools        lists of its own in place of those of roland-sc-data.js (RA-30)
+//     pools        lists of its own in place of those of roland-sc-data.js (RA-30); a kit whose values are not known has null for them
+//     reverbs, choruses  names in place of the SC-55's
 
 import { dt1, rq1, parseDt1 } from '../../core/midi/roland.js';
 import { fromBase64 } from '../../core/mainlib/format.js';
@@ -36,8 +37,8 @@ export function soundCanvas(cfg) {
   const { name, data: D } = cfg, { TONES, NOTES, VALUES, REVERB_PRESETS, CHORUS_PRESETS } = cfg.pools ?? SC_DATA;
   const kits = D.kits.map(([pc, kit, notes, values]) => ({ pc, name: kit, notes: NOTES[notes], values }));
   const GS = gsModule({
-    id: cfg.id, name, tones: TONES[D.tones], kits, kitValues: (i) => fromBase64(VALUES[kits[i].values]),
-    reverbs: REVERBS, choruses: CHORUSES, reverbPresets: REVERB_PRESETS, chorusPresets: CHORUS_PRESETS,
+    id: cfg.id, name, tones: TONES[D.tones], kits, kitValues: (i) => (kits[i].values === null ? null : fromBase64(VALUES[kits[i].values])),
+    reverbs: cfg.reverbs ?? REVERBS, choruses: cfg.choruses ?? CHORUSES, reverbPresets: REVERB_PRESETS, chorusPresets: CHORUS_PRESETS,
     system: hexBytes(D.system), drumPart: hexBytes(D.drumPart), part: hexBytes(D.part), tune: tuneText,
     voiceLimit: true, chain: true, ...GENERATION[cfg.generation], ...cfg.options,
     multiNote: 'Selecting a drum part\'s kit loads the kit\'s own values into its drum map.',

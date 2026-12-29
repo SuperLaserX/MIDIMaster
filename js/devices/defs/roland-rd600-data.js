@@ -40,3 +40,6 @@ export const REVERBS = list('Room 1|Room 2|Stage 1|Stage 2|Hall 1|Hall 2|Delay|P
 export const DAMP = [...list('200|250|315|400|500|630|800|1000|1250|1600|2000|2500|3150|4000|5000|6300|8000').map((s) => `${s} Hz`), 'Bypass'];
 /** What a pedal at the FC 1 and FC 2 jacks does. */
 export const PEDALS = list('Modulation (CC 1)|Volume (CC 7)|Pan (CC 10)|Expression (CC 11)|Hold 1 (CC 64)|Sostenuto (CC 66)|Soft (CC 67)|Reverb (CC 91)|Chorus (CC 93)|EFX rate / sens|EFX depth / level|EFX level');
+/** The Head Library category of a tone (0-127): from this tone on. */
+const KINDS = [[0, 'ac-piano'], [16, 'el-piano'], [24, 'organ'], [32, 'strings'], [40, 'soft-pad'], [48, 'bass'], [53, 'synth-bass'], [56, 'keyboards'], [64, 'ac-piano'], [72, 'el-piano'], [76, 'ac-piano'], [80, 'el-piano'], [88, 'organ'], [96, 'synth-brass'], [100, 'vox'], [104, 'soft-pad'], [111, 'el-piano'], [112, 'hard-lead'], [119, 'other-synth'], [120, 'mallet']];
+export const kindOf = (n) => KINDS.filter(([from]) => from <= n).at(-1)[1];

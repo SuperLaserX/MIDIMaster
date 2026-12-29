@@ -10,6 +10,7 @@ import { A, range, split, listed, around, noteName, signed, orOff, OFF_ON, CHANN
 import { ccName } from './roland-rdgx.js';
 import { fxLabel, look, typeNames, isNoteSwitch, jobs } from './roland-rd800-texts.js';
 import { rdTranslator } from './roland-rd800-translate.js';
+import { rdCategories } from './roland-rd-category.js';
 
 const MODEL = [0x00, 0x00, 0x75], ZERO = 32768, HIDDEN = 'Not in the manual.', PIECE = 128, BAR0 = 64;
 const num3 = (n) => String(n).padStart(3, '0'), num4 = (n) => String(n).padStart(4, '0'), low = (s) => s.charAt(0).toLowerCase() + s.slice(1), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -410,7 +411,7 @@ export function rdStage800(unit) {
     toSyx: (d, ctx) => write(kind, d, ctx.deviceId).flat(), fromSyx: fromSyx(kind), fetch: (api) => readBack(api, kind),
   });
   const EQ = (s) => `c_${nameIn('common', `EQ ${s}`)}`, band = (type, b) => ({ type, freq: EQ(`${b} Frequency`), gain: EQ(`${b} Gain`), ...(type === 'peak' ? { q: EQ(`${b} Q`) } : {}) });
-  const CATS = [[/drum|percussion|beat|hit$/i, 'drums'], [/fx|pulsating/i, 'fx'], [/piano|clav|harpsi|electric grand/i, 'piano'], [/organ/i, 'organ'], [/mallet|bell|celesta/i, 'mallet'], [/pad/i, 'pad'], [/string|orchestral/i, 'strings'], [/choir|scat/i, 'vocal'], [/bass/i, 'bass'], [/guitar|stroke/i, 'guitar'], [/brass|wood|flute|sax|recorder/i, 'brass'], [/synth/i, 'synth']];
+  const toneCategory = rdCategories(GROUPS, { gm2: false }), categoryOf = (v) => (WHEELS.includes(v) ? 'organ' : toneCategory(v));
   const pages = (key, word) => ZONES.map((s, i) => ({ key: `${key}${i}`, label: `${word}${s}` })), layers = pages('p', ''), fxPages = pages('f', 'Effects ').slice(0, FX_ZONES), memory = `${Own}s`, seconds = Math.ceil((S.size / 3125) * 1.25 + 1);
 
   return {
@@ -436,7 +437,7 @@ export function rdStage800(unit) {
     coverage: U.coverage,
     objects: [
       {
-        key: 'setup', page: Own, icon: '♫', label: Own, autoLoad: true, ...object('setup'), name: NAME.get, category: (d) => { const g = GROUPS[TONE_AT.get(toneAt(d, blockOf('internal').offset))?.g]?.[0] ?? ''; return CATS.find(([re]) => re.test(g))?.[1] ?? 'keys'; },
+        key: 'setup', page: Own, icon: '♫', label: Own, autoLoad: true, ...object('setup'), name: NAME.get, category: (d) => categoryOf(toneAt(d, blockOf('internal').offset)),
         nameField: { ...NAME, help: `Up to ${NAME_LEN} letters, digits and signs.`, send: (d, ctx) => [one(TEMP, d.slice(0, NAME_LEN), ctx)] }, setName: (d, s) => { NAME.set(d, s); },
         toCommon: (d) => TR.toCommon(d), fromCommon: (c, base) => TR.fromCommon(c, base),
         ...(big ? {
@@ -479,6 +480,6 @@ export function rdStage800(unit) {
         note: U.systemNote,
       },
     ],
-    _test: { UNIT: U, TONE_FROM, TONE_TO, MODEL, BUILT, GROUPS, TONE_AT, TONES, WHEELS, MFX, DELAY, REVERB, FX_NAMES, AMPS, RESONANCE, ID, KINDS, kindOf, typesOf, FIRST, SLOTS, tables, toneAt, tonePut, blockOf, nameIn, setFx, safe, defaults, write, recall, fromSyx, demo, expect, TR },
+    _test: { categoryOf, UNIT: U, TONE_FROM, TONE_TO, MODEL, BUILT, GROUPS, TONE_AT, TONES, WHEELS, MFX, DELAY, REVERB, FX_NAMES, AMPS, RESONANCE, ID, KINDS, kindOf, typesOf, FIRST, SLOTS, tables, toneAt, tonePut, blockOf, nameIn, setFx, safe, defaults, write, recall, fromSyx, demo, expect, TR },
   };
 }

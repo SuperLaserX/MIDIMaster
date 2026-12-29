@@ -65,7 +65,7 @@ function setEq(d, fl, v) {
 const G = (n) => (g) => `E${n} ${g}`;
 /** A wave of the user memory: the samples of the factory, then the recordings and samples of the user by name. */
 function userWave(now) {
-  const help = 'Read the Recordings page for the names of your own samples.', options = [...SAMPLE_NAMES.map((l, i) => [i, `${i + 1} ${l}`]), ...[...C.waveNames].sort(([a], [b]) => a - b).map(([n, l]) => [n, l || `Recording ${n}`])];
+  const help = 'The samples of the factory, then your own recordings and samples.', options = [...SAMPLE_NAMES.map((l, i) => [i, `${i + 1} ${l}`]), ...[...C.waveNames].sort(([a], [b]) => a - b).map(([n, l]) => [n, l || `Recording ${n}`])];
   return { control: undefined, min: 0, options: options.some(([n]) => n === now) ? options : [...options, [now, `Wave ${now}`]], help };
 }
 const PRESET_WAVES = WAVE_NAMES.map((l, i) => [i + 1, `${i + 1} ${l}`]);
@@ -125,7 +125,7 @@ const KINDS = {
   awm: { params: () => each(C.ELEMENTS, (i) => elementParams('awm', i).params).flat(), info: () => Object.assign({}, ...each(C.ELEMENTS, (i) => elementInfo(i))), sections: each(C.ELEMENTS, (i) => ({ key: `el${i + 1}`, label: `Element ${i + 1}` })) },
   sampler: {
     params: () => each(C.PADS, (i) => [...elementParams('sampler', i, { sampler: true }).params, ...P.blockParams('wave', b('sampler', 0x50, i), `w${i + 1}_`, { group: (g) => `P${i + 1} ${g}`, section: `el${i + 1}` })]).flat(),
-    info: () => Object.assign({}, ...each(C.PADS, (i) => elementInfo(i, true))), sections: each(C.PADS, (i) => ({ key: `el${i + 1}`, label: `Pad ${i + 1}` })),
+    info: () => Object.assign({}, ...each(C.PADS, (i) => elementInfo(i, true))), sections: [{ key: 'pads', label: 'Pads' }, ...each(C.PADS, (i) => ({ key: `el${i + 1}`, label: `Pad ${i + 1}` }))],
   },
   dx: {
     params: () => [...P.blockParams('dx', DX.head, 'd', { section: 'voice' }), ...[1, 2, 3, 4].flatMap(operatorParams)],
@@ -144,7 +144,7 @@ export function page(kind) {
   const shared = [{ key: 'sound', label: 'Sound' }, { key: 'effects', label: 'Effects' }, { key: 'lfo', label: 'LFO' }, ...(kind === 'sampler' ? [] : [{ key: 'arp', label: 'Arpeggiator' }])];
   return {
     params, groupInfo: { ...info(kind), ...K.info() }, layout: groups.map((group) => ({ group, ...(kind === 'dx' && rows[group] ? { rows: rows[group] } : {}), ...(group === 'Algorithm' || group === 'User wave' ? { wide: true } : {}) })),
-    sections: kind === 'dx' ? [...K.sections, ...shared] : [...shared, ...K.sections], sectionLabel: { awm: 'Element', sampler: 'Pad', dx: 'Operator' }[kind],
+    sections: kind === 'dx' || kind === 'sampler' ? [...K.sections, ...shared] : [...shared, ...K.sections], sectionLabel: { awm: 'Element', sampler: 'Pad', dx: 'Operator' }[kind],
     ...(kind === 'dx' ? { galleries: [algorithmGallery({ algorithms: ALGORITHMS, param: 'd0', after: 'voice', on: opOn, level: opLevel, note: 'The operators and how they connect: carriers sound on the output line, the others modulate the operator below them. Every operator also has its own feedback. Shading: the levels of the sound; dashed: operator off.' })] } : {}),
   };
 }

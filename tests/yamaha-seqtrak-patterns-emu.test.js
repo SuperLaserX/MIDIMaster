@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import * as C from '../js/devices/defs/yamaha-seqtrak-common.js';
 import * as K from '../js/devices/defs/yamaha-seqtrak-contents.js';
 import * as G from '../js/devices/defs/yamaha-seqtrak-tracks.js';
+import { groove as GROOVE } from '../js/devices/defs/yamaha-seqtrak-groove.js';
 
 const TOOL = new URL('../tools/yamaha/seqtrak_unit.mjs', import.meta.url), tool = existsSync(TOOL) ? await import(TOOL) : null;
 const skip = tool?.canRun() ? false : 'needs re/yamaha/seqtrak and Python with Unicorn';
@@ -43,6 +44,17 @@ test('SEQTRAK: whole projects and recordings with the operating system', { skip 
       assert.deepEqual([back.name, back.rate, back.channels.length], [`Mine ${n}`, 44100, n]); assert.ok(back.channels.every((c, i) => same(c, channels[i])));
       assert.equal(list.length, n); assert.equal(list[n - 1].name, `Mine ${n}`);
     }
+  });
+
+  await t.test('what the pages ask without the contents mode: the open project, does it play, the names of the samples', async () => {
+    const ask = async (at) => (await u.send([C.request(at, ctx)], { ticks: 5, any: true })).map((m) => C.parse(m)).find((m) => m?.kind === 'change' && m.at.join() === at.join())?.data[0];
+    assert.equal(await ask([1, 0x10, 0x20]), 0); assert.ok(await ask([1, 0x10, 0x15]) < 8);
+    assert.deepEqual((await K.readRecordings(io, ctx)).map((x) => x.name), ['Mine 1', 'Mine 2']);
+    // the messages of Mute and Solo are taken
+    for (const m of [...GROOVE.live.mute('t2', true, ctx), ...GROOVE.live.solo('t3', ctx)]) await u.send([m], { ticks: 5 });
+    assert.equal(await ask([0x30, 0x52, 0x29]), 0x7d); assert.equal(await ask([0x30, 0x40, 0x68]), 4);
+    for (const m of [...GROOVE.live.mute('t2', false, ctx), ...GROOVE.live.solo(null, ctx)]) await u.send([m], { ticks: 5 });
+    assert.equal(await ask([0x30, 0x52, 0x29]), 0); assert.equal(await ask([0x30, 0x40, 0x68]), 0);
   });
 
   await t.test('a read that stops leaves the unit ready', async () => {

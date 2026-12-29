@@ -230,8 +230,13 @@ test('Head Library import: damaged messages, the device a dump came from, ZIP ar
   assert.deepEqual(r.patches.map((p) => [p.device.id, p.kind]), [['roland-jp8000', 'patch'], ['roland-jp8000', 'data']]);
   assert.match(r.patches[1].name, /Damaged JP-8000/);
   // Roland SysEx no editor reads, from the JP-8080's Branch Library: the JP-8080's data
-  const other = Uint8Array.from([0xf0, 0x41, 0x10, 0x7d, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7]); // model 7D: no editor's (42 is GS: the DS-330)
-  assert.equal((await importSysex([other])).patches[0].device.id, 'unknown');
+  // The model byte is looked for here: a fixed one stops being unknown when an editor for that model comes (7D was free until the A-90EX).
+  let other = null;
+  for (let model = 0x7f; model > 0 && !other; model--) {
+    const m = Uint8Array.from([0xf0, 0x41, 0x10, model, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7]);
+    if ((await importSysex([m])).patches[0]?.device.id === 'unknown') other = m;
+  }
+  assert.ok(other, 'a Roland model byte that no editor reads');
   assert.equal((await importSysex([other], { device: 'roland-jp8080' })).patches[0].device.id, 'roland-jp8080');
   // ZIP: one stored and one deflated entry, a Mac resource fork, and a text file
   const deflate = async (b) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());

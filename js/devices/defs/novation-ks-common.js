@@ -191,7 +191,8 @@ export const slotName = (bank, i) => String(bank * 100 + i);
 const secondPage = (section) => section === 'lfo' || section === 'fx' || section === 'panel';
 export function perfParams(octaves) {
   const out = [
-    { key: 'c54', byte: 0x54, offset: 0x54, copy: 0xbf, group: 'Common', label: 'Tempo', ...T.bpm, help: 'The clock of every part' },
+    // the unit plays BF (checked on a KS4: in its stored performances 54 often differs); both are written
+    { key: 'c54', byte: 0x54, offset: 0xbf, copy: 0x54, group: 'Common', label: 'Tempo', ...T.bpm, help: 'The clock of every part' },
     { key: 'cd0', byte: 0xd0, offset: 0xd0, group: 'Vocoder', label: 'Part', options: named(['1', '2', '3', '4']), control: 'list', help: 'The part the vocoder works on' },
     ...ROWS.filter((r) => COMMON.has(r[0]) && r[0] !== 0x54).map((r) => ({ ...toParam(r, octaves), key: `c${hex(r[0])}`, group: 'Vocoder' })),
   ].map(({ drums, row, ...p }) => ({ ...p, section: 'common', common: true }));
@@ -264,6 +265,25 @@ export function asStored(bank, prog, d) {
 export const decodeProgram = (raw) => cleanProgram(raw.slice(DATA, DATA + PSIZE));
 export const decodePerf = (raw) => cleanPerf(raw.slice(DATA, DATA + PERF_SIZE));
 export const decodeGlobal = (raw) => Uint8Array.from(raw.slice(DATA, DATA + GSIZE));
+// The reply to a settings request (44) holds the settings as stored. The ones in use, with the changes since power on,
+// stand behind the program in the reply to 40, in Performance mode too (checked on a KS4)
+const LIVE_GLOBAL = 0xea;
+const GUSED = 21;
+export function decodeLiveGlobal(raw) { const o = new Uint8Array(GSIZE); o.set(Uint8Array.from(raw.slice(DATA + LIVE_GLOBAL, DATA + LIVE_GLOBAL + GUSED))); return o; }
+
+const TRIES = 6;
+const REPLY_MS = 1000; // a reply takes about 95 ms
+/** A read, asked for again when nothing comes: while the unit sends MIDI clock, about a third of its replies are cut off at byte 240. */
+export async function readAgain(api, bytes, match, decode) {
+  const client = api.g?.client;
+  if (!client) return api.request(bytes, match, decode);
+  for (let i = 1; ; i++) {
+    try {
+      const reply = await client.request(Uint8Array.from(bytes), { match: (_m, raw) => match(raw), timeout: REPLY_MS });
+      return decode(reply.raw ?? reply, api.ctx);
+    } catch (e) { if (i >= TRIES || e?.cancelled || client.closed || client.hold) throw e; }
+  }
+}
 /** A memory dump as it can be sent back: with the control byte that makes the unit take the bank in the message. */
 export function sendable(raw) {
   const o = Array.from(raw);
@@ -320,7 +340,7 @@ const START = BANKS.flatMap((b) => range(countOf(b)).map((i) => [b * 100 + i, sl
 function globalParams() {
   const rows = [
     [8, 'MIDI', 'Global channel', { options: CHANNELS, help: 'Program mode, bank select and program changes' }], [7, 'MIDI', 'Local control', { options: [[0, 'Off'], [63, 'Sequencer'], [127, 'On']] }],
-    [9, 'Clock', 'MIDI clock', { options: named(['Auto', 'Internal', 'External', 'Internal, sent', 'External, sent']) }],
+    [9, 'Clock', 'MIDI clock', { options: named(['Auto', 'Internal', 'External', 'Internal, sent', 'External, sent']), help: 'While the unit sends clock, some of its replies are cut off: the editor then asks again, and a complete dump takes longer' }],
     [15, 'Clock', 'Global sync', { options: named(['Note, all notes off', 'Note after a program change', 'Song start']), help: 'What restarts the LFOs and effects set to Common or a start position' }],
     [10, 'Sound', 'Master tune', { ...T.s, format: signedIn('ct') }], [11, 'Sound', 'Velocity curve', { options: named(['Soft', 'Hard']) }],
     [12, 'Audio input', 'Sensitivity', { options: named(['Line', 'Mic']) }], [13, 'Audio input', 'Trim', { min: 54, max: 84, format: signedIn('dB') }],
@@ -369,7 +389,7 @@ function simulator() {
   const at = (bank, prog) => (bank <= 4 ? (bank - 1) * 100 : 400 + (bank - 5) * 50) + prog;
   const valid = (bank, prog) => bank >= 1 && bank <= 8 && prog < countOf(bank);
   return () => {
-    const st = { mem: range(600).map(make), perfs: range(100).map(makePerf), bank: 1, prog: 0, edit: make(0), perf: makePerf(0), mode: 0, global: initGlobal(), nrpn: -1 };
+    const st = { mem: range(600).map(make), perfs: range(100).map(makePerf), bank: 1, prog: 0, edit: make(0), perf: makePerf(0), mode: 0, global: initGlobal(), stored: initGlobal(), nrpn: -1 };
     const load = (bank, prog) => {
       const d = Uint8Array.from(st.mem[at(bank, prog)]);
       if (bank > 4 && prog !== 49) { const fx = st.mem[at(bank, 49)]; d.set(fx.subarray(0x54, 0x7d), 0x54); d[0x7e] = fx[0x7e]; }
@@ -403,14 +423,14 @@ function simulator() {
         if (m[6] !== 0x7f && m[6] !== st.global[G.channel]) return [];
         const ctx = { deviceId: 0x7f };
         const bank = m[8] ? m[11] : st.bank;
-        if (k === 0x40) return [M.program(st.edit, ctx)];
+        if (k === 0x40) { const r = M.program(st.edit, ctx); for (let i = 0; i < GUSED; i++) r[DATA + LIVE_GLOBAL + i] = st.global[i]; return [r]; }
         if (k === 0x41) return bank <= 4 && valid(bank, m[12]) ? [M.store(bank, m[12], st.mem[at(bank, m[12])], ctx)] : [];
-        if (k === 0x44) return [M.global(st.global, ctx)];
+        if (k === 0x44) return [M.global(st.stored, ctx)];
         if (k > 0x40) return [];
         if (k === 0x00) { if (!st.mode) st.edit = decodeProgram(m); return []; }
         if (k === 0x02) { if (st.mode) st.perf = decodePerf(m); return []; }
         if (st.global[5] === 0) return []; // Memory Protect
-        if (k === 0x04) st.global = decodeGlobal(m);
+        if (k === 0x04) { st.global = decodeGlobal(m); st.stored = decodeGlobal(m); }
         else if (k === 0x01 && valid(bank, m[12])) st.mem[at(bank, m[12])] = asStored(bank, m[12], decodeProgram(m));
         else if (k === 0x03 && m[12] < 100) st.perfs[m[12]] = decodePerf(m);
         return [];
@@ -453,13 +473,13 @@ export function ksDefinition({ id, name, octaves, unitSetup }) {
   const panelInfo = { 'Panel selection': { note: 'What the panel\'s select buttons point at. Stored with the sound, no effect on it.' } };
   let nrpn = -1;
   const readStored = async (api, bank, i) => {
-    if (bank <= 4) return api.request(M.request(0x41, api.ctx, bank, i), (raw) => kindOf(raw) === 1 && raw[11] === bank && raw[12] === i, decodeProgram);
+    if (bank <= 4) return readAgain(api, M.request(0x41, api.ctx, bank, i), (raw) => kindOf(raw) === 1 && raw[11] === bank && raw[12] === i, decodeProgram);
     api.send(selectProgram(globalChannel(api.ctx), bank, i));
-    return api.request(M.request(0x40, api.ctx), (raw) => kindOf(raw) === 0, decodeProgram);
+    return readAgain(api, M.request(0x40, api.ctx), (raw) => kindOf(raw) === 0, decodeProgram);
   };
   return {
     deviceIds: ['novation-ks4', 'novation-ks5', 'novation-ks-rack'],
-    coverage: `Edits every value of a ${name} program and performance and the global settings, for OS 2.1. Reads the 600 programs; stores programs and performances. The unit cannot be asked for performances: send them from its own Dump menu. Checked with its own OS in an emulator, not on hardware.`,
+    coverage: `Edits every value of a ${name} program and performance and the global settings, for OS 2.1. Reads the 600 programs; stores programs and performances. The unit cannot be asked for performances: send them from its own Dump menu. Checked on a KS4 and with its own OS in an emulator.`,
     sysex: { manufacturer: [0x00, 0x20, 0x29], model: 0x42, deviceIdDefault: 0x7f },
     unitSetup,
     minGap: 20,
@@ -492,6 +512,7 @@ export function ksDefinition({ id, name, octaves, unitSetup }) {
         groupInfo: panelInfo,
         note: 'The unit takes these in Program mode: Play on any program below switches it there. Changes are heard at once and are not stored: use Store to keep them.',
         request: (ctx) => M.request(0x40, ctx), match: (raw) => kindOf(raw) === 0x00, decode: decodeProgram,
+        fetch: (api) => readAgain(api, M.request(0x40, api.ctx), (raw) => kindOf(raw) === 0, decodeProgram),
         sendParam: (p, _v, d, ctx) => (p.readOnly || !p.ctl ? null : control(globalChannel(ctx), p.ctl, d[p.byte])),
         sendAll: { label: `Send to the ${name}`, title: 'Send the whole program to the edit buffer (heard at once, not stored)', build: (d, ctx) => M.program(d, ctx) },
         toSyx: (d, ctx) => M.program(d, ctx),
@@ -573,6 +594,7 @@ export function ksDefinition({ id, name, octaves, unitSetup }) {
         layout: ['MIDI', 'Clock', 'Sound', 'Audio input', 'Display', 'Panel', 'Start', RESERVED].map((group) => ({ group })),
         note: 'Changes work at once and are lost at power off. Store settings keeps them: it needs Memory Protect off on the unit.',
         request: (ctx) => M.request(0x44, ctx), match: (raw) => kindOf(raw) === 0x04, decode: decodeGlobal,
+        fetch: (api) => readAgain(api, M.request(0x40, api.ctx), (raw) => kindOf(raw) === 0, decodeLiveGlobal), // the settings in use
         sendAll: { label: 'Store settings', title: 'Write all global settings into the unit\'s memory', build: (d, ctx) => M.global(d, ctx) },
         toSyx: (d, ctx) => M.global(d, ctx),
         fromSyx: (msgs) => { const m = msgs.find((r) => kindOf(r) === 4); return m ? decodeGlobal(m) : null; },
@@ -586,11 +608,11 @@ export function ksDefinition({ id, name, octaves, unitSetup }) {
     panelDump: { text: `${DUMP_MENU} > PERFS 100-149, then PERFS 150-199`, quiet: 5000 },
     fullDump: [
       ...BANKS.flatMap((b) => range(countOf(b)).map((i) => ({
-        label: `Program ${slotName(b, i)}`, entry: b <= 4 ? `Programs, bank ${b}` : `Drum bank ${b}`, group: b <= 4 ? `Programs, bank ${b}` : `Drum bank ${b}`, bank: b, prog: i, expect: 1, timeout: 3000, seconds: 0.15,
+        label: `Program ${slotName(b, i)}`, entry: b <= 4 ? `Programs, bank ${b}` : `Drum bank ${b}`, group: b <= 4 ? `Programs, bank ${b}` : `Drum bank ${b}`, bank: b, prog: i, expect: 1, timeout: REPLY_MS, retry: TRIES - 1, seconds: 0.1,
         ...(b <= 4 ? { bytes: (ctx) => M.request(0x41, ctx, b, i), accept: (raw) => kindOf(raw) === 1 && raw[11] === b && raw[12] === i }
           : { bytes: (ctx) => [...selectProgram(globalChannel(ctx), b, i), M.request(0x40, ctx)], accept: (raw) => kindOf(raw) === 0 }),
       }))),
-      { request: 'Global settings', expect: 1, accept: (raw) => kindOf(raw) === 4 },
+      { request: 'Global settings', expect: 1, timeout: REPLY_MS, retry: TRIES - 1, accept: (raw) => kindOf(raw) === 4 },
     ],
     // saved as they can be sent back: a drum read from the edit buffer becomes a store message of its own place
     afterFullDump: async ({ results, ctx, send }) => {

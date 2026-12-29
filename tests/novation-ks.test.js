@@ -27,7 +27,7 @@ test('every bit of a program and of a performance belongs to one parameter or a 
         assert.ok(o.sections.some((s) => s.key === p.section), p.section);
       }
       for (const f of [].concat(o.nameField)) { const d = f.set(new Uint8Array(size), '~'.repeat(16)); d.forEach((v, i) => { if (v) seen[i] |= 127; }); }
-      if (key === 'performance') seen[0xbf] = 127; // the copy of the tempo
+      if (key === 'performance') seen[0x54] = 127; // the other tempo byte: written with BF, not played
       const missing = [...seen.keys()].filter((i) => i % PSIZE < USED && seen[i] !== 127);
       assert.deepEqual(missing, []);
     }
@@ -194,4 +194,37 @@ test('performance: Get from device says what to do on the unit, at once in the d
   assert.deepEqual([...await got], [...initPerf()]);
   assert.equal(off, 1);
   assert.match(said[0], /Global menu > Dump > CURRENT SOUND/);
+});
+
+test('global settings: read as they are in use, not as stored; a reply that is cut off is asked for again', async () => {
+  const sim = ks4.simulate();
+  const o = obj(ks4, 'global');
+  sim.handle([0xb0, 98, 113]); sim.handle([0xb0, 6, 4]); // global channel 5, not stored
+  let lost = 2;
+  const sent = [];
+  const client = { request: async (bytes, { match }) => {
+    sent.push(bytes[7]);
+    if (lost-- > 0) throw new Error('No reply');
+    const raw = Uint8Array.from(sim.handle(bytes)[0]);
+    assert.ok(match(null, raw));
+    return { raw };
+  } };
+  const api = { g: { client }, ctx: ctx() };
+  assert.equal((await o.fetch(api))[8], 4);
+  assert.deepEqual(sent, [0x40, 0x40, 0x40]);
+  assert.equal(o.decode(sim.handle(o.request(ctx()))[0])[8], 0, 'the stored setting');
+  sim.handle(o.sendAll.build(await o.fetch(api), ctx()));
+  assert.equal(o.decode(sim.handle(o.request(ctx()))[0])[8], 4);
+  lost = 99;
+  await assert.rejects(() => o.fetch(api), /No reply/);
+  assert.ok(ks4.fullDump.every((s) => s.retry === 5));
+});
+
+test('performance tempo: the byte the unit plays (BF); a change writes both', () => {
+  const d = initPerf(); d[0x54] = 10; d[0xbf] = 40;
+  const p = param(ks4, 'c54', 'performance');
+  assert.equal(readParam(d, p), 40);
+  assert.equal(obj(ks4, 'performance').toCommon(d).tempo, 104);
+  writeParam(d, p, 50);
+  assert.deepEqual([d[0x54], d[0xbf]], [50, 50]);
 });

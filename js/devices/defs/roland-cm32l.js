@@ -12,5 +12,5 @@ export default la({
   waves: CM_PCM_USE.map((n, i) => `${i + 1}${n ? ` (${n})` : ''}`),
   prefer: (img) => (ownWaves(img) ? 1.5 : 0.9),
   systemNote: 'The CM-32L keeps nothing you send when it is switched off. Send your sounds again after switching it on.',
-  coverage: 'Edits the tones, patches, eight parts, rhythm setup and system settings of the CM-32L (OS 1.02). Also the LAPC-I and the LA part of the CM-64. The unit forgets everything at power off: keep your sounds in a dump or the Head Library. Checked with its own OS in an emulator, not on hardware.',
+  coverage: 'Edits the tones, patches, eight parts, rhythm setup and system settings of the CM-32L (OS 1.02). Also the LAPC-I and the LA part of the CM-64 and, by its manual, of the CM-500 (modes A, B and D). The unit forgets everything at power off: keep your sounds in a dump or the Head Library. Checked with its own OS in an emulator, not on hardware.',
 });

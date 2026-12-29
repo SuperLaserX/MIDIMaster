@@ -13,6 +13,8 @@ test('families: grooveboxes whatever their synthesis; a synthesizer by its prima
   assert.equal(fam('roland-mc-303'), 'groovebox');
   assert.equal(fam('roland-mc303', 'seq'), 'groovebox', 'a groovebox although the catalog calls it a sequencer');
   assert.equal(fam('roland-mc-505'), 'groovebox');
+  assert.equal(fam('roland-mc307', 'drm'), 'groovebox', 'whatever the catalog calls it');
+  assert.equal(fam('roland-d2'), 'groovebox', 'the D2, not the D-20');
   assert.equal(fam('roland-mc707', 'seq'), 'groovebox');
   assert.equal(fam('roland-mc101', 'seq'), 'groovebox');
   assert.equal(fam('roland-mc-500', 'seq'), 'seq', 'the MC-500 is a sequencer');

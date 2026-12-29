@@ -70,7 +70,7 @@ export function ksTranslator(params, { modelId, unitName, initProgram, initPerf,
       };
     });
     const { model, kind, ...first } = parts.find((p) => p.on)?.patch ?? parts[0].patch; // a synth without parts plays the first sound
-    return { ...first, model: COMMON_MODEL, kind: 'performance', keyMode: 'multi', name: textAt(d, PERF_NAME), tempo: d[0x54] + 64, parts, extra: { family: FAMILY, model: modelId, performance: toBase64(d), match: hashBytes(d) } };
+    return { ...first, model: COMMON_MODEL, kind: 'performance', keyMode: 'multi', name: textAt(d, PERF_NAME), tempo: d[0xbf] + 64, parts, extra: { family: FAMILY, model: modelId, performance: toBase64(d), match: hashBytes(d) } };
   }
 
   function perfFromCommon(c, base) {

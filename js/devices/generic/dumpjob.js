@@ -87,14 +87,14 @@ async function saveDump(g, results, { base, notes, when, steps, gaps }) {
   const dump = (i) => (metas[i] ? { dump: metas[i] } : {});
   if (one) {
     const msgs = results.flatMap((r) => r.messages);
-    return [await put({ device, name: base, bytes: joinMsgs(msgs), kind: 'sysex', notes, ...dump(0) })];
+    return [await put({ device, name: entries[0]?.kind ? entryName(entries[0].label) : base, bytes: joinMsgs(msgs), kind: entries[0]?.kind ?? 'sysex', notes, ...dump(0) })];
   }
   const created = Date.now(); // one time for the whole dump: the Branch Library lists its entries together, in order
   const saved = [];
   for (const [i, e] of entries.entries()) {
     // a bank fetched one sound per request (step.entry) lists its first and last request, not all 128
     const what = e.merged.length > 3 ? `${e.merged[0]} to ${e.merged[e.merged.length - 1]} (${e.merged.length} requests)` : e.merged.join('; ');
-    saved.push(await put({ device, created, name: e.label ? entryName(e.label) : base, bytes: joinMsgs(e.messages), kind: 'sysex', notes: `${g.entry.model} ${base.toLowerCase()}, ${when}: ${what}`, ...dump(i) }));
+    saved.push(await put({ device, created, name: e.label ? entryName(e.label) : base, bytes: joinMsgs(e.messages), kind: e.kind ?? 'sysex', notes: `${g.entry.model} ${base.toLowerCase()}, ${when}: ${what}`, ...dump(i) }));
   }
   return saved;
 }
@@ -428,7 +428,7 @@ export function startCapture(g, { requestBytes = null, name = null, notes = '', 
  * opts: {title, text, warning (shown on the Branch Library page while it runs), exclusive (default true; false: live
  * edits still go out, e.g. a short put-back), hold (the text requests are refused with; false: none), tag (job.tag),
  * leave (job.leave: the leave-the-device question), done(elapsed, ms) -> the toast when it is over (null: none), stopped
- * (the toast when it was stopped), direction ('send', or 'read': a job that reads from the unit; the card then says
+ * (the toast when it was stopped; '': none), direction ('send', or 'read': a job that reads from the unit; the card then says
  * "received" and its Stop question says `stopped`, or that nothing is kept)}. Resolves with run()'s result (job.finished is the same
  * promise); a thrown error is shown (with run's own words: e.g. "power-cycle the unit") and never retried.
  */
@@ -483,7 +483,7 @@ export function startTransfer(g, { title, text = '', warning = '', run, exclusiv
       if (said) toast(said, 'good', done ? 5000 : 10000);
       return r;
     } catch (err) {
-      if (abort.signal.aborted) toast(stopped || `${g.entry.model}: ${title} stopped.`, 'warn', 8000);
+      if (abort.signal.aborted) { if (stopped !== '') toast(stopped || `${g.entry.model}: ${title} stopped.`, 'warn', 8000); }
       else g.error(err, title);
       return null;
     } finally {

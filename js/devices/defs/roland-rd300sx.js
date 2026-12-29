@@ -8,6 +8,7 @@ import { looks, tonesOf, pick } from './roland-rdgx.js';
 import { A, range, split, listed, OFF_ON } from './roland-ckp.js';
 import { fxLabel, fxLook, typeNames, isNoteSwitch } from './roland-rdgx-texts.js';
 import { rdgxTranslator } from './roland-rdgx-translate.js';
+import { rdCategories } from './roland-rd-category.js';
 import { ROWS, TONES as TONE_TEXT } from './roland-rd300sx-data.js';
 
 const N = 'RD-300SX', MODEL = [0x00, 0x00, 0x04], ZERO = 32768, SETUPS = 32, ZONES = ['Upper', 'Lower'], PARTS = 16, CONTROL = 4; // CONTROL: the control channel in the system block
@@ -282,7 +283,7 @@ const object = (kind) => ({
   init: () => defaults(kind), params: BUILT[kind].params, size: BUILT[kind].size, cols: 3, receive: (raw, data) => { const d = Uint8Array.from(data); return lay(kind, d, raw) ? d : null; },
   toSyx: (d, ctx) => write(kind, d, ctx.deviceId).flat(), fromSyx: fromSyx(kind), fetch: (api) => fetchBlocks(api, kind),
 });
-const CATS = ['piano', 'keys', 'organ', 'strings', 'guitar', 'brass', 'vocal', 'keys'], PART_NAMES = range(PARTS, (i) => `Part ${i + 1}`), parts = PART_NAMES.map((label, i) => ({ key: `p${i}`, label }));
+const categoryOf = rdCategories(GROUPS), PART_NAMES = range(PARTS, (i) => `Part ${i + 1}`), parts = PART_NAMES.map((label, i) => ({ key: `p${i}`, label }));
 
 export default {
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
@@ -308,7 +309,7 @@ export default {
   midiNotes: ['Bank select 85 / 0 and a program change 1-32 on the control channel select the setups S.11-S.84.'],
   objects: [
     {
-      key: 'setup', page: 'Setup', icon: '♫', label: 'Setup', autoLoad: true, ...object('setup'), name: title, category: (d) => CATS[TONE_AT.get(toneAt(d, toneOffset(0)))?.g] ?? 'keys',
+      key: 'setup', page: 'Setup', icon: '♫', label: 'Setup', autoLoad: true, ...object('setup'), name: title, category: (d) => categoryOf(toneAt(d, toneOffset(0))),
       toCommon: (d) => TR.toCommon(d), fromCommon: (c, base) => TR.fromCommon(c, base),
       sections: [{ key: 'zones', label: 'Keyboard' }, ...parts, { key: 'fx', label: 'Effects' }, { key: 'play', label: 'Rhythm, pedal and buttons' }, ...ZONES.map((s, i) => ({ key: `x${i}`, label: `MIDI ${s}` }))],
       layout: ['Channel and program', 'Tone', ...ZONES, 'Part', 'Playing', 'Sound', 'Keyboard', 'Key touch', 'Keys', 'Level and pan', 'Tuning', 'Controllers', 'Multi-effect', 'Effects', 'Chorus and delay', 'Reverb', 'Rhythm', 'Tone buttons upper', 'Pedal', 'Tone buttons lower', 'MIDI'].map((group) => ({ group })),
@@ -332,5 +333,5 @@ export default {
       note: 'To keep a system change after power off, press [EDIT], select System, then press [WRITE] and [ENTER] on the unit.',
     },
   ],
-  _test: { MODEL, BUILT, GROUPS, TONE_AT, tables, typesOf, SHOWN, MFX, blockOf, nameIn, off, toneOffset, toneAt, safe, defaults, write, recall, fromSyx, setFx, demo, expect, title },
+  _test: { categoryOf, MODEL, BUILT, GROUPS, TONE_AT, tables, typesOf, SHOWN, MFX, blockOf, nameIn, off, toneOffset, toneAt, safe, defaults, write, recall, fromSyx, setFx, demo, expect, title },
 };

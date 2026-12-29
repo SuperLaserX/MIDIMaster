@@ -5,7 +5,7 @@
 // Object data of a setup: the blocks of BLOCKS one after the other, the two TX tones, all 128 tones, and one byte a tone: 1 when its settings are known
 // (read from the unit, from a setup or a file, or changed here). Only known tones are sent.
 import { rq1, dt1, parseDt1, readBlock, intToAddr, addrToInt } from '../../core/midi/roland.js';
-import { CATEGORIES, TONES, FIRST_SET, EFX, REVERBS, DAMP, PEDALS } from './roland-rd600-data.js';
+import { CATEGORIES, TONES, FIRST_SET, kindOf, EFX, REVERBS, DAMP, PEDALS } from './roland-rd600-data.js';
 import { rd600Translator } from './roland-rd600-translate.js';
 
 const N = 'RD-600', MODEL = [0, 9], SETUPS = 64, PARTS = 16, range = (n, f = (i) => i) => Array.from({ length: n }, (_, i) => f(i));
@@ -183,7 +183,7 @@ const placeName = (a) => (a < LIVE ? 'system' : a >= EFX_AT && a < EFX_AT + 4 ? 
 const describe = (raw) => { if (!isOwn(raw)) return null; const m = parsed(raw); if (m) return `Roland ${N}: ${placeName(m.at)} (${m.data.length} bytes)`; return raw[5] === 0x11 ? `Roland ${N} request: ${placeName(addrToInt(Array.from(raw.slice(6, 10))))}` : `Roland ${N}: checksum error`; };
 const askPlaces = (places) => (ctx) => places.map((p) => ask(ctx, p.address, p.size));
 const TR = rd600Translator({ family: 'roland-rd600', size: SIZE, init, safe, title, INT_AT, partOf, rxAt, toneAt, toneOf, KNOWN, FX_OFF, isOn });
-const PART_NAMES = range(PARTS, (i) => `Part ${i + 1}`), CATS = ['piano', 'piano', 'keys', 'organ', 'strings', 'pad', 'bass', 'keys'];
+const PART_NAMES = range(PARTS, (i) => `Part ${i + 1}`);
 
 export default {
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 }, fromDocs: true,
@@ -205,7 +205,7 @@ export default {
   midiNotes: ['With the control channel on, a program change 1-64 on that channel selects a setup.'],
   objects: [
     {
-      key: 'setup', page: 'Setup', icon: '♫', label: 'Setup', size: SIZE, cols: 3, autoLoad: true, init, params, name: title, category: (d) => { const n = toneOf(d, partOf(d, isOn(d, 0) || !isOn(d, 1) ? 0 : 1)); return n >= FIRST_SET ? 'drums' : CATS[(n >> 3) & 7]; }, toCommon: TR.toCommon, fromCommon: TR.fromCommon,
+      key: 'setup', page: 'Setup', icon: '♫', label: 'Setup', size: SIZE, cols: 3, autoLoad: true, init, params, name: title, category: (d) => { const n = toneOf(d, partOf(d, isOn(d, 0) || !isOn(d, 1) ? 0 : 1)); return n >= FIRST_SET ? 'drums' : kindOf(n); }, toCommon: TR.toCommon, fromCommon: TR.fromCommon,
       sections: [{ key: 'play', label: 'Keyboard' }, ...PART_NAMES.map((label, i) => ({ key: `p${i}`, label })), { key: 'fx', label: 'Reverb and chorus' }, ...TX.map((label, i) => ({ key: `t${i}`, label }))],
       groupInfo: { Tone: { note: 'These belong to the tone: every part with this tone has them.' }, Envelope: { note: 'Added to the values of the tone.', envelope: false }, 'Sent with the setup': { note: 'For the instrument at MIDI OUT.', envelope: false }, [INT[0]]: { note: 'Its tone is on the page of the part.' } },
       layout: ['Keyboard', 'Effects on and off', ...INT, 'Part', 'MIDI', 'Tone', 'Envelope', 'EFX', 'Reverb', 'Chorus', ...TX, 'Sent with the setup'].map((group) => ({ group })),

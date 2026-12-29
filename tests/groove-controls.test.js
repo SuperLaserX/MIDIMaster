@@ -400,3 +400,21 @@ test('A pattern played by the editor sends a knob message given bare or in a lis
     assert.deepEqual(out.map((x) => x.msg), [[0xe2, 0, 64]]);
   }
 });
+
+test('player: Solo and Mute act in the middle of a pass', async () => {
+  const { patternMessages, createPlayer } = await import('../js/devices/generic/groove/player.js');
+  let t = 0; const out = [], timers = [];
+  const pl = createPlayer({ now: () => t, send: (m, at) => out.push([Math.round(at), ...m]), timer: { set: (f) => { timers.push(f); return 1; }, clear: () => {} }, lookahead: 100 });
+  const run = (to) => { for (; t < to; t += 20) timers[0](); };
+  const part = (key, channel) => ({ key, channel }), note = (k, tick, n, gate) => ({ part: k, tick, note: n, vel: 100, gate });
+  const p = { ppq: 96, length: 384, parts: [part('A', 0), part('B', 1)], events: [note('A', 0, 60, 380), note('A', 96, 62, 40), note('A', 288, 64, 40), note('B', 0, 36, 20), note('B', 96, 36, 20), note('B', 192, 36, 20), note('B', 288, 36, 20), { part: 'B', tick: 0, ctl: 7, value: 40 }] };
+  const list = (mute) => patternMessages({ ...p, parts: p.parts.map((x) => ({ ...x, mute: x.key === mute })) });
+  pl.play(list('B'), { ppq: 96, length: 384, tempo: 120, delay: 0 }); // 500 ms a beat
+  run(600); assert.deepEqual(out.map((m) => m[1] & 15).filter(Boolean), []); out.length = 0;
+  pl.swap(list('A')); // B alone from now on
+  assert.deepEqual(out, [[600, 0xb1, 7, 40], [600, 0x80, 60, 0], [600, 0x80, 62, 0]]); out.length = 0; // its controller, and the notes that sounded
+  run(1990); assert.deepEqual(out.filter((m) => (m[1] & 0xf0) === 0x90).map((m) => [m[0], m[1]]), [[1000, 0x91], [1500, 0x91], [2000, 0x91]]); // no wait for the next pass, nothing twice
+  out.length = 0; pl.swap(list(null), 768); run(2600); // another length: the pass that plays stays as long as it was
+  assert.deepEqual(out.filter((m) => m[1] === 0x90).map((m) => m[0]), [2500]);
+  pl.stop();
+});

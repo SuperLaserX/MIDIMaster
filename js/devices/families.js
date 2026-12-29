@@ -94,6 +94,16 @@ const BY_SYNTHESIS = [
   [/^(erica-(syntrx2|db01)|kawai-sx240)$/, 'analog'],
   [/^behringer-(deepmind|neutron|model-d)/, 'analog'],
   [/^behringer-wave$/, 'wave'],
+  [/^mfb-dominion-club$/, 'analog'],
+  [/^creamware-asb-minimax$/, 'va'],
+  [/^red-sound-darkstar-xp2$/, 'va'],
+  [/^red-sound-darkstar$/, 'va'],
+  [/^studio-electronics-code$/, 'analog'],
+  [/^studio-electronics-atc-1$/, 'analog'],
+  [/^studio-electronics-se-1x$/, 'analog'],
+  [/^studio-electronics-omega-8$/, 'analog'],
+  [/^roland-d2$/, 'groovebox'],
+  [/^roland-pma5$/, 'groovebox'],
   [/^schmidt-eightvoice$/, 'analog'],
   [/^elektron-sidstation$/, 'digital'],
   [/^behringer-ub-xa$/, 'analog'],
@@ -103,6 +113,7 @@ const BY_SYNTHESIS = [
   [/^polyend-medusa$/, 'analog'], // three analog and three digital oscillators, analog filter
   [/^jomox-sunsyn/, 'analog'], // analog VCOs and filter; two of its four oscillators play wave sets
   [/^jomox-neuronium/, 'analog'], // a net of six analog filters, excited by simple digital waves
+  [/^kiwi-technics-/, 'analog'], // new processors for the Polysix, JX-3P, JX-8P and Matrix-1000: analog filters
   [/^black-corporation-/, 'analog'],
   // the user, 2026-12-09: "Please move the Prophet X to sampler": its main sound sources are its two sample
   // instruments (a 150 GB library, user samples from its own tools), the oscillators digital, the filters analog
@@ -127,10 +138,11 @@ const BY_SYNTHESIS = [
   [/^udo-super-/, 'digital'], // digital oscillators, analog filters
   [/^twisted-electrons-therapsid/, 'digital'], // SID chips: digital oscillators, analog filter
   // analog
+  [/^oberheim-ob12$/, 'va'],
   [/^(oberheim|sequential|dave-smith|moog|arp|rhodes-chroma|tom-oberheim)-/, 'analog'],
   [/^roland-(jupiter-?[468](?!\d)|juno-?(6|60|106|1|2)(?!\d)|mks-?(7|30|50|70|80)(?!\d)|hs-?80|jx-?([38]p|10)|sh-?(09|101|2)(?!\d)|system-?100(?!\d)|alpha-?juno|promars|se-?02(?!\d))/, 'analog'],
-  [/^korg-(minilogue|monologue|prologue|ms-?20(?!\d)|polysix|mono-?poly|poly-?(61|800)|ex-?800(?!\d)|trident|volca-?(nubass|modular))/, 'analog'], // the MS-20, not the MS2000; the volca nubass: a Nutube oscillator
-  [/^(akai-(ax|vx)|alesis-andromeda|kawai-sx|crumar-bit|siel-|elka-(synthex|em-?22)|octave-|oxford-oscar|paia-|doepfer-|controlsynthesis-|willsystems-|x0xb0x|marion-|cheetah-ms-?6|waldorf-(pulse|rocket)|novation-(super-?)?bass-?station|dreadbox-)/, 'analog'], // Dreadbox: analog voices (the Typhon's effects are digital)
+  [/^korg-(minilogue|monologue|prologue|ms-?20(?!\d)|polysix|mono-?poly|poly-?(61|800)|ex-?800(?!\d)|trident|volca-?(nubass|modular|keys|bass))/, 'analog'], // the MS-20, not the MS2000; the volca nubass: a Nutube oscillator
+  [/^(akai-(ax|vx)|alesis-andromeda|kawai-sx|crumar-bit|siel-|elka-(synthex|em-?22)|octave-|oxford-oscar|paia-|doepfer-|controlsynthesis-|future-retro-777|willsystems-|x0xb0x|marion-|cheetah-ms-?6|waldorf-(pulse|rocket)|novation-(super-?)?bass-?station|dreadbox-)/, 'analog'], // Dreadbox: analog voices (the Typhon's effects are digital)
   // virtual analog
   [/^access-virus/, 'va'],
   [/^novation-(supernova|nova|k-?station|a-?station|ks-?(\d|rack)|xiosynth|x-?station|ultranova|mininova|peak|summit)/, 'va'],

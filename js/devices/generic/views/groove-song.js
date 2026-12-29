@@ -10,7 +10,7 @@
 import { h, clear, toast, confirmDialog } from '../../../core/ui/dom.js';
 import { songList } from '../../../core/ui/songlist.js';
 import * as M from '../groove/model.js';
-import { grooveApi, grooveRead, grooveTransport, showReport, saveFile, choice, batchBar, groovePreview, infoMark } from './groove-common.js';
+import { grooveApi, grooveRead, grooveTransport, showReport, saveFile, choice, batchBar, groovePreview, infoMark, autoReader } from './groove-common.js';
 import { icon } from '../../../core/ui/icons.js';
 import { modelUndo } from '../groove/undo.js';
 import { kitSelect, kitFor, kitFileMessages } from '../groove/kits.js';
@@ -105,6 +105,24 @@ export function view(root, g, def) {
     const steps = ss.song.steps.map((x, n) => ({ pattern: kit && plays[n] ? { ...plays[n], drumKit: kit } : plays[n], repeats: x.repeats ?? 1, key: x.pattern })).filter((x) => x.pattern);
     return { steps, tempo: songTempo(), before: S.before ? (a) => S.before(a, ss.index, ss.song) : null };
   }
+  // songs.autoRead (groove-common.js autoReader): the song of the page is read by itself, with its patterns' lengths
+  function lengths() { if (!S.autoRead) return; ss.patterns.clear(); for (const v of new Set(ss.song.steps.map((x) => x.pattern))) { const p = S.pattern?.(api(), v); if (p && typeof p.then !== 'function') ss.patterns.set(v, p); } }
+  const auto = S.autoRead ? autoReader(g, {
+    name: 'song', tag: S.autoRead, current: S.current ? () => S.current(api()) : null, watch: S.watch ? (cb) => S.watch(g, cb) : null,
+    onUnit(i) { if (!ss.dirty && i !== ss.index) pick(i); },
+    want: () => (ss.dirty || S.open?.(api(), ss.index) ? null : `${ss.index}`),
+    read: async () => {
+      const i = ss.index;
+      ss.hint = 'Reading...'; render();
+      await S.read(api(), i, { auto: true });
+      ss.hint = null;
+      if (ss.index === i && !ss.dirty) opened(fresh());
+      render();
+    },
+    onError(err) { ss.hint = err?.hint ?? (err?.cancelled ? 'Not read' : null); if (!ss.hint) g.error(err, `Read ${slotLabel(ss.index)}`); render(); },
+  }) : null;
+  /** Another song. */
+  function pick(i, chosen = false) { if (preview?.playing) tr?.stop?.(); ss.index = i; ss.hint = null; opened(fresh()); ss.kit = null; loadKit(chosen); render(); auto?.forget(); auto?.kick(); }
   /** The song's own tempo (songs.tempo), else null (each step's pattern's). */
   const songTempo = () => S.tempo?.(api(), ss.index, ss.song) ?? null;
   /** The step that plays: lit in the list, named beside the position. */
@@ -124,9 +142,11 @@ export function view(root, g, def) {
     return p ?? null;
   }
   async function get() {
+    if (auto?.busy) return; // (it is being read)
     if (pendingHere() && !(await confirmDialog('Get song', 'Your edits to this song are not sent, and a read loses them. Read it from the unit anyway?', 'Read'))) return;
     try {
       const song = await grooveRead(g, def, slotLabel(ss.index), (a) => S.read(a, ss.index));
+      ss.hint = null;
       if (ss.dirty || U.canUndo) { U.mark(); ss.song = ss.sent = song; ss.dirty = false; U.done(song); } else opened(song); // (over edits: a step)
       if (def.groove.batch) g.emit('groove-batch');
       render();
@@ -162,17 +182,20 @@ export function view(root, g, def) {
   }
 
   function render() {
+    lengths();
+    const age = S.age?.(api(), ss.index) ?? null; // (when it was read: songs.age)
     clear(lists); clear(acts); clear(body); clear(transportEl); clear(notesEl);
     const dirtyEl = h('span.badge.warn', { hidden: !pendingHere(), title: 'Edited in the editor, not sent' }, 'not sent');
     tr?.destroy?.();
     const word = S.label || 'Song';
     lists.append(...[
-      choice(Array.from({ length: S.count }, (_, i) => [i, slotLabel(i)]), ss.index, (v) => { if (preview?.playing) tr?.stop?.(); ss.index = v; opened(fresh()); ss.kit = null; loadKit(true); render(); }, { title: word, 'aria-label': word }),
+      choice(Array.from({ length: S.count }, (_, i) => [i, slotLabel(i)]), ss.index, (v) => pick(v, true), { title: word, 'aria-label': word }),
       // the named kit this song plays with (def.groove.drumKits)
       kitSelect(g, def, kitKey(), { what: 'song', onChange: (k) => { ss.kit = k ? { id: k.id, name: k.name, bytes: k.bytes } : null; } }),
       infoMark(S.note)].filter(Boolean));
     acts.append(...[
-      h('button.btn.small', { title: 'Read this song from the unit', onclick: get, disabled: !g.connected }, icon('download'), 'Get'),
+      h('button.btn.small', { title: ['Read this song from the unit', age?.title].filter(Boolean).join('. '), onclick: get, disabled: !g.connected }, icon('download'), age ? 'Read again' : 'Get'),
+      ss.hint || age?.text ? h('span.small.muted.groove-age', { title: ss.hint ? '' : age.title ?? '', role: 'status' }, ss.hint || age.text) : null,
       // a unit whose memory the editor keeps sends every change at once (the bar's Send)
       def.groove.batch && S.keep ? null : h(`button.btn.small${ss.dirty ? '.primary' : ''}`, { title: 'Store the song into this memory on the unit', onclick: send, disabled: !g.connected || !S.write }, icon('paper-plane'), 'Send'),
       h('button.btn.small.ghost', { title: 'Save the song as one MIDI file (its patterns played in order)', onclick: exportMidi, disabled: !S.pattern }, icon('file-export'), 'Save MIDI file'),
@@ -218,5 +241,6 @@ export function view(root, g, def) {
   const offKits = g.on('drum-kits', () => { loadKit(); if (!preview?.playing) render(); });
   loadKit();
   render();
-  return { destroy() { U.destroy(); tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); off?.(); offKits?.(); } };
+  auto?.kick();
+  return { destroy() { auto?.destroy(); U.destroy(); tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); off?.(); offKits?.(); } };
 }

@@ -34,6 +34,18 @@ test('every caller of pickFiles has a check for "no file"', () => {
       const pre = s.slice(s.lastIndexOf('\n', m.index) + 1, m.index), rest = s.slice(m.index, m.index + 700);
       if (/function $|^\s*(\/\/|\*|\/\*)|\/\/ for $/.test(pre)) continue;
       n++;
+      // `const pick = (...) => ...pickFiles(...)` only passes the files on: its callers in the file must look
+      const own = /const (\w+) = \([^()]*\) => (?:\(api\.pickFiles \?\? )?$/.exec(pre)?.[1];
+      if (own) {
+        for (const c of s.matchAll(new RegExp(`\\b${own}\\(`, 'g'))) {
+          const before = s.slice(s.lastIndexOf('\n', c.index) + 1, c.index), after = s.slice(c.index, c.index + 700);
+          if (/for \(const \w+ of (\[\.\.\.)?\(?await $/.test(before)) continue;
+          if (f.endsWith('yamaha-aseries-pages.js') && /^pick\(\) : null\)/.test(after)) continue; // openDisk looks itself: `if (!f?.length) break`
+          const got = /(\w+)\]? = (?:\[\.\.\.)?\(?await $/.exec(before)?.[1];
+          if (!got || !new RegExp(`!${got}\\b|if \\(${got}\\b|\\b${got}\\?\\.|\\b${got}\\.length|of ${got}\\b`).test(after)) bad.push(`${f}:${s.slice(0, c.index).split('\n').length} (${own})`);
+        }
+        continue;
+      }
       if (/for \(const \w+ of (\[\.\.\.)?\(?await /.test(pre)) continue;
       const v = /(?:const|let)\b.*?(\[?)\b(\w+)\]? = [^=]*$/.exec(pre), x = v ? /(\w+)\]? = [^=]*$/.exec(pre)[1] : null;
       const uses = x && new RegExp(`!${x}\\b|if \\(${x}\\b|\\b${x}\\?\\.|\\b${x}\\.length|return ${x} \\?|of ${x}\\b|if \\(!f\\)`).test(rest);

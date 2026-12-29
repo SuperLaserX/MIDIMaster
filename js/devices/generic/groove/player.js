@@ -18,7 +18,9 @@
 //     ends on another pattern. marks: [{ tick, step, repeat }] where each step's pass begins (the step shown).
 //   createPlayer({ now, send(bytes, at), timer, lookahead, interval }) -> player
 //     player.play(events, { ppq, length, tempo, loop, onEnd }); player.update(events, length) (from the next pass
-//     on); player.setTempo(bpm); player.stop() -> notes still sounding are ended at once; player.beat() -> quarter
+//     on); player.swap(events, length) (at once, for Solo and Mute: the pass goes on with the new events, notes that no
+//     longer end by themselves end now, controllers that were left out get their last value; a new length still waits
+//     for the next pass); player.setTempo(bpm); player.stop() -> notes still sounding are ended at once; player.beat() -> quarter
 //     notes since Play (null when stopped); player.pos() -> quarter notes into the pass that plays now (the position
 //     shown: it starts again at 0 when the pattern loops); player.playing. An event flagged `again` is sent from the
 //     second pass on. play's `delay`: ms from now to the first tick (a count-in plays before it).
@@ -99,6 +101,7 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
   let pass = 0, idx = 0; // the pass (loop) and the next event in it
   let passStart = 0; // the absolute tick the pass being sent starts at
   let passes = []; // [{ start, length }]: the last passes sent, for pos()
+  let sentTo = -Infinity; // the absolute tick up to which events have gone out
   const sounding = new Map(); // `${ch}:${note}` -> absolute tick its off is due
   const msPerTick = () => 60000 / (tempo * ppq);
   const timeOf = (abs) => t0 + (abs - tick0) * msPerTick();
@@ -107,6 +110,7 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
   function pump() {
     if (!playing) return;
     const until = now() + lookahead;
+    sentTo = Math.max(sentTo, tickAt(until));
     for (;;) {
       if (idx >= events.length) {
         if (!loop) {
@@ -135,6 +139,29 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
       send(e.msg, Math.max(at, now()));
     }
   }
+  const keyOf = (m) => `${m[0] & 15}:${m[1]}`, isOn = (m) => (m[0] & 0xf0) === 0x90, isOff = (m) => (m[0] & 0xf0) === 0x80;
+  /** The setting a message makes: a controller or a key's pressure by its number, the others by their status. */
+  const settingOf = (m) => ((m[0] & 0xf0) === 0xb0 || (m[0] & 0xf0) === 0xa0 ? `${m[0]}:${m[1]}` : m[0] < 0xf0 ? `${m[0]}` : m.join(','));
+  function swap(list, len = null) {
+    const at = now(), sent = (e) => passStart + e.tick <= sentTo;
+    const longer = len > 0 && len !== length;
+    // (a pattern of another length: what fits into the pass that plays, the whole of it from the next one)
+    const all = longer ? list.filter((e) => e.tick < length || (e.off && e.tick === length)) : list;
+    const had = new Set(events.filter(sent).map((e) => e.msg.join(','))), late = new Map();
+    // settings before this place that the old events did not make (a part that was muted): their last values now; a
+    // SysEx only when it belongs to the start of the pass
+    for (const e of all) if (sent(e) && !isOn(e.msg) && !isOff(e.msg) && (e.msg[0] < 0xf0 || e.first) && !(e.again && pass === 0)) { const k = settingOf(e.msg); late.delete(k); late.set(k, e.msg); }
+    for (const m of late.values()) if (!had.has(m.join(','))) send(m, at);
+    events = all; next = longer ? list : null; nextLen = longer ? len : null;
+    idx = events.findIndex((e) => !sent(e)); if (idx < 0) idx = events.length;
+    // a note that sounds and has no end of its own any more
+    for (const [key, on] of [...sounding]) {
+      const e = events.slice(idx).find((x) => (isOn(x.msg) || isOff(x.msg)) && keyOf(x.msg) === key);
+      if (e && isOff(e.msg)) continue;
+      const [ch, n] = key.split(':').map(Number);
+      sounding.delete(key); send([0x80 | ch, n, 0], Math.max(at, timeOf(on) + 1));
+    }
+  }
   function finish() {
     playing = false;
     if (id != null) { timer.clear(id); id = null; }
@@ -145,13 +172,15 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
       if (playing) this.stop();
       events = list; next = null; nextLen = null;
       ppq = opts.ppq ?? 96; length = Math.max(1, opts.length ?? 384); tempo = opts.tempo ?? 120; loop = opts.loop !== false; onEnd = opts.onEnd ?? null;
-      pass = 0; idx = 0; passStart = 0; passes = [{ start: 0, length }]; tick0 = 0; t0 = now() + (opts.delay ?? 30);
+      pass = 0; idx = 0; passStart = 0; sentTo = -Infinity; passes = [{ start: 0, length }]; tick0 = 0; t0 = now() + (opts.delay ?? 30);
       playing = true;
       pump();
       id = timer.set(pump, interval);
     },
     /** New events (and length) from the next pass on (an edit while playing). */
     update(list, len = null) { if (playing) { next = list; nextLen = len > 0 ? len : null; } else { events = list; if (len > 0) length = len; } },
+    /** New events at once, in the middle of the pass (Solo, Mute). */
+    swap(list, len = null) { if (playing) swap(list, len); else this.update(list, len); },
     setLoop(v) { loop = !!v; },
     setTempo(bpm) {
       if (!(bpm > 0)) return;

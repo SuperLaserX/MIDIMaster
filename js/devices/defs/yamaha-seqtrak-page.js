@@ -3,12 +3,14 @@
 import { h, clear, toast, shortNote, confirmDialog, downloadBlob, pickFiles, formDialog, safeFileName } from '../../core/ui/dom.js';
 import { zipBytes } from '../../core/disk/zipwrite.js';
 import { parseWav, parseAiff, writeWav, floatToInt16, resampleLinear } from '../../core/wav.js';
+import * as player from '../../core/sample/player.js';
+import { icon } from '../../core/ui/icons.js';
 import * as C from './yamaha-seqtrak-common.js';
 import * as K from './yamaha-seqtrak-contents.js';
 import * as G from './yamaha-seqtrak-tracks.js';
-import { job, stateOf, writeChecked, keepCopy } from './yamaha-seqtrak-groove.js';
+import { job, keep, writeChecked, keepCopy } from './yamaha-seqtrak-groove.js';
 
-const UNIT = 'SEQTRAK', RATE = 44100, lists = new WeakMap();
+const UNIT = 'SEQTRAK', RATE = 44100, lists = new WeakMap(), sounds = new WeakMap(), MOST_KEPT = 4e7; // (samples kept to hear again: 80 MB)
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 const wavOf = (a) => new Uint8Array(writeWav(a.channels, a.rate));
 const fileName = (x, i) => `${safeFileName(x.name || `Recording ${i + 1}`)}.wav`;
@@ -40,7 +42,7 @@ async function writeWhole(g, slot, parts, what) {
       if (!now || !G.sameContents(G.openProject(now), wanted)) throw new Error('The project read back is not the one that was sent.');
       await K.keepNow(io, g.ctx);
     }
-    stateOf(g).projects.delete(slot); stateOf(g).settings.delete(slot);
+    keep(g, slot, null);
   }, { direction: 'send' });
   toast(`Project ${slot + 1} is written. Open it on the unit.`, 'good', 6000);
 }
@@ -58,7 +60,13 @@ export async function putBackCopy(g, { entry = null, form = formDialog, confirm 
     ...(entry ? [] : [{ key: 'copy', label: 'Copy', type: 'select', value: '0', options: all.map((x, i) => ({ value: String(i), label: `${x.entry.name}, ${new Date(x.entry.created).toLocaleString()}, ${sizeText(x.entry.bytes.length)}` })) }]),
     { key: 'to', label: 'Write over', type: 'select', value: '', options: places }], 'Next', entry ? entry.name : 'Copies in the Branch Library, the newest first.');
   if (!r) return false;
-  const x = all[Number(r.copy ?? 0)], slot = r.to === '' || r.to === undefined ? x.slot : Number(r.to), parts = K.fromFile(x.entry.bytes); G.openProject(K.projectPart(parts));
+  const x = all[Number(r.copy ?? 0)], slot = r.to === '' || r.to === undefined ? x.slot : Number(r.to);
+  let parts = K.fromFile(x.entry.bytes); G.openProject(K.projectPart(parts));
+  if (!alone(parts)) {
+    const n = K.headerOf(parts[0].data), how = await form('Put back a copy', [{ key: 'bring', label: 'Sounds and samples', type: 'select', value: '', options: [{ value: '', label: 'Use those on the unit' }, { value: 'all', label: 'Send them again, as new copies' }] }], 'Next', `The copy holds ${n.sounds} sounds and ${n.recordings} samples too. Send them only if they are not on the unit any more.`);
+    if (!how) return false;
+    if (!how.bring) parts = K.aloneParts(slot, K.projectPart(parts));
+  }
   if (!(await confirm('Put back a copy', question(`"${x.entry.name}" (${new Date(x.entry.created).toLocaleString()})`, slot, parts), 'Write', true))) return false;
   await writeWhole(g, slot, parts, 'Put back a copy');
   return true;
@@ -69,9 +77,29 @@ export function recordingsPage(root, g) {
   let gone = false, working = false, slot = 0;
   const guard = (what, run) => async () => { if (working) return; working = true; try { await run(); } catch (err) { if (!err?.cancelled) g.error?.(err, what); } finally { working = false; if (!gone) render(); } };
   const button = (label, title, onclick, more = {}) => h('button.btn.small', { title, onclick, disabled: !g.connected, ...more }, label);
-  const readList = () => job(g, 'Read the list of recordings', (io) => K.readRecordings(io, g.ctx));
-  const list = guard('Read the recordings', async () => { lists.set(g, await readList()); });
-  const save = (x, i) => guard('Save a recording', async () => downloadBlob(wavOf(await job(g, `Read ${x.name || `recording ${i + 1}`}`, async (io) => K.toAudio(await K.readObject(io, K.RECORDING, x.number, g.ctx, x.name)))), fileName(x, i), 'audio/wav'));
+  // the names come without the contents mode: the unit goes on playing
+  const plain = { send: (b) => g.transport.send(Uint8Array.from(b)), waitFor: (match, ms) => new Promise((resolve) => { const end = (v) => { clearTimeout(timer); off?.(); resolve(v); }, timer = setTimeout(() => end(null), ms), off = g.transport.on('sysex', (d) => { if (match(d)) end(Uint8Array.from(d)); }); }) };
+  const list = guard('Read the recordings', async () => { const all = await K.readRecordings(plain, g.ctx); player.stop(); lists.set(g, all); sounds.delete(g); });
+  // hearing one: its data over the link, kept until the list is read again
+  let playing = null;
+  const audioOf = async (x, i) => {
+    if (!sounds.has(g)) sounds.set(g, new Map());
+    const have = sounds.get(g);
+    if (!have.has(x.number)) {
+      const a = await job(g, `Read ${x.name || `recording ${i + 1}`}`, async (io) => K.toAudio(await K.readObject(io, K.RECORDING, x.number, g.ctx, x.name)));
+      const size = (m) => [...m.values()].reduce((n, y) => n + y.channels.reduce((k, c) => k + c.length, 0), 0);
+      while (have.size && size(have) > MOST_KEPT) have.delete(have.keys().next().value);
+      have.set(x.number, a);
+    }
+    return have.get(x.number);
+  };
+  const play = (x, i) => guard('Play a recording', async () => {
+    if (playing === x.number) { player.stop(); return; }
+    const a = await audioOf(x, i); if (gone) return;
+    await player.play({ rate: a.rate, channels: a.channels.map((c) => Float32Array.from(c, (v) => v / 32768)) }, { key: x.number, onEnd: () => { playing = null; if (!gone && !working) render(); } });
+    playing = player.playing(x.number) ? x.number : null;
+  });
+  const save = (x, i) => guard('Save a recording', async () => downloadBlob(wavOf(await audioOf(x, i)), fileName(x, i), 'audio/wav'));
   const saveAll = guard('Save all recordings', async () => {
     const all = lists.get(g), files = await job(g, 'Read all recordings', async (io) => {
       const out = [], used = new Set();
@@ -94,7 +122,7 @@ export function recordingsPage(root, g) {
       await K.keepNow(io, g.ctx);
       return { same: back.channels.length === audio.channels.length && back.channels.every((c, i) => c.length === audio.channels[i].length && c.every((v, k) => v === audio.channels[i][k])), now: await K.readRecordings(io, g.ctx) };
     }, { direction: 'send' });
-    lists.set(g, now);
+    lists.set(g, now); sounds.delete(g);
     if (!same) throw new Error('The recording read back is not the one that was sent.');
     toast(`"${audio.name}" is on the unit. Choose it for a pad on the Sampler page.`, 'good', 6000);
   });
@@ -115,11 +143,14 @@ export function recordingsPage(root, g) {
     const all = lists.get(g);
     body.append(shortNote('Your recordings and samples as WAV files, and whole projects as files. Stop the unit first.', 'muted'),
       h('div.row', h('h3', 'Recordings and samples'), button(all ? 'Read again' : 'Read', 'Read the list from the unit', list), button('Add a WAV file...', 'Send a WAV or AIFF file as a new sample', add), all?.length ? button('Save all', 'All as WAV files in one ZIP file', saveAll) : null));
-    if (all?.length) body.append(h('div.table-wrap', h('table.list', h('thead', h('tr', ['Wave', 'Name', 'Sort', ''].map((t) => h('th', t)))), h('tbody', all.map((x, i) => h('tr', h('td', String(x.number - C.FIRST_SAMPLE)), h('td', x.name || 'No name'), h('td', x.tag || (x.own ? 'Recorded on the unit' : '')), h('td', button('Save WAV', 'Save as a WAV file', save(x, i)))))))));
-    else body.append(h('p.muted', all ? 'None.' : 'Click Read to list what is on the unit. It takes about a second and changes nothing.'));
+    if (all?.length) body.append(h('div.table-wrap', h('table.list', h('thead', h('tr', ['Wave', 'Name', 'Sort', ''].map((t) => h('th', t)))), h('tbody', all.map((x, i) => h('tr', h('td', String(x.number - C.FIRST_SAMPLE)), h('td', x.name || 'No name'), h('td', x.tag || (x.own ? 'Recorded on the unit' : '')), h('td', h('div.row', button(playing === x.number ? [icon('stop'), 'Stop'] : [icon('play'), 'Play'], playing === x.number ? 'Stop' : 'Hear it here. It is read from the unit first, and the unit stops playing', play(x, i)), button('Save WAV', 'Save as a WAV file', save(x, i))))))))));
+    else body.append(h('p.muted', all ? 'None.' : 'Click Read to list what is on the unit.'));
     const pick = h('select', { 'aria-label': 'Project', onchange: (ev) => { slot = Number(ev.target.value); } }, range(C.PROJECTS).map((i) => h('option', { value: i, selected: i === slot }, `Project ${i + 1}`)));
     body.append(h('div.row', h('h3', 'Whole projects'), pick, button('Save file', 'The stored project with its patterns, sounds and samples as one file. With many recordings it takes about a minute', saveProject), button('Load file...', 'Write a saved project over the stored one', loadProject), button('Put back a copy...', 'Choose a copy that the editor saved in the Branch Library', back)));
   }
   render();
-  return { destroy() { gone = true; off?.(); } };
+  const read = () => { if (!gone && !lists.has(g) && g.connected && !g.job && !working) list(); };
+  const offPorts = g.transport?.on?.('connection', () => { read(); if (!gone && !working) render(); });
+  read();
+  return { destroy() { gone = true; if (playing !== null) player.stop(); off?.(); offPorts?.(); } };
 }

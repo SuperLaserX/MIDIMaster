@@ -20,6 +20,28 @@ async function* files(dir, ext, path = '', depth = 0) {
 export const NAME_LENGTH = 40, NAME_CHARS = (c) => c >= 32 && c < 127 && !'"*/:<>?\\|'.includes(String.fromCharCode(c));
 export const cleanName = (t) => [...String(t)].filter((c) => NAME_CHARS(c.charCodeAt(0))).join('').trim().slice(0, NAME_LENGTH).replace(/[. ]+$/, '');
 
+/** Any file of the storage, by its path: list(folder) -> [{ name, dir }], read(path) -> bytes or null, write(path, bytes). */
+const treeOf = (root) => {
+  const walk = async (parts, make) => { let d = root; for (const f of parts) { const next = await child(d, f) ?? (make ? await d.getDirectoryHandle(f, { create: true }) : null); if (!next) return null; d = next; } return d; };
+  const split = (path) => { const p = path.split('/').filter(Boolean); return [p.slice(0, -1), p.at(-1)]; }, find = async (d, name) => { for await (const [n, x] of d.entries()) if (x.kind !== 'directory' && low(n) === low(name)) return x; return null; };
+  return {
+    async list(path) { const d = await walk(path.split('/').filter(Boolean)), o = []; if (d) for await (const [n, x] of d.entries()) if (!n.startsWith('.')) o.push({ name: n, dir: x.kind === 'directory' }); return o; },
+    async read(path) { const [dir, name] = split(path), d = await walk(dir), f = d && await find(d, name); return f ? new Uint8Array(await (await f.getFile()).arrayBuffer()) : null; },
+    async write(path, bytes) { const [dir, name] = split(path), d = await walk(dir, true), f = await find(d, name) ?? await d.getFileHandle(name, { create: true }), w = await f.createWritable(); await w.write(bytes); await w.close(); },
+  };
+};
+const memoryTree = (all) => ({
+  async list(path) { const at = path ? `${path}/` : '', o = new Map(); for (const p of Object.keys(all)) if (p.startsWith(at)) { const [n, ...rest] = p.slice(at.length).split('/'); o.set(n, { name: n, dir: rest.length > 0 }); } return [...o.values()]; },
+  read: async (path) => (path in all ? Uint8Array.from(all[path]) : null), write: async (path, bytes) => { all[path] = Uint8Array.from(bytes); },
+});
+/** Write files and read each back; what stood there before is kept for Put back. files: [[path, bytes]]. */
+export async function writeAll(g, files, what, unit) {
+  const c = cards.get(g), before = []; for (const [p] of files) before.push([p, await c.tree.read(p)]);
+  if (before.some(([, b]) => b)) c.before = { what, files: before.filter(([, b]) => b) };
+  for (const [p, b] of files) { await c.tree.write(p, b); const now = await c.tree.read(p); if (!now || !same(now, b)) throw new Error(`${p}: the file read back is not the one written. Save it again before you disconnect the ${unit} or take the card out.`); }
+  g.emit?.(EVENT);
+}
+
 /** The storage in a folder the user chose. */
 export async function openFolder(root, { unit, folder, samples, ext, onProgress = () => {} }) {
   const dir = await child(root, folder); if (!dir) throw new Error(`No ${folder} folder in there. Select the ${unit}'s card itself, or a copy of it.`);
@@ -28,7 +50,7 @@ export async function openFolder(root, { unit, folder, samples, ext, onProgress 
   const from = samples && await child(root, samples);
   if (from) for await (const f of files(from, '.wav')) { waves.push(f.folder ? `${f.folder}/${f.file}` : f.file); if (waves.length % 100 === 0) onProgress(waves.length); }
   return {
-    label: root.name, items: items.sort(order), waves: waves.sort(),
+    label: root.name, tree: treeOf(root), items: items.sort(order), waves: waves.sort(),
     read: async (k) => new Uint8Array(await (await k.handle.getFile()).arrayBuffer()),
     async write(k, bytes) {
       let to = dir; for (const f of k.folder.split('/').filter(Boolean)) to = await child(to, f) ?? await to.getDirectoryHandle(f, { create: true });
@@ -38,9 +60,9 @@ export async function openFolder(root, { unit, folder, samples, ext, onProgress 
   };
 }
 /** A card in memory (demo, tests). all: { 'FOLDER/Name': bytes }. */
-export function memoryCard(all, waves = [], label = 'Demo card') {
+export function memoryCard(all, waves = [], label = 'Demo card', more = {}) {
   const path = (k) => `${k.folder}/${k.name}`;
-  return { label, waves, files: all, items: Object.keys(all).map((p) => ({ folder: p.slice(0, p.lastIndexOf('/')), name: p.slice(p.lastIndexOf('/') + 1) })).sort(order), read: async (k) => all[path(k)], write: async (k, bytes) => { all[path(k)] = Uint8Array.from(bytes); } };
+  return { label, waves, files: all, more, tree: memoryTree(more), items: Object.keys(all).map((p) => ({ folder: p.slice(0, p.lastIndexOf('/')), name: p.slice(p.lastIndexOf('/') + 1) })).sort(order), read: async (k) => all[path(k)], write: async (k, bytes) => { all[path(k)] = Uint8Array.from(bytes); } };
 }
 export async function chooseCard(g, opts) {
   if (!window.showDirectoryPicker) throw new Error(`This browser cannot open folders: use Chrome, Edge or the desktop app, or open single ${opts.ext} files.`);
@@ -70,23 +92,27 @@ export async function saveItem(g, d, { codec, key, unit }, { form = formDialog, 
 }
 export async function putBack(g) {
   const c = cardOf(g), b = c?.before; if (!b) return null;
+  if (b.files) {
+    for (const [p, bytes] of b.files) { await c.tree.write(p, bytes); if (!same(await c.tree.read(p) ?? [], bytes)) throw new Error('The file read back is not the one put back. Try again.'); }
+    c.before = null; g.emit?.(EVENT); return { name: b.what };
+  }
   await c.write(b.k, b.bytes); if (!same(await c.read(b.k), b.bytes)) throw new Error('The file read back is not the one put back. Try again.');
   c.before = null; g.emit?.(EVENT); return b.k;
 }
 
 const views = new WeakMap(); // a card -> the folder and the place in the list last shown
-/** The Card page. opts also: note, count(card) -> more about the card. */
+/** The Card page. opts also: note, title, choose(g) (another way to open it), missing (when there is no card). */
 export function cardPage(root, g, opts) {
   const top = h('div.obj-top.groove-top'), body = h('div'), guard = (label, fn) => async () => { try { await fn(); } catch (err) { g.error(err, label); } };
   root.append(top, body);
   const open = (k) => guard('Open', async () => { await openItem(g, k, opts); toast(`${k.name} is on the ${opts.page} page.`, 'good', 2500); });
   function render() {
     const c = cardOf(g); clear(top); clear(body);
-    top.append(h('h1', 'Card'),
-      h('button.btn.small.primary', { title: `The drive the ${opts.unit} shows over USB, its card in a card reader, or a copy of it`, onclick: guard('Open the card', () => chooseCard(g, opts)) }, c ? 'Open another card' : 'Open the card'),
-      h('button.btn.small', { disabled: !c?.before, title: 'The file the last Save to card replaced', onclick: guard('Put back', async () => { const k = await putBack(g); if (k) toast(`${k.name} is as it was before.`, 'good', 3000); }) }, 'Put back'),
+    top.append(h('h1', opts.title ?? 'Card'),
+      h('button.btn.small.primary', { title: `The drive the ${opts.unit} shows over USB, its card in a card reader, or a copy of it`, onclick: guard('Open the card', () => (opts.choose ?? ((x) => chooseCard(x, opts)))(g)) }, c ? 'Open another card' : 'Open the card'),
+      h('button.btn.small', { disabled: !c?.before, title: 'The files that the last save replaced', onclick: guard('Put back', async () => { const k = await putBack(g); if (k) toast(`${k.name} is as it was before.`, 'good', 3000); }) }, 'Put back'),
       shortNote(opts.note));
-    if (!c) { body.append(h('div.card.wide', h('div.empty', `No card open. Single files: Open file on the ${opts.page} page.`))); return; }
+    if (!c) { body.append(h('div.card.wide', h('div.empty', `${opts.missing?.(g) ?? 'No card open.'} Single files: Open file on the ${opts.page} page.`))); return; }
     const folders = [...new Set(c.items.map((k) => k.folder))], at = views.get(c) ?? { folder: null, scroll: 0, open: null }; views.set(c, at);
     if (c.open && c.open !== at.open) { at.open = c.open; at.folder = c.open.folder; } if (!folders.includes(at.folder)) at.folder = folders[0] ?? null;
     const wrap = h('div.table-wrap.kit-wrap', { onscroll: () => { at.scroll = wrap.scrollTop; } }, h('table.list', h('thead', h('tr', h('th', ''), h('th', 'Name'))),

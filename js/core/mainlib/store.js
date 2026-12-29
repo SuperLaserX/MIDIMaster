@@ -8,6 +8,7 @@
 // another folder keeps its own folder handle ("external").
 
 import { MAIN_FORMAT, VERSION, makeSub, indexRow, fileName, isPatch } from './format.js';
+import { CATEGORY_LABEL, storedCategory } from './categories.js';
 import { setUserEquivalents, cleanGroups, aliasesDoc } from './aliases.js';
 import { setSavedMappings, cleanPairs, mappingsDoc, pairKey } from './mappings.js';
 
@@ -662,7 +663,9 @@ export class MainLibrary {
 
   async getPatch(subId, id) {
     const t = await this.folderOf(subId).readText(`patches/${id}.json`);
-    return t ? JSON.parse(t) : null;
+    const p = t ? JSON.parse(t) : null;
+    if (p?.category && !p.unit) { const id = storedCategory(p.category.id, p.name); if (id !== p.category.id) p.category = { ...p.category, id, label: CATEGORY_LABEL[id] }; }
+    return p;
   }
 
   async updatePatch(subId, patch) { return this.addPatches(subId, [patch]); }
@@ -731,7 +734,7 @@ export class MainLibrary {
   async allRows() {
     const out = [];
     for (const s of this.subs()) {
-      try { for (const r of (await this.getSub(s.id)).patches) out.push({ sub: s.id, subName: s.name, ...r }); } catch { /* not reachable */ }
+      try { for (const r of (await this.getSub(s.id)).patches) out.push({ sub: s.id, subName: s.name, ...r, ...(r.unit ? {} : { category: storedCategory(r.category, r.name) }) }); } catch { /* not reachable */ }
     }
     return out;
   }

@@ -15,6 +15,11 @@
 //            so sending the dump back repeats them (e.g. a Matrix-1000 bank select before the bank's patches),
 //            twice((got) => true for a reading that is whole) (the reply says nothing of its own damage, and damage would be harmful: read it until two readings are the
 //            same, three times at most; else nothing is recorded, and the step is listed as unsure (result.unsure), its slot by name),
+//            run(io) -> messages (instead of a request: a step that talks with the unit, e.g. the SEQTRAK's projects, each piece
+//            confirmed; io: send(bytes), last(bytes) (goes out after Stop too), waitFor(match, ms) -> message | null, wait(ms),
+//            signal, ctx, progress(pieces); [] with step.silentOk set: nothing there; an error is the reason in the result's
+//            refused),
+//            kind (with separate: true: the Branch Library entry's kind, a def.files kind instead of SysEx),
 //            entry (the Branch Library entry the step's sounds go into: steps of one bank that each fetch one
 //            sound, e.g. the EX5's 128 voice requests of Internal 1, name the bank; without it a step is an
 //            entry of its own, as a step that fetches a whole bank is),
@@ -72,6 +77,27 @@ const isHandshake = (d) => d[1] === 0x7e && (d[3] === 0x06 || d[3] >= 0x7c); // 
 export function stepComplete(step, got) {
   if (typeof step.expect === 'function') return !!step.expect(got);
   return got.length >= (step.expect || 1);
+}
+
+/** A step with a `run` of its own (see the header): its messages. */
+async function runStep({ transport, ctx }, step, { cancelled = () => false, progress = () => {}, signal = null } = {}) {
+  const over = () => cancelled() || !!signal?.aborted, stopped = () => new Error('Stopped.');
+  let bytes = 0, n = 0;
+  const until = (ms, start = () => {}) => new Promise((resolve, reject) => {
+    let off = null;
+    const poll = setInterval(() => { if (over()) end(stopped()); }, 200), timer = setTimeout(() => end(null, null), Math.max(0, ms)), abort = () => end(stopped());
+    const end = (err, v) => { clearInterval(poll); clearTimeout(timer); off?.(); signal?.removeEventListener('abort', abort); if (err) reject(err); else resolve(v); };
+    signal?.addEventListener('abort', abort);
+    off = start((v) => end(null, v));
+    if (over()) end(stopped());
+  });
+  const io = {
+    ctx, signal, last: (b) => transport.send(Uint8Array.from(b)), wait: (ms) => until(ms), progress: () => progress(n, bytes),
+    send: (b) => { if (!over()) transport.send(Uint8Array.from(b)); }, // (Stop: the wait for the answer ends)
+    waitFor: (match, ms) => until(ms, (done) => transport.on('sysex', (d) => { let ok = false; try { ok = match(d); } catch { /* not this one */ } if (ok) { n++; bytes += d.length; done(Uint8Array.from(d)); } })),
+  };
+  step.silentOk = false;
+  try { return Array.from(await step.run(io) ?? [], (m) => Uint8Array.from(m)); } catch (err) { return Object.assign([], over() ? {} : { refused: err.message }); }
 }
 
 /** Send one step's request(s) and collect every SysEx reply until the device goes quiet.
@@ -172,7 +198,8 @@ export function dumpEntries(results, isSound) {
     const separate = r.step?.separate ?? isSound(r.messages);
     const bank = r.step?.entry;
     const same = bank ? own.find((e) => e.label === bank) : null;
-    if (separate && same) { same.messages.push(...r.messages); same.merged.push(r.label); same.results.push(r); }
+    if (separate && r.step?.kind) own.push({ label: bank || r.label, bank: bank || r.label, kind: r.step.kind, messages: [...r.messages], merged: [r.label], results: [r] });
+    else if (separate && same) { same.messages.push(...r.messages); same.merged.push(r.label); same.results.push(r); }
     else if (separate) own.push({ label: bank || r.label, bank: bank || r.step?.label || r.label, messages: [...r.messages], merged: [r.label], results: [r] });
     else {
       rest.messages.push(...r.messages);
@@ -247,7 +274,7 @@ export async function runFullDump(io, steps, { onStep = () => {}, onAgain = () =
   };
   for (let i = 0; i < steps.length && !stop(); i++) {
     onStep(i, steps[i]);
-    const read = () => requestAndRecord(io, steps[i], { cancelled, signal, late: waiting, onLate, progress: (n, b) => onProgress(messages.length + n, total + b) });
+    const read = () => (steps[i].run ? runStep : requestAndRecord)(io, steps[i], { cancelled, signal, late: waiting, onLate, progress: (n, b) => onProgress(messages.length + n, total + b) });
     let got = await read();
     if (steps[i].twice && got.length) got = await confirmed(steps[i], got, async (n) => { if (stop()) return null; onAgain(i, steps[i], n); const x = await read(); return stop() ? null : x; });
     const bytes = got.reduce((a, m) => a + m.length, 0);

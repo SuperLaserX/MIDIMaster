@@ -10,7 +10,7 @@ import { upTo } from './roland-td-early-model.js';
 
 const same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
 const redraw = (g, ...keys) => keys.forEach((k) => { g.emit?.('names', k); g.emit?.('badge', k); });
-const cap = (t) => t[0].toUpperCase() + t.slice(1);
+const cap = (t) => t[0].toUpperCase() + t.slice(1), many = (w) => (/ch$/.test(w) ? `${w}es` : `${w}s`);
 
 export function tdEditor({ M, dev, WHERE, named = {} }) {
   const { name: UNIT, objects: O } = M, states = new WeakMap(), bytes = (r) => Uint8Array.from(r.raw ?? r);
@@ -126,7 +126,7 @@ export function tdEditor({ M, dev, WHERE, named = {} }) {
     const sendQuestion = (msgs) => {
       const kinds = new Map();
       for (const o of M.gather(msgs).values()) kinds.set(o.key, [...(kinds.get(o.key) ?? []), o.n + 1]);
-      const lines = [...kinds].map(([key, list]) => { const { word, count } = O[key]; return count === 1 ? `the ${word}` : list.length === count ? `all ${count} ${word}s` : `${word}${list.length > 1 ? 's' : ''} ${list.slice(0, 8).join(', ')}${list.length > 8 ? ' ...' : ''}`; });
+      const lines = [...kinds].map(([key, list]) => { const { word, count } = O[key]; return count === 1 ? `the ${word}` : list.length === count ? `all ${count} ${many(word)}` : `${list.length > 1 ? many(word) : word} ${list.slice(0, 8).join(', ')}${list.length > 8 ? ' ...' : ''}`; });
       if (msgs.some((m) => isOpaque(bytes(m)))) lines.push(`the ${opaque.label}`);
       return lines.length ? `This replaces on the ${UNIT}: ${lines.join('; ')}. Go on?` : null;
     };

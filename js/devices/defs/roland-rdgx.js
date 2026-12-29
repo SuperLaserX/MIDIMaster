@@ -9,6 +9,7 @@ import * as fw from './roland-rdgx-fw.js';
 import { A, range, split, listed, around, noteName, signed, drawbar, orOff, OFF_ON, CHANNEL, FEET } from './roland-ckp.js';
 import { fxLabel, fxLook, typeNames, isNoteSwitch } from './roland-rdgx-texts.js';
 import { rdgxTranslator } from './roland-rdgx-translate.js';
+import { rdCategories } from './roland-rd-category.js';
 
 const ZERO = 32768, HIDDEN = 'Not in the manual.', ZONES = split('Upper 1|Upper 2|Lower 1|Lower 2');
 const at3 = (msb, lsb, pc) => msb * 16384 + lsb * 128 + pc, num3 = (n) => String(n).padStart(3, '0');
@@ -553,7 +554,7 @@ export function rdStage(U) {
   });
   const EQ = (s) => `c_${nameIn('common', `EQ ${s}`)}`, band = (type, b, n = '') => ({ type, freq: EQ(`${b} Frequency${n}`), gain: EQ(`${b} Gain${n}`), q: EQ(`${b} Q${n}`) });
   const expect = (kind) => BUILT[kind].parts.reduce((n, p) => n + p.pieces.length, 0), seconds = Math.ceil((S.size / 3125) * 1.25 + 1);
-  const CATS = { Piano: 'piano', Concert: 'piano', Studio: 'piano', Brilliant: 'piano', Organ: 'organ', Strings: 'strings', 'Strings / pad': 'strings', Pad: 'pad', Guitar: 'guitar', 'Guitar / bass': 'guitar', Bass: 'bass', 'Brass / winds': 'brass', Brass: 'brass', 'Brass / synth': 'brass', 'Voice / synth': 'vocal', 'Choir / scat': 'vocal', Synth: 'synth', 'Rhythm sets': 'drums', Mallet: 'mallet' };
+  const toneCategory = rdCategories(GROUPS, { runs: !gx }), categoryOf = (v) => (WHEELS.includes(v) ? 'organ' : toneCategory(v));
   const mfxPages = U.small ? [{ key: 'f0', label: 'Multi-effect' }] : range(4, (i) => ({ key: `f${i}`, label: `Multi-effects ${ZONES[i]}` })), parts = PART_NAMES.map((label, i) => ({ key: `p${i}`, label }));
   const banks = gx ? [[0, 'Setups']] : [[3, 'User'], [2, 'Preset'], [0, 'One Touch Piano'], [1, 'One Touch E.Piano']];
 
@@ -580,7 +581,7 @@ export function rdStage(U) {
     coverage: U.coverage,
     objects: [
       {
-        key: 'setup', page: Own, icon: '♫', label: Own, autoLoad: true, ...object('setup'), name: nameOf, category: (d) => CATS[GROUPS[TONE_AT.get(toneAt(d, toneOffset(0)))?.g]?.[0]] ?? 'keys',
+        key: 'setup', page: Own, icon: '♫', label: Own, autoLoad: true, ...object('setup'), name: nameOf, category: (d) => categoryOf(toneAt(d, toneOffset(0))),
         nameField: { ...NAME, help: `Up to ${NAME_LEN} letters, digits and signs.`, send: (d, ctx) => [dt1(MODEL, ctx.deviceId, intToAddr(TEMP), Array.from(d.slice(0, NAME_LEN)))] }, setName: (d, s) => { NAME.set(d, s); },
         toCommon: (d) => TR.toCommon(d), fromCommon: (c, base) => TR.fromCommon(c, base),
         sections: gx
@@ -624,6 +625,6 @@ export function rdStage(U) {
         ...(gx ? {} : { actions: [{ label: 'Keep the favorites', sends: true, title: `Stores the favorites that the unit uses now. ${HIDDEN}`, run: async (api) => { if (!(await api.confirm('Keep the favorites', `Store the favorites that the ${N} uses now? They replace the stored ones. ${HIDDEN}`, 'Store'))) return false; await api.send(dt1(MODEL, api.ctx.deviceId, intToAddr(A('10 08 00 00')), [1])); return true; } }] }),
       },
     ],
-    _test: { MODEL, BUILT, GROUPS, TONE_AT, TONES, WHEELS, MFX, FX_NAMES, CHORUS, REVERB, F, SETS, TR, tables, toneAt, toneOffset, blockOf, nameIn, designer, follow, setFx, mirror, safe, defaults, write, recall, fromSyx, demo, count, expect },
+    _test: { categoryOf, MODEL, BUILT, GROUPS, TONE_AT, TONES, WHEELS, MFX, FX_NAMES, CHORUS, REVERB, F, SETS, TR, tables, toneAt, toneOffset, blockOf, nameIn, designer, follow, setFx, mirror, safe, defaults, write, recall, fromSyx, demo, count, expect },
   };
 }

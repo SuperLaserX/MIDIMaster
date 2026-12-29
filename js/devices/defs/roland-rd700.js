@@ -8,6 +8,7 @@ import { GM2_PATCHES, GM2_RHYTHM } from './roland-xv-fw.js';
 import { TONES, KITS, STYLES, MOTIFS, BEATS, PATTERNS, MFX_DEST, MFX_FIRST } from './roland-rd700-fw.js';
 import { A, range, split, listed, around, noteName, signed, drawbar, orOff, OFF_ON, CHANNEL, FEET } from './roland-ckp.js';
 import { rdTranslator } from './roland-rd700-translate.js';
+import { rdCategories } from './roland-rd-category.js';
 
 const N = 'RD-700', MODEL = [0x00, 0x43], ZERO = 32768, COUNT = 100, STORED = 1388;
 const num3 = (n) => String(n).padStart(3, '0');
@@ -232,7 +233,7 @@ const SPECIAL = {
     }
   },
 };
-const ALL_TONES = GROUPS.flatMap(([, l]) => l);
+const ALL_TONES = GROUPS.flatMap(([, l]) => l), toneCategory = rdCategories(GROUPS), categoryOf = (v) => (WHEELS.includes(v) ? 'organ' : toneCategory(v));
 const BUILT = { setup: build(SETUP), system: build(SYS) }, place = (kind, n = 0) => BUILT.setup.parts.find((p) => p.kind === kind && p.n === n).offset;
 const PLACE = { common: 0, mfx: place('mfx'), chorus: place('chorus'), reverb: place('reverb'), local: place('local'), tx: place('tx'), part: place('part'), tone: place('tone'), wheel: place('wheel') };
 
@@ -444,7 +445,7 @@ const def = {
   coverage: 'Edits the setup that plays: zones, 16 parts, tone wheels with drawbars, all 66 effects, rhythm and arpeggio. Reads and stores all 100 setups and the system settings. Checked with its own operating system in an emulator, not on hardware.',
   objects: [
     {
-      key: 'setup', page: 'Setup', icon: '♫', label: 'Setup', autoLoad: true, ...object('setup'), name: nameOf, category: (d) => (WHEELS.includes(toneGet(d, PLACE.part + 16 * d[PLACE.local + 12])) ? 'organ' : ['piano', 'keys', 'keys', 'organ', 'strings', 'pad', 'guitar', 'brass', 'synth'][TONE_AT.get(toneGet(d, PLACE.part + 16 * d[PLACE.local + 12]))?.g] ?? 'piano'),
+      key: 'setup', page: 'Setup', icon: '♫', label: 'Setup', autoLoad: true, ...object('setup'), name: nameOf, category: (d) => categoryOf(toneGet(d, PLACE.part + 16 * d[PLACE.local + 12])),
       nameField: { ...NAME, help: 'Up to 12 letters, digits and signs.', send: (d, ctx) => [dt1(MODEL, ctx.deviceId, intToAddr(TEMP), Array.from(d.slice(0, 12)))] }, setName: (d, s) => { NAME.set(d, s); },
       toCommon: (d) => TR.toCommon(d), fromCommon: (c, base) => TR.fromCommon(c, base),
       sections: [{ key: 'zones', label: 'Keyboard' }, { key: 'wheels', label: 'Tone wheels' }, { key: 'fx', label: 'Effects' }, { key: 'play', label: 'Rhythm and arpeggio' }, { key: 'common', label: 'Buttons, pedals and voices' }, ...PART_KEYS.map((label, i) => ({ key: `p${i}`, label })), ...TX.map((s, i) => ({ key: `x${i}`, label: `MIDI zone ${s}` }))],
@@ -481,6 +482,6 @@ const def = {
       note: 'Used at once. After a change the unit shows its own System or piano page: press [EDIT] on the unit to keep the change after power off.',
     },
   ],
-  _test: { stretches, MODEL, BUILT, PLACE, GROUPS, TONE_AT, MFX, LAY, WHEELS, TR, safe, defaults, write, store, commit, writes, packSetup, unpackSetup, recall, fromSyx, demo },
+  _test: { categoryOf, stretches, MODEL, BUILT, PLACE, GROUPS, TONE_AT, MFX, LAY, WHEELS, TR, safe, defaults, write, store, commit, writes, packSetup, unpackSetup, recall, fromSyx, demo },
 };
 export default def;

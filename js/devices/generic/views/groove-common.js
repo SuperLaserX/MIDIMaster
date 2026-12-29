@@ -64,6 +64,19 @@
 //   g.emit('groove-batch') when the pending list changed (an edit kept), g.emit('groove-batch', { reload: true }) when
 //   the copy itself changed (read, restored, undone, sent): the pages show their slot from the copy again.
 //
+// Data that opens by itself (opt-in; the SEQTRAK): the pages read what they show without Get, and keep it:
+//   patterns.autoRead, songs.autoRead: the tag of the jobs that read (startTransfer)   a slot that `open` does not have is read as the page opens or the slot is
+//            chosen: read(api, bank, i, { auto: true }) (songs: read(api, i, { auto: true })). It waits for the ports and
+//            for a job that runs; edits not sent stay. An error with `hint` is only a line beside Get (e.g. the unit plays,
+//            and the read would stop it); the slot is then not tried again by itself
+//   patterns.current(api) -> bank | null, songs.current(api) -> i | null (Promises)   what is open on the unit: shown first
+//   patterns.watch(g, cb) -> off, songs.watch      cb() when the unit opened something else: `current` is asked again
+//   patterns.age(api, bank) -> { text, title } | null, songs.age(api, i)   when the shown data was read; Get is then "Read
+//            again"
+//   live: { solo(part key | null, ctx) -> messages, mute(part key, on, ctx) -> messages, take(raw) -> { solo } | { part, on } |
+//            null, title }   the unit's own Solo and Mute: S and M then work at once while the unit plays too. Mutes are
+//            then of the page, not an edit of the pattern
+//
 // The editor plays a pattern itself (opt-in, groove/player.js; a unit whose parts receive notes):
 //   preview: { label, unitLabel, labelTitle, unitTitle, note (each a text or ({ song }) -> text: the transport's two
 //              choices in the device's words, their tooltips; song: on the Song page),
@@ -124,6 +137,53 @@ import { sendOut, asList } from '../objects.js';
 import { formDialog, confirmDialog } from '../../../core/ui/dom.js';
 import { patternMessages, songMessages, createPlayer } from '../groove/player.js';
 import { startTransfer } from '../dumpjob.js';
+
+/**
+ * Reads by itself what a groove page shows (autoRead, see the header). opts: name (where the unit's place is kept), current() -> Promise<place |
+ * null>, tag (of the jobs of read(): such a job ends when its slot is not wanted any more), watch(cb) -> off, onUnit(place) (the unit has another place open than at the last look), want() -> a key of what is missing, or null, read()
+ * -> Promise, onError(err). Returns { kick() (look again: another slot), forget() (try a failed one again), busy, destroy() }.
+ */
+export function autoReader(g, { name, tag, current = null, watch = null, onUnit = null, want, read, onError }) {
+  const st = (g.grooveState ??= {}), at = (st.unitAt ??= {});
+  let gone = false, busy = null, look = !!current, failed = null, mine = null;
+  st.autoPages = (st.autoPages ?? 0) + 1;
+  async function kick() {
+    if (gone) return;
+    const key = want();
+    if (busy) { if (busy !== key && key !== null) mine?.stop?.(); return; } // (another slot: the read of the last one ends)
+    if (!g.connected || g.job || (!look && (key === null || key === failed))) return;
+    busy = key ?? 'look'; mine = null;
+    try {
+      if (look) {
+        look = false;
+        const now = await current().catch(() => null);
+        if (!gone && now !== null && now !== undefined && now !== at[name]) { at[name] = now; onUnit(now); }
+      } else await read();
+    } catch (err) { if (!gone && want() === key) { failed = key; onError(err); } } finally { busy = null; mine = null; }
+    kick();
+  }
+  const offs = [g.on?.('job', (j) => { if (j) { if (busy && j.tag === tag) mine = j; } else kick(); }), g.transport?.on?.('connection', () => kick()), watch?.(() => { look = !!current; kick(); })];
+  return {
+    kick, forget() { failed = null; }, get busy() { return !!busy; },
+    destroy() {
+      gone = true; st.autoPages--;
+      for (const off of offs) off?.();
+      // (another page of the device may need the unit: a read that no groove page waits for ends)
+      const j = mine; if (j) setTimeout(() => { if (!st.autoPages && g.job === j) j.stop?.(); }, 300);
+    },
+  };
+}
+
+/** def.groove.live: the unit's own Solo and Mute as the Pattern page has them while the unit plays, and off while the editor plays. */
+export function liveSync(g, def) {
+  const live = def.groove.live, ps = g.grooveState?.pattern;
+  if (!live || !ps || !g.connected) return;
+  const told = (g.grooveState.told ??= { solo: null, mutes: new Set() }), unit = g.grooveState.preview?.on === false;
+  const solo = unit ? ps.solo ?? null : null, mutes = unit ? ps.mutes ?? new Set() : new Set();
+  if (solo !== told.solo) { told.solo = solo; sendOut(g, live.solo(solo, g.ctx)); }
+  for (const k of new Set([...told.mutes, ...mutes])) if (told.mutes.has(k) !== mutes.has(k)) sendOut(g, live.mute(k, mutes.has(k), g.ctx));
+  told.mutes = new Set(mutes);
+}
 
 /** The tag of a groove put-back job (g.job.tag). */
 export const PUT_BACK = 'groove-putback';
@@ -314,7 +374,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * song() -> Promise<{ steps: [{ pattern, repeats, key }], tempo, before(api) -> Promise } | null> (its patterns in
  * order; key tells two steps of one pattern from two patterns; before: what the unit needs for the song once it is
  * prepared, e.g. its effects). Returns { local (the transport's local options), update(pattern) (an edit while it
- * plays: from the next pass), reload() (a song built again: from the next pass), setTempo(bpm), stop(), step() ->
+ * plays: from the next pass; { now: true }: at once, for Solo and Mute), reload() (a song built again: from the next pass), setTempo(bpm), stop(), step() ->
  * { step, repeat } | null (the song step that plays now), length() -> quarter notes of what plays, or null, clock() ->
  * the player (tickAt / timeOf: recording places notes by it) }, or null. local.start(kind, { delay }): delay = ms before
  * the first tick (a count-in).
@@ -418,11 +478,11 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
       label: words(pv.label) ?? 'Editor plays', unitLabel: words(pv.unitLabel) ?? 'Unit plays', title: words(pv.note), on: ps.on, loop: ps.loop,
       labelTitle: words(pv.labelTitle), unitTitle: words(pv.unitTitle),
       warning: pv.warning ? () => (typeof pv.warning === 'function' ? pv.warning({ song: !!song, played: !!ps.played }) : pv.warning) : null,
-      onSource: (on) => { ps.on = on; },
+      onSource: (on) => { ps.on = on; liveSync(g, def); },
       onLoop: (v) => { ps.loop = v; player?.setLoop(v); if (song) reload().catch(() => {}); else { const p = getPattern(); if (p) player?.update(build(p), p.length); } },
       start, stop, beat: () => player?.pos() ?? null, busy: () => busy,
     },
-    update: (p) => { if (player?.playing && !song) { player.update(build(p), p.length); now = { ...now, length: p.length }; } },
+    update: (p, { now: atOnce = false } = {}) => { if (player?.playing && !song) { player[atOnce ? 'swap' : 'update'](build(p), p.length); now = { ...now, length: p.length }; } },
     reload,
     setTempo: (bpm) => player?.setTempo(bpm),
     stop,

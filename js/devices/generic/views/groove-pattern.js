@@ -25,7 +25,7 @@ import { patternEditor, noteName, parseNote } from '../../../core/ui/stepgrid.js
 import { trRec } from '../../../core/ui/trrec.js';
 import { padLabel } from '../../defs/drum-pads.js';
 import * as M from '../groove/model.js';
-import { grooveApi, grooveRead, audition, grooveTransport, infoMark, showReport, saveFile, openFile, choice, batchBar, groovePreview } from './groove-common.js';
+import { grooveApi, grooveRead, audition, grooveTransport, infoMark, showReport, saveFile, openFile, choice, batchBar, groovePreview, autoReader, liveSync } from './groove-common.js';
 import { kitSelect, kitFor, kitFileMessages } from '../groove/kits.js';
 import { grooveRecorder, recordOpts } from './groove-record.js';
 import { icon } from '../../../core/ui/icons.js';
@@ -158,13 +158,20 @@ export function view(root, g, def) {
   // the editor plays the pattern itself (def.groove.preview)
   const preview = groovePreview(g, def, () => heard(withKit(ps.pattern)));
   // Solo: the editor plays this part alone. The pattern keeps its own mutes, and nothing goes to the unit
-  function heard(p) { return p && ps.solo != null && p.parts?.some((x) => x.key === ps.solo) ? { ...p, parts: p.parts.map((x) => ({ ...x, mute: x.key !== ps.solo })) } : p; }
+  function heard(p) { return p && ps.solo != null && p.parts?.some((x) => x.key === ps.solo) ? { ...p, parts: p.parts.map((x) => ({ ...x, mute: x.key !== ps.solo })) } : muted(p); }
+  // def.groove.live: Mute belongs to the page (and the unit), not to the pattern
+  const live = gr.live ?? null;
+  ps.mutes ??= new Set();
+  function muted(p) { return live && p && ps.mutes.size ? { ...p, parts: p.parts.map((x) => (ps.mutes.has(x.key) ? { ...x, mute: true } : x)) } : p; }
+  /** Solo or Mute changed: heard at once. */
+  function mix() { preview?.update(heard(ps.pattern), { now: true }); liveSync(g, def); renderMain(); }
 
   /** Another pattern in the slot: kept in the editor's copy (keep), else marked not sent (ps.sent: as read or sent). */
   function hold(p) {
+    const mix = !!p && p.events === ps.pattern?.events && p.length === ps.pattern.length; // (only a mute: at once)
     ps.pattern = p;
     if (keeps()) { P.keep(api(), ps.bank, ps.index, p); ps.dirty = false; g.emit('groove-batch'); } else ps.dirty = p !== ps.sent;
-    preview?.update(heard(p));
+    preview?.update(heard(p), { now: mix });
   }
   /** The pattern changed by an edit. group: the edits of one group are one step of undo (default: a step of its own). */
   function changed(p, group = null) {
@@ -191,6 +198,7 @@ export function view(root, g, def) {
    * declined earlier in this session) says nothing: the slot stays empty and Get asks again.
    */
   async function autoOpen() {
+    if (auto) { ps.hint = null; auto.forget(); auto.kick(); return; }
     if (!P.offline?.(ps.bank) || (P.open && P.open(api(), ps.bank, ps.index))) return;
     const bank = ps.bank, index = ps.index;
     try {
@@ -202,6 +210,28 @@ export function view(root, g, def) {
       await loadKits(); renderMain();
     } catch (err) { if (!err?.quiet) g.error(err, `Open ${slotLabel(bank, index)}`); }
   }
+  // patterns.autoRead (groove-common.js autoReader): the pattern of the page is read by itself
+  const auto = P.autoRead ? autoReader(g, {
+    name: 'pattern', tag: P.autoRead, current: P.current ? () => P.current(api()) : null, watch: P.watch ? (cb) => P.watch(g, cb) : null,
+    onUnit(bank) {
+      // (another project is open on the unit: its mutes and solo are its own)
+      st.told = null; ps.solo = null; ps.mutes.clear();
+      if (ps.dirty || bank === ps.bank) { renderMain(); return; }
+      ps.bank = bank; ps.index = Math.min(ps.index, count(bank) - 1); ps.hint = null; openSlot(false);
+    },
+    want: () => (ps.dirty || P.open?.(api(), ps.bank, ps.index) ? null : `${ps.bank}`),
+    read: async () => {
+      const bank = ps.bank;
+      ps.hint = 'Reading...'; renderTop();
+      await P.read(api(), bank, ps.index, { auto: true });
+      ps.hint = null;
+      const p = ps.bank === bank && !ps.dirty ? P.open?.(api(), bank, ps.index) : null;
+      if (!p) { renderTop(); return; }
+      ps.kits = {}; setPattern(p, false); renderTransport();
+      await loadKits(); renderMain();
+    },
+    onError(err) { ps.hint = err?.hint ?? (err?.cancelled ? 'Not read' : null); if (!ps.hint) g.error(err, `Read ${slotLabel(ps.bank, ps.index)}`); renderTop(); },
+  }) : null;
   async function loadKits() {
     if (!gr.kits) return;
     for (const part of parts().filter((x) => x.kind === 'drum')) {
@@ -212,10 +242,11 @@ export function view(root, g, def) {
   }
 
   async function get() {
+    if (auto?.busy) return; // (it is being read)
     if (itemPending() && !(await confirmDialog('Get pattern', 'Your edits to this pattern are not sent, and a read loses them. Read it from the unit anyway?', 'Read'))) return;
     try {
       const p = await grooveRead(g, def, `${P.label || 'Pattern'} ${slotLabel(ps.bank, ps.index)}`, (a) => P.read(a, ps.bank, ps.index));
-      ps.kits = {};
+      ps.kits = {}; ps.hint = null;
       setPattern(p, false);
       renderTransport();
       if (gr.batch) g.emit('groove-batch');
@@ -236,7 +267,7 @@ export function view(root, g, def) {
   function exportMidi() {
     // a named kit attached: its SysEx first (a DAW or sequencer playing the file makes the kit again)
     const sysex = kitFileMessages(K, ps.slotKit);
-    const { bytes, report } = M.patternToSmf(ps.pattern, { kits: kitsByKit(), gm: ps.gm, cc: ccOf, sysex, sysexName: ps.slotKit ? `Kit ${ps.slotKit.name}` : 'SysEx' });
+    const { bytes, report } = M.patternToSmf(muted(ps.pattern), { kits: kitsByKit(), gm: ps.gm, cc: ccOf, sysex, sysexName: ps.slotKit ? `Kit ${ps.slotKit.name}` : 'SysEx' });
     if (sysex) report.push(`The file starts with the kit "${ps.slotKit.name}" (${sysex.length} SysEx messages).`);
     saveFile(bytes, `${def.groove.fileName?.(ps.bank, ps.index) ?? `${g.entry?.model ?? 'pattern'} ${slotLabel(ps.bank, ps.index)}`}.mid`);
     showReport('MIDI file saved', report);
@@ -295,8 +326,10 @@ export function view(root, g, def) {
       kitSelect(g, def, kitKey(), { onChange: (k) => { ps.slotKit = k ? { id: k.id, name: k.name, bytes: k.bytes } : null; } }),
       note].filter(Boolean));
     clear(acts);
+    const age = P.age?.(api(), ps.bank) ?? null; // (when it was read: patterns.age)
     acts.append(...[
-      h('button.btn.small', { onclick: get, disabled: !g.connected && !P.offline?.(ps.bank), title: P.getTitle?.(ps.bank) ?? 'Read this pattern from the unit' }, icon('download'), 'Get'),
+      h('button.btn.small', { onclick: get, disabled: !g.connected && !P.offline?.(ps.bank), title: [P.getTitle?.(ps.bank) ?? 'Read this pattern from the unit', age?.title].filter(Boolean).join('. ') }, icon('download'), age ? 'Read again' : 'Get'),
+      ps.hint || age?.text ? h('span.small.muted.groove-age', { title: ps.hint ? '' : age.title ?? '', role: 'status' }, ps.hint || age.text) : null,
       // a unit whose memory the editor keeps sends every change at once (the bar's Send)
       gr.batch && keeps() ? null : h(`button.btn.small${ps.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected || !P.writable?.(ps.bank), title: P.writable?.(ps.bank) ? 'Store the pattern into this memory on the unit' : 'Preset patterns cannot be written' }, icon('paper-plane'), 'Send'),
       file.el,
@@ -389,8 +422,9 @@ export function view(root, g, def) {
       h('span.gp-key', name), h('span.gp-sound.small.muted', { title: sound }, sound),
       h('span.gp-count.small.muted', { title: `${n} event${n === 1 ? '' : 's'} (notes and knob moves) in this part` }, String(n)),
       // Solo is for the editor's own playback only
-      preview && parts().length > 1 ? small('S', ps.solo === x.key, `Solo ${name}`, 'Solo: the editor plays this part alone (from the next pass)', () => { ps.solo = ps.solo === x.key ? null : x.key; preview.update(heard(ps.pattern)); renderMain(); }) : null,
-      small('M', x.mute, `Mute ${name}`, 'Mute this part in the MIDI file and when the editor plays', () => setPattern({ ...ps.pattern, parts: ps.pattern.parts.map((y) => (y.key === x.key ? { ...y, mute: !y.mute } : y)) })));
+      preview && parts().length > 1 ? small('S', ps.solo === x.key, `Solo ${name}`, `Solo: hear this part alone${live?.title ? `. ${live.title}` : ''}`, () => { ps.solo = ps.solo === x.key ? null : x.key; mix(); }) : null,
+      live ? small('M', ps.mutes.has(x.key), `Mute ${name}`, `Mute this part, here and in the MIDI file${live.title ? `. ${live.title}` : ''}`, () => { if (!ps.mutes.delete(x.key)) ps.mutes.add(x.key); mix(); })
+        : small('M', x.mute, `Mute ${name}`, 'Mute this part in the MIDI file and when the editor plays', () => setPattern({ ...ps.pattern, parts: ps.pattern.parts.map((y) => (y.key === x.key ? { ...y, mute: !y.mute } : y)) })));
     }));
     const right = h('div.groove-editor');
     main.append(list, right);
@@ -670,18 +704,26 @@ export function view(root, g, def) {
     }),
     // a kit saved, attached or removed elsewhere: the Kit list again
     g.on('drum-kits', () => { loadSlotKit(); renderTop(); }),
+    // Mute and Solo pressed on the unit (live.take), shown while the unit plays
+    live?.take ? g.transport?.on?.('sysex', (raw) => {
+      const x = st.preview?.on === false ? live.take(raw) : null;
+      if (!x) return;
+      const told = (st.told ??= { solo: null, mutes: new Set() });
+      if ('solo' in x) ps.solo = told.solo = x.solo; else for (const s of [ps.mutes, told.mutes]) { if (x.on) s.add(x.part); else s.delete(x.part); }
+      renderMain();
+    }) : null,
   ];
   if (P.open && !ps.dirty) ps.pattern = ps.sent = fresh();
   if (!ps.dirty) ps.sent = ps.pattern; // (a page of the device's own may have edited or sent it)
   U.open(ps.pattern);
   loadSlotKit();
   renderTop(); renderTransport(); renderMain();
-  autoOpen();
+  if (auto) auto.kick(); else autoOpen();
   loadKits().then(() => renderMain()).catch(() => {});
   return {
     /** The page around this editor changed the pattern (its undo): show it; what plays goes on. */
     reopen() { const p = fresh(), tempo = ps.pattern?.tempo; ps.pattern = ps.sent = p; ps.dirty = false; preview?.update(heard(p)); showHere(p, tempo); },
     get recording() { return !!recorder?.recording; },
-    destroy() { U.destroy(); recorder?.destroy(); editor?.destroy?.(); tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); for (const off of offs) off?.(); },
+    destroy() { auto?.destroy(); U.destroy(); recorder?.destroy(); editor?.destroy?.(); tr?.destroy?.(); preview?.stop(); bar?.destroy?.(); for (const off of offs) off?.(); },
   };
 }

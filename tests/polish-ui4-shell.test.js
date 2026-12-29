@@ -21,7 +21,8 @@ before(() => {
   document.getElementById = (id) => (id === 'toasts' ? toasts : null);
   Element.prototype.focus = function focus() { document.activeElement = this; };
 });
-after(() => { restore(); if (hadCE) Object.defineProperty(globalThis, 'customElements', hadCE); else delete globalThis.customElements; });
+// A dialog sets its focus a moment after it opens: let that timer end before the page goes.
+after(async () => { await new Promise((r) => setTimeout(r, 150)); restore(); if (hadCE) Object.defineProperty(globalThis, 'customElements', hadCE); else delete globalThis.customElements; });
 
 const cls = (root, c) => root.findAll((e) => e.classList.contains(c));
 const css = async () => (await readFile(new URL('../css/app.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');

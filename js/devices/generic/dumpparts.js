@@ -89,7 +89,7 @@ export function addMissing(entries, steps, results, gaps, isSound) {
     const bank = (r.step.separate ?? isSound(r.messages)) ? bankOf(r.step) : null;
     let i = list.findIndex((e) => e.dump.all);
     if (i < 0) i = list.findIndex((e) => e.dump.entry === bank);
-    if (i < 0) i = list.push({ device: entries[0].device, created: entries[0].created, kind: 'sysex', name: null, bytes: new Uint8Array(0), notes: '', dump: { run: entries[0].dump.run, entry: bank, all: false, parts: [], gaps: [] } }) - 1;
+    if (i < 0) i = list.push({ device: entries[0].device, created: entries[0].created, kind: r.step.kind ?? 'sysex', name: null, bytes: new Uint8Array(0), notes: '', dump: { run: entries[0].dump.run, entry: bank, all: false, parts: [], gaps: [] } }) - 1;
     list[i] = withPart(list[i], key, join(r.messages), order);
     added.push(r.label);
   }

@@ -18,6 +18,8 @@
 //                                        note on OFF: the instrument does not play)
 //   param(mapKey, columnKey, note) -> param   the parameter of a cell (one of obj.params)
 //   channel(mapKey, g) -> 0-15 | null    the MIDI channel a row's name plays its note on (null: names do not play)
+//   playButton: true                     (opt-in) a row's name is a play button: the note sounds until it is clicked again (10 s at most),
+//                                        for pads with long samples; no "Play notes" switch
 //   playTitle                            the "Play notes" switch's tooltip (what the unit needs to sound them)
 //   actions: [{ label, title, run(api, mapKey) }]   the kit's toolbar (e.g. Kit defaults; Save kit / Apply kit); api is
 //                                        the page's objectApi (objects.js), its refresh() redraws the page
@@ -37,6 +39,7 @@ import { h } from '../../../core/ui/dom.js';
 import { plainIcons } from '../../../core/ui/inline-icons.js';
 import { readParam, paramRange, formatParam } from '../../../core/model/memmap.js';
 import { noteName } from '../../../core/music.js';
+import { icon } from '../../../core/ui/icons.js';
 import { sendOut } from '../objects.js';
 import { lazySelect } from './lazyselect.js';
 
@@ -66,6 +69,16 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
     if (!s.play || ch == null || !g.connected) return;
     sendOut(g, [0x90 | (ch & 15), note & 127, 100]);
     setTimeout(() => sendOut(g, [0x80 | (ch & 15), note & 127, 0]), 250);
+  }
+
+  /** kit.playButton: the note is held until the next click. */
+  function hold(note, btn) {
+    const on = s.held; s.held?.end();
+    if (on?.note === note || ch == null || !g.connected) return;
+    const mine = s.held = { note, end() { clearTimeout(timer); if (s.held === mine) s.held = null; sendOut(g, [0x80 | (ch & 15), note & 127, 0]); btn.classList.remove('on'); } };
+    const timer = setTimeout(() => mine.end(), 10000);
+    btn.classList.add('on');
+    sendOut(g, [0x90 | (ch & 15), note & 127, 100]);
   }
 
   /** A compact control for a cell: a list, a lamp switch (two choices shown as a switch), or a typed value. */
@@ -112,7 +125,8 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
     const tr = h(`tr${x ? '' : '.empty-note'}`);
     const name = x?.label ?? '';
     const title = k.places ? `${name}${x?.title ? `: ${x.title}` : ''}` : `Note ${note} (${nameOf(note)})${name ? `: ${name}` : ': no instrument in this kit'}${x?.title ? `. ${x.title}` : ''}`;
-    const nameEl = ch != null
+    const nameEl = ch != null && k.playButton ? h('button.btn.small', { type: 'button', title: `${title}. Click to hear it, and again to stop`, disabled: !g.connected, onclick: (e) => hold(note, e.currentTarget) }, icon('play'), name)
+      : ch != null
       ? h('button.kit-name', { type: 'button', title: `${title}. Click to play it (Play notes on).`, onclick: () => play(note) }, name || '—')
       : h('span.kit-name', { title }, name || '—');
     tr.append(...(k.places ? [] : [h('td.mono.kit-note', { title }, String(note), h('span.muted', ` ${nameOf(note)}`))]), h('td.kit-inst', nameEl),
@@ -133,7 +147,7 @@ export function kitView({ g, obj, st, data, view = (p) => p, change, api }) {
   const bar = h('div.row.kit-bar',
     maps.length > 1 ? h('div.tabs.kit-maps', maps.map((m) => h(`button${m.key === cur.key ? '.active' : ''}`, { type: 'button', title: m.title || m.label, onclick: () => { if (s.map === m.key) return; s.map = m.key; s.scroll = 0; redraw(); } }, m.label))) : null,
     ...(k.actions || []).map((a) => h('button.btn.small', { title: a.title || '', onclick: () => Promise.resolve(a.run(api, cur.key)).catch((err) => g.error?.(err, a.label)) }, a.label)),
-    ch != null ? h('label.small', { title: playTitle }, h('input', { type: 'checkbox', checked: s.play, onchange: (e) => { s.play = !!e.target.checked; } }), ' Play notes') : null,
+    ch != null && !k.playButton ? h('label.small', { title: playTitle }, h('input', { type: 'checkbox', checked: s.play, onchange: (e) => { s.play = !!e.target.checked; } }), ' Play notes') : null,
     k.places ? null : h('label.small', { title: 'Show the notes this kit leaves empty too (every note 0-127)' }, h('input', { type: 'checkbox', checked: s.all, onchange: (e) => { s.all = !!e.target.checked; s.scroll = 0; redraw(); } }), ' Show all notes'));
   let status = null;
   try { status = k.status?.(cur.key, g) ?? null; } catch { status = null; }

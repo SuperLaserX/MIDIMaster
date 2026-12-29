@@ -155,6 +155,7 @@ export function librarianView(root, g, params = {}) {
     const ok = await dialog('Complete dump', h('div.col',
       h('p.small', `Reads everything from the ${g.entry.model} into the Branch Library, ${g.def?.dumpKeeps ? 'in one entry' : 'one entry per bank of sounds'}. Nothing on the ${g.entry.model} changes.`),
       h('details.small', h('summary', `What is read (${mandatory.length} part${mandatory.length === 1 ? '' : 's'})`), h('div.small.muted', `${mandatory.join('; ')}.`)),
+      g.def?.fullDumpNote ? h('p.small', g.def.fullDumpNote) : null,
       groups.length ? h('div.col', groups.map((x, i) => h('label.row', boxes[i], `${x.group} (${x.steps.length} request${x.steps.length === 1 ? '' : 's'}${x.seconds ? `, ${durationText(x.seconds)}` : ''})`))) : null,
       headBox ? h('label.row.check', { title: `Each bank becomes its own sub-library, named after the ${g.entry.model}.${headLib.state === 'connected' ? '' : ' No library folder is selected: the Head Library keeps them in this browser.'}` }, headBox, h('span', g.def?.dumpKeeps ? `Also add ${g.def.dumpKeeps} to the Head Library` : 'Also add the sounds to the Head Library')) : null,
       h('div.small.muted', { title: pace }, `Pace: ${g.client.s.minGap} ms between requests${sp ? ' (measured)' : ''}.`),

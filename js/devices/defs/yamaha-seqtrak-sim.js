@@ -28,7 +28,8 @@ export function simulator() {
     number[t] = n; J.putSound(project, t, d, kind);
   };
   number.forEach((n, t) => { if (t !== C.SAMPLER) select(t, n); });
-  J.putSound(project, C.SAMPLER, S.init('sampler', 'Demo pads'), 'sampler');
+  J.putSound(project, C.SAMPLER, S.init('sampler', ''), 'sampler');
+  [6, 40, 84, 120, 200, 310, C.FACTORY_SAMPLES].forEach((n, i) => project.set([n >> 7, n & 127], C.at('project', 0x41, i * 16 + C.SAMPLER) + 3));
   user.set(0, preset(900)); user.set(1, preset(1940)); C.setName(user.get(0), 0, 40, 'My synth'); C.setName(user.get(1), 0, 40, 'My DX');
   const soundOf = (t) => { const kind = kindFor(t), d = new Uint8Array(C.sizeOf(kind)); for (const x of C.LAYOUT[kind]) { const b = C.LAYOUT.project.find((y) => y.hi === x.hi && y.mid === (x.mid | t)); if (b) d.set(project.subarray(b.at, b.at + b.size), x.at); } return d; };
   const kindOf = (d) => (d.length === C.sizeOf('dx') ? 'dx' : 'awm'), empty = S.init('awm', '');
@@ -41,12 +42,14 @@ export function simulator() {
     return [C.bulk(at, [0, 1, 0, 0, ...entries.flatMap(([n, name]) => { const e = new Uint8Array(LIST); e.set([n >> 7, n & 127]); C.setName(e, 25, 40, name); return Array.from(e); })])];
   };
   const contents = contentsSimulator(2);
+  let openSlot = 0, plays = 0;
   let sentBefore = null; // the unit answers for an empty place with the sound that it sent before
   let open = null, into = null; // a whole object that comes in
   const change = (m) => {
     const [hi, mid, lo] = m.at;
     if (hi === 0 && mid === 0) { const d = J.systemTakes(C.change(m.at, m.data, {}), system); if (d) system.set(d); return; }
     if (hi === 1 && (mid & 0x70) === 0x10 && lo === 0x35) { const b = C.at('project', 0x31, mid & 15); project.set(m.data.slice(0, 100), b); return; }
+    if (hi === 1 && mid === 0x10 && lo === 0x20) { plays = m.data[0] ? 1 : 0; return; }
     if (hi === 1 && mid === 0x10 && lo === 0x16) { project.set(m.data.slice(0, 88), 0); return; }
     if (hi === 1 && mid === 0x32 && m.at[2] === 1) { let n = 0; while (user.has(n)) n++; user.set(n, soundOf(m.data[0])); return; }
     const o = C.takes('project', m);
@@ -63,17 +66,21 @@ export function simulator() {
       if (d[0] < 0xf0) {
         const t = d[0] & 15, k = d[0] & 0xf0;
         if (t < 11 && k === 0xb0 && (d[1] === 0 || d[1] === 32)) bank[t][d[1] ? 1 : 0] = d[2];
+        // a stored project opened: the unit says that it loads, then that it is ready
+        if (t < 11 && k === 0xc0 && bank[t][0] === 64 && stored[d[1]]) { openSlot = d[1]; plays = 0; project.set(stored[openSlot]); return [1, 0].map((v) => C.change([1, 0x10, 0x18], [v], {})); }
         if (t < 11 && k === 0xc0 && bank[t][0] === 63) select(t, bank[t][1] * 128 + d[1]);
         return [];
       }
       if (d[1] === 0x7e && d[3] === 6 && d[4] === 1) return [[0xf0, 0x7e, 0x7f, 6, 2, 0x43, 0, 0x41, 0x64, 6, 0x0a, 0, 0, 0x7f, 0xf7]];
       const m = C.parse(d);
       if (!m?.ok || m.model !== C.MODEL || C.blocked(d)) return [];
+      if (m.kind === 'change' && m.at[0] === 1 && m.at[1] === 0x10 && m.at[2] === 1) plays = 0; // (the contents mode stops the unit)
       const whole = contents.handle(m);
       if (whole) return whole;
       if (m.kind === 'request') {
         const [hi, mid, lo] = m.at;
         if (hi === 0 && mid === 0) { const p = J.SYSTEM.find((x) => x.lo === lo); return p ? [C.change(m.at, Array.from(system.slice(lo, lo + p.bytes)), {})] : []; }
+        if (hi === 1 && mid === 0x10 && (lo === 0x15 || lo === 0x20)) return [C.change(m.at, [lo === 0x15 ? openSlot : plays], {})];
         if (hi === 1 && lo === 0x33) { const n = number[mid & 15] ?? 0; return [C.change(m.at, [n >> 7, n & 127], {})]; }
         const o = C.takes('project', m), fx = effectAt(hi, mid);
         return o === null ? [] : [C.change(m.at, Array.from(project.slice(o, o + (fx && (lo === 0 || (lo > 2 && lo < 51)) ? 2 : 1))), {})];

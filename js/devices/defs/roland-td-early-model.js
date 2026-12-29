@@ -8,6 +8,7 @@
 //     objects  { key: { count, word, blocks: (n) => [[address (3 bytes), bytes]...], runs: [[first, bytes]...] } }   runs: bytes the unit takes only together,
 //              from their first one (a name, a value of four half bytes, the steps of a chain)
 //     bulk     (key, n) -> [address (4 bytes), size (4 bytes)] | null   the request for a whole object; the answers may have the address with 40h added
+//     alias    { first address byte: the one it stands for }   the same data at a second address (the HPD-15 sends whole objects from there)
 import { writeParam } from '../../core/model/memmap.js';
 
 export const upTo = (n) => Array.from({ length: n }, (_, i) => i);
@@ -59,7 +60,7 @@ export function instruments(INSTS, GROUPS, OFF = null) {
   return { name, text, groupOf, lists, labels, voice, first: Object.fromEntries(GROUPS), names: INSTS.map((_, n) => name(n)) };
 }
 
-export function tdModel({ name, model, objects, bulk = () => null }) {
+export function tdModel({ name, model, objects, bulk = () => null, alias = {} }) {
   const HEAD = 3 + model.length, sum = (body) => (128 - (body.reduce((a, v) => a + v, 0) & 127)) & 127;
   const message = (dev, cmd, body) => Uint8Array.from([0xf0, 0x41, dev, ...model, cmd, ...body, sum(body), 0xf7]);
   const O = {};
@@ -96,7 +97,7 @@ export function tdModel({ name, model, objects, bulk = () => null }) {
     const body = Uint8Array.from(raw).subarray(HEAD + 1, raw.length - 2);
     return body.every((v) => v < 128) && sum(body) === raw[raw.length - 2] ? body : null;
   }
-  const placeOf = (a, b, c) => place.get([a, b, c].join()) ?? (a >= 0x40 && a < 0x50 ? place.get([a - 0x40, b, c].join()) : null) ?? null;
+  const placeOf = (a, b, c) => place.get([alias[a] ?? a, b, c].join()) ?? (a >= 0x40 && a < 0x50 ? place.get([a - 0x40, b, c].join()) : null) ?? null;
   /** What a data message holds: { key, n, at, data }; null: another message, or a damaged one. */
   function parse(raw) {
     const b = bodyOf(raw), p = b && placeOf(b[0], b[1], b[2]);
