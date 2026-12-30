@@ -224,7 +224,7 @@ const userStyles = []; // names of the USER styles, once their file is open
   for (const p of [style, bank]) {
     p.after = (d) => { d[variation.offset] = Math.min(d[variation.offset], highest(d)); return null; };
     const alone = p.send;
-    p.send = (v, ctx, d) => [alone(v, ctx, d), variation.send(d[variation.offset], ctx, d)];
+    p.send = (v, ctx, d) => [alone(v, ctx, d), variation.send(null, ctx, d.with(variation.offset, Math.min(d[variation.offset], highest(d))))]; // (sent before after() has run)
   }
 }
 /** The names in ARP_STYLE.BIN, the USER styles of a project: 128 styles of 64 bytes, each with its name first. */

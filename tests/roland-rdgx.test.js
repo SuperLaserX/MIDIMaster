@@ -74,7 +74,7 @@ for (const [uid, model, def] of UNITS) {
     for (const [type, types] of [[mfx, T.MFX], [S.params.find((p) => p.fxKind === 'chorus'), T.CHORUS], [S.params.find((p) => p.fxKind === 'reverb'), T.REVERB]]) {
       assert.equal(type.options.length, types.length);
       for (let t = 0; t < types.length; t++) {
-        const d = S.init(); writeParam(d, type, t); type.after(d, t);
+        const d = S.init(); writeParam(d, type, t);
         const open = S.params.filter((p) => p.fxParam !== undefined && p.offset > type.offset && p.fx === type.fxKind && p.fxBase === (type.fxKind === 'mfx' ? T.blockOf('mfx').offset : type.offset)).map((p) => shown(p, d)).filter((p) => !p.hidden);
         assert.equal(new Set(open.map((p) => p.label)).size, open.length, `${types[t][0]}: ${open.map((p) => p.label)}`);
         for (const p of S.params) if (p.section === type.section || p.section === 'f0') assert.ok(fits(p, d), `${types[t][0]} ${p.label}`);

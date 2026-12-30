@@ -128,3 +128,5 @@ test('JUNO-STAGE: whole messages with a wrong header are ignored; its OS does no
   await headerCheck({ model: T.MODEL, obj: obj('patch'), send: (b) => x.raw(b, 2e7), lax: NO_SUM, ctx: { deviceId: 0x10, data: {}, loaded: new Set(), names: {}, settings: {} } });
   m[m.length - 2] ^= 1; assert.match(def.skipOnSend(m), /damaged/);
 });
+
+test('JUNO-STAGE: the sound modes GM1, GM2 and GS put the master tune, key shift and level back, in the editor too', { skip }, () => E.modes());

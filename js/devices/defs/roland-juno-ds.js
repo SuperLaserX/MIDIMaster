@@ -37,7 +37,7 @@ const { def, _test } = fantom({
   id: 'roland-juno-ds', name: 'JUNO-DS', sysex: [0x00, 0x00, 0x3a], fw,
   identity: [0x3a, 0x02, 0x02, 0x00, 0x00, 0x03, 0x00, 0x00], answers: (b) => b[0] === 0x3a && b[1] === 2 && b[2] === 2, // the Juno-Di has 0 there and the same model ID
   second: { of: 'the rhythm part', where: 'rhythm part', bank: 'Rhythm part bank', sound: 'Rhythm part sound' },
-  kit: 'Drum kit', oneStyle: true, groupPatterns: 8, groupKit: true, noChord: true, autoSave: 'alone', banks,
+  kit: 'Drum kit', oneStyle: true, groupPatterns: 8, groupKit: true, noChord: true, autoSave: 'alone', gmResets: true, banks,
   user: { patch: [A('30 00 00 00'), A('00 01 00 00'), 256], performance: [A('20 00 00 00'), A('00 01 00 00'), 256], rhythm: [A('40 00 00 00'), A('00 10 00 00'), 8], arp: null, chord: null, group: null, pattern: null },
   presets: { arp: 128, chord: 17, group: 30, pattern: 256 },
   waveBanks: ['INTA', 'INTB'], waveIds: { srx: 99 }, sampleIds: [[1, 'USER']], // the ID of an expansion comes from the expansion: a number

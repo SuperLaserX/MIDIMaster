@@ -11,5 +11,5 @@ test('KS: the editors against their own OS 2.1 run in an emulator (skipped witho
   const { check } = await import('../tools/novation/h8/check_ks.mjs');
   const report = await check({ quick: true });
   assert.deepEqual(report.filter((l) => l.startsWith('FAIL')), []);
-  assert.equal(report.length, 23, 'every step ran');
+  assert.equal(report.length, 24, 'every step ran');
 });

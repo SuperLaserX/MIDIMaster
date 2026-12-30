@@ -34,7 +34,12 @@ export function rangeEnds({ params, rebase }, sysex) {
     const high = params.find((p) => p.offset === low.offset + 1);
     low.after = (d) => { if (d[low.offset] > d[high.offset]) d[high.offset] = d[low.offset]; };
     high.after = (d) => { if (d[high.offset] < d[low.offset]) d[low.offset] = d[high.offset]; };
-    if (/^Tone 4/i.test(which[0])) low.send = high.send = (_v, ctx, d) => dt1(sysex, ctx.deviceId, intToAddr(rebase(low.address)), [d[low.offset], d[high.offset]]);
+    if (/^Tone 4/i.test(which[0])) {
+      // (sent before after() has moved the other end: the message says where it goes)
+      const send = (ends) => (_v, ctx, d) => dt1(sysex, ctx.deviceId, intToAddr(rebase(low.address)), ends(d[low.offset], d[high.offset]));
+      low.send = send((a, b) => [a, Math.max(a, b)]);
+      high.send = send((a, b) => [Math.min(a, b), b]);
+    }
   }
 }
 

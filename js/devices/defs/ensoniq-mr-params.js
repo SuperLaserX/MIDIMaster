@@ -110,7 +110,7 @@ function insertParams(o, common) {
   range('modsmin', 'Mod Src Min', 0); range('modsmax', 'Mod Src Max', 1);
   add('moddest', 'Dest', M, { offset: o.mod + 1, size: 1, min: 0, max: 31, options: list(upTo(32).map(String)), relayout: true,
     spans: () => [[o.mod + 1, 1], [o.mod + 6, 4]],
-    after: (d) => { const p = aim(d); if (p) { put16(d, o.mod + 6, reach(p)[1]); put16(d, o.mod + 8, p[2]); } },
+    set: (d, v) => { if (d[o.mod + 1] === v) return; d[o.mod + 1] = v; const p = aim(d); if (p) { put16(d, o.mod + 6, reach(p)[1]); put16(d, o.mod + 8, p[2]); } }, // (its messages carry the new ends)
     dynamic: (d) => { const e = EFFECTS[o.which(d)]; return e ? { options: [...e[4]].map((i) => [i, e[3][i][0]]).concat(e[4].includes(d[o.mod + 1]) ? [] : [[d[o.mod + 1], e[3][d[o.mod + 1]]?.[0] ?? `Parameter ${d[o.mod + 1]}`]]) } : { hidden: true }; } });
   range('moddmin', 'Dest Min', 2, true); range('moddmax', 'Dest Max', 3, true);
   return out;
@@ -273,7 +273,7 @@ function bankAndProgram(keys, o, add, more = {}) {
   const banks = bankOptions(keys);
   const withNow = (all, v, text) => (all.some(([x]) => x === v) ? all : [...all, [v, text(v)]]);
   add('bank', 'Bank', { offset: o, size: 1, options: banks, relayout: true, spans: () => [[o, 2]], ...more, dynamic: (d) => ({ options: withNow(banks, d[o], (v) => `Bank ${v}`) }),
-    after: (d) => { const all = programOptions(keys, d[o], null); if (all.length && !all.some(([n]) => n === d[o + 1])) d[o + 1] = all[0][0]; } });
+    set: (d, v) => { if (d[o] === v) return; d[o] = v; const all = programOptions(keys, v, null); if (all.length && !all.some(([n]) => n === d[o + 1])) d[o + 1] = all[0][0]; } }); // (its message carries the program)
   add('program', 'Sound', { offset: o + 1, size: 1, spans: () => [[o, 2]], ...programList({ object: 'sound', count: 128 }), ...more, dynamic: (d, ctx) => ({ options: withNow(programOptions(keys, d[o], ctx), d[o + 1], (v) => `${three(v)} (empty)`) }) });
 }
 const BUSES = list(['Insert', 'Chorus', 'LightReverb', 'MediumReverb', 'WetReverb', 'Dry']);

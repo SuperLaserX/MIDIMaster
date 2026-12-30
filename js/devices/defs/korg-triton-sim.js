@@ -119,7 +119,7 @@ export const simFor = perModel((MODEL) => {
     const pick = (table, banks, kb, n) => { const kind = kb & 0x70; const bank = kb & 15; if (kind === KIND.all) return [banks.flatMap((b) => table[b] || []), 0]; if (kind === 0) return [(table === combis ? [0, 1, 2, 3] : INT).flatMap((b) => table[b]), 0]; if (!table[bank]) return null; return kind === KIND.bank ? [table[bank], 0] : [[table[bank][n]], n]; };
 
     function change(d) {
-      const [mm, sg, si, v] = [d[5], d[7], d[9], s14(d[10], d[11])];
+      const [mm, sg, si, v] = [d[5], (d[6] << 7) | d[7], (d[8] << 7) | d[9], s14(d[10], d[11])];
       if (mm !== s.mode) return refuse(2);
       const A = addressMaps();
       // the KARMA's Start Seed: one number in four parts, 112-115

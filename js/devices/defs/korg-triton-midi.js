@@ -90,7 +90,9 @@ export const midiFor = perModel((MODEL) => {
     songExtras: (ctx, d) => [...hdr(ctx, 0x6f), 0, ...size4(d.length), ...pack(d), 0xf7],
     writeProgram: (ctx, bank, n) => [...hdr(ctx, 0x11), bank, n, 0xf7],
     writeCombi: (ctx, bank, n) => [...hdr(ctx, 0x1a), bank, n, 0xf7],
-    param: (ctx, mm, sg, si, v) => [...hdr(ctx, 0x41), mm, 0, sg, 0, si, ...v14(v), 0xf7],
+    /** 41: mode, group and index, each number in two bytes of 7 bits (the KARMA's indexes go past 127). */
+    param: (ctx, mm, sg, si, v) => [...hdr(ctx, 0x41), mm, sg >> 7, sg & 127, si >> 7, si & 127, ...v14(v), 0xf7],
+    paramId: (raw) => [raw[5], (raw[6] << 7) | raw[7], (raw[8] << 7) | raw[9]],
     /** 53: the key byte is the key played, not the kit's (kitShift). */
     kitParam: (ctx, kit, key, index, v) => [...hdr(ctx, 0x53), kit & 0x7f, key, kit >> 7, index, ...v14(v), 0xf7],
     arpParam: (ctx, pat, step, tone, index, v) => [...hdr(ctx, 0x6d), 0, pat >> 7, pat & 0x7f, step, tone, 0, index, ...v14(v), 0xf7],
@@ -177,7 +179,7 @@ export const midiFor = perModel((MODEL) => {
     const f = fn(raw);
     const n = NAMES[f];
     if (!n) return `${who} function ${raw[4].toString(16).toUpperCase()}`;
-    if (f === 0x41) return `${who} parameter change (${MODES[raw[5]] ?? `mode ${raw[5]}`}, group ${raw[7]}, index ${raw[9]})`;
+    if (f === 0x41) return `${who} parameter change (${MODES[raw[5]] ?? `mode ${raw[5]}`}, group ${(raw[6] << 7) | raw[7]}, index ${(raw[8] << 7) | raw[9]})`;
     if (f === 0x4e || f === 0x42) return `${who} ${n} (${MODES[raw[5]] ?? raw[5]})`;
     if (f === 0x22 || f === 0x24) return `${who} ${n}: ${refusalText(raw)}`;
     if (isValveMark(raw)) return `${who} Valve Force mark (the next dump has the tube's settings)`;

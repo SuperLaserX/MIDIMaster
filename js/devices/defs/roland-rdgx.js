@@ -255,7 +255,7 @@ export function rdStage(U) {
     add({
       at: first, ...(kind === 'mfx' ? { nibbles: 2 } : {}), min: 0, max: types.length - 1, default: 0, group: FX_CARD[kind], label: kind === 'mfx' ? 'Type' : 'Effect', options: names.map((s, i) => [i, kind === 'mfx' ? `${num3(i)} ${s}` : s]), relayout: true, control: 'list', fxKind: kind,
       hidden: b.n === 8, help: 'A new type starts with its own first values.',
-      after: (d, v) => { setFx(d, kind, base, Math.min(v, types.length - 1)); if (gx && kind === 'mfx') mirror(d, b.n); return null; },
+      set: (d, v) => { if (fxTypeAt(kind, d, base) !== v) { setFx(d, kind, base, v); if (gx && kind === 'mfx') mirror(d, b.n); } }, // (its message carries the first values, so they are set with it)
       send: (_v, ctx, d) => cut(table, first, end).map(([o, n]) => dt1(MODEL, ctx.deviceId, intToAddr(b.at + o), Array.from(d.slice(base + o, base + o + n)))),
     });
   }

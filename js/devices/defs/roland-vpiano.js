@@ -8,8 +8,19 @@ import { svg } from '../../core/ui/dom.js';
 import { clamp, tidy, nearestName, hashBytes } from './translate-helpers.js';
 import { A, range, split, listed, around, signed, orOff, OFF_ON, CHANNEL, noteName, TUNE } from './roland-ckp.js';
 
-const N = 'V-Piano', MODEL = [0x00, 0x00, 0x39], HIDDEN = 'Not in the manual.', USERS = 100, SIZE = 1736, MID = 8192;
 export const PIANOS = split('Vintage Piano 1|V1 Studio|V1 Concert|V1 Session|V1 Mellow|V1 Bright|V1 Honky Tonk|Vintage Piano 2|V2 Studio|V2 Concert|V2 Session|V2 Clear|V2 Upright|Fortepiano|All Silver 1|All Triple|Glass Piano|Silver Dynamic|Silver Extreme|All Silver 2|Triple Power|Triple Mellow|Deep Resonant|Hybrid Silver|Vertical|V1 Impactance|Triple Large|Metallic SB');
+const AMBIENCES = split('Room 1|Room 2|Room 3|Studio 1|Studio 2|Studio 3|Club 1|Club 2|Club 3|Hall 1|Hall 2|Hall 3');
+const V_PIANO = { id: 'roland-vpiano', name: 'V-Piano', presets: PIANOS, size: 1736, ambience: AMBIENCES, link: 'V-LINK', stores: true };
+/** The unit that the manual of the V-Piano Grand describes: the same messages, with more ambiences and presets. What only the program of the V-Piano shows is left out. */
+export const V_PIANO_GRAND = {
+  id: 'roland-vpiano-grand', name: 'V-Piano Grand', presets: [...PIANOS, 'V-Concert Grand', 'V-Concert Mellow'], size: 1720, ambience: [...AMBIENCES, 'S.Hall 1', 'S.Hall 2', 'S.Hall 3'], link: 'Visual Control', stores: false,
+  coverage: 'Edits the tone that plays with all 88 keys, the setup that plays and the system settings, and selects tones. Tones are stored on the unit. Built from its MIDI manual and the V-Piano editor, not checked on hardware.',
+};
+
+/** An editor for one model M: {id, name, presets, size: bytes of a tone, ambience, link, stores: writes user tones, coverage}. */
+export function makeVPiano(M) {
+const N = M.name, MODEL = [0x00, 0x00, 0x39], HIDDEN = 'Not in the manual.', USERS = 100, SIZE = M.size, MID = 8192;
+const PIANOS = M.presets, P = PIANOS.length, KNOWN = M.stores; // KNOWN: what is known only from the program of the V-Piano
 /** The second word of the piano model: 64 for the pianos with silver or triple strings and the like. */
 const wordOf = (n) => ((n >= 14 && n < 24) || n > 25 ? 64 : 0);
 const KEYS = range(88, (i) => noteName(21 + i)), SPLIT = 48, ROW = 24; // the tuning curve has a lower half up to G#4 and an upper half from A4
@@ -24,21 +35,22 @@ const CURRENT = off('03 48'), USER = off('04 78'), MODEL_AT = off('00 10');
 const T = (key, at, section, group, label, more = {}) => {
   const o = typeof at === 'string' ? off(at) : at, { zero = 0, ...rest } = more, p = { key, offset: o, size: 2, section, group, label, min: 0, max: 127, default: 0, get: (d) => word(d, o) - zero, set: (d, v) => putWord(d, o, v + zero), ...rest };
   p.send ??= (_v, ctx, d) => dt1(MODEL, ctx.deviceId, intToAddr(TONE.parts[0].address + o), [d[o], d[o + 1]]);
-  TONE.params.push(p); return p;
+  if (o < SIZE) TONE.params.push(p); return p;
 };
 const plus = { format: (v) => signed(v) }, amount = (n = 100) => ({ zero: MID, min: -n, max: n, control: 'knob', ...plus });
-const kept = (o, n) => { for (let i = 0; i < n; i++) TONE.params.push({ key: `kept_${o + i}`, offset: o + i, min: 0, max: 127, section: 'tone', group: 'Kept', label: `Byte ${o + i}`, hidden: true, default: 0, help: 'Not used by the unit. Kept as it is.' }); };
+const kept = (o, n) => { for (let i = 0; i < n && o + i < SIZE; i++) TONE.params.push({ key: `kept_${o + i}`, offset: o + i, min: 0, max: 127, section: 'tone', group: 'Kept', label: `Byte ${o + i}`, hidden: true, default: 0, help: 'Not used by the unit. Kept as it is.' }); };
 for (let i = 0; i < 16; i++) TONE.params.push({ key: `name${i}`, offset: i, min: 32, max: 127, default: 32, section: 'tone', group: 'Kept', label: `Name ${i + 1}`, hidden: true });
 const ask = (a, n) => (ctx) => rq1(MODEL, ctx.deviceId, intToAddr(a), n);
 const TEMP = TONE.parts[0].address, presetAt = (i) => A('01 00 00 00') + (i << 14), userAt = (i) => A('02 00 00 00') + (i << 14);
 
 const ORIGIN = off('0D 3E');
-TONE.params.push({
+if (KNOWN) TONE.params.push({
   key: 'piano', offset: MODEL_AT, size: 4, section: 'tone', group: 'Tone', label: 'Piano', control: 'list', min: 0, max: 27, default: 0, options: PIANOS.map((s, i) => [i, `${num2(i + 1)} ${s}`]),
   get: (d) => word(d, MODEL_AT) - 0x2001, set: (d, v) => { putWord(d, MODEL_AT, 0x2001 + v); putWord(d, MODEL_AT + 2, wordOf(v)); putWord(d, ORIGIN, v); },
   send: (_v, ctx, d) => [dt1(MODEL, ctx.deviceId, intToAddr(TEMP + MODEL_AT), Array.from(d.slice(MODEL_AT, MODEL_AT + 4))), dt1(MODEL, ctx.deviceId, intToAddr(TEMP + ORIGIN), Array.from(d.slice(ORIGIN, ORIGIN + 2)))],
   help: 'The preset piano that the tone is made from. The unit cannot change it, MIDI can. Not in the manual.',
 });
+else kept(MODEL_AT, 4);
 kept(off('00 14'), 16);
 T('lift', '00 24', 'tone', 'Tone', 'Sound Lift', { max: 100, default: 0, control: 'knob', help: 'Makes soft playing louder, so that the piano is heard in a band.' });
 /** One setting with velocity follow and an amount for each key. */
@@ -88,7 +100,7 @@ T('noise', '0D 36', 'tone', 'Resonance', 'Damper Noise Level', { ...amount(), he
 T('punch', '0D 38', 'tone', 'Tone', 'Punch', { zero: MID, min: -64, max: 63, control: 'knob', ...plus, help: `Part of the attack of a note. ${HIDDEN}` });
 T('stretchV', '0D 3A', 'stretch', 'Stretch Tune', 'Stretch by velocity', { max: 127, control: 'knob', help: `The velocity changes the tuning. ${HIDDEN}` });
 kept(off('0D 3C'), 2); kept(off('0D 40'), 8);
-Object.assign(TONE.params.find((p) => p.key === `kept_${off('0D 3C')}`), { default: 127 }); Object.assign(TONE.params.find((p) => p.key === `kept_${off('0D 3D')}`), { default: 127 });
+for (const o of ['0D 3C', '0D 3D']) Object.assign(TONE.params.find((p) => p.key === `kept_${off(o)}`) ?? {}, { default: 127 });
 kept(ORIGIN, 2); // written with the piano
 TONE.params.sort((a, b) => a.offset - b.offset);
 
@@ -109,7 +121,7 @@ function build(key, blocks) {
 }
 const PEDAL = split('Off|Soft|Sostenuto|MIDI Out Switch|Song Play/Stop|Transpose Switch|Song Reset|Master Volume|Expression|Ambience Level|Sound Lift|String Resonance|Damper Resonance|Soundboard Resonance|Key Off Resonance|Unison Tune|Hammer Hardness|Cross Resonance|Decay Time|Tone Color|Damping Time|Damper Noise Level|Setup Up|Setup Down');
 const one = (n) => ({ max: n - 1, control: 'list', options: PEDAL.slice(0, n).map((s, i) => [i, s]) }), two = { max: 17, control: 'list', options: PEDAL.slice(0, 22).filter((_, i) => i < 3 || i > 6).map((s, i) => [i, s]) };
-const AMBIENCE = { max: 11, ...listed('Room 1|Room 2|Room 3|Studio 1|Studio 2|Studio 3|Club 1|Club 2|Club 3|Hall 1|Hall 2|Hall 3') };
+const AMBIENCE = { max: M.ambience.length - 1, options: M.ambience.map((s, i) => [i, s]) };
 const gain5 = { min: 4, max: 124, default: 64, control: 'knob', format: (v) => `${signed((v - 64) / 5, 1)} dB` }, KIND = { max: 1, ...listed('Shelving|Peaking') };
 const EQ = (section) => [
   ['Switch', { max: 1, ...OFF_ON }], ['Input Gain', { max: 30, default: 15, control: 'knob', format: (v) => `${signed(v - 15)} dB` }], ['Low Type', KIND], ['Low Frequency', { max: 30, default: 11, ...FREQ }], ['Low Gain', gain5], ['Low Q', { max: 4, default: 1, ...Q }],
@@ -119,11 +131,11 @@ const EQ = (section) => [
 const eqGraph = { range: 12, db: (v) => (v - 64) / 5, hz: (v) => HZ[v], qv: (v) => QS[v], bands: [['lowshelf', 3], ['peak', 6], ['peak', 9], ['highshelf', 13]].map(([type, i]) => ({ type, freq: `eq${i}`, gain: `eq${i + 1}`, q: `eq${i + 2}`, on: 'eq0' })) };
 const PEDALS = split('FC1|FC2|Left pedal|Center pedal');
 
-/** A stored tone in three bytes (bank MSB 0, bank LSB 0 for the presets and 64 for the user tones, program): 0-27 the presets, 28-127 the user tones. */
-const toneGet = (d, o) => (d[o + 1] === 64 ? Math.min(27 + USERS, 28 + d[o + 2]) : Math.min(27, d[o + 2])), tonePut = (d, o, v) => { d[o] = 0; d[o + 1] = v < 28 ? 0 : 64; d[o + 2] = v < 28 ? v : v - 28; };
-const userName = (ctx, i) => ctx?.names?.tone?.get?.(`1:${i}`), toneLabel = (v, ctx) => (v < 28 ? `Preset ${num2(v + 1)} ${PIANOS[v]}` : `User ${num3(v - 27)}${userName(ctx, v - 28) ? ` ${userName(ctx, v - 28)}` : ''}`);
-const toneList = (ctx) => range(28 + USERS, (v) => [v, toneLabel(v, ctx)]);
-const pickTone = (o) => ({ size: 3, control: 'list', max: 27 + USERS, options: toneList(), get: (d) => toneGet(d, o), set: (d, v) => tonePut(d, o, v), dynamic: (_d, ctx) => ({ options: toneList(ctx) }) });
+/** A stored tone in three bytes (bank MSB 0, bank LSB 0 for the presets and 64 for the user tones, program): first the presets, then the user tones. */
+const toneGet = (d, o) => (d[o + 1] === 64 ? Math.min(P - 1 + USERS, P + d[o + 2]) : Math.min(P - 1, d[o + 2])), tonePut = (d, o, v) => { d[o] = 0; d[o + 1] = v < P ? 0 : 64; d[o + 2] = v < P ? v : v - P; };
+const userName = (ctx, i) => ctx?.names?.tone?.get?.(`1:${i}`), toneLabel = (v, ctx) => (v < P ? `Preset ${num2(v + 1)} ${PIANOS[v]}` : `User ${num3(v - P + 1)}${userName(ctx, v - P) ? ` ${userName(ctx, v - P)}` : ''}`);
+const toneList = (ctx) => range(P + USERS, (v) => [v, toneLabel(v, ctx)]);
+const pickTone = (o) => ({ size: 3, control: 'list', max: P - 1 + USERS, options: toneList(), get: (d) => toneGet(d, o), set: (d, v) => tonePut(d, o, v), dynamic: (_d, ctx) => ({ options: toneList(ctx) }) });
 const selected = (ctx, v) => { const b = [0, 0, 0]; tonePut(b, 0, v); return dt1(MODEL, ctx.deviceId, intToAddr(SELECT), b); };
 const FUNCTION = { max: 8, control: 'list', ...listed('Song|Tempo|Play/Stop|Song Reset|Master Tune|Ambience Type|Pedal Assign|Tone Button Mode|MIDI Out Switch') };
 /** A bank or program that the setup sends: its switch and its value; 128 is off. */
@@ -140,9 +152,9 @@ const SETUP = build('setup', [
   [sAt('02 14'), 7, [
     [0, 'number', 'setup', 'Tone', 'Tone button', { max: 3, ...listed('1|2|3|4'), help: 'The tone button that is lit. It does not select a tone.' }],
     [1, 'tone', 'setup', 'Tone', 'Tone', {
-      ...pickTone(PICK + 1), help: 'Loads the tone on the V-Piano. Changes on the Tone page are lost.',
+      ...pickTone(PICK + 1), help: `Loads the tone on the ${N}. Changes on the Tone page are lost.`,
       send: (v, ctx) => [selected(ctx, v), ask(TEMP, SIZE)(ctx)],
-      after: (_d, v, ctx) => (v > 27 && /^Empty$/i.test(userName(ctx, v - 28) ?? '') ? `User tone ${num3(v - 27)} is empty. The ${N} keeps its tone.` : undefined),
+      after: (_d, v, ctx) => (v >= P && /^Empty$/i.test(userName(ctx, v - P) ?? '') ? `User tone ${num3(v - P + 1)} is empty. The ${N} keeps its tone.` : undefined),
     }],
     [4, 'transpose', 'setup', 'Keyboard', 'Transpose', { max: 1, ...OFF_ON }], [5, 'semis', 'setup', 'Keyboard', 'Transpose value', { min: 52, max: 76, default: 64, control: 'knob', ...around(64) }],
     [6, 'width', 'setup', 'Keyboard', 'Panning Width', { max: 100, default: 100, control: 'knob', format: (v) => `${v}%`, help: 'More: low keys farther to the left and high keys farther to the right.' }],
@@ -174,8 +186,8 @@ const SYSTEM = build('system', [
   ]],
   [Y0 + off('03 00'), 4, range(4, (i) => [i, `favorite${i}`, 'system', 'Favorite setups', `[TONE ${i + 1}]`, { max: 99, control: 'list', default: i, options: range(100, (k) => [k, `Setup ${num3(k + 1)}`]), help: 'The setup that the button selects when the buttons select setups.' }])],
   [Y0 + off('04 00'), 7, [
-    [0, 'link', 'system', 'V-LINK', 'V-LINK', { max: 1, ...OFF_ON }], [1, 'linkMode', 'system', 'V-LINK', 'Mode', { max: 1, ...listed('Bank and program|Note') }], [2, 'linkLow', 'system', 'V-LINK', 'Lowest No.', { control: 'knob' }], [3, 'linkChannel', 'system', 'V-LINK', 'Transmit Channel', { max: 15, ...CHANNEL }],
-    [4, 'linkFrom', 'system', 'V-LINK', 'Lowest key', NOTE88], [5, 'linkTo', 'system', 'V-LINK', 'Highest key', { ...NOTE88, default: 87 }], [6, 'linkLocal', 'system', 'V-LINK', 'Local Switch', { max: 1, default: 1, ...OFF_ON, help: 'Off: the V-LINK keys make no sound.' }],
+    [0, 'link', 'system', M.link, M.link === 'V-LINK' ? M.link : 'Switch', { max: 1, ...OFF_ON }], ...(M.link === 'V-LINK' ? [[1, 'linkMode', 'system', M.link, 'Mode', { max: 1, ...listed('Bank and program|Note') }], [2, 'linkLow', 'system', M.link, 'Lowest No.', { control: 'knob' }]] : [1, 2].map((i) => [i, `kept${i}`, 'system', M.link, `Byte ${i}`, { hidden: true }])), [3, 'linkChannel', 'system', M.link, 'Transmit Channel', { max: 15, ...CHANNEL }],
+    [4, 'linkFrom', 'system', M.link, 'Lowest key', NOTE88], [5, 'linkTo', 'system', M.link, 'Highest key', { ...NOTE88, default: 87 }], [6, 'linkLocal', 'system', M.link, 'Local Switch', { max: 1, default: 1, ...OFF_ON, help: 'Off: these keys make no sound.' }],
   ]],
 ]);
 const BUILT = { tone: TONE, setup: SETUP, system: SYSTEM };
@@ -195,12 +207,12 @@ function defaults(kind) {
   return kind === 'system' ? d : NAME.set(d, kind === 'tone' ? 'New Tone' : 'New Setup');
 }
 const NAME = { length: 16, get: (d) => String.fromCharCode(...d.slice(0, 16)).replace(/[\0 ]+$/, ''), set: (d, s) => { const t = String(s ?? '').replace(/[^ -~]/g, ' ').slice(0, 16).padEnd(16); for (let i = 0; i < 16; i++) d[i] = t.charCodeAt(i); return d; } };
-const nameOf = (d) => NAME.get(d), isEmpty = (d) => word(d, MODEL_AT) === 0;
+const nameOf = (d) => NAME.get(d), isEmpty = (d) => (KNOWN ? word(d, MODEL_AT) === 0 : /^(Empty)?$/i.test(nameOf(d).trim()));
 
 // ------------------------------------------------------------------ reading and writing
 const PIECE = 128, PART = 240; // PART: the pieces that the unit sends
-/** A whole tone from an address on. The curve in use is left out: the unit works it out itself. */
-const writeTone = (at, data, dev) => [[0, CURRENT], [CURRENT + 176, SIZE]].flatMap(([a, z]) => range(Math.ceil((z - a) / PIECE), (i) => a + PIECE * i).map((o) => dt1(MODEL, dev, intToAddr(at + o), Array.from(data.slice(o, Math.min(z, o + PIECE))))));
+/** A whole tone from an address on. The curve in use is left out: the unit works it out itself. So is a piano of 0, which is none. */
+const writeTone = (at, data, dev) => [...(word(data, MODEL_AT) ? [[0, CURRENT]] : [[0, MODEL_AT], [MODEL_AT + 4, CURRENT]]), [CURRENT + 176, SIZE]].flatMap(([a, z]) => range(Math.ceil((z - a) / PIECE), (i) => a + PIECE * i).map((o) => dt1(MODEL, dev, intToAddr(at + o), Array.from(data.slice(o, Math.min(z, o + PIECE))))));
 /** The system ends with the master volume once more: when a pedal that works on it gets another function, the unit sets the volume to 127. */
 const write = (kind, data, dev) => { const d = safe(kind, data); return kind === 'tone' ? writeTone(TEMP, d, dev) : [...BUILT[kind].parts.map((p) => dt1(MODEL, dev, intToAddr(p.address), Array.from(d.slice(p.offset, p.offset + p.size)))), ...(kind === 'system' ? [dt1(MODEL, dev, intToAddr(Y0 + 6), [d[6]])] : [])]; };
 /** Keeps the user tones at power off: the unit writes all of them into its flash memory. */
@@ -208,7 +220,7 @@ const COMMAND = A('04 00 00 00'), BUSY = COMMAND + 4, keep = (dev) => dt1(MODEL,
 const store = (i, d, dev) => [...writeTone(userAt(i), safe('tone', d), dev), keep(dev)];
 /** Where an address belongs: {kind, a: the address as in the edit area, bank: 0 presets or 1 user tones, i}. */
 function whereIs(a) {
-  for (const [bank, first, n] of [[0, presetAt(0), 28], [1, userAt(0), USERS]]) if (a >= first && a < first + (n << 14)) return { kind: 'tone', bank, i: (a - first) >> 14, a: TEMP + ((a - first) & 0x3fff) };
+  for (const [bank, first, n] of [[0, presetAt(0), P], [1, userAt(0), USERS]]) if (a >= first && a < first + (n << 14)) return { kind: 'tone', bank, i: (a - first) >> 14, a: TEMP + ((a - first) & 0x3fff) };
   const kind = Object.keys(BUILT).find((k) => BUILT[k].parts.some((p) => a >= p.address && a < p.address + p.size));
   return kind ? { kind, a, bank: null } : null;
 }
@@ -259,7 +271,7 @@ async function stored(api, _bank, i, data) {
 // ------------------------------------------------------------------ simulator (demo mode, tests)
 function demo(i) {
   const d = defaults('tone'), set = (k, v) => TONE.params.find((p) => p.key === k).set(d, v), [name, piano, more] = [['Demo Grand', 0, {}], ['Demo Soft Felt', 4, { hammer: -40, lift: 10 }], ['Demo Metal', 27, { cross: 45, string: 30 }], ['Demo Old Upright', 12, { unison: 60, damping: 20 }]][i % 4];
-  NAME.set(d, name); set('piano', piano); for (const [k, v] of Object.entries(more)) set(k, v);
+  NAME.set(d, name); if (KNOWN) set('piano', piano); else putWord(d, MODEL_AT, 0x2001 + piano); for (const [k, v] of Object.entries(more)) set(k, v);
   if (i % 4 === 1) KEYS.forEach((_, k) => set(`hammer${k}`, Math.round(-30 + (60 * k) / 87)));
   return d;
 }
@@ -269,12 +281,12 @@ function curveOf(d) { // near the curves of the unit, for the picture in demo mo
 }
 function simulate() {
   const mem = new Map(), lie = (kind, d) => { for (const p of BUILT[kind].parts) for (let i = 0; i < p.size; i++) mem.set(p.address + i, d[p.offset + i]); };
-  const presets = PIANOS.map((s, i) => { const d = defaults('tone'); TONE.params.find((p) => p.key === 'piano').set(d, i); return curveOf(NAME.set(d, s)); });
+  const presets = PIANOS.map((s, i) => { const d = defaults('tone'); putWord(d, MODEL_AT, 0x2001 + i); if (KNOWN) TONE.params.find((p) => p.key === 'piano').set(d, i); return curveOf(NAME.set(d, s)); });
   const users = range(USERS, (i) => { if (i < 4) return curveOf(demo(i)); const d = new Uint8Array(SIZE); d.set([...'Empty'].map((c) => c.charCodeAt(0))); return d; });
   const edit = presets[0].slice();
   lie('setup', NAME.set(defaults('setup'), 'Demo Setup')); lie('system', defaults('system'));
   const area = (a) => { const w = whereIs(a); return w?.kind !== 'tone' ? null : { d: w.bank === null ? edit : w.bank ? users[w.i] : presets[w.i], o: w.a - TEMP, fixed: w.bank === 0 }; };
-  const select = (b) => { const v = toneGet(b, 0), d = v < 28 ? presets[v] : users[v - 28]; if (b[0] || !d || isEmpty(d)) return; edit.set(d); b.forEach((x, i) => mem.set(SELECT + i, x)); };
+  const select = (b) => { const v = toneGet(b, 0), d = v < P ? presets[v] : users[v - P]; if (b[0] || !d || isEmpty(d)) return; edit.set(d); b.forEach((x, i) => mem.set(SELECT + i, x)); };
   let bank = [0, 0];
   return {
     mem, presets, users, edit,
@@ -341,7 +353,8 @@ function skipOnSend(raw) {
   if (!p?.ok) return null;
   const a = addrToInt(p.addr), top = p.addr[0];
   if (top === 0x01) return 'preset tones (the unit cannot change them)';
-  if (top === 0x04) return command(raw)?.[0] === 3 ? null : 'memory commands';
+  if (top === 0x04) return KNOWN && command(raw)?.[0] === 3 ? null : 'memory commands';
+  if (top === 0x02 && !KNOWN) return 'user tones (their place in the memory is not in the manual)';
   if (top === 0x20 || top === 0x30) { const own = BUILT[top === 0x20 ? 'system' : 'setup'].parts; if (p.data.some((_, i) => !own.some((x) => a + i >= x.address && a + i < x.address + x.size))) return 'settings with bytes that damage the pedal ranges'; }
   return null;
 }
@@ -350,18 +363,18 @@ function skipOnSend(raw) {
 const at = (key) => TONE.params.find((p) => p.key === key), get = (d, key) => at(key).get(d), put = (d, key, v) => at(key).set(d, v);
 function toCommon(d) {
   return {
-    model: COMMON_MODEL, kind: 'patch', name: nameOf(d).trim() || 'Piano', osc: [{ on: true, wave: `rom:${PIANOS[Math.max(0, Math.min(27, get(d, 'piano')))]}`, coarse: 0, fine: 0, level: 1 }],
-    voice: { mode: 'poly' }, amp: { level: 1 }, extra: { family: 'roland-vpiano', model: 'roland-vpiano', match: hashBytes([...d.slice(0, CURRENT), ...d.slice(USER)]), tone: toBase64(d) },
+    model: COMMON_MODEL, kind: 'patch', name: nameOf(d).trim() || 'Piano', osc: [{ on: true, wave: `rom:${KNOWN ? PIANOS[Math.max(0, Math.min(P - 1, get(d, 'piano')))] : nameOf(d).trim() || 'Piano'}`, coarse: 0, fine: 0, level: 1 }],
+    voice: { mode: 'poly' }, amp: { level: 1 }, extra: { family: M.id, model: M.id, match: hashBytes([...d.slice(0, CURRENT), ...d.slice(USER)]), tone: toBase64(d) },
   };
 }
 function fromCommon(c, base) {
   const r = emptyReport();
-  if (c?.extra?.family === 'roland-vpiano' && c.extra.tone) { const d = fromBase64(c.extra.tone); if (d.length === SIZE && !isEmpty(d)) { r.mapped.push('the whole sound (the same instrument)'); return { data: safe('tone', d), report: tidy(r), choices: [] }; } }
+  if (c?.extra?.family === M.id && c.extra.tone) { const d = fromBase64(c.extra.tone); if (d.length === SIZE && !isEmpty(d)) { r.mapped.push('the whole sound (the same instrument)'); return { data: safe('tone', d), report: tidy(r), choices: [] }; } }
   const d = base?.length === SIZE ? safe('tone', base) : defaults('tone'), all = (c?.osc ?? []).filter((x) => x && x.on !== false && (x.level ?? 1) > 0), text = String(all[0]?.wave ?? '').replace(/^\w+:/, '');
   if (c?.name) NAME.set(d, c.name);
   const same = PIANOS.findIndex((x) => x.toLowerCase() === text.toLowerCase()), n = same >= 0 ? same : /upright/i.test(text) ? 12 : /honky/i.test(text) ? 6 : Math.max(0, nearestName(text, PIANOS)), exact = PIANOS[n].toLowerCase() === text.toLowerCase();
-  put(d, 'piano', n); (exact ? r.mapped : r.approximated).push(exact ? `Piano ${PIANOS[n]}` : `${text || 'Sound'} > piano ${PIANOS[n]}`);
-  if (all.length > 1) r.dropped.push(`${all.length - 1} oscillator(s): the V-Piano plays one piano`);
+  if (!KNOWN) r.dropped.push('The piano itself: the V-Piano Grand keeps the piano of the tone that plays'); else put(d, 'piano', n), (exact ? r.mapped : r.approximated).push(exact ? `Piano ${PIANOS[n]}` : `${text || 'Sound'} > piano ${PIANOS[n]}`);
+  if (all.length > 1) r.dropped.push(`${all.length - 1} oscillator(s): the ${N} plays one piano`);
   const cut = c?.filter?.cutoff; if (Number.isFinite(cut)) { put(d, 'hammer', clamp(100 * (Math.min(1, cut) - 0.7), -70, 30)); r.approximated.push('Filter cutoff > Hammer Hardness'); } else if (c?.filter) r.dropped.push('Filter');
   const env = c?.amp?.env; if (Number.isFinite(env?.release)) { put(d, 'damping', clamp(100 * unit(env.release, 1), 0, 100)); r.approximated.push('Release > Damping Time'); }
   if (env && ((env.attack ?? 0) > 0.05 || (env.sustain ?? 1) < 0.95)) r.dropped.push('Attack and sustain');
@@ -393,7 +406,7 @@ const copyCurve = {
     api.setData(d); api.refresh(); api.toast('Copied. Set the types to User to change it.', 'good');
   },
 };
-const recall = (ctx, bank, i) => [selected(ctx, bank ? 28 + i : i)];
+const recall = (ctx, bank, i) => [selected(ctx, bank ? P + i : i)];
 const object = (kind) => ({
   init: () => defaults(kind), params: BUILT[kind].params, size: BUILT[kind].size, cols: 3,
   receive: (raw, data) => { const d = Uint8Array.from(data); return lay(kind, d, raw) ? d : null; },
@@ -401,7 +414,7 @@ const object = (kind) => ({
 });
 const askAll = (kind) => (ctx) => BUILT[kind].parts.map((p) => ask(p.address, p.size)(ctx)), toneStep = { accept: isData, expect: Math.ceil(SIZE / PART) };
 const nameSend = (a) => (d, ctx) => [dt1(MODEL, ctx.deviceId, intToAddr(a), Array.from(d.slice(0, 16)))];
-const PEDAL_NOTE = 'Set the range of a pedal (Min, Max) on the unit, under 4. Pedal.';
+const PEDAL_NOTE = `Set the range of a pedal (Min, Max) on the unit${KNOWN ? ', under 4. Pedal' : ''}.`, KEEP = KNOWN ? 'press [WRITE] on the unit.' : 'use SETUP Write on the unit.';
 
 const def = {
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
@@ -415,7 +428,7 @@ const def = {
   sendQuestion: (msgs) => { const l = replaces(msgs).map((i) => num3(i + 1)); return l.length ? `This overwrites user tone${l.length > 1 ? `s ${l[0]}-${l.at(-1)} (${l.length})` : ` ${l[0]}`} in the memory of the ${N}.` : null; },
   fullDump: [
     { request: 'Tone that plays', ...toneStep }, { request: 'Setup that plays', accept: isData, expect: SETUP.parts.length }, { request: 'System', accept: isData, expect: SYSTEM.parts.length },
-    ...range(28, (i) => ({ label: `Preset tone ${num2(i + 1)}`, entry: 'Preset tones', group: 'Preset tones', bytes: ask(presetAt(i), SIZE), ...toneStep, seconds: 0.8 })),
+    ...range(P, (i) => ({ label: `Preset tone ${num2(i + 1)}`, entry: 'Preset tones', group: 'Preset tones', bytes: ask(presetAt(i), SIZE), ...toneStep, seconds: 0.8 })),
     ...range(USERS, (i) => ({ label: `User tone ${num3(i + 1)}`, entry: 'User tones', group: 'User tones', bytes: ask(userAt(i), SIZE), ...toneStep, silentOk: true, seconds: 0.8 })),
   ],
   // empty user tones are left out; the last one brings the message that keeps them all at power off
@@ -428,8 +441,9 @@ const def = {
     if (last) { last.messages = [...last.messages, Uint8Array.from(keep(ctx.deviceId))]; if (last.count !== undefined) last.count = last.messages.length; }
   },
   requests: [{ label: 'Tone that plays', bytes: ask(TEMP, SIZE) }, { label: 'Setup that plays', bytes: askAll('setup') }, { label: 'System', bytes: askAll('system') }],
-  unitSetup: [{ name: 'Tx Edit', value: 'ON', where: '[F4 (UTILITY)], 1. System', need: 'showing the changes that you make on the unit.' }],
-  coverage: 'Edits the tone that plays with all 88 keys, the setup that plays and the system settings. Reads the 28 presets and 100 user tones, and stores user tones. Stored setups have no MIDI access. Checked with its own operating system in an emulator, not on hardware.',
+  unitSetup: [{ name: 'Tx Edit', value: 'ON', where: KNOWN ? '[F4 (UTILITY)], 1. System' : 'System settings', need: 'showing the changes that you make on the unit.' }],
+  ...(M.coverage ? { fromDocs: true } : {}),
+  coverage: M.coverage ?? 'Edits the tone that plays with all 88 keys, the setup that plays and the system settings. Reads the 28 presets and 100 user tones, and stores user tones. Stored setups have no MIDI access. Checked with its own operating system in an emulator, not on hardware.',
   objects: [
     {
       key: 'tone', page: 'Tone', icon: '♫', label: 'Tone', autoLoad: true, ...object('tone'), name: nameOf, category: () => 'ac-piano',
@@ -445,11 +459,11 @@ const def = {
       actions: [copyCurve],
       generator: { exclude: ['Buttons of the tone screen', 'Stretch Tune'] },
       slots: {
-        label: 'Tones', banks: [[0, 'Presets'], [1, 'User tones']], count: (b) => (b ? USERS : 28), slotLabel: (b, i) => (b ? num3(i + 1) : num2(i + 1)), name: nameOf, names: (b) => (b ? null : PIANOS), autoNames: [1],
+        label: 'Tones', banks: [[0, 'Presets'], [1, 'User tones']], count: (b) => (b ? USERS : P), slotLabel: (b, i) => (b ? num3(i + 1) : num2(i + 1)), name: nameOf, names: (b) => (b ? null : PIANOS), autoNames: [1],
         recall: (b, i, ctx) => recall(ctx, b, i), fetch: fetchTone,
         fetchName: async (api, b, i) => nameOf(await readBlock(api.g.client, MODEL, api.ctx.deviceId, intToAddr(b ? userAt(i) : presetAt(i)), 16)),
-        writable: (b) => b === 1, store: (_b, i, ctx, d) => store(i, d, ctx.deviceId), stored,
-        note: (b) => (b ? 'Store writes the memory of the unit and takes some seconds. Do not switch the unit off in this time.' : ''),
+        writable: (b) => KNOWN && b === 1, store: (_b, i, ctx, d) => store(i, d, ctx.deviceId), stored,
+        note: (b) => (!KNOWN ? 'To keep a tone, store it on the unit.' : b ? 'Store writes the memory of the unit and takes some seconds. Do not switch the unit off in this time.' : ''),
       },
     },
     {
@@ -458,16 +472,19 @@ const def = {
       layout: ['Tone', 'Tone buttons', 'Ambience', 'Equalizer', 'Keyboard', 'Pedals', 'Function buttons', 'MIDI'].map((group) => ({ group })),
       groupInfo: { Equalizer: { note: 'The curve shows the low and high bands as shelves.', eq: eqGraph }, Pedals: { note: PEDAL_NOTE } },
       sendAll: { label: `Send to the ${N}`, memory: false, build: (d, ctx) => write('setup', d, ctx.deviceId) },
-      note: 'Edits the setup that plays. To keep it, press [WRITE] on the unit.',
+      note: `Edits the setup that plays. To keep it, ${KEEP}`,
     },
     {
       key: 'system', page: 'System', icon: '⚙', label: 'System', mainlib: false, autoLoad: true, ...object('system'), sections: [{ key: 'system', label: 'System' }],
-      layout: ['Tuning and level', 'Key touch', 'Settings from', 'Ambience', 'Equalizer', 'Pedals', 'Outputs', 'MIDI', 'Favorite setups', 'V-LINK'].map((group) => ({ group })),
+      layout: ['Tuning and level', 'Key touch', 'Settings from', 'Ambience', 'Equalizer', 'Pedals', 'Outputs', 'MIDI', 'Favorite setups', M.link].map((group) => ({ group })),
       groupInfo: { 'Settings from': { note: 'Setup: each setup brings its own settings. System: the settings on this page stay.' }, Equalizer: { note: 'The curve shows the low and high bands as shelves.', eq: eqGraph }, Pedals: { note: PEDAL_NOTE } },
       sendAll: { label: `Send to the ${N}`, memory: false, build: (d, ctx) => write('system', d, ctx.deviceId) },
-      note: 'Used at once. To keep the settings, press [WRITE] on the unit.',
+      note: KNOWN ? `Used at once. To keep the settings, ${KEEP}` : 'Used at once. To keep the settings, save them on the unit.',
     },
   ],
-  _test: { MODEL, BUILT, PIANOS, KEYS, CURRENT, USER, MODEL_AT, TEMP, SELECT, COMMAND, userAt, presetAt, safe, defaults, write, writeTone, store, stored, keep, command, isEmpty, fromSyx, demo, toneGet, tonePut, skipOnSend, get, put, askAll },
+  _test: { MODEL, BUILT, PIANOS, KEYS, CURRENT, USER, MODEL_AT, TEMP, SELECT, COMMAND, userAt, presetAt, safe, defaults, write, writeTone, store, stored, keep, command, isEmpty, fromSyx, demo, toneGet, tonePut, skipOnSend, SIZE, get, put, askAll },
 };
-export default def;
+return def;
+}
+
+export default makeVPiano(V_PIANO);

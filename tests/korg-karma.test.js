@@ -633,3 +633,20 @@ test('KARMA: row 78 pages (Tracks / Timbres tabs, Category tab, the Tones explai
   const { row78Pages, checkRow78 } = await import('./helpers/korgx-row78.js');
   checkRow78(await row78Pages(def, 'Triton'), 16);
 });
+
+test('KARMA: a parameter message holds data bytes only, also for the indexes past 127, and the unit takes it', () => {
+  const past = [];
+  for (const key of ['program', 'mossprogram', 'combination', 'multi']) {
+    const o = def.objects.find((x) => x.key === key), ctx = { channel: 0, data: {}, names: {}, loaded: new Set() }, d = o.init(ctx);
+    for (const p of o.params) {
+      const q = p.dynamic ? { ...p, ...p.dynamic(d, ctx) } : p, v = q.options ? q.options.at(-1)[0] : q.max, out = p.send ? p.send(v, ctx, d) : o.sendParam?.(p, v, d, ctx);
+      for (const m of !out ? [] : typeof out[0] === 'number' ? [out] : out) {
+        assert.ok(m.slice(1, -1).every((b) => b < 128), `${key} ${p.key} ${p.label}: ${m}`);
+        if (m[4] === 0x41 && m[8]) past.push([key, M.msg.paramId(m)[2]]);
+      }
+    }
+  }
+  assert.deepEqual([...new Set(past.map(([k]) => k))], ['program', 'mossprogram', 'combination', 'multi']);
+  assert.ok(past.some(([, i]) => i === 162), 'Time Signature');
+  assert.deepEqual(M.msg.param({ channel: 0 }, 3, 0x1c, 162, 5).slice(5, -1), [3, 0, 0x1c, 1, 34, 0, 5]);
+});

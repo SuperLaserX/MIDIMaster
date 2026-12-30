@@ -229,7 +229,7 @@ const SCREEN = [
   [/^(live|tone2)$/, /Category$/, () => FW.CATEGORIES], [/^live$/, /^Live Set Category Key/, null, 'The OS has a name and a number for it, but no use was found.'],
   [/^tone2$/, /^Phrase Number$/, () => phraseList(FW.PHRASES.single), 'The phrase of the preview.'], [/^kit2$/, /^Phrase Number$/, () => phraseList(FW.PHRASES.rhythm), 'The phrase of the preview.'],
   [/^live$/, /^MFX Structure$/, null, 'How the two MFX are connected.'], [/^play$/, /^Split Range$/, null, 'The lowest key of the upper layers.'],
-  [/^setup$/, /^Side 1 Sound Mode$/, null, 'LIVE plays the live set, STUDIO the studio set, GM1, GM2 and GS a song made for them.'],
+  [/^setup$/, /^Side 1 Sound Mode$/, null, 'LIVE plays the live set, STUDIO the studio set, GM1, GM2 and GS a song made for them. These three also set the master tune, key shift and level back.'],
   [/^system$/, /^Studio Set Control Channel$/, null, 'A program change on this channel chooses the studio set. The editor uses it too.'],
 ];
 const HIDDEN = [[/^(tone2|kit2)$/, /^Keyword Flag|^Meta \d$/]]; // kept as they are: search words of the unit's sound list
@@ -409,6 +409,11 @@ function withoutSelects(raw) {
 // ------------------------------------------------------------------ selecting
 const [LIVE_MODE, STUDIO_MODE] = [0, 1];
 const CONTROL_CHANNEL = partOf(SYSB, 'y').offset + 0x13;
+/** GM1, GM2 and GS put the master tune, key shift and level back, also when the unit has the mode already. */
+const SYSTEM_START = defaults(SYSB), GM_MODE = 2;
+const MASTERS = ['Master Tune', 'Master Key Shift', 'Master Level'].map((l) => named(SYSB, 'system', l)), MODE = named(SYSB, 'setup', 'Side 1 Sound Mode');
+const resetMasters = (d) => { if (d[MODE.offset] >= GM_MODE) for (const p of MASTERS) d.set(SYSTEM_START.subarray(p.offset, p.offset + (p.nibbles || 1)), p.offset); };
+Object.assign(MODE, { relayout: true, after: (d) => { resetMasters(d); return null; } });
 const setMode = (ctx, v) => { if (ctx?.loaded?.has('system')) ctx.data.system[setupPart.offset] = v; return dt1(MODEL, ctx.deviceId, intToAddr(SETUP), [v]); };
 /** The channel on which a program change chooses the studio set, 16: none. */
 const controlChannel = (ctx) => (ctx?.loaded?.has('system') ? ctx.data.system[CONTROL_CHANNEL] : 15);
@@ -530,6 +535,7 @@ function simulate() {
     }
     for (const [p, d, got, lays] of hits) {
       for (const [{ offset: lo, plain }, { offset: hi }] of PAIRS.get(p) ?? []) if (d[lo] > d[hi]) { const at = lo - p.offset - (/^PMT4/.test(plain) ? PMT_STEP : 0); if (got(at)) d[hi] = d[lo]; else if (got(at + 1)) d[lo] = d[hi]; }
+      if (p.fw === 'setup' && got(0)) resetMasters(system);
       if (p.fw === 'setup' && got(1, 3)) loadLive();
       if (p.fw === 'live' && got(LIVE_TEMPO.offset - p.offset, 2)) layTempo(system, sets.live);
       const tune = TUNES.find((x) => x.built.parts.includes(p) && x.at >= p.offset && x.at < p.offset + p.size), o = tune && tune.at - p.offset;

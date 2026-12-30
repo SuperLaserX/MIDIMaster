@@ -6,10 +6,11 @@ import { existsSync } from 'node:fs';
 import * as D from '../js/devices/defs/oberheim-ob8-data.js';
 import def, { _test as E } from '../js/devices/defs/oberheim-ob8.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const at = new URL('../tools/oberheim/ob8.mjs', import.meta.url), emu = existsSync(at) ? await import(at) : null, have = (v) => emu?.haveFirmware(v), skip = have('B5') && have('B3') ? false : 'the programs of the unit are not here';
 const by = (k) => D.PARAMS.find((p) => p.key === k), set = (d, v) => { for (const [k, x] of Object.entries(v)) writeParam(d, by(k), x); return d; }, diff = (a, b) => Object.fromEntries(D.PARAMS.filter((p) => readParam(a, p) !== readParam(b, p)).map((p) => [p.key, readParam(b, p)]));
-let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 16, random = (n) => Uint8Array.from({ length: n }, () => rnd() & 255);
+let seed = 7; const rnd = () => (seed = step(seed)) >> 16, random = (n) => Uint8Array.from({ length: n }, () => rnd() & 255);
 const at0 = (n) => 0x800 + D.SIZE * n, mem = (u, n) => u.ram.slice(at0(n), at0(n + 1)), page2 = (u) => { u.ms(900); u.press('chord'); u.press('chord'); };
 function unit(version = 'B5') { const u = new emu.OB8({ version }); u.ms(1500); u.press('grpa'); u.press('prg1'); return u; }
 /** Program change on: PAGE 2 twice, A. */

@@ -3,7 +3,7 @@
 import { NOW, MANUAL, SYSTEM, unwire } from './hammond-arm-params.js';
 
 /** patches: [name, values][]; build(name, values) -> dump 07; at: places in the settings. */
-export function armSim({ M, P, IN, memory, patches, build, settings, at, programs }) {
+export function armSim({ M, P, IN, memory, big, setNames = [], patches, build, settings, at, programs }) {
   const st = { now: build(...patches[0]), manual: IN ? null : build('Manual', {}), queue: [], bank: [0, 0], custom: new Map(), log: [] };
   st.settings = IN ? st.now.subarray(IN.from, IN.from + IN.size) : settings(); // the XK-5: a part of what plays
   if (IN) st.memory = memory.initMemory();
@@ -37,9 +37,9 @@ export function armSim({ M, P, IN, memory, patches, build, settings, at, program
       if (M.isAsk(b)) { st.queue = []; if (b[6] === NOW) { queue(NOW, st.now); if (!IN) queue(MANUAL, st.manual); } else if (IN && b[6] === 2) queue(2, st.memory); else if (b[6] === SYSTEM) queue(SYSTEM, st.settings); return next(); }
       if (M.isAck(b)) { st.queue.shift(); return next(); }
       if (M.isSet(b)) {
-        const n = M.wide ? 5 : 3, a = [...b.slice(6, 6 + n)].join('.'), data = [...b.slice(6 + n, -1)], p = byAddress.get(a), c = customs.get(a);
+        const n = M.wide ? 5 : 3, a = [...b.slice(6, 6 + n)].join('.'), data = [...b.slice(6 + n, -1)], p = byAddress.get(a), c = customs.get(a), own = !p && !c && big?.find([...b.slice(6, 6 + n)]);
         if (IN && b[6] === 1 && !b[7] && b[8] < 2) st.now.set(b.slice(9, -1), b[8] ? 0x2b0 : 0x214); // a name
-        else if (p) put(p, unwire(p, data)); else if (c) st.custom.set(a, unwire(c, data));
+        else if (p) put(p, unwire(p, data)); else if (c) st.custom.set(a, unwire(c, data)); else if (own || setNames.some((x) => x.join('.') === a)) st.custom.set(a, data.length > 2 ? String.fromCharCode(...data) : data.reduce((v, x) => (v << 7) | x, 0));
         return [];
       }
       if (M.isPacket(b)) {
@@ -48,7 +48,7 @@ export function armSim({ M, P, IN, memory, patches, build, settings, at, program
         if (!st.settings[at.receive]) return reply(6);
         const d = { [NOW]: st.now, [MANUAL]: st.manual, ...(IN ? { 2: st.memory } : { [SYSTEM]: st.settings }) }[p.kind], keep = [st.settings[at.device], st.settings[at.receive]];
         d?.set(p.data.subarray(0, Math.max(0, d.length - p.n * 64)), p.n * 64);
-        if (IN && p.kind === 2 && p.n === M.count(2) - 1) st.now.set(st.memory.subarray(0x348c2, 0x348c2 + 0x51a), 0x20); // the last packet: the copy behind the patches plays
+        if (IN && p.kind === 2 && p.n === M.count(2) - 1) st.now.set(st.memory.subarray(0x348c2, 0x348c2 + 0x4f2), 0x20); // the last packet: the copy behind the patches plays
         [st.settings[at.device], st.settings[at.receive]] = keep;
         return reply(0);
       }

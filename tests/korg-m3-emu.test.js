@@ -8,13 +8,14 @@ import * as P from '../js/devices/defs/korg-m50-params.js';
 import { readParam, writeShown, paramRange } from '../js/core/model/memmap.js';
 import { GE_SIZE, TEMPLATE_SIZE, GE_NAME, GE_DATA, sealed, readKge, writeKge } from '../js/devices/defs/korg-m3-kge.js';
 import { emulatorTests, at, SEED } from './helpers/korg-m50-emu.js';
+import { step } from './helpers/random.js';
 
 const FILE = { program: (b) => `PROGI${b}.BIN`, combi: (b) => `COMBI${b}.BIN` };
 /** Its memory: INT-A to F, three GM banks, USER-A to G. */
 const slot = (kind, id) => (kind === 'program' && id >= 17 ? id - 8 : banksOf(_test.T, kind).findIndex((b) => b.id === id));
 const { skip, real, obj, same, factory } = emulatorTests(def, _test, { program: at('re/korg/m3/img/m3app.elf'), tools: '../m3/', slot, badBank: 6, facFile: (kind, bank) => (FILE[kind] ? { path: at(`re/korg/m3/pkg_m3_200/M3XPSYS/${FILE[kind](bank)}`), skip: 64 } : null) });
 
-const { M, T, init, unit } = _test, noise = (n, seed) => Uint8Array.from({ length: n }, () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 16) & 255);
+const { M, T, init, unit } = _test, noise = (n, seed) => Uint8Array.from({ length: n }, () => ((seed = step(seed)) >> 16) & 255);
 const aGe = (seed, name) => { const d = noise(GE_SIZE, seed); P.putText(d, 0, name, 32); d[GE_NAME] = d[GE_NAME + 1] = 0; return sealed(d); };
 const codeOf = (r) => M.parse(r.replies.at(-1)).code;
 

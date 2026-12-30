@@ -85,7 +85,7 @@ test('every effect type has its own settings and first values, and goes out with
   for (const [group, kind, n, size, row] of [['Multi-effect 1', 'Type', 126, 137, 'mfx'], ['Chorus and delay', 'Effect', 4, 84, 'chorus'], ['Reverb', 'Effect', 8, 83, 'reverb']]) {
     const type = par(S, group, kind); assert.equal(type.options.length, n);
     for (let t = 0; t < n; t++) {
-      const d = S.init(); writeParam(d, type, t); type.after(d, t);
+      const d = S.init(); writeParam(d, type, t);
       const open = S.params.filter((p) => p.fxParam !== undefined && p.group === group).map((p) => shown(p, d)).filter((p) => !p.hidden);
       assert.equal(new Set(open.map((p) => p.label)).size, open.length, `${row} ${t}: ${open.map((p) => p.label)}`);
       for (const p of S.params) if (p.section === 'fx' || p.section === 'mfx') assert.ok(fits(p, d), `${row} ${t} ${p.label}`);
@@ -97,7 +97,7 @@ test('every effect type has its own settings and first values, and goes out with
 
 test('the source part of a multi-effect notes its type; an effect or a source chosen there is read again', async () => {
   const { g, api } = await connect(def, 'roland-rd700sx', 'RD-700SX'), a = api('setup'), d = g.ctx.data.setup.slice(), type = par(S, 'Multi-effect 1', 'Type'), own = at('part', 0, 'MFX Type');
-  writeParam(d, type, 21); type.after(d, 21); assert.equal(d[own], 21); await a.send(type.send(21, ctx, d)); assert.deepEqual([...await S.fetch(a)], [...d]);
+  writeParam(d, type, 21); assert.equal(d[own], 21); await a.send(type.send(21, ctx, d)); assert.deepEqual([...await S.fetch(a)], [...d]);
   const p = par(S, 'Tone', 'Effect of the tone', 'p0'), m = p.send(5, ctx, d); assert.deepEqual(m.map((x) => [x[6], hex(x)]), [[0x12, '10 00 20 15'], [0x11, '10 00 03 00'], [0x11, '10 00 05 00']]);
   await a.send(m[0]); assert.equal((await S.fetch(a))[T.blockOf('mfx').offset], 5);
   await a.send(par(S, 'Effects', 'Source 1').send(2, ctx, d)[0]); assert.equal((await S.fetch(a))[T.blockOf('mfx').offset], 0);

@@ -6,7 +6,7 @@ import { upTo, same } from './hammond-packets.js';
 export const ALL = 2;
 const HEAD = 0x20, BLOCK = 64;
 /** [name, first place, size, how many] of what has a name; a lower patch has its pedal part in a list of its own. */
-export const PLACES = { upper: [0x20, 0x9c, 100], lower: [0x3d10, 0x3e, 100], pedal: [0x5548, 0x20, 100], wheels: [0x61c8, 0x1766, 12], cabinets: [0x25e90, 0x28, 8], sub: [0x25fd0, 0x1a, 3], contacts: [0x2601e, 0x4d0a, 3], pipes: [0x3473c, 0x82, 3], playing: [0x348c2, 0x51a, 1] };
+export const PLACES = { upper: [0x20, 0x9c, 100], lower: [0x3d10, 0x3e, 100], pedal: [0x5548, 0x20, 100], wheels: [0x61c8, 0x1766, 12], cabinets: [0x25e90, 0x28, 8], sub: [0x25fd0, 0x1a, 3], contacts: [0x2601e, 0x4d0a, 3], pipes: [0x3473c, 0x82, 3], playing: [0x348c2, 0x4f2, 1] };
 const WHEELS = 0x4632; // four organ types, each three wheel sets and more
 const placeOf = (kind, i) => { const [at, size] = PLACES[kind]; return kind === 'wheels' ? at + Math.floor(i / 3) * WHEELS + (i % 3) * size : at + i * size; };
 const FRESH = 600000; // what was read counts for ten minutes

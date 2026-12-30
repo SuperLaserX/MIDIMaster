@@ -74,7 +74,7 @@ for (const [id, file] of Object.entries(UNITS)) {
     for (const [kind, types] of [['mfx', T.MFX], ['chorus', T.CHORUS], ['reverb', T.REVERB]]) {
       const b = T.blockOf(kind), type = S.params.find((p) => p.fxKind === kind);
       for (let t = types.length - 1; t >= 0; t--) {
-        const d = S.init(); writeParam(d, type, t); type.after(d, t); send(u, type.send(t, ctx, d));
+        const d = S.init(); writeParam(d, type, t); send(u, type.send(t, ctx, d));
         const got = b.pieces.flatMap(([a, len]) => ask(u, b.address + a, len)).flatMap((m) => [...parseDt1(m, T.MODEL).data]); n++;
         if (got.join() !== [...d.slice(b.offset, b.offset + b.size)].join()) wrong.push(`${kind} ${t} ${types[t][0]}`);
       }

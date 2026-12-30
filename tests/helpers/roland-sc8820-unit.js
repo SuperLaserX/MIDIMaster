@@ -81,9 +81,9 @@ export function unitTests({ def, SC, id, others }) {
   test('a part of B: single messages, one unit\'s worth of effects', async () => {
     const { api, sim } = setup(), o = obj('gsParts'), d = o.init(), P = (label) => SC.PARTS.find((p) => p.module === 1 && p.block === 3 && p.label === label && !p.hidden);
     for (const [label, v] of [['Level', 33], ['MIDI input', 0], ['Tone', 0x0130], ['Part mode', 2], ['Channel', 16]]) {
-      const p = P(label), m = list(o.sendParam(p, v, d, ctx));
+      const p = P(label); writeParam(d, p, v); const m = list(o.sendParam(p, v, d, ctx)); // (in the order of the app)
       assert.ok(m.every((x) => x[5] === 0x50 || x[5] === 0 || x[5] === 0x51), label);
-      api.send(m); writeParam(d, p, v); p.after?.(d, v, ctx);
+      api.send(m); p.after?.(d, v, ctx);
       same(await o.fetch(api), d, label);
     }
     same(SC.gather(sim.state.gs.ram, 'gsSystem'), obj('gsSystem').init());

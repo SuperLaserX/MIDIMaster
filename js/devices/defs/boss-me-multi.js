@@ -42,6 +42,8 @@ export function bossMe(cfg) {
   const collector = (slot) => { const got = []; return { match: (raw) => { if (parse(raw)?.slot !== slot || raw[4] !== 0x12) return false; got.push(raw); return gather(got).length > 0; }, data: () => gather(got)[0].data }; };
   const read = (api, slot) => { const c = collector(slot); return api.request(ask(api.ctx, slot), c.match, () => c.data()); };
 
+  /** The message after a change of the patch that plays (the unit takes the change up then): not a part of a patch. */
+  const isAfter = (raw) => !!cfg.after && cfg.after({ channel: raw[2] & 15 }).some((m) => same(m, Array.from(raw)));
   const waiting = new Map(); // copies before a store: the pieces of each patch
   const keeper = storeKeeper({
     unit, what: 'patch', keyOf: (m) => { const p = parse(m); return p?.cmd === 0x12 && p.slot >= 0 ? p.slot : null; }, label,
@@ -94,8 +96,8 @@ export function bossMe(cfg) {
   return {
     coverage: cfg.coverage, fromDocs: true, deviceId: false, sysex: { manufacturer: [0x41], model: [model] }, unitSetup: cfg.unitSetup, minGap: 20,
     recognise: (raw) => { const p = parse(raw); return !!p && (p.cmd === 0x11 || (p.at === 0 && p.data.length === size)); }, isOwn: ours, isRequest: (raw) => ours(raw) && raw[4] === 0x11,
-    describe: (raw) => { if (!ours(raw)) return null; const p = parse(raw); if (!p) return `${unit} message that is damaged or unknown`; const w = label(p.slot); return `${unit} ${p.cmd === 0x11 ? 'request: ' : ''}${w[0].toLowerCase()}${w.slice(1)}${p.cmd === 0x12 && p.data.length === size ? `: ${tag(p.data)}` : ''}`; },
-    skipOnSend: (raw) => (!ours(raw) || parse(raw) ? null : 'its address is not one of the unit'),
+    describe: (raw) => { if (!ours(raw)) return null; if (isAfter(raw)) return `${unit}: play the changed patch`; const p = parse(raw); if (!p) return `${unit} message that is damaged or unknown`; const w = label(p.slot); return `${unit} ${p.cmd === 0x11 ? 'request: ' : ''}${w[0].toLowerCase()}${w.slice(1)}${p.cmd === 0x12 && p.data.length === size ? `: ${tag(p.data)}` : ''}`; },
+    skipOnSend: (raw) => (!ours(raw) || parse(raw) || isAfter(raw) ? null : 'its address is not one of the unit'),
     gapAfter: (b) => { const p = parse(b); return p?.cmd === 0x12 && p.slot >= 0 ? 150 : 0; }, beforeWrite: keeper.beforeWrite, simulate,
     libraryItems: (msgs) => gather(msgs).map((x, i) => ({ key: x.slot < 0 ? `t${i}` : String(x.slot), label: label(x.slot), msgs: [set({}, x.slot, x.data)], name: tag(x.data), object: 'patch', data: x.data })),
     objects: [patch], requests: [{ label: 'The patch that plays', bytes: (ctx) => ask(ctx, -1) }, { label: 'Patch 1', bytes: (ctx) => ask(ctx, 0) }],

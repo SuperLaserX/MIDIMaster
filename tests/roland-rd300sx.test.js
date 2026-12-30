@@ -67,7 +67,7 @@ test('the effect types are the 79 of the manual, each with settings of its own',
     const type = S.params.find((p) => p.offset === T.blockOf(kind).offset);
     assert.equal(type.options.length, T.typesOf[kind].length);
     for (let t = 0; t < T.typesOf[kind].length; t++) {
-      const d = S.init(); writeParam(d, type, t); type.after(d, t);
+      const d = S.init(); writeParam(d, type, t);
       const open = S.params.filter((p) => p.fx === kind).map((p) => shown(p, d)).filter((p) => !p.hidden); assert.equal(new Set(open.map((p) => p.label)).size, open.length, `${kind} ${t}`);
       for (const p of S.params) if (p.section === 'fx') assert.ok(fits(p, d), `${kind} ${t} ${p.label}`);
       assert.deepEqual([...T.safe('setup', d)], [...d]); if (kind === 'mfx') assert.equal(d[T.off('part', 0, 'MFX Type')], t);

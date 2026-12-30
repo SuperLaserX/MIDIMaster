@@ -40,7 +40,11 @@ const partParams = (i) => {
     p('channel', 'MIDI channel', F.channel, 'Part', { options: upTo(16).map((v) => [v, String(v + 1)]), help: 'The channel the part listens to' }),
     p('type', 'PART TYPE', F.type, 'Part', {
       options: [[0, 'Nor'], [1, 'DM1'], [2, 'DM2']], relayout: true, help: 'Nor: sounds. DM1, DM2: drums by drum map 1 or 2. A new type also changes the instrument',
-      after: (d, v) => { d[at(i, F.bank)] = 0; const other = upTo(16).find((x) => x !== i && d[at(x, F.type)] === v); d[at(i, F.tone)] = v && other !== undefined ? d[at(other, F.tone)] : 0; },
+      set: (d, v) => { // (its message carries the instrument, so that is set with it)
+        if (d[at(i, F.type)] === v) return;
+        d[at(i, F.type)] = v; d[at(i, F.bank)] = 0;
+        const other = upTo(16).find((x) => x !== i && d[at(x, F.type)] === v); d[at(i, F.tone)] = v && other !== undefined ? d[at(other, F.tone)] : 0;
+      },
     }),
     p('volume', 'VOLUME', F.volume, 'Level'), p('expression', 'EXPRESSION', F.expression, 'Level'), p('pan', 'PANPOT', F.pan, 'Level', { min: 1, format: panText }),
     p('reverb', 'REVERB', F.reverb, 'Level', { help: 'How much goes to the reverb' }), p('chorus', 'CHORUS', F.chorus, 'Level', { help: 'How much goes to the chorus' }),

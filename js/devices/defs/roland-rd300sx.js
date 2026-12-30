@@ -79,7 +79,7 @@ function fxParams(add, p) {
   const kind = p.row, types = typesOf[kind], base = p.offset;
   add({
     at: 0, min: 0, max: types.length - 1, default: 0, group: FX_CARD[kind], label: kind === 'mfx' ? 'Type' : 'Effect', options: SHOWN[kind].map((s, i) => [i, kind === 'mfx' ? `${num(i, 2)} ${s}` : s]), relayout: true, control: 'list', help: 'A new type starts with its own first values.',
-    after: (d, v) => { setFx(d, kind, Math.min(v, types.length - 1)); return null; },
+    set: (d, v) => { if (d[base] !== v) setFx(d, kind, v); }, // (its message carries the first values, so they are set with it)
     send: (_v, ctx, d) => [...p.writes.map(([o, n]) => bytesAt(d, ctx.deviceId, p, o, n)), ...(kind === 'mfx' ? [bytesAt(d, ctx.deviceId, blockOf('part', d[SOURCE] & 1), PART_TYPE, 1)] : [])],
   });
   for (let k = 0; k < SLOTS[kind]; k++) {

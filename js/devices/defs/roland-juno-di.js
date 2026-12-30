@@ -23,7 +23,7 @@ const { def, _test } = fantom({
   id: 'roland-juno-di', name: 'Juno-Di', sysex: [0x00, 0x00, 0x3a], fw,
   identity: [0x3a, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00], answers: (b) => b[0] === 0x3a && b[1] === 2 && b[2] === 0,
   second: { of: 'the rhythm part', where: 'rhythm part', bank: 'Rhythm part bank', sound: 'Rhythm part sound' },
-  oneStyle: true, groupPatterns: 'pad 1', groupKit: true, noChord: true, autoSave: 'alone', banks,
+  oneStyle: true, groupPatterns: 'pad 1', groupKit: true, noChord: true, autoSave: 'alone', gmResets: true, banks,
   user: { patch: [A('30 00 00 00'), A('00 01 00 00'), 128], performance: [A('20 00 00 00'), A('00 01 00 00'), 64], rhythm: [A('40 00 00 00'), A('00 10 00 00'), 8], arp: null, chord: null, group: null, pattern: null },
   presets: { arp: 128, chord: 17, group: 24, pattern: 256 },
   waveBanks: ['INT'], sampleIds: null,

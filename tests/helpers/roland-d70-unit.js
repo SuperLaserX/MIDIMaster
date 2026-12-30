@@ -8,6 +8,7 @@ import d70 from '../../js/devices/defs/roland-d70.js';
 import { Emitter } from '../../js/core/emitter.js';
 import { DeviceClient } from '../../js/core/midi/device-client.js';
 import { waitAfter } from '../../js/devices/generic/pacing.js';
+import { step } from './random.js';
 
 const RE = new URL('../../re/roland/d70/', import.meta.url), TOOLS = new URL('../../tools/roland/', import.meta.url);
 export const VERSIONS = ['1.12', '1.14', '1.16', '1.19'];
@@ -77,7 +78,7 @@ export function formatCard(m) {
 
 // ------------------------------------------------------------------ data
 export const obj = (key) => d70.objects.find((o) => o.key === key), byKey = (key, k) => obj(key).params.find((p) => p.key === k);
-let seed = 11; export const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 11; export const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 /** An object with every address anywhere in the range the OS gives it (names: letters). */
 export function random(key, name = null) {
   const { min, max } = U.limits(key), d = new Uint8Array(U.SIZE[key]);

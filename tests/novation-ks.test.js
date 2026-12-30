@@ -129,17 +129,19 @@ test('demo unit: programs, drum banks, performances, dump, Memory Protect', asyn
   all([o.slots.store(2, 7, c, d), o.slots.store(6, 3, c, d)]);
   all(o.slots.recall(2, 7, c));
   assert.deepEqual([...o.decode(all([o.request(c)])[0])], [...d]);
-  assert.equal(ks4.fullDump.length, 602);
-  assert.ok(ks4.fullDump.slice(0, 601).every((x) => x.entry));
-  const step = ks4.fullDump.find((s) => s.bank === 6 && s.prog === 3);
-  const messages = all(step.bytes(c));
-  assert.ok(messages.length === 1 && step.accept(messages[0]));
-  const sent = [];
-  const results = [{ step, messages }];
-  await ks4.afterFullDump({ results, ctx: c, send: (m) => sent.push(m) });
-  assert.deepEqual([kindOf(results[0].messages[0]), results[0].messages[0][11], results[0].messages[0][12]], [1, 6, 3]);
-  assert.deepEqual(sent, [[0xb0, 32, 0x21], [0xc0, 0]]);
-  const [item] = ks4.libraryItems(results[0].messages);
+  // a complete dump without the Dump menu (the demo): every program is asked for
+  const { runFullDump, fullDumpSteps } = await import('../js/devices/generic/fulldump.js');
+  const subs = new Set(), heard = [];
+  const transport = { on: (_e, f) => { subs.add(f); return () => subs.delete(f); }, send: (m) => { heard.push([...m]); for (const r of sim.handle(m) || []) for (const f of [...subs]) f(Uint8Array.from(r)); } };
+  const steps = fullDumpSteps(ks4);
+  assert.deepEqual(steps.map((x) => x.entry ?? null), [null, 'Programs, bank 1', 'Programs, bank 2', 'Programs, bank 3', 'Programs, bank 4', 'Drum bank 5', 'Drum bank 6', 'Drum bank 7', 'Drum bank 8', 'Performances', null]);
+  const { results } = await runFullDump({ transport, client: {}, ctx: c, demo: true }, [steps[0], steps[2], steps[6], steps[9]]);
+  assert.deepEqual(results.map((r) => r.count), [0, 100, 50, 0]);
+  assert.match(results[3].refused, /demo/);
+  assert.deepEqual(heard.slice(-2), [[0xb0, 32, 0x21], [0xc0, 0]], 'back to a program bank');
+  const drum = results[2].messages[3];
+  assert.deepEqual([kindOf(drum), drum[11], drum[12], decodeProgram(drum)[0x2e]], [1, 6, 3, 11]);
+  const [item] = ks4.libraryItems([drum]);
   assert.deepEqual([item.label, item.name, item.object], ['Program 603', 'INIT PROG', 'program']);
   assert.deepEqual(all([M.request(0x41, c, 6, 3)]), [], 'the unit does not answer for the drum banks');
   const p = obj(ks4, 'performance');
@@ -220,23 +222,46 @@ test('global settings: read as they are in use, not as stored; a reply that is c
   assert.ok(ks4.fullDump.filter((s) => !s.run).every((s) => s.retry === 5));
 });
 
-test('performance names: from the unit\'s Dump menu, by Read names and in a complete dump', async () => {
+test('Dump > ALL BANKS: one choice on the unit gives the complete dump and the names; what is damaged is asked for again', async () => {
   const { runFullDump, fullDumpSteps } = await import('../js/devices/generic/fulldump.js');
-  const o = obj(ks4, 'performance'), named = (i) => { const d = initPerf(); d.set(Array.from(`Perf ${i}`.padEnd(16), (c) => c.charCodeAt(0)), 0xc0); return M.storePerf(i, d, ctx()); };
-  const line = () => { const subs = new Set(); return { on: (_e, f) => { subs.add(f); return () => subs.delete(f); }, send() {}, tell: (m) => { for (const f of [...subs]) f(Uint8Array.from(m)); }, subs }; };
+  const { gapsOf } = await import('../js/devices/generic/dumpparts.js');
+  const text = (d, at, s) => { d.set(Array.from(s.padEnd(16), (c) => c.charCodeAt(0)), at); return d; };
+  const prog = (b, i) => { const d = initProgram(); d[0x2e] = (b * 7 + i) & 127; return M.store(b, i, d, ctx()); };
+  const named = (i) => M.storePerf(i, text(initPerf(), 0xc0, `Perf ${i}`), ctx());
+  const line = (send = () => {}) => { const subs = new Set(); return { on: (_e, f) => { subs.add(f); return () => subs.delete(f); }, send, tell: (m) => { for (const f of [...subs]) f(Uint8Array.from(m)); }, subs }; };
   const wait = () => new Promise((r) => { setImmediate(r); });
-  const t = line(), names = [], said = [];
-  const job = o.slots.scanBank({ g: { transport: t }, toast: (x) => said.push(x) }, 1, (i, n) => names.push([i, n.trim()]));
-  for (let i = 0; i < 100; i++) { if (i === 50) t.tell(M.program(initProgram(), ctx())); t.tell(named(i)); await wait(); }
-  await job; assert.equal(names.length, 100); assert.deepEqual(names[57], [57, 'Perf 57']); assert.match(said[0], /PERFS 100-149, then .*PERFS 150-199/); assert.equal(t.subs.size, 0);
+  const everything = [...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((b) => Array.from({ length: b <= 4 ? 100 : 50 }, (_, i) => prog(b, i))), ...Array.from({ length: 100 }, (_, i) => named(i))];
+  assert.equal(everything.length, 700);
+  const o = obj(ks4, 'performance');
+
+  // Read names
+  const t = line(), names = [], said = [], set = [];
+  const g = { transport: t, setSlotName: (...a) => set.push(a) };
+  const job = o.slots.scanBank({ g, toast: (x) => said.push(x) }, 1, (i, n) => names.push([i, n.trim()]));
+  for (const m of everything) { t.tell(m); await wait(); }
+  await job;
+  assert.equal(names.length, 100); assert.deepEqual(names[57], [57, 'Perf 57']); assert.equal(set.length, 600); assert.equal(t.subs.size, 0);
+  assert.match(said[0], /Global menu > Dump > ALL BANKS/);
   let stop = false; const other = o.slots.scanBank({ g: { transport: t } }, 1, () => {}, () => stop); stop = true; await other; assert.equal(t.subs.size, 0); // Stop
   await assert.rejects(o.slots.scanBank({ g: { demo: true } }, 1, () => {}), /own menu/);
-  const step = fullDumpSteps(ks4).filter((s) => s.run), u = line(); assert.equal(step.length, 1); assert.ok(step[0].optional);
-  const dump = runFullDump({ transport: u, client: {}, ctx: ctx() }, step); await wait();
-  for (let i = 99; i >= 0; i--) { u.tell(named(i)); await wait(); }
-  const run = await dump, set = []; assert.equal(run.results[0].count, 100); assert.equal(run.results[0].messages[3][12], 3);
-  await ks4.afterFullDump({ g: { setSlotName: (...a) => set.push(a) }, results: run.results, ctx: ctx(), send: null }); assert.deepEqual(set[7].map((x) => String(x).trim()), ['performance', '1', '7', 'Perf 7']);
-  assert.match((await runFullDump({ transport: u, client: {}, ctx: ctx(), demo: true }, step)).results[0].refused, /demo/);
+
+  // the complete dump: two programs do not come whole
+  const asked = [];
+  const u = line((m) => { asked.push([...m]); if (m[7] === 0x41) setImmediate(() => u.tell(prog(m[11], m[12]))); });
+  const steps = fullDumpSteps(ks4).filter((s) => s.run), signal = new AbortController().signal;
+  const dump = runFullDump({ transport: u, client: {}, ctx: ctx() }, steps, { signal }); await wait();
+  for (const m of everything) { u.tell((m[11] === 3 && [8, 41].includes(m[12]) && m[7] === 1) ? [...m.slice(0, 200), 0xf7] : m); await wait(); }
+  const run = await dump;
+  assert.deepEqual(run.results.map((r) => r.count), [0, 100, 100, 100, 100, 50, 50, 50, 50, 100]);
+  assert.deepEqual(asked.map((m) => [m[7], m[11], m[12]]), [[0x41, 3, 8], [0x41, 3, 41]]);
+  assert.deepEqual(run.messages.map((m) => [...m]), everything.map((m) => [...m]));
+  assert.deepEqual(gapsOf(steps, run.results), []);
+  set.length = 0;
+  await ks4.afterFullDump({ g, results: run.results }); assert.equal(set.length, 700); assert.deepEqual(set[607].map((x) => String(x).trim()), ['performance', '1', '7', 'Perf 7']);
+  // "Read the missing parts": a bank by itself is asked for
+  asked.length = 0;
+  const again = await runFullDump({ transport: u, client: {}, ctx: ctx() }, [steps[2]]);
+  assert.equal(again.results[0].count, 100); assert.equal(asked.length, 100);
 });
 
 test('Measure speed sends requests only: in Performance mode the unit takes no change to a program', async () => {

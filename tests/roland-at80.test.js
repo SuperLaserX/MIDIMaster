@@ -1,4 +1,4 @@
-// Roland Atelier AT-80: the GS sound source behind MIDI IN, send only, from its manual (p. 69-87).
+// Roland Atelier AT-80 / AT-90: the GS sound source behind MIDI IN, send only, from its manual (p. 69-87).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeDom } from './helpers/fakedom.js';
@@ -41,7 +41,7 @@ test('AT-80: after the GS reset button the unit and the pages agree', async () =
     demo: true, transport: null, useTransport(tr) { this.transport = tr; }, settings: { on: () => () => {}, value: { midi: { sysexGap: 0, replyTimeout: 400, bytesPerSecond: 3000 } } },
     device: { value: {}, update(v) { Object.assign(this.value, v); } }, library: { put: async () => {} }, setBusy() {}, error: (e) => errors.push(e), setStatus() {}, setOnline() {}, connectPorts: async () => {}, shell: { real: {} },
   };
-  const g = new GenericContext(host, { id: 'roland-at80', maker: 'Roland', model: 'Atelier AT-80', sysex: '41' }, def); g.client.setSettings({ minGap: 1 }); await g.connect(); await settle(150); def.status(g);
+  const g = new GenericContext(host, { id: 'roland-at80', maker: 'Roland', model: 'Atelier AT-80 / AT-90', sysex: '41' }, def); g.client.setSettings({ minGap: 1 }); await g.connect(); await settle(150); def.status(g);
   const api = objectApi(g, obj('gsParts'), { confirm: async () => true, toast() {} }), sim = g.transport.sim;
   await obj('gsParts').actions.find((a) => a.label === 'GS reset').run(api); await settle(400);
   for (const [key, area] of AREAS) { assert.equal(hex(g.objectData[key]), hex(obj(key).init()), `page ${key}`); assert.equal(hex(sim.state.gs[area]), hex(obj(key).init()), `unit ${key}`); }

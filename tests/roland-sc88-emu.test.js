@@ -58,8 +58,9 @@ for (const id of ['sc88_104', 'sc88_102', 'sc88vl_104'].filter((x) => WANT === '
         const values = q.options ? [q.options[0][0], q.options.at(-1)[0], q.options[rnd(q.options.length)][0]] : [q.min, q.max, q.min + rnd(q.max - q.min + 1)];
         for (const v of values) {
           const d = data(o.key), what = `${o.key} ${p.section ?? ''} ${p.label} = ${v}`;
+          writeParam(d, p, v);
           for (const m of list(o.sendParam(p, v, d, ctx))) send(m);
-          writeParam(d, p, v); p.after?.(d, v, ctx);
+          p.after?.(d, v, ctx);
           settle(what);
           assert.equal(hex(data(o.key)), hex(d), `${what}: the editor's own copy`);
         }

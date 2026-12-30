@@ -244,7 +244,7 @@ export function buildKorgTriton(model, { setup, coverage }) {
     const f = M.fn(raw);
     const put = (p, v) => { if (!p || !data) return null; const d = Uint8Array.from(data); writeParam(d, p, v); keep(object, d); return d; };
     if (f === 0x41 && raw.length >= 13) {
-      const [mm, sg, si, v] = [raw[5], raw[7], raw[9], M.s14(raw[10], raw[11])];
+      const [mm, sg, si] = M.msg.paramId(raw), v = M.s14(raw[10], raw[11]);
       if (isProg(object) && !synced[object]) return null; // the other kind's page has the current program
       if (isProg(object) && mm === 2 && sg === 0 && si < 8 && data) { O.perf.values[si] = v; return Uint8Array.from(data); }
       const at = editKey(object, mm, sg, si);

@@ -56,10 +56,10 @@ test('the effect types are the 79 of the manual, each with settings of its own',
   assert.deepEqual(T.SHOWN.mfx.flatMap((s, i) => (s.toLowerCase() === manual[i] ? [] : [`${i} ${s}`])), ['57 LoFi compress']); // a misprint in the manual
   assert.equal(T.SHOWN.reverb.join(), 'Off,Stage,Room,Hall,Plate,GM2 reverb,Cathedral');
   for (const kind of ['mfx', 'chorus', 'reverb']) {
-    const type = S.params.find((p) => p.offset === T.blockOf(kind).offset + (kind === 'mfx' ? 2 : 0) && p.after);
+    const type = S.params.find((p) => p.offset === T.blockOf(kind).offset + (kind === 'mfx' ? 2 : 0) && p.set);
     assert.equal(type.options.length, T.typesOf[kind].length);
     for (let t = 0; t < T.typesOf[kind].length; t++) {
-      const d = S.init(); writeParam(d, type, t); type.after(d, t);
+      const d = S.init(); writeParam(d, type, t);
       const open = S.params.filter((p) => p.fx === kind).map((p) => shown(p, d)).filter((p) => !p.hidden); assert.equal(new Set(open.map((p) => p.label)).size, open.length, `${kind} ${t}`);
       for (const p of S.params) if (p.section === 'fx') assert.ok(fits(p, d), `${kind} ${t} ${p.label}`);
       assert.deepEqual([...T.safe('setup', d)], [...d]); if (kind === 'mfx') assert.equal(d[T.off('part', 0, 'MFX1 Type')], t);
@@ -72,7 +72,7 @@ test('a unit that gives no answer about the multi-effect is read all the same, a
   assert.deepEqual(errors, []); const d = await S.fetch(api('setup')), type = par(S, 'Multi-effect', 'Type'); assert.equal(d[T.FLAG], 1);
   assert.equal(shown(type, d).options.at(-1)[1], 'Not known'); assert.ok(fits(type, d)); assert.deepEqual(type.send(0, ctx, d), []); assert.ok(S.params.filter((p) => p.fx === 'mfx').every((p) => shown(p, d).hidden));
   assert.ok(T.write('setup', d, 16).every((m) => { const a = parse(m).addr; return !(a[1] === 0 && (a[2] === 0x10 || a[2] === 0x11)); }));
-  writeParam(d, type, 23); type.after(d, 23); assert.equal(d[T.FLAG], 0); assert.equal(type.send(23, ctx, d).length, 3);
+  writeParam(d, type, 23); assert.equal(d[T.FLAG], 0); assert.equal(type.send(23, ctx, d).length, 3);
   g.destroy();
 });
 

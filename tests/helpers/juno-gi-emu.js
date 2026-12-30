@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { readParam, writeParam } from '../../js/core/model/memmap.js';
 import { parseDt1, addrToInt, intToAddr, rq1 } from '../../js/core/midi/roland.js';
 import def, { _test as T, MODEL } from '../../js/devices/defs/roland-juno-gi.js';
+import { step } from './random.js';
 
 export const tool = new URL('../../tools/roland/sn/jgi.mjs', import.meta.url);
 export const M = existsSync(tool) ? await import(tool) : null;
@@ -41,7 +42,7 @@ function power() {
   return { u, ctx, raw, send, api, ask, stored: () => booted() !== before };
 }
 let seed = 29;
-export const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+export const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 export const shown = (p, d) => { const q = p.dynamic ? { ...p, ...p.dynamic(d, { data: {} }) } : p; return q.hidden || q.readOnly ? null : q; };
 export const pick = (q) => (q.options ? q.options[rnd(q.options.length)][0] : q.min + rnd(q.max - q.min + 1));
 /** Every parameter somewhere in its range; effect and Modify Parameters in the range of their type. */

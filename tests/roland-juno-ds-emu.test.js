@@ -42,6 +42,7 @@ test('JUNO-DS: identity, and every block of the editor is a block of the unit', 
 test('JUNO-DS: each bank names its sounds as the editor does; a selection loads the sound', { skip }, async () => {
   const { api } = on();
   for (const kind of ['patch', 'rhythm', 'performance']) for (const [n, b] of T.BANKS[kind].entries()) {
+    if (b.board) continue; // the emulated unit has no expansion: the test below
     if (b.msb === 121 && b.lsb > 1) continue;
     const i = b.known ? b.known.findLastIndex((x) => x) : b.count - 1, d = await obj(kind).slots.fetch(api, n, i);
     if (b.known) assert.equal(obj(kind).name(d).trim(), b.known[i].trim(), `${kind} ${b.label} ${i}`);
@@ -49,6 +50,19 @@ test('JUNO-DS: each bank names its sounds as the editor does; a selection loads 
   for (const kind of ['arp', 'group', 'pattern']) { const s = obj(kind).slots, i = s.count(0) - 1, d = await s.fetch(api, 0, i); if (T.PRESETS[kind].length) assert.equal(obj(kind).name(d).trim(), T.PRESETS[kind][i].trim(), `${kind} ${i}`); }
   const v = await obj('vocal').slots.fetch(api, 0, 0);
   assert.equal(obj('vocal').name(v).trim(), 'Voc:Ensmble');
+});
+
+test('JUNO-DS: a sound of an expansion that is not in the unit: the editor says so, and the unit plays on', { skip }, async () => {
+  const { api } = on(), found = [];
+  for (const kind of ['patch', 'rhythm']) {
+    const n = T.BANKS[kind].findIndex((b) => b.board), o = obj(kind);
+    await assert.rejects(o.slots.fetch(api, n, 0), /did not load EXP\d\d .*Is this expansion installed\?/, kind);
+    found.push(o.name(await o.slots.fetch(api, 0, 0)).trim());
+  }
+  assert.ok(found.every((x) => x), found.join());
+  const n = T.BANKS.patch.findIndex((b) => b.board), names = [], said = []; // reading its names gives none, and what was there comes back
+  await obj('patch').slots.scanBank({ ...api, toast: (t) => said.push(t) }, n, (i, x) => names.push(x), null);
+  assert.deepEqual([names, said.length], [[], 1]);
 });
 
 const picks = (p) => p.bank || p.program || /bank|program|Patch Number|Sound mode/i.test(p.label);
@@ -138,3 +152,5 @@ test('JUNO-DS: whole messages with a wrong header are ignored; its OS does not l
   await headerCheck({ model: T.MODEL, obj: obj('patch'), send: (b) => x.raw(b, 2e7), lax: NO_SUM, ctx: { deviceId: 0x10, data: {}, loaded: new Set(), names: {}, settings: {} } });
   m[m.length - 2] ^= 1; assert.match(def.skipOnSend(m), /damaged/);
 });
+
+test('JUNO-DS: the sound modes GM1, GM2 and GS put the master tune, key shift and level back, in the editor too', { skip }, () => E.modes());

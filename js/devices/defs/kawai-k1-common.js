@@ -416,7 +416,7 @@ export function kawaiK1({ id, model, outputs, drums = false }) {
           if (p.stored) return [];
           if (p.am && !state.known) return sendSingle(d, ctx); // it may hold a REV
           const out = [param(p.num, p.am ? amLive(v) : v, p.sel, ctx)];
-          if (p.num === 0x1f) out.push(param(0x1d, d[COARSE + p.sel], p.sel, ctx));
+          if (p.num === 0x1f) out.push(param(0x1d, v ? Math.max(60, Math.min(108, d[COARSE + p.sel])) : d[COARSE + p.sel], p.sel, ctx)); // (as the page shows it: Key track's after)
           return out;
         },
         sendAll: { label: `Send to ${model}`, title: `Play it on the ${model}, all but the source switches (about 3 seconds); nothing is stored`, build: sendSingle },

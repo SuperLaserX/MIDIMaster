@@ -1,13 +1,14 @@
-// Roland Atelier AT-80 organ (1996): the GS sound source behind MIDI IN, 28 voices, 16 parts, two drum maps, reverb and chorus. It takes the
+// Roland Atelier AT-80 and AT-90 organs (1996): the GS sound source behind MIDI IN, 28 voices, 16 parts, two drum maps, reverb and chorus. It takes the
 // GS settings and never sends any (roland-gs-oneway.js over roland-sc-common.js). Made from its manual: MIDI Implementation p. 71-82, tone list
-// p. 84-86, drum sets p. 69; both lists are the SC-50's, tone for tone. Notes: docs/devices/roland-at80.md.
+// p. 84-86, drum sets p. 69; both lists are the SC-50's, tone for tone.
+// The AT-90 has the same tones, address map and starting values (its MIDI Implementation, 27 Feb 1996, and manual). Notes: docs/devices/roland-at80.md.
 import { dt1 } from '../../core/midi/roland.js';
 import { GS_MODEL } from './roland-gs.js';
 import { UNITS } from './roland-sc-data.js';
 import { soundCanvas } from './roland-sc-common.js';
 import { oneWay } from './roland-gs-oneway.js';
 
-const NAME = 'Atelier AT-80', LAST_CC = 95, PART9 = 9, dev = (ctx) => ctx?.deviceId ?? 0x10;
+const NAME = 'Atelier AT-80 / AT-90', LAST_CC = 95, PART9 = 9, dev = (ctx) => ctx?.deviceId ?? 0x10;
 const NAME_AT = 8, NAME_LENGTH = 16; // in the SC-50's system memory: a name that the AT-80's map does not have
 const noName = (hex) => hex.slice(0, 2 * NAME_AT) + '20'.repeat(NAME_LENGTH) + hex.slice(2 * (NAME_AT + NAME_LENGTH));
 export const SC = soundCanvas({

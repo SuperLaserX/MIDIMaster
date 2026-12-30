@@ -92,3 +92,18 @@ test('INTEGRA-7: a stored sound written alone changes the OS\'s copy only; the s
   raw(save, 6e7); u.b.run(500 * MS);
   assert.ok(flash() > 1000, `${flash()} flash writes`);
 });
+
+test('INTEGRA-7: the sound modes GM1, GM2 and GS put the master tune, key shift and level back, in the editor and its simulator too', { skip }, async () => {
+  const { send, api, ctx } = on(), sim = def.simulate(), o = obj('system'), find = (l) => o.params.find((p) => p.plain === l);
+  const mode = find('Side 1 Sound Mode'), masters = ['Master Tune', 'Master Key Shift', 'Master Level'].map(find), now = (d) => masters.map((p) => readParam(d, p));
+  const d = await o.fetch(api), was = d.slice();
+  const put = (p, v) => { writeParam(d, { ...p, dynamic: undefined, options: undefined }, v); const m = p.send(v, ctx, d); send(m); for (const x of typeof m[0] === 'number' ? [m] : m) sim.handle(Uint8Array.from(x)); p.after?.(d, v, ctx); };
+  const ofSim = () => masters.map((p) => { const q = d.slice(), n = p.nibbles || 1; q.set(Array.from(sim.handle(Uint8Array.from([0xf0, 0x41, 0x10, ...MODEL, 0x11, ...intToAddr(p.address), 0, 0, 0, n, 0, 0xf7]))[0]).slice(-2 - n, -2), p.offset); return readParam(q, p); });
+  for (const [v, name] of mode.options) for (let k = 0; k < 2; k++) {
+    masters.forEach((p, i) => put(p, p.min + 3 + i + k));
+    put(mode, v);
+    assert.deepEqual(now(await o.fetch(api)), now(d), `${name}, ${k ? 'again' : 'chosen'}`); assert.deepEqual(ofSim(), now(d), `${name}: simulator`);
+    assert.equal(now(d)[0] === masters[0].min + 3 + k, v < 2, name);
+  }
+  for (const p of [mode, ...masters]) put(p, readParam(was, p));
+});

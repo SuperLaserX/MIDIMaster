@@ -125,16 +125,52 @@ export function clampParam(p, v) {
  * Returns what writeParam returns.
  */
 export function writeShown(data, p, v, ctx) {
-  if (!p.dynamic) return writeParam(data, p, v);
+  const view = shownView(data, p, ctx);
+  if (!p.set || !ArrayBuffer.isView(data)) return writeParam(data, view, v);
+  // A set() may move more than the value the control shows. When the shown value stays the same but the data does not:
+  //   something that depends on the value moved (it was stored in another form: out of range, not in the list; or a partner
+  //   value that follows it), or a mark was switched on (the value was not known or not stored before): a change like any
+  //   other, so it is kept and sent;
+  //   only something else moved (the number of a sample is cleared), and the value is the one it had: nothing is sent for
+  //   that, so the data stays as it was, and as the unit has it.
+  // p.anew: choosing the shown value counts as a change each time.
+  const was = data.slice(), shown = readShown(was, view), done = writeParam(data, view, v);
+  if (done || same(data, was)) return done;
+  if (!p.anew && isShown(view, v, shown) && !isChange(was, data, view, v)) { data.set(was); return null; }
+  return { offset: p.offset || 0, length: byteLength(p) };
+}
+/** The parameter as its control shows it now. */
+function shownView(data, p, ctx) {
+  if (!p.dynamic) return p;
   let view;
-  try { view = { ...p, ...p.dynamic(data, ctx) }; } catch { return writeParam(data, p, v); }
+  try { view = { ...p, ...p.dynamic(data, ctx) }; } catch { return p; }
   let { min, max } = paramRange(view);
   if ((view.bias || 0) === (p.bias || 0)) { // the same scale: both ranges count
     const fixed = paramRange(p);
     min = Math.min(min, fixed.min);
     max = Math.max(max, fixed.max);
   }
-  return writeParam(data, { ...view, options: undefined, min, max }, v);
+  return { ...view, options: undefined, listed: view.options ?? p.options, min, max };
+}
+const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const readShown = (data, p) => { try { return readParam(data, p); } catch { return undefined; } };
+const isShown = (p, v, shown) => (typeof shown === 'object' ? JSON.stringify(v) === JSON.stringify(shown) : clampParam(p, v) === shown);
+/** Did p.set(v) store the value anew, not only move something beside it? was, now: the data before and after it. */
+function isChange(was, now, p, v) {
+  const again = was.slice();
+  p.set(again, v);
+  const moved = [...was.keys()].filter((i) => now[i] !== was[i] && again[i] === now[i]); // (a stamp gets another number each time)
+  if (!moved.length) return false;
+  if (moved.every((i) => (was[i] & now[i]) === was[i] && now[i] !== 255)) return true; // only bits switched on: a mark
+  const { min, max } = paramRange(p), list = (p.options ?? p.listed)?.map(([x]) => x);
+  const values = [...new Set(list ? [list[0], list.at(-1), list[list.indexOf(v) - 1], list[list.indexOf(v) + 1]] : [min, max, v - 1, v + 1])].filter((x) => x !== undefined && x !== v && x >= min && x <= max);
+  const follows = values.some((x) => {
+    const other = was.slice();
+    try { p.set(other, x); } catch { return false; }
+    return moved.some((i) => (now[i] ^ was[i]) & (now[i] ^ other[i]));
+  });
+  p.set(was.slice(), v); // (a set() may also keep what a page shows: the chosen value is the last it hears)
+  return follows;
 }
 
 export function formatParam(p, v) {

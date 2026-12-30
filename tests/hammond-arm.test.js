@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import xk4 from '../js/devices/defs/hammond-xk4.js';
 import xk7 from '../js/devices/defs/hammond-xk7.js';
 import skpro from '../js/devices/defs/hammond-skpro.js';
+import xk5 from '../js/devices/defs/hammond-xk5.js';
 import { same } from '../js/devices/defs/hammond-packets.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { stepComplete } from '../js/devices/generic/fulldump.js';
@@ -13,7 +14,7 @@ import { stepComplete } from '../js/devices/generic/fulldump.js';
 const u8 = (x) => Uint8Array.from(x), eq = (a, b, what) => assert.ok(same(u8(a), u8(b)), what);
 const valuesOf = (p, d) => { if (p.options) return p.options.map(([v]) => v); const r = paramRange(p, d); return [r.min, r.max]; };
 
-for (const [name, def, stored, model, sizes] of [['XK-4', xk4, 'patch', 0x25, [5, 5, 10]], ['XK-7', xk7, 'patch', 0x26, [6, 11, 13]], ['SK PRO', skpro, 'patch', 0x24, [23, 23, 12]]]) {
+for (const [name, def, stored, model, sizes] of [['XK-4', xk4, 'patch', 0x25, [5, 5, 10]], ['XK-7', xk7, 'patch', 0x26, [6, 11, 13]], ['SK PRO', skpro, 'patch', 0x24, [23, 23, 12]], ['XK-5', xk5, 'patch', 0x22, [21, 4373]]]) {
   const five = name === 'XK-5', SET = five ? 7 : 10; // the XK-5 has its settings in dump 07 and a dump of its whole memory
  
   const { M, P, PAGES, at, stateOf, refresh, buildNow, initSettings } = def._test, obj = (key) => def.objects.find((o) => o.key === key), pages = PAGES.map((p) => obj(p.key));
@@ -31,7 +32,7 @@ for (const [name, def, stored, model, sizes] of [['XK-4', xk4, 'patch', 0x25, [5
   }
 
   test(`${name}: every value reads back what is written and touches no other`, () => {
-    for (const o of def.objects.filter((q) => q.key !== 'memory')) {
+    for (const o of def.objects.filter((q) => q.key !== 'memory' && !q.panel)) {
       const seen = new Map();
       assert.equal(new Set(o.params.map((p) => p.key)).size, o.params.length, o.key);
       assert.deepEqual([...new Set(o.layout.map((x) => x.group))].sort(), [...new Set(o.params.map((p) => p.group))].sort(), o.key);
@@ -79,10 +80,10 @@ for (const [name, def, stored, model, sizes] of [['XK-4', xk4, 'patch', 0x25, [5
   });
 
   test(`${name}: the custom sets: each value goes to an address of its own`, () => {
-    const x = device(), list = def.objects.filter((o) => o.key.startsWith('custom-')), used = new Set();
+    const x = device(), list = def.objects.filter((o) => o.key.startsWith('custom-') && !o.panel), used = new Set();
     assert.ok(list.length >= 3);
     for (const o of list) {
-      assert.match(o.note, /does not send them/); assert.ok(!o.fetch);
+      assert.match(o.note, /never sends them back|does not send the set in use/); assert.ok(!o.fetch);
       for (const p of o.params) for (const v of valuesOf(p, o.init()).slice(0, 1).concat(valuesOf(p, o.init()).slice(-1))) {
         const m = o.sendParam(p, v, o.init(), x.g.ctx);
         x.api.send(m); assert.equal(x.sim.state.custom.get(p.id), v, `${o.key} ${p.key}`); used.add(p.id);
@@ -90,6 +91,43 @@ for (const [name, def, stored, model, sizes] of [['XK-4', xk4, 'patch', 0x25, [5
       x.sim.state.custom.clear(); assert.equal(x.api.send(o.sendAll.build(o.init(), x.g.ctx)), o.params.length); assert.equal(x.sim.state.custom.size, o.params.length);
     }
     assert.equal(used.size, list.reduce((n, o) => n + o.params.length, 0));
+  });
+
+  const { big } = def._test, grids = def.objects.filter((o) => o.panel);
+  test(`${name}: the grids of the custom sets: one address for each cell, only cells that were set go out`, () => {
+    const x = device(), ctx = x.g.ctx, used = new Set(), want = { 'XK-4': 60 * 36 + 4 * 96 * 95, 'SK PRO': 61 * 11 + 85 * 31, 'XK-7': 60 * 29 + 28 * 96 + 28 * 96 * 96 + 16 * 108 + 9 * 60 + 2 * 28 * 61, 'XK-5': 4 * (108 + 108 + 85) + 4 * (11 * 61 + 8 * 25) + 4 * 85 * 31 + 6 * 19 * 61 }[name];
+    let cells = 0;
+    for (const [k, o] of grids.entries()) {
+      const s = big.sets[k]; assert.match(o.note, /never sends them back|does not send the set in use/); assert.equal(o.sendAll.build(o.init(), ctx).length, 0); assert.equal(o.toSyx(o.init(), ctx).length, 0);
+      for (const t of s.tables) {
+        assert.ok(t.rows.length === t.rowAt.length && t.cols.length === t.colAt.length && [...t.rows, ...t.cols].every((w) => w && !/undefined/.test(w)), t.name);
+        assert.ok(t.kind.max < (t.kind.two ? 16384 : 128)); if (t.kind.off) { assert.equal(t.kind.text(t.kind.max), '4.0 dB'); assert.equal(t.kind.of(4), t.kind.max); assert.equal(t.kind.of(-500), 1); }
+        for (let r = 0; r < t.rows.length; r++) for (let c = 0; c < t.cols.length; c++) { if (t.skip?.(r, c)) continue; const a = t.address(r, c); assert.ok(a.every((v) => v < 128)); assert.deepEqual(t.cell(a), [r, c]); used.add(a.reduce((n, v) => n * 128 + v, 0)); cells++; }
+      }
+      // some cells of each table, out and in again
+      const d = o.init(), at = [];
+      for (const t of s.tables) for (const [r, c, v] of [[0, 1, 0], [t.rows.length - 1, 0, t.kind.max], [1 % t.rows.length, t.cols.length - 1, 1]]) { const i = t.index(r, c); d[2 * i] = v & 255; d[2 * i + 1] = v >> 8; at.push([t, r, c, v]); }
+      if (s.singles) d[2 * s.cells] = 1; const fields = [o.nameField ?? []].flat(); fields.forEach((f, i) => f.set(d, `My set ${i}`));
+      const msgs = o.sendAll.build(d, ctx); assert.equal(msgs.length, new Set(at.map(([t, r, c]) => t.index(r, c))).size + (s.singles ? 1 : 0) + fields.length);
+      x.sim.state.custom.clear(); x.api.send(msgs); assert.equal(x.sim.state.custom.size, msgs.length); assert.ok(msgs.every((m) => !def.neverSend(m)));
+      eq(o.fromSyx(msgs), d, o.key); const item = def.libraryItems(msgs); assert.equal(item.length, 1); assert.equal(item[0].object, o.key); eq(item[0].data, d);
+    }
+    assert.equal(cells, want); assert.equal(used.size, cells);
+    // a value past the limit of a table is never taken from a file
+    const o = grids[0], bad = big.sets[0].tables[0]; assert.equal(def.libraryItems([M.set(16, ...bad.address(0, 0).slice(0, 3), ...bad.address(0, 0).slice(3), 127, 127)])[0]?.data.join() ?? o.init().join(), o.init().join()); assert.ok(o);
+  });
+
+  test(`${name}: what was sent of the custom sets is kept in the Branch Library, one entry for a page`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const x = device(), put = [], off = [], g = { ...x.g, demo: false, connected: true, entry: { id: 'x' }, on: (e, f) => off.push([e, f]), host: { library: { put: async (e) => { put.push(e); return 7; } } } };
+    def.opened(g);
+    const o = def.objects.find((q) => q.key === 'custom-pipes'), [a, b] = o.params, d = o.init();
+    o.sendParam(a, 1, d, g.ctx); o.sendParam(b, 2, d, g.ctx); o.sendParam(a, 3, d, g.ctx); t.mock.timers.tick(3500); await Promise.resolve(); await Promise.resolve();
+    assert.equal(put.length, 1); assert.equal(put[0].bytes.length, 2 * o.sendParam(a, 3, d, g.ctx)[0].length); assert.match(put[0].notes, /2 values/);
+    o.sendParam(b, 1, d, g.ctx); for (const [e, f] of off) if (e === 'destroyed') f(); await Promise.resolve(); await Promise.resolve();
+    assert.equal(put.length, 2); assert.equal(put[1].id, 7);
+    const all = []; for (let i = 0, from = 0; i < put[1].bytes.length; i++) if (put[1].bytes[i] === 0xf7) { all.push(put[1].bytes.slice(from, i + 1)); from = i + 1; }
+    const [item] = def.libraryItems(all); assert.equal(item.object, 'custom-pipes'); assert.equal(readParam(item.data, a), 3); assert.equal(readParam(item.data, b), 1);
   });
 
   test(`${name}: reading, Edit, names, Init: nothing is stored, and what played comes back`, async () => {
@@ -165,4 +203,40 @@ test('SK PRO: a waveform number above 127 goes as a packet, a changed patch numb
   assert.ok(M.isSet(o.sendParam(p, 127, d, ctx)));
   const mid = skpro.objects.find((q) => q.key === 'settings'), q = mid.params.find((x) => x.label === 'Mid Q'), s = u8(mid.init()); ctx.loaded.add('settings'); writeParam(s, q, 40);
   const l = mid.sendParam(q, 40, s, ctx); assert.ok(M.isSet(l[0])); assert.equal(M.parse(l[1]).data[q.offset & 63], 40);
+});
+
+test('XK-5: Store writes the patch, what plays and the last packet, nothing else; the last packet leaves what plays as it is', async () => {
+  const { M, refresh, stateOf } = xk5._test, sim = xk5.simulate(), sent = [], subs = new Set(), g = { demo: true, objectData: {}, loadedKeys: new Set(), emit() {}, setBusy() {}, sleep: () => Promise.resolve() };
+  g.ctx = { deviceId: 16, loaded: g.loadedKeys, data: g.objectData }; g.setObjectData = (k, d) => { g.objectData[k] = u8(d); g.loadedKeys.add(k); };
+  const out = (b) => { sent.push(u8(b)); sim.handle(b).forEach((m) => queueMicrotask(() => [...subs].forEach((cb) => cb(u8(m))))); };
+  g.client = { send: async (b) => out(b) }; g.transport = { on: (_e, cb) => { subs.add(cb); return () => subs.delete(cb); } };
+  g.transport.on('sysex', (raw) => { const a = xk5.answer(raw, g.ctx); if (a) out(a); });
+  const said = [], asked = [], api = { g, ctx: g.ctx, toast: (t) => said.push(t), confirm: async (_t, words) => { asked.push(words); return true; } };
+  await refresh(api);
+  for (const [key, at] of [['patch', [[0x20 + 7 * 0x9c, 0x9c]]], ['lower', [[0x3d10 + 7 * 0x3e, 0x3e], [0x5548 + 7 * 0x20, 0x20]]]]) {
+    const o = xk5.objects.find((q) => q.key === key), d = u8(g.objectData[key]); o.nameField.set(d, 'Stored'); d[d.length - 3] ^= 1; d[20] ^= 1;
+    for (const m of [].concat(o.sendAll.build(d, g.ctx))) out(m); g.setObjectData(key, d);
+    const before = u8(sim.state.memory), plays = u8(sim.state.now); sent.length = 0;
+    assert.match(o.slots.storeQuestion(key === 'lower' ? 2 : 0, 7, g.ctx), /U07/); assert.equal(o.slots.store(key === 'lower' ? 2 : 0, 7, g.ctx, d), null); await o.slots.stored(api, key === 'lower' ? 2 : 0, 7, d);
+    const packets = sent.filter(M.isPacket).map(M.parse); assert.ok(packets.length < 32 && packets.every((p) => p.kind === 2)); assert.equal(packets.at(-1).n, 4372);
+    const inside = (i) => at.some(([a, n]) => i >= a && i < a + n) || (i >= 0x348c2 && i < 0x34ddc);
+    sim.state.memory.forEach((v, i) => { if (v !== before[i]) assert.ok(inside(i), i.toString(16)); });
+    let k = 0; for (const [a, n] of at) { eq(sim.state.memory.slice(a, a + n), d.slice(k, k + n)); k += n; }
+    eq(sim.state.now, plays, 'what plays'); assert.equal(o.slots.names(key === 'lower' ? 2 : 0, g.ctx)[7], 'Stored');
+  }
+  // the page of the whole memory: Replace everything keeps settings and what plays, Put back brings the old one
+  const memory = xk5.objects.find((q) => q.key === 'memory'), old = u8(sim.state.memory), plays = u8(sim.state.now), mine = u8(await memory.fetch(api)); eq(mine, old);
+  for (let i = 0; i < 9; i++) mine[0x20 + 3 * 0x9c + i] = 'Elsewhere'.charCodeAt(i);
+  g.loadedKeys.add('memory'); await memory.actions[0].run({ ...api, data: mine }); assert.match(asked[0], /replaces all user patches/);
+  assert.equal(sim.state.memory[0x20 + 3 * 0x9c], 69); eq(sim.state.now, plays);
+  assert.ok(memory.actions[1].available(g)); await memory.actions[1].run(api); eq(sim.state.memory, old);
+  // Get stored set: the page shows set U2 of the memory, nothing is sent
+  for (const o of xk5.objects.filter((q) => q.key.startsWith('custom-'))) {
+    const action = o.actions.find((a) => a.label === 'Get stored set'), data = [], form = (_t, [f]) => { assert.equal(f.options.length, o.key === 'custom-cabinet' ? 8 : 3); return { k: '1' }; };
+    sent.length = 0; await action.run({ ...api, form, setData: (d) => data.push(u8(d)), refresh() {} }); assert.equal(sent.filter((m) => !M.isAsk(m) && !M.isAck(m)).length, 0);
+    assert.equal(data.length, 1); assert.equal(data[0].length, o.size); for (const f of [o.nameField ?? []].flat()) assert.equal(f.get(data[0]), 'Init');
+    data.length = 0; await action.run({ ...api, form: () => null, setData: (d) => data.push(d) }); assert.equal(data.length, 0);
+  }
+  assert.ok(sent.every((m) => !xk5.neverSend(m))); assert.ok(xk5.sendQuestion(M.dump(16, 2, old).slice(0, 1))); assert.equal(xk5.sendQuestion(M.dump(16, 7, plays)), null);
+  clearTimeout(stateOf(g).after);
 });

@@ -13,6 +13,7 @@ import { drumData, emptyDrum } from '../../js/devices/defs/korg-m50-drums.js';
 import { readParam, writeShown, paramRange } from '../../js/core/model/memmap.js';
 import { ordered } from '../../js/devices/defs/korg-m50-words.js';
 import { layoutOf, banksOf } from '../../js/devices/defs/korg-m50-layout.js';
+import { step as nextSeed } from './random.js';
 
 /** CHANGES_EVERY=1 tries every setting (slow) in place of a sample of them, CHANGES_SEED=n other values. */
 export const SEED = Number(process.env.CHANGES_SEED) || 0;
@@ -178,7 +179,7 @@ export function emulatorTests(def, _test, { program: ELF, facFile, tools = '', s
   const WHOLE = pcgKinds(T).filter((k) => k !== 'drum');
   test('.PCG files: byte for byte as the OS saves them, and its loader takes ours', { skip, timeout: 600000 }, async () => {
     const dir = mkdtempSync(at('re/korg/m50/t-')); let u = await real('files.py');
-    const many = (kind, bank, n) => Array.from({ length: n }, (_, i) => factory(kind, bank, i) ?? noise(T.size[kind], i + n)), noise = (n, seed) => Uint8Array.from({ length: n }, () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 16) & 255);
+    const many = (kind, bank, n) => Array.from({ length: n }, (_, i) => factory(kind, bank, i) ?? noise(T.size[kind], i + n)), noise = (n, seed) => Uint8Array.from({ length: n }, () => ((seed = nextSeed(seed)) >> 16) & 255);
     const letter = (kind, b) => { const k = 'ABCDEF'[b] ?? 'A'; return facFile(kind, k) ? k : 'A'; }, order = (kind) => pcgOrder(T, kind), where = (kind) => order(kind).map(([bank, i]) => (kind === 'program' || kind === 'combi' ? slot(kind, bank) * 128 + i : i));
     const from = { kit: () => Array.from({ length: order('kit').length }, (_, i) => noise(T.size.kit, i + 1)), global: () => [init.global()], formant: () => Array.from({ length: 16 }, (_, i) => { const d = noise(T.size.formant, i + 77), n = 16 * (1 + 47 * i); P.putText(d, 0, `Motion ${i}`); d.set([0, 0, n >> 8, n & 255], 24); return d.fill(0, 28 + n); }) };
     const banked = (kind) => [...new Set(order(kind).map(([b]) => b))].flatMap((b) => many(kind, letter(kind, b), order(kind).filter((x) => x[0] === b).length));

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import def, { M, PARAMS, initPatch, initGlobal, convert, decodePatch, decodeGlobal, channelOf, kindOf } from '../js/devices/defs/novation-ultranova.js';
 import { ROWS, GLOBALS, TWEAKS, FX } from '../js/devices/defs/novation-ultranova-data.js';
 import { writeParam, readParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const path = (p) => fileURLToPath(new URL(`../${p}`, import.meta.url));
 const TEXTS = path('re/other/pop/un/texts.json'), LISTS = path('re/other/pop/un/lists.json'), BOARD = '../tools/novation/h8/un_board.mjs';
@@ -81,7 +82,7 @@ test('messages with a wrong header are ignored: nothing changes, nothing is answ
 
 test('patches of every older system are converted as the unit converts them', { skip }, () => {
   let seed = 7;
-  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 16) & 127;
+  const rnd = () => ((seed = step(seed)) >> 16) & 127;
   for (const v of [[0, 0x20], [0, 0x21], [0, 0x22], [0, 0x29], [0, 0x2a], [1, 0], [9, 6], [9, 7]]) {
     for (const k of [0, 1, 2, 3]) {
       const o = Uint8Array.from({ length: 512 }, rnd);

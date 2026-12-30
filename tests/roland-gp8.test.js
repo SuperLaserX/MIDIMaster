@@ -15,6 +15,11 @@ test('addresses and sums as in the manuals', () => {
   for (const a of [1, 3, 5, 7, 9, 15]) assert.equal(gp16._test.parse([0xf0, 0x41, 0, 0x2a, 0x12, a, 5, 0, 1, 0, 0xf7]).slot, 5); assert.equal(gp16._test.parse([0xf0, 0x41, 0, 0x2a, 0x12, 2, 5, 0, 1, 0, 0xf7]), null);
   for (const def of [gp8, gp16]) { for (let s = -1; s < def.fullDump.length; s++) assert.equal(def._test.parse(def._test.ask(ctx, s)).slot, s); assert.equal(def.objects[0].slots.slotLabel(1, 63), 'B-8-8'); }
 });
+test('GP-16: the request to play the changed patch is known: a file that holds it goes back whole', () => {
+  const m = [0xf0, 0x41, 3, 0x2a, 0x12, 0, 0, 0x75, 0, 0x0b, 0xf7], p = gp16.objects[0].params.find((x) => x.key === 'target');
+  assert.equal(gp16.skipOnSend(m, ctx), null); assert.match(gp16.describe(m), /changed patch/); for (const x of p.send(0, ctx, gp16.objects[0].init())) assert.equal(gp16.skipOnSend(x, ctx), null);
+  assert.match(gp16.skipOnSend([0xf0, 0x41, 3, 0x2a, 0x12, 0, 0, 0x76, 0, 0x0a, 0xf7], ctx), /not one of the unit/); assert.equal(gp8.describe(gp8._test.ask(ctx, 0)).includes('changed'), false);
+});
 test('the lists of what the pedal moves are as long as in the manuals', () => {
   const o8 = gp8.objects[0].params.find((p) => p.key === 'ev5').options, o16 = gp16.objects[0].params.find((p) => p.key === 'target').options;
   assert.equal(o8.length, 28); assert.equal(o8[27][1], 'Master volume'); assert.equal(o8[1][1], 'Dynamic filter: Sensitivity');

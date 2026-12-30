@@ -215,11 +215,15 @@ PART.forEach((part, n) => {
   for (const p of [bank, pc]) p.after = (d, _v, ctx) => { playing[n] = Array.from(d.slice(at, at + 3)); forget(ctx, KINDS.filter((k) => target[k].part === n)); return null; };
   bank.help = 'A new tone starts from its stored settings: what was edited in the part\'s tone and not stored on the unit is lost.';
 });
+/** GM1, GM2 and GS put the master tune, key shift and level back, also when the unit has the mode already. */
+const MASTERS = ['Master Tune', 'Master Key Shift', 'Master Level'].map((l) => named(BUILT.system, 'system', l)), SYSTEM_START = firstValues(BUILT.system), GM_MODE = 2;
+const resetMasters = (d) => { if (d[0] >= GM_MODE) for (const p of MASTERS) d.set(SYSTEM_START.subarray(p.offset, p.offset + (p.nibbles || 1)), p.offset); };
 const setPick = soundPicker(BUILT.system, BUILT.system.parts[0], 4, ['Studio Set Bank', 'Studio Set'], studioPicker);
 {
   const s = BUILT.system, pc = s.params.find((p) => p.offset === setPick.at + 2), mode = named(s, 'setup', 'Side 1 Sound Mode');
   s.params.splice(s.params.findIndex((p) => p.offset === setPick.at && p.bank), 1); s.fixed.push([setPick.at, 1, 85], [setPick.at + 1, 1, 0]); // one bank
-  for (const p of [pc, mode]) p.after = (_d, _v, ctx) => { playing.fill(null); forget(ctx, ['studio', ...KINDS]); return null; };
+  for (const p of [pc, mode]) p.after = (d, _v, ctx) => { if (p === mode) resetMasters(d); playing.fill(null); forget(ctx, ['studio', ...KINDS]); return null; };
+  mode.relayout = true;
   pc.help = 'Loads the studio set with its tones. Edits that are not stored on the unit are lost.';
   mode.help = 'Loads the studio set again, or the GM / GS set-up. Edits that are not stored on the unit are lost.';
 }
@@ -618,6 +622,7 @@ function simulate() {
     }
     for (const [p, d, got] of hits) {
       for (const [{ offset: lo }, { offset: hi }] of PAIRS.get(p) ?? []) if (d[lo] > d[hi]) { if (got(lo - p.offset)) d[hi] = d[lo]; else d[lo] = d[hi]; }
+      if (d === system && p.fw === 'setup' && got(0)) resetMasters(system);
       if (d === system && p.fw === 'setup' && (system[0] !== mode || got(4, 3))) loadStudio();
       if (d !== studio || p.fw !== 'part') continue;
       const at = p.offset + 0x2b; // scale tune: type, key, twelve notes

@@ -28,7 +28,7 @@
 
 import { dt1, rq1, parseDt1, readBlock, addrToInt, intToAddr } from '../../core/midi/roland.js';
 import { fromBase64 } from '../../core/mainlib/format.js';
-import { readParam, writeParam } from '../../core/model/memmap.js';
+import { readParam, writeParam, paramRange } from '../../core/model/memmap.js';
 import { charRange } from '../generic/namefield.js';
 import { GS_MODEL, BLOCK_OF_PART, partOfBlock, hexBytes, noteText, panText, partPanText } from './roland-gs.js';
 import { LCD_MODEL, TEXT_SIZE, REVERBS, CHORUSES, tuneText } from './roland-sc-common.js';
@@ -471,11 +471,17 @@ export function soundCanvas88(cfg) {
   const userTables = (u) => { const t = new Uint8Array(MAP); for (const c of DRUM) if (c.bit === undefined && c.at < DELAY_AT) t.set(u.subarray(USER_TABLE[c.u], USER_TABLE[c.u] + 128), c.at - TABLES_AT); t.set(u.subarray(0x300, 0x380), 0x480 - TABLES_AT); t.set(u.subarray(0x580, 0x58c), 0x500 - TABLES_AT); return t; };
   /** Groups C and D: any message with the Assign mode of a drum part puts the kit's own on all parts of the map. Part 10 gets its own back: a message from its start leaves it. */
   const assign10 = (d, m, b, ctx) => (isRhythm(d, m, b) && drumMap(d, m, 0) === drumMap(d, m, b) && (d[P(m, 0) + 5] & 3) !== noteMode(mapOf(d, m, 0)) ? groupBytes(d, m, partByte(0, 0), partByte(0, 6), ctx) : []);
+  /** The bytes that hold p, side by side or not. The page has written the value into its data before it is sent, so a comparison with that does not show them. */
+  function ownBytes(p, d) {
+    const own = new Set(p.set ? [] : Array.from({ length: p.size ?? 1 }, (_, i) => p.offset + i)), { min, max } = paramRange(p);
+    if (p.set) for (const x of [min, max]) { const e = Uint8Array.from(d); writeParam(e, p, x); e.forEach((b, i) => { if (b !== d[i]) own.add(i); }); }
+    return own.size ? own : new Set([p.offset]);
+  }
   function groupPart(p, v, data, ctx) {
     const d = Uint8Array.from(data), { module: m, block: b } = p, more = p.offset >= X(m, b) && p.offset < X(m, b) + MORE;
     writeParam(d, p, v);
     if (p.relayout || p.label === 'Tone') { p.after?.(d, v, ctx); return groupKit(d, m, b, ctx, p.label === 'Part mode' && sameMap(d, m, b).length > 0); }
-    const was = Array.from(data), changed = [...d.keys()].filter((i) => d[i] !== was[i]), at = changed.length ? [changed[0], changed.at(-1) + 1] : [p.offset, p.offset + (p.size ?? 1)];
+    const own = ownBytes(p, d), changed = [...d.keys()].filter((i) => d[i] !== data[i] || own.has(i)), at = [changed[0], changed.at(-1) + 1];
     const out = [];
     for (const [a, z] of at[1] - at[0] > 4 ? changed.map((i) => [i, i + 1]) : [at]) { const [k, e] = more ? [moreByte(b, a - X(m, b)), moreByte(b, z - X(m, b))] : [partByte(b, a - P(m, b)), partByte(b, z - P(m, b))]; out.push(...groupBytes(d, m, k, e, ctx)); }
     out.push(...assign10(d, m, b, ctx));
@@ -491,7 +497,7 @@ export function soundCanvas88(cfg) {
   function groupDrum(p, v, data, ctx) {
     const d = Uint8Array.from(data), o = within('gsDrums', MAPS_AT[p.map] + TABLES_AT);
     writeParam(d, p, v); p.after?.(d, v, ctx);
-    const changed = [...d.keys()].filter((i) => d[i] !== data[i]), out = (changed.length ? changed : [p.offset]).flatMap((i) => drumPages(d, p.map, i - o, ctx));
+    const own = ownBytes(p, d), out = [...d.keys()].filter((i) => d[i] !== data[i] || own.has(i)).flatMap((i) => drumPages(d, p.map, i - o, ctx));
     return out.length === 1 ? out[0] : out;
   }
   /** Puts a part's tone or kit on it again. */
@@ -545,15 +551,14 @@ export function soundCanvas88(cfg) {
     return out.length === 1 ? out[0] : out;
   };
   const sendPatchParam = (p, v, data, ctx) => {
-    const d = edited(p, v, data, ctx), out = [];
+    const d = edited(p, v, data, ctx), out = [], own = ownBytes(p, d), moved = (i) => d[i] !== data[i] || own.has(i);
     for (let i = 0; i < PATCH; i++) {
-      if (d[i] === data[i]) continue;
+      if (!moved(i)) continue;
       let n = i + 1;
-      while (n < PATCH && n - i < 64 && d[n] !== data[n]) n++;
+      while (n < PATCH && n - i < 64 && moved(n)) n++;
       out.push(set(patchBulkAddr(cur.patch, i), toNibbles(d.subarray(i, n)), ctx));
       i = n - 1;
     }
-    if (!out.length) out.push(set(patchBulkAddr(cur.patch, p.offset), toNibbles(d.subarray(p.offset, p.offset + (p.size ?? 1))), ctx));
     return out.length === 1 ? out[0] : out;
   };
   const loadPatch = (user, n, ctx) => set([0, 0, 0], [user ? 0x40 : 1, n], ctx); // bank 1: the preset patches

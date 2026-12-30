@@ -62,6 +62,9 @@ test('live edits: the page, the number, the value; then only the value while the
   // an octave takes its semitone along (the unit sets it to 0)
   const oct = prog.params.find((p) => p.key === 'p64');
   assert.deepEqual(asList(prog.sendParam(oct, 2, d, ctx)).filter((m) => m[1] === 98).map((m) => m[2]), [64, 65]);
+  // the top octave (+5) has no semitones: only the octave goes, and every value is a data byte
+  const high = Uint8Array.from(d); oct.set(high, 8); const top = asList(prog.sendParam(oct, 8, high, ctx));
+  assert.deepEqual(top.filter((m) => m[1] === 98).map((m) => m[2]), [64]); assert.ok(top.flat().every(Number.isInteger)); assert.deepEqual(top.at(-1), [0xb2, 6, 120]);
   // a bit the panel does not show goes with the whole program
   const hidden = prog.params.find((p) => p.group === 'Hidden bits');
   assert.equal(asList(prog.sendParam(hidden, 1, d, ctx))[1].length, 210);

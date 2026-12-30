@@ -138,7 +138,7 @@ export function programOptions(bank, ctx) {
 }
 function bankAndProgram(o, add) {
   add('bank', 'Bank', { offset: o, size: 1, options: BANKS, relayout: true, spans: () => [[o, 2]], dynamic: (d) => ({ options: withNow(BANKS, d[o], bankLabel) }),
-    after: (d) => { const all = programOptions(d[o], null); if (all.length && !all.some(([n]) => n === d[o + 1])) d[o + 1] = all[0][0]; } });
+    set: (d, v) => { if (d[o] === v) return; d[o] = v; const all = programOptions(v, null); if (all.length && !all.some(([n]) => n === d[o + 1])) d[o + 1] = all[0][0]; } });
   add('program', 'Sound', { offset: o + 1, size: 1, spans: () => [[o, 2]], ...programList({ object: 'sound', count: 128 }), dynamic: (d, ctx) => ({ options: withNow(programOptions(d[o], ctx), d[o + 1], (v) => `${three(v)} (empty)`) }) });
 }
 

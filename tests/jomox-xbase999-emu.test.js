@@ -9,6 +9,7 @@ import * as M from '../js/devices/defs/jomox-xbase999-memory.js';
 import * as G from '../js/devices/defs/jomox-xbase999-groove.js';
 import { PRODUCT } from '../js/devices/defs/jomox-xbase999-sim.js';
 import { readParam, formatParam } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const emu = await import('../tools/jomox/xbase999.mjs').catch(() => null);
 const { REC, H } = M, KIT = 7, K = 0x8020 + KIT * 49;
@@ -24,7 +25,7 @@ function start(unit, banks = [0, 1, 2, 3].map((n) => M.initBank(unit, n))) {
 }
 const kitAt = (x, a) => bytesOf(x.banks[0].slice(a, a + REC / 2));
 const bankAt = (x, n) => bytesOf(x.banks[n].slice(0x8020));
-let seed = 1; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 1; const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 const INS = { kick: 1, snare: 2, lotom: 3, hitom: 4, hihat: 5, clap: 6, rim: 7, crash: 8, ride: 9, lfo: 10, filter: 11 };
 
 for (const [unit, def] of [[999, def999], [888, def888]]) {

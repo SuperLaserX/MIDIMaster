@@ -9,6 +9,7 @@ import { readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
 import { LoopbackTransport } from '../js/core/midi/loopback.js';
 import { DeviceClient } from '../js/core/midi/device-client.js';
 import { asList } from '../js/devices/generic/objects.js';
+import { step } from './helpers/random.js';
 
 const DIR = new URL('../re/roland/jd/', import.meta.url);
 const ready = existsSync(new URL('../tools/roland/jd990/sysex.mjs', import.meta.url)) && ['factory990_1.05.nv', 'factory990_1.00.nv', 'card990.bin', 'extra990.json', 'texts990_patch.json', 'texts990_perf.json', 'texts990_special.json', 'texts990_system.json'].every((f) => existsSync(new URL(f, DIR)));
@@ -33,7 +34,7 @@ function connect(m) {
   return { api, ctx, client };
 }
 let seed = 7;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 /** Valid random data; the key ranges, the voices and the parts' patches as they are. */
 function random(built, init) {
   const d = init();

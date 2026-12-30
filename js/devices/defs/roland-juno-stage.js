@@ -27,7 +27,7 @@ const { def, _test } = fantom({
   id: 'roland-juno-stage', name: 'JUNO-STAGE', sysex: [0x00, 0x00, 0x25], fw,
   identity: [0x25, 0x02, 0x00, 0x01, 0x00, 0x03, 0x00, 0x00], answers: (b) => b[0] === 0x25 && b[1] === 2,
   second: { of: 'the rhythm part', where: 'rhythm part', bank: 'Rhythm part bank', sound: 'Rhythm part sound' },
-  autoSave: 'alone', groupPatterns: 'pad 1', groupKit: true, banks,
+  autoSave: 'alone', gmResets: true, groupPatterns: 'pad 1', groupKit: true, banks,
   waveBanks: ['INT'], sampleIds: null, waveIds: { 1: [...Object.keys(SRX_TITLES).map((k) => [Number(k), srxLabel(k)]), [47, '88 Stage Grand (built in)']] },
   groupNote: 'The rhythm pattern each function button (F1 PAD 1 to F6 PAD 6) plays.',
   refused: 'Check the connection and the device ID. Then store again.',

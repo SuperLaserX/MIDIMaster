@@ -5,6 +5,7 @@ import { writeParam } from '../js/core/model/memmap.js';
 import { parseDt1, intToAddr } from '../js/core/midi/roland.js';
 import def from '../js/devices/defs/roland-rd700sx.js';
 import { headerCheck } from './helpers/roland-header-check.js';
+import { change } from './helpers/app-order.js';
 
 const tool = await import('../tools/roland/ckp/rd700sx.mjs').catch(() => null);
 const opts = { skip: tool?.haveSx() ? false : 'needs the OS image under re/roland/pianos/img' };
@@ -85,6 +86,16 @@ for (const [a, z] of [[0, 42], [42, 84], [84, 126]]) test(`effect types ${a}-${z
     const e = d.slice(); T.setFx(e, 'mfx', m, t); const got = d.slice(m + 9, m + 137), want = e.slice(m + 9, m + 137);
     T.MFX[t].at(-1).forEach((p, k) => { if (p) assert.deepEqual([...got.slice(4 * k, 4 * k + 4)], [...want.slice(4 * k, 4 * k + 4)], `${t} ${p[0]}`); });
   }
+});
+
+test('an effect type chosen on the page goes out with its first values, and the unit then holds what the page shows', opts, () => {
+  boot(); select(0);
+  const d = readSetup(), wrong = []; let n = 0;
+  for (const p of S.params.filter((q) => q.fxKind)) {
+    const c = T.typesOf[p.fxKind].length;
+    for (const t of new Set([1, 2, 5, 20, 40, 60, c - 3].filter((x) => x < c))) { if (!change(S, p, t, d, ctx, send)) continue; n++; for (const s of differ('setup', readSetup(), d)) wrong.push(`${p.key} ${t}: ${s}`); }
+  }
+  assert.ok(n > 18, n); assert.deepEqual(wrong.slice(0, 12), []);
 });
 
 test('a setup is stored in the flash memory, selected and read again; its neighbours stay', opts, () => {

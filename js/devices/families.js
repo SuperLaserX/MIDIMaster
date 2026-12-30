@@ -77,7 +77,7 @@ const BY_ROLE = [
 /** Synthesizers (catalog type syn) by their primary synthesis method: [id pattern, family], the first match wins. */
 const BY_SYNTHESIS = [
   // FM
-  [/^yamaha-(dx|dsr-?1000|tx(?!16w)|tg-?77|fb-?01|fs1r|ys-?100|ds-?55|reface-?dx)/, 'fm'],
+  [/^yamaha-(dx|dsr-?1000|pss-?[46]80|tx(?!16w)|tg-?77|fb-?01|fs1r|ys-?100|ds-?55|reface-?dx)/, 'fm'],
   [/^korg-(opsix|volca-fm|ds-?8|707|z3)/, 'fm'],
   [/^evolution-evs-?1/, 'fm'], // FM and PM algorithms, some with ring modulation or wave shaping
   // physical modelling
@@ -85,7 +85,8 @@ const BY_SYNTHESIS = [
   // wavetable, then the other digital methods, before the analog makers' patterns (the Prophet VS is not analog)
   [/^(ppg-|groove-synthesis-3rd-wave|waldorf-(microwave|wave|xt|quantum|iridium|protein|m$))/, 'wave'], // the Protein: Microwave 1 wavetables
   [/^korg-modwave/, 'wave'],
-  [/^modal-electronics-(argon|craftsynth)/, 'wave'],
+  [/^modal-electronics-(argon|craftsynth|001)/, 'wave'],
+  [/^modal-electronics-008/, 'analog'],
   [/^modal-electronics-(cobalt|skulpt)/, 'va'],
   [/^asm-hydrasynth/, 'wave'], // wave morphing
   [/^ensoniq-fizmo/, 'wave'], // transwaves
@@ -111,6 +112,8 @@ const BY_SYNTHESIS = [
   [/^arturia-(polybrute|minibrute)/, 'analog'],
   [/^polyend-synth$/, 'digital'], // ten engines of different kinds
   [/^melbourne-instruments-nina$/, 'analog'], // two analog oscillators and a digital one, analog filter
+  [/^nonlinear-labs-c15$/, 'digital'], // two sine oscillators with phase modulation, shapers, comb and state variable filter
+  [/^manikin-memotron$/, 'sampler'], // plays tape sounds that it loads from CD or card
   [/^polyend-medusa$/, 'analog'], // three analog and three digital oscillators, analog filter
   [/^jomox-sunsyn/, 'analog'], // analog VCOs and filter; two of its four oscillators play wave sets
   [/^jomox-neuronium/, 'analog'], // a net of six analog filters, excited by simple digital waves
@@ -130,6 +133,7 @@ const BY_SYNTHESIS = [
   [/^(kawai-k[35]|dki-synergy)/, 'digital'], // K3 digital waves; K5, K5000 and the Synergy additive
   [/^arturia-(micro|mini)freak/, 'digital'], // digital oscillators of many methods, analog filter
   [/^mutable-instruments-(shruthi|ambika)/, 'digital'], // digital oscillators of many methods, analog filter
+  [/^orla-dse12$/, 'fm'], // eight YM2203 chips
   [/^twisted-electrons-megafm/, 'fm'], // two YM2612 chips
   [/^twisted-electrons-twistfm/, 'fm'], // two OPL3 chips
   [/^twisted-electrons-ay3/, 'digital'], // two AY-3-8912 sound chips
@@ -165,7 +169,7 @@ const BY_SYNTHESIS = [
   [/^(emu|e-?mu)-(proteus|morpheus|ultra-?proteus|vintage|planet|orbit|mo-?phatt|b-?3|virtuoso|xtreme|audity|carnaval|proformance|[pmx]k-?6)/, 'rompler'],
   [/^ensoniq-(sq|vfx|mr|halo)/, 'rompler'], // the SQ-R, VFX and MR Rack (the keyboards with a sequencer are workstations)
   [/^(alesis-(qs|quadrasynth|s4)|kawai-(k1|k4|gmega|gb-?1|spectra))/, 'rompler'], // k1: also the K11
-  [/^(360-midi-bass|ketron-audya$|ketron-sd2$|boss-ds-?330|hammond-gm-?1000|creative-mb|casio-csm|quasimidi-(quasar|technox)|peavey-(spectrum|dpm3$|dpm-v3))/, 'rompler'],
+  [/^(360-midi-bass|ketron-audya$|ketron-sd(2|7|9|40|60|90)$|boss-ds-?330|hammond-gm-?1000|creative-mb|casio-csm|quasimidi-(quasar|technox)|peavey-(spectrum|dpm3$|dpm-v3))/, 'rompler'],
   // a percussion sound module goes with the drum machines
   [/^(emu|e-?mu)-procussion/, 'drum'],
 ];

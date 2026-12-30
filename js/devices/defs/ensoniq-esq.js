@@ -358,8 +358,8 @@ export function esqDevice(model) {
     const c = p.cc(data);
     if (c === null) return other(editFrames(M, chOf(ctx), data));
     if (!p.also) return parameter(p.num, c, ctx);
-    const st = 0xb0 | chOf(ctx), q = params.find((x) => x.key === p.also);
-    return other([parameterPage(M, chOf(ctx)), ...choose(st, p.num, c), ...choose(st, q.num, q.cc(data))]);
+    const st = 0xb0 | chOf(ctx), q = params.find((x) => x.key === p.also), too = q.cc(data); // (null: the top octave has no semitones)
+    return other([parameterPage(M, chOf(ctx)), ...choose(st, p.num, c), ...(too === null ? [] : choose(st, q.num, too))]);
   };
   const gapAfter = (b) => {
     if ((b[0] & 0xf0) === 0xb0 && b[1] === 6) { live.waiting = false; live.at = now(); }

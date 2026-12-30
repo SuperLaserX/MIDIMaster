@@ -65,7 +65,7 @@ export const efxFirst = (type) => upTo(12).map((i) => TYPES[type]?.params[i]?.[1
 export const efxParams = () => upTo(12).map((slot) => p(`EFX parameter ${slot + 1}`, { dynamic: (d, _ctx, q) => efxLook(d[q.offset - slot - 1], slot) }));
 export const efxType = () => p('EFX type', {
   ...list(EFX.map((x) => x.name)), relayout: true, help: 'A new type starts with its own first values.',
-  after: (d, v, _ctx, q) => { d.set(efxFirst(v), q.offset + 1); return null; },
+  after: (d, v, q) => d.set(efxFirst(v), q.offset + 1),
 });
 /** The delay's six values; the time is read by the type two bytes before it. */
 export const delayRows = (order) => order.map((k) => ({
@@ -139,7 +139,7 @@ export function mc505Family(cfg) {
   const WAVE = [
     p('Wave group type', { ...list(['INT', 'PCM', 'EXP']), hidden: true }),
     p('Wave group ID', { relayout: true, dynamic: (d, _c, q) => ({ label: 'Wave group', options: [...groups.map((id) => [id, cfg.waveLabels[id]]), ...(groups.includes(d[q.offset]) ? [] : [[d[q.offset], `${d[q.offset]} (no such group)`]])] }),
-      after: (d, v, _c, q) => { const n = d[q.offset + 1] * 16 + d[q.offset + 2]; if (cfg.waves[v] && n >= cfg.waves[v].length) d.set([0, 0], q.offset + 1); return null; }, together: [0, 3] }),
+      after: (d, v, q) => { const n = d[q.offset + 1] * 16 + d[q.offset + 2]; if (cfg.waves[v] && n >= cfg.waves[v].length) d.set([0, 0], q.offset + 1); }, together: [0, 3] }),
     p('Wave number', { nibbles: 2, dynamic: (d, _c, q) => ({ label: 'Wave', options: waveOptions[d[q.offset - 1]] ?? upTo(256).map((i) => [i, String(i + 1)]) }) }), null,
   ];
   // Patch groups as the unit's bank select converter gives them: type 0 IDs 3 and up are preset banks, type 3 IDs 1-2 user, 3-6 card
@@ -160,7 +160,7 @@ export function mc505Family(cfg) {
   const known = (part, ctx, bank, i) => cfg[part === R_PART ? 'rhythmNames' : 'patchNames']?.[bank]?.[i] ?? ctx?.names?.[part === R_PART ? 'rhythm' : 'patch']?.get(`${bank}:${i}`) ?? '';
   const partOf = (q) => Number(q.section.slice(1));
   const PATCH_REF = [
-    p('Patch group type', { relayout: true, dynamic: (d, _c, q) => ({ options: [[0, 'Preset'], [3, cfg.card === false ? 'User' : 'User or card'], ...([0, 3].includes(d[q.offset]) ? [] : [[d[q.offset], `Type ${d[q.offset]}`]])] }), after: (d, v, _c, q) => settle(d, q, v), together: [0, 4] }),
+    p('Patch group type', { relayout: true, dynamic: (d, _c, q) => ({ options: [[0, 'Preset'], [3, cfg.card === false ? 'User' : 'User or card'], ...([0, 3].includes(d[q.offset]) ? [] : [[d[q.offset], `Type ${d[q.offset]}`]])] }), after: (d, v, q) => settle(d, q, v), together: [0, 4] }),
     p('Patch group ID', { relayout: true, dynamic: (d, _c, q) => { const t = d[q.offset - 1], o = banksOf(partOf(q)).filter((b) => b.type === t).map((b) => [b.id, b.label.split(' ')[1] ?? b.label]); return { label: 'Bank', options: o.some(([v]) => v === d[q.offset]) ? o : [...o, [d[q.offset], `Bank ${d[q.offset]}`]] }; }, together: [1, 4] }),
     p('Patch number', { nibbles: 2, max: 127, together: [2, 4], dynamic: (d, ctx, q) => {
       const part = partOf(q), bank = bankAt(part, d[q.offset - 2], d[q.offset - 1]), b = banksOf(part)[bank];
@@ -216,7 +216,7 @@ export function mc505Family(cfg) {
         const q = { key: `${b.key}_${i}`, group: b.group(i), section: b.section, min: two ? 0 : min, max: two ? max * 16 + low[2] : max, default: two ? first * 16 + low[0] : first, ...rest, offset: offset + i, address: b.address + i };
         if (ownGet === null) { q.get = (d) => (d[q.offset] ? 63 : 0); q.set = (d, v) => { d[q.offset] = v; }; } // shown as a switch: any amount is ON
         if (dynamic) q.dynamic = (d, ctx) => dynamic(d, ctx, q);
-        if (after) q.after = (d, v, ctx) => after(d, v, ctx, q);
+        if (after) q.set = (d, v) => { if (d[q.offset] !== v) { d[q.offset] = v; after(d, v, q); } }; // the values that follow go out in its message, so they are set with it
         const [back, size] = q.label === 'EFX type' ? [0, 13] : together ?? [0, q.nibbles ?? 1];
         // a group of values that belong together (type, bank and number) goes as one message
         const start = q.offset - (together ? back : 0);

@@ -85,8 +85,8 @@ function fxParams(add, p) {
   const kind = p.row, types = typesOf[kind], base = p.offset, first = kind === 'mfx' ? 2 : 0, names = SHOWN[kind], all = names.map((s, i) => [i, kind === 'mfx' ? `${num(i, 2)} ${s}` : s]);
   add({
     at: first, ...(kind === 'mfx' ? { nibbles: 2 } : {}), min: 0, max: types.length - 1, default: 0, group: FX_CARD[kind], label: kind === 'mfx' ? 'Type' : 'Effect', options: all, relayout: true, control: 'list', help: 'A new type starts with its own first values.',
-    ...(kind === 'mfx' ? { get: (d) => (d[FLAG] ? UNKNOWN : fxTypeAt(kind, d, base)), set: (d, v) => { if (v < UNKNOWN) { put(d, base + 2, 2, v); d[FLAG] = 0; } }, dynamic: (d) => (d[FLAG] ? { max: UNKNOWN, options: [...all, [UNKNOWN, 'Not known']] } : {}) } : {}),
-    after: (d, v) => { if (v < types.length) setFx(d, kind, v); return null; },
+    ...(kind === 'mfx' ? { get: (d) => (d[FLAG] ? UNKNOWN : fxTypeAt(kind, d, base)), dynamic: (d) => (d[FLAG] ? { max: UNKNOWN, options: [...all, [UNKNOWN, 'Not known']] } : {}) } : {}),
+    set: (d, v) => { if (v < types.length && (fxTypeAt(kind, d, base) !== v || (kind === 'mfx' && d[FLAG]))) setFx(d, kind, v); }, // (its message carries the first values, so they are set with it)
     send: (_v, ctx, d) => (kind === 'mfx' && d[FLAG] ? [] : [...cut(tables[kind], first).map(([o, n]) => bytesAt(d, ctx.deviceId, p, o, n)), ...(kind === 'mfx' ? [bytesAt(d, ctx.deviceId, blockOf('part', Math.min(d[SOURCE], 2)), nameIn('part', 'MFX1 Type'), 1)] : [])]),
   });
   for (let k = 0; k < SLOTS[kind]; k++) {

@@ -51,7 +51,7 @@ class Unit {
 const same = (got, want, what) => { for (const [o, k] of [[parts, 'parts'], [drums, 'drums'], [system, 'system']]) { const bad = o.params.filter((p) => !(p.dynamic?.(want[k]).readOnly) && readParam(got[k], p) !== readParam(want[k], p)).map((p) => `${p.key}: ${readParam(got[k], p)} for ${readParam(want[k], p)}`); assert.deepEqual(bad.slice(0, 12), [], `${what}, ${k}`); } };
 const ctxOf = (x) => ({ data: x, loaded: new Set(['parts', 'drums', 'system']) });
 /** As the editor: write, follow, send. */
-const change = (x, o, p, v) => { const d = x[o.key]; writeParam(d, p, v); p.after?.(d, v, ctxOf(x)); return asList(o.sendParam(p, v, d, ctxOf(x))); };
+const change = (x, o, p, v) => { const d = x[o.key]; writeParam(d, p, v); const out = asList(o.sendParam(p, v, d, ctxOf(x))); p.after?.(d, v, ctxOf(x)); return out; }; // (in the order of the app)
 const rng = (seed) => () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 const valuesOf = (p, d) => { const q = p.dynamic ? { ...p, ...p.dynamic(d) } : p; if (q.readOnly) return []; if (q.options) return q.options.map(([v]) => v); const r = paramRange(q, d); return upTo(r.max - r.min + 1).map((i) => r.min + i); };
 

@@ -863,6 +863,35 @@ export const FULL = {
   'hammond-sk1': 'patches, extra voices, cabinets, tone wheels, pipes, zones and settings live; stores patches, cabinets and wheel sets into place, whole memory in and out; every change checked against its own OS 1.625 in an emulator, not on hardware',
   'hammond-skx': 'patches, two extra voices, cabinets, tone wheels, pipes, zones and settings live; stores patches, cabinets and wheel sets into place, whole memory in and out without its unsafe last packets; every change checked against its own OS 1.037 in an emulator, not on hardware',
   'ketron-audya': 'every setting its MIDI carries: 16 GM parts, 25 keyboard parts, effects, master, microphone, Voicetron, groove notes, panel buttons and foot switches; it does not send its settings; six banks of the part Right show numbers, their names are on its disk; checked with its own OS 5.4C in an emulator, not on hardware',
+  'linn-adrenalinn-iii': 'every value of the presets, the drumbeats and the system settings, live edits, stores to the user places, names and the complete dump; checked with its own OS 3.0.3 in an emulator, not on hardware; the factory start and OS update messages are never sent',
+  'hammond-xk4': 'patch and settings live, and every value of the user cabinet, tone wheels, matrix, leakage and pipes, which the unit takes but never sends back; storing is done with RECORD on the unit; every change checked against its own program 1.022 in an emulator, not on hardware',
+  'hammond-xk7': 'upper, lower and pedal patch and settings live, and every value of the user cabinet, tone wheels, matrix, leakage, formants, impedance, contacts, pipes and pedal drawbars, which the unit takes but never sends back; storing is done with RECORD on the unit; every change checked against its own program 1.142 in an emulator, not on hardware',
+  'hammond-skpro': 'combination, organ, synth, piano and ensemble patch and settings live, and every value of the user cabinet, tone wheels, matrix, leakage, pipes and pedal drawbars, which the unit takes but never sends back; storing is done with RECORD on the unit; every change checked against the programs of both units (1.270 / 1.271) in an emulator, not on hardware',
+  'hammond-xk5': 'patches, settings and favorites live, every value of the user cabinets, pipes, tone wheels, matrix, leakage and contacts; stores patches into place, shows the stored sets, whole memory in and out; every change checked against its own program 1.502 in an emulator, not on hardware',
+  'nonlinear-labs-c15': 'every parameter of Single, Split and Layer sounds, macro controls, settings, MIDI routing, presets and banks, live over its own Wi-Fi network; files .xml and .nlbackup; checked with its own program 26.34 in an emulator, not on hardware; moving a preset into another bank, deleting, the recorder and network settings are only on the unit',
+  'viscount-legend-one': 'the panel settings, the choice of the 396 programs and the fine tuning live both ways, every other setting in the unit\'s own .LOP and .LOB files; the unit has no MIDI message that sends or stores a program; checked with its own OS 1.06 in an emulator, not on hardware',
+  'hammond-msolo': 'every setting that the unit takes as a controller, live in both directions, and the choice of its patches; it has no SysEx, so nothing can be read back and RECORD on the unit stores; every value checked against its own program 1.050 in an emulator, not on hardware',
+  'manikin-memotron': 'all that its OS 1.3 takes over MIDI (volume, attack, release and panorama of the three tracks, fade, tone, pitch, half speed, volume, local control); the unit sends no values back, and tracks, frames and the effect have no MIDI; checked with its own panel program in an emulator, not on hardware',
+  'tchelicon-voicelive3': 'presets with up to 10 steps, all voice and guitar effects, buttons, pedal, loop triggers and the setup; checked with its own OS 2.3.07 in an emulator, not on hardware',
+  'oberheim-dpx1': 'all that its OS 2.2 takes over MIDI: presets, every controller, notes off, omni, and the banks of an HDX-20 hard disk (undocumented); its samples as WAV files both ways by sample dump in 12 bits; tuning, filter level, transpose and disks have no MIDI; checked with its own OS 2.2 and 1.5 in an emulator, not on hardware',
+  'orla-dse12': 'all that its program takes over MIDI: 99 programs read and stored, four factory banks, bank / program / lock / volume of 16 channels, glide, vibrato; tuning only to 0; checked with its own program in an emulator, not on hardware',
+  'rhodes-chroma-polaris': '132 programs read, stored and edited live, eight instruments, the LOWER FUNCTION settings, 12 sequences with MIDI files; cassette left out; checked with its own program (revisions 9, 10, 11) in an emulator, not on hardware',
+  'ketron-sd7': 'all settings its MIDI carries, also those that no manual has: 16 GM parts, keyboard parts, velocity and controller destinations, effects, mixer, both EFX, HQ distortion, microphone, Voicetron, drum notes, panel buttons, foot functions, styles and registrations; names of sounds and presets from Ketron\'s tables; it does not send its settings; grooves, RAM and user sounds show numbers; checked with the unit\'s own program in an emulator, not on hardware',
+  'ketron-sd9': 'all settings its MIDI carries, also those that no manual has: 16 GM parts, keyboard parts, velocity and controller destinations, effects, mixer, both EFX, HQ distortion, microphone, Voicetron, drum notes, panel buttons, foot functions, styles and registrations; names of sounds and presets from Ketron\'s tables; it does not send its settings; grooves, RAM and user sounds show numbers; checked with the unit\'s own program in an emulator, not on hardware',
+  'ketron-sd40': 'all settings its MIDI carries, also those that no manual has: 16 GM parts, keyboard parts, velocity and controller destinations, effects, mixer, both EFX, HQ distortion, microphone, Voicetron, drum notes, panel buttons, foot functions, styles and registrations; names of sounds and presets from Ketron\'s tables; it does not send its settings; grooves, RAM and user sounds show numbers; checked with the unit\'s own program in an emulator, not on hardware',
+  'ketron-sd60': 'all settings its MIDI carries, also those that no manual has: 16 GM parts, keyboard parts, velocity and controller destinations, effects, mixer, both EFX, HQ distortion, microphone, Voicetron, drum notes, panel buttons, foot functions, styles and registrations; names of sounds and presets from Ketron\'s tables; it does not send its settings; grooves, RAM and user sounds show numbers; checked with the unit\'s own program in an emulator, not on hardware',
+  'ketron-sd90': 'all settings its MIDI carries, also those that no manual has: 16 GM parts, keyboard parts, velocity and controller destinations, effects, mixer, both EFX, HQ distortion, microphone, Voicetron, drum notes, panel buttons, foot functions, styles and registrations; names of sounds and presets from Ketron\'s tables; it does not send its settings; grooves, RAM and user sounds show numbers; checked with the unit\'s own program in an emulator, not on hardware',
+  'yamaha-pss480': 'every byte of the FM voice, the 5 voice banks and the Custom Drummer pattern, songs and accompaniments saved whole; read from its panel only, the unit has no dump request; checked with its own program V2 in an emulator, not on hardware; the PSS-580 is taken as the same unit, its program was not seen',
+  'yamaha-pss680': 'every byte of the FM voice, the 5 voice banks and the Custom Drummer pattern, songs and accompaniments saved whole; read from its panel only, the unit has no dump request; checked with its own program V2 in an emulator, not on hardware',
+  'tchelicon-voicelive2': 'presets with up to 10 steps, all voice effects, custom harmonies, and the setup with tone, gate and guitar effects; checked with its own OS 1.5.11 in an emulator, not on hardware',
+  'tchelicon-voicelive-rack': 'presets with up to 10 steps, all voice effects, custom harmonies, the switches, and the setup with tone, gate, guitar effects and global reverb; checked with its own OS 1.0.09 in an emulator, not on hardware',
+  'studiologic-numa-compact-2x': 'every setting of the 99 programs with 4 parts and 2 zones, sounds and effects live, the rest by storing; the GLOBAL EDIT settings have no message; checked with its own program 2.0.1 in an emulator, not on hardware',
+  'studiologic-numa-compact-2': 'every setting of the 99 programs with 2 parts and 2 zones, sounds and effects live, the rest by storing; the GLOBAL EDIT settings have no message; checked with its own program 2.0.1 in an emulator, not on hardware',
+  'studiologic-numa-compact-se': 'every setting of the 120 programs with 2 parts and 2 zones, sounds and effects live, the rest by storing; the sound names are read from the unit; the GLOBAL EDIT settings have no message; checked with its own program 1.0.2 in an emulator, not on hardware',
+  'studiologic-numa-compact': 'both sounds with levels and sends, balance, effect and reverb levels, transpose, tuning, 4-band equaliser and 8 reverb types live, the 50 presets selected; the unit never sends its values and stores presets on its panel only; effect type and velocity curve have no message; checked with its own program 1.05 in an emulator, not on hardware',
+  'studiologic-numa-concert': 'every setting of a preset (two sounds with layer or split, both effects, keyboard, pedals, two MIDI zones) plus volume, bass, treble and tuning; the page follows the panel with zone A on channel 16; presets are chosen and stored on the unit only; checked with its own program 2.3 in an emulator, not on hardware',
+  'studiologic-numa-stage': 'every setting of a preset (two sounds with layer or split, both effects, keyboard, pedals, two MIDI zones) plus volume, bass, treble and tuning; the page follows the panel with zone A on channel 16; presets are chosen and stored on the unit only; checked with its own program 2.2 in an emulator, not on hardware',
+  'tchelicon-voicelive-touch2': 'the 300 presets with nine effects and nine harmony voices, and the setup; presets are read, stored and loaded; loops stay in the unit; reading needs USB, as its manual names only a MIDI input; checked with its own OS 1.2.00 in an emulator, not on hardware',
 };
 
 /** What each editor that is not full still lacks. */
@@ -1876,6 +1905,7 @@ export const MISSING = {
     'from Roland\'s manual only, not on hardware',
     'Only the GS sound part behind MIDI IN: organ voices, rhythms and registrations have no MIDI message',
     'The organ cannot send its settings',
+    'the MIDI document of the AT-90 agrees',
   ],
   'tcelectronic-mone': [
     'from TC\'s MIDI specification and the manual, not on hardware',
@@ -2177,17 +2207,99 @@ export const MISSING = {
     'read from its OS 4.55 and the manual; the OS was not run, and nothing was checked on hardware',
     'The unit only receives: nothing can be read back',
   ],
-  'hammond-xk4': [
-    'every change checked against its own program 1.022 in an emulator, not on hardware',
-    'Matrix, leakage, impedance, formants and contacts of the user sets are not in the editor yet',
+  'linn-adrenalinn': [
+    'built from the maker\'s documents: its own program is not in the collection, so values and pauses are not proved; not checked on hardware',
   ],
-  'hammond-xk7': [
-    'every change checked against its own program 1.142 in an emulator, not on hardware',
-    'Matrix, leakage, impedance, formants and contacts of the user sets are not in the editor yet',
+  'linn-adrenalinn-ii': [
+    'built from the maker\'s documents: its own program is not in the collection, so values and pauses are not proved; not checked on hardware',
   ],
-  'hammond-skpro': [
-    'every change checked against their own programs 1.270 / 1.271 in an emulator, not on hardware',
-    'Matrix, leakage, impedance, formants and contacts of the user sets are not in the editor yet',
+  'strymon-bigsky': [
+    'built from the maker\'s documents: presets with all 12 machines, names, storing, backup, pedal and switches; its own program is encrypted, so what the documents leave out is not known; not checked on hardware',
+  ],
+  'strymon-mobius': [
+    'built from the maker\'s documents: presets with all 12 machines, names, storing, backup, pedal and switches; its own program is encrypted, so what the documents leave out is not known; not checked on hardware',
+  ],
+  'strymon-timeline': [
+    'built from the maker\'s documents: presets with all 12 machines, names, storing, backup, pedal and switches; its own program is encrypted, so what the documents leave out is not known; not checked on hardware',
+  ],
+  'fractal-axe-fx-iii': [
+    'built from the maker\'s MIDI document, which has scenes, blocks on or off, channels, tempo, looper, tuner and preset names, but no messages for sounds or a backup; not checked on hardware',
+  ],
+  'fractal-fm3': [
+    'built from the maker\'s MIDI document, which has scenes, blocks on or off, channels, tempo, looper, tuner and preset names, but no messages for sounds or a backup; not checked on hardware',
+  ],
+  'fractal-fm9': [
+    'built from the maker\'s MIDI document, which has scenes, blocks on or off, channels, tempo, looper, tuner and preset names, but no messages for sounds or a backup; not checked on hardware',
+  ],
+  'yamaha-cp5': [
+    'performances with all parts, effects, zones, the microphone (CP5) and system live; user memories stored, presets and external ones read; voice names learned from the presets',
+    'from the Data List and the manuals, not checked with a unit',
+  ],
+  'yamaha-cp50': [
+    'performances with all parts, effects, zones, system live; user memories stored, presets and external ones read; voice names learned from the presets',
+    'from the Data List and the manuals, not checked with a unit',
+  ],
+  'yamaha-cp88': [
+    'Live Set Sounds with three sections, effects, delay, reverb, zones and system live; all 160 memories; follows the panel',
+    'from the manual, not checked with a unit',
+  ],
+  'yamaha-ck61': [
+    'Live Set Sounds with three parts, drawbars, effects, audio input and trigger, zones and system live; all 160 memories; follows the panel',
+    'from the manual, not checked with a unit',
+  ],
+  'roland-vpiano-grand': [
+    'the tone that plays with all 88 keys, tuning curve and tone EQ, 30 presets, the setup that plays, system, favorites, Visual Control; tones are stored on the unit',
+    'from its MIDI document and the V-Piano editor, not checked on hardware',
+  ],
+  'boss-sde3000d': [
+    'both delays, switches, pedals and eight assigns, the 100 memories, system, GA-FC, MIDI and program map',
+    'from its MIDI document and Reference Manual, not checked on hardware',
+  ],
+  'roland-gw8': [
+    'one way: 16 parts with the 1152 tones and 41 drum sets by name, drum sounds, tuning, reverb and chorus; it sends no settings back',
+    'performances, user tones, MFX, styles and songs have no MIDI messages',
+    'from Roland\'s documents, not checked on hardware',
+  ],
+  'headrush-pedalboard': [
+    'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
+    'the unit has no message that reads or stores its settings; not checked on a unit',
+  ],
+  'headrush-gigboard': [
+    'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
+    'the unit has no message that reads or stores its settings; not checked on a unit',
+  ],
+  'headrush-mx5': [
+    'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
+    'the unit has no message that reads or stores its settings; not checked on a unit',
+  ],
+  'headrush-prime': [
+    'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
+    'the unit has no message that reads or stores its settings; not checked on a unit',
+  ],
+  'headrush-core': [
+    'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
+    'the unit has no message that reads or stores its settings; not checked on a unit',
+  ],
+  'headrush-flex-prime': [
+    'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
+    'the unit has no message that reads or stores its settings; not checked on a unit',
+  ],
+  'headrush-looperboard': [
+    'a remote page from the user guide: the tracks and the transport; "clear track" is left out, because a loop cannot be read back',
+    'the unit has no message that reads or stores its settings; not checked on a unit',
+  ],
+  'roland-gw7': [
+    'one way: 606 tones and 51 drum sets by name and the channel settings by controllers; it sends no settings back',
+    'the manual does not print its SysEx messages, so none are used',
+    'from the owner\'s manual, not checked on hardware',
+  ],
+  'modal-electronics-001': [
+    'the sound settings that its manual lists as MIDI controllers; the unit has no documented message that reads or stores a sound',
+    'from its manual, not checked on hardware',
+  ],
+  'modal-electronics-008': [
+    'the sound settings that its manual lists as MIDI controllers; the unit has no documented message that reads or stores a sound',
+    'from its manual, not checked on hardware',
   ],
   'roland-vt4': [
     'CUE MODE: neither its texts nor Roland\'s documents say what it does',
@@ -2646,6 +2758,11 @@ export const FIRMWARE_NEEDED = {
   'yamaha-rev500': ['Firmware Needed', 'Built from the maker\'s manual. Its own program is not available here.'],
   'digitech-gnx4': ['Firmware Needed', 'Built from documents. Its own program is not available here.'],
   'digitech-gnx3000': ['Firmware Needed', 'Built from documents. Its own program is not available here.'],
+  'linn-adrenalinn': ['Firmware Needed', 'Built from the maker\'s documents. Its own program is in no update file.'],
+  'linn-adrenalinn-ii': ['Firmware Needed', 'Built from the maker\'s documents. Its own program is in no update file.'],
+  'strymon-bigsky': ['Firmware Encrypted', 'Built from the maker\'s documents. Its own program is encrypted.'],
+  'strymon-mobius': ['Firmware Encrypted', 'Built from the maker\'s documents. Its own program is encrypted.'],
+  'strymon-timeline': ['Firmware Encrypted', 'Built from the maker\'s documents. Its own program is encrypted.'],
   'sequential-evolver': ['Firmware Needed', 'Checked against its factory programs and the Poly Evolver\'s OS. The Evolver\'s own MIDI OS is not published.'],
   'sequential-fourm': ['Firmware Needed', 'Built from Sequential\'s MIDI document, checked on its factory programs. Its main OS is not published.'],
   'sequential-prophet5': ['Firmware Needed', 'Programs and tapes checked against the Rev 3.0 OS. The MIDI kit\'s OS 10.5 is not published.'],

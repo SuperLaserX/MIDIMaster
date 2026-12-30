@@ -146,3 +146,12 @@ test('the expansions have the bank numbers and counts of the MIDI Implementation
   const place = (msb, lsb) => [...t.BANKS.patch, ...t.BANKS.rhythm].find((b) => b.msb === msb && b.lsb === lsb)?.label;
   assert.deepEqual([place(93, 17), place(93, 22), place(93, 26), place(92, 7)], ['EXP01 257-361', 'EXP03 385-407', 'EXP05', 'EXP10']);
 });
+
+test('a patch of an expansion that is not in the unit: the unit plays a GM tone instead, and the editor says that it did not load', async () => {
+  const { api } = await connected(connected.quick()), s = obj('patch').slots, GM = T.BANKS.patch.find((b) => b.msb === 121 && b.lsb === 0).known;
+  const n = T.BANKS.patch.findIndex((b) => b.board === 'EXP01'), a = api('patch'), said = [], names = [];
+  for (const i of [0, 5, 127]) await assert.rejects(s.fetch(a, n, i), /did not load EXP01 .*Is this expansion installed\?/);
+  await s.scanBank({ ...a, toast: (t) => said.push(t) }, n, (i, x) => names.push(x), null);
+  assert.deepEqual([names, said.length], [[], 1]); assert.match(said[0], /Is this expansion installed/);
+  assert.equal(obj('patch').name(await s.fetch(a, T.BANKS.patch.findIndex((b) => b.msb === 121 && b.lsb === 0), 5)).trim(), GM[5].trim(), 'the GM tone itself');
+});

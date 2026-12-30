@@ -60,8 +60,9 @@ export async function osTests(t, { def, SC, u, T: { TONES, EFFECTS, EFX_TEXTS },
   const shown = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, ctx) } : p);
   const edit = (o, p, v, what) => {
     const d = data(o.key);
+    writeParam(d, p, v);
     for (const m of list(o.sendParam(p, v, d, full()))) send(m);
-    writeParam(d, p, v); p.after?.(d, v, ctx);
+    p.after?.(d, v, ctx);
     settle(what);
     assert.equal(hex(data(o.key)), hex(d), `${what}: the editor's own copy`);
   };

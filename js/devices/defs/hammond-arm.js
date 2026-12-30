@@ -8,6 +8,7 @@ import { armParams, wire, unwire, two, NOW, MANUAL, SYSTEM } from './hammond-arm
 import { armSim } from './hammond-arm-sim.js';
 import { armTranslate } from './hammond-arm-translate.js';
 import { armMemory, ALL } from './hammond-arm-memory.js';
+import { armSets, setKeeper } from './hammond-arm-sets.js';
 
 const clean = (d) => String.fromCharCode(...d).replace(/[^\x20-\x7e]/g, ' ').trimEnd();
 const HANDS_OFF = 'Do not touch the unit meanwhile.';
@@ -17,6 +18,7 @@ export function armOrgan(u) {
   const M = hammondMessages({ name: NAME, model: u.model, kinds: { [NOW]: { size: size[NOW], name: 'sound that plays' }, ...(IN ? { [ALL]: { size: u.packets.memory * 64, name: 'whole memory' } } : { [MANUAL]: { size: u.packets.manual * 64, name: u.manualName }, [SYSTEM]: { size: size[SYSTEM], name: 'settings' } }) } });
   if (!IN) M.follow = { [NOW]: MANUAL };
   M.wide = u.tables.wide;
+  const count = M.wide ? 5 : 3; // numbers of an address
   const P = armParams(u.tables), L = hammondLink(M, { receiveOff: u.receiveOff ?? 'The unit refused it: set RECEIVE DUMP to Enable (menu SYSTEM, MIDI).' });
   const dev = (ctx) => ctx.deviceId, FROM = IN?.from ?? 0, id = (x) => (x ? P.all.get(x).offset - FROM : null);
   const at = { device: id(u.ids.device), receive: id(u.ids.receive), program: id(u.ids.program), regi: id(u.ids.regi), midiIn: id(u.ids.midiIn), individual: id(u.ids.individual), rx: u.ids.rx.map(id), tx: id(u.ids.tx) };
@@ -45,6 +47,18 @@ export function armOrgan(u) {
   const hold = (ctx, page, d) => { stateOf(ctx).now?.set(d, page.from); };
   const changed = (ctx, out) => { L.touched(ctx); return out; };
   const packetsOf = (ctx, kind, m, from, to) => [...new Set([...upTo(((to - 1) >> 6) - (from >> 6) + 1).map((i) => (from >> 6) + i), LAST[kind]])].map((n) => M.packet(dev(ctx), kind, n, m.subarray(n * 64, (n + 1) * 64)));
+  /** The button that shows a set of the unit's memory on a page; the memory is read when it was not read lately. */
+  function storedAction(from, fill) {
+    return {
+      label: 'Get stored set', title: `Show a set that is recorded in the ${NAME}`, run: async (api) => {
+        const x = await api.form('Get stored set', [{ key: 'k', label: 'Set', type: 'select', value: '0', options: upTo(from.count).map((k) => ({ value: String(k), label: `U${k + 1}` })) }], 'Get', `The page shows this set. Nothing is sent. The whole memory is read first (about ${u.memoryTime}), unless that was done in the last ten minutes.`);
+        if (!x) return;
+        const m = await memory.read(api), d = fill(m, Number(x.k));
+        api.setData(d); api.refresh?.();
+      },
+    };
+  }
+  const { keep, opened } = setKeeper(M, count, NAME), big = armSets({ M, dev, touched: (ctx) => L.touched(ctx), name: NAME, count, nameLength: u.setNameLength, storedAction }, u.sets ?? [], keep);
   const setMessage = (ctx, p, v) => { const [a, b, c, ...more] = p.address; return M.set(dev(ctx), a, b, c, ...more, ...wire(p, v)); };
   /** Some values bring others with them: the unit is read again a moment later. */
   function again(ctx) {
@@ -111,7 +125,6 @@ export function armOrgan(u) {
 
   // ------------------------------------------------------------------ what the unit sends when its panel is used
   const byAddress = new Map([...P.all.values()].filter((p) => p.address).map((p) => [p.address.join('.'), p])), byNrpn = new Map([...P.all.values()].filter((p) => p.nrpn).map((p) => [p.nrpn, p])), byCc = new Map([...P.all.values()].filter((p) => p.cc).map((p) => [p.cc, p]));
-  const count = M.wide ? 5 : 3;
   /** A message from the panel -> [value description, value], or null. */
   function fromPanel(raw, ctx, who) {
     if (M.isSet(raw)) { const p = byAddress.get([...raw.slice(6, 6 + count)].join('.')); return p ? [p, unwire(p, raw.slice(6 + count, -1))] : null; }
@@ -265,13 +278,18 @@ export function armOrgan(u) {
       const n = (seen[p.name] ??= 0); seen[p.name]++;
       return { ...p, group: group(p), section: key === 'pipes' || key === 'wheels' ? group(p) : undefined, label: named ? named(p) : key === 'pipes' ? stop(n) : p.many ? (list.filter((x) => x.many).indexOf(p) < 8 ? "16' key: " : "8' key: ") + FEET[list.filter((x) => x.many).indexOf(p) % 8] : p.label };
     });
-    const init = () => { const d = new Uint8Array(2 * list.length); for (const p of params) { const v = /^(level|volume)/i.test(p.name) && p.max > 77 ? p.max - (p.max === 193 ? 8 : 40) : /^level/i.test(p.name) ? p.max : p.name === 'High-pass' ? 127 : p.name === 'Mic. Distance Horn' || p.name === 'Mic. Distance Drum' ? 30 : p.name === 'Footage' ? 3 : neutral(p); d[p.offset] = v & 255; d[p.offset + 1] = (v >> 8) & 255; } return d; };
+    const nameTo = u.setNames?.[key], letters = u.setNameLength ?? 16, nameAt = 2 * list.length, setName = (d) => clean(d.subarray(nameAt, nameAt + letters)), nameMessage = (d, ctx) => M.set(dev(ctx), ...nameTo, ...d.subarray(nameAt, nameAt + letters)), from = u.stored?.[key];
+    const fill = (m, k) => { const d = init(), base = from.base(k); params.forEach((p, i) => { const at = base + from.at(i), x = p.wide ? m[at] | (m[at + 1] << 8) : p.signed ? (m[at] << 24) >> 24 : m[at], v = p.options ? x : Math.max(p.min ?? 0, Math.min(p.max, x)); d[p.offset] = v & 255; d[p.offset + 1] = (v >> 8) & 255; }); if (nameTo) d.set(m.subarray(base, base + letters), nameAt); return d; };
+    const kept = (ctx, m) => { keep(ctx, `custom-${key}`, label, m); return changed(ctx, m); };
+    const init = () => { const d = new Uint8Array(nameAt + (nameTo ? letters : 0)); d.fill(32, nameAt); for (const p of params) { const v = /^(level|volume)/i.test(p.name) && p.max > 77 ? p.max - (p.max === 193 ? 8 : 40) : /^level/i.test(p.name) ? p.max : p.name === 'High-pass' ? 127 : p.name === 'Mic. Distance Horn' || p.name === 'Mic. Distance Drum' ? 30 : p.name === 'Footage' ? 3 : neutral(p); d[p.offset] = v & 255; d[p.offset + 1] = (v >> 8) & 255; } return d; };
     return {
-      key: `custom-${key}`, page: title, icon, label, size: 2 * list.length, init, params, ...(key === 'pipes' || key === 'wheels' ? { sections: groupsOf(params).map((g) => ({ key: g, label: g })) } : {}), layout: groupsOf(params).map((g) => ({ group: g, ...(key === 'cabinet' ? {} : { wide: true }) })), cols: 2,
-      autoLoad: false, mainlib: false, name: () => '', category: () => 'none',
-      note: 'The unit takes these values but does not send them: the page starts with plain values of our own, not with those of the unit. A change is heard at once. Store the set on the unit.',
-      sendParam: (p, v, _d, ctx) => { const q = params.find((x) => x.key === p.key); return changed(ctx, setMessage(ctx, q, v)); },
-      sendAll: { label: 'Send all', title: 'Send every value of this page into the set in use (not stored)', memory: false, build: (d, ctx) => changed(ctx, params.map((p) => setMessage(ctx, p, p.signed ? ((d[p.offset] | (d[p.offset + 1] << 8)) << 16) >> 16 : d[p.offset] | (d[p.offset + 1] << 8)))) },
+      key: `custom-${key}`, page: title, icon, label, size: nameAt + (nameTo ? letters : 0), init, params, ...(key === 'pipes' || key === 'wheels' ? { sections: groupsOf(params).map((g) => ({ key: g, label: g })) } : {}), layout: groupsOf(params).map((g) => ({ group: g, ...(key === 'cabinet' ? {} : { wide: true }) })), cols: 2,
+      autoLoad: false, mainlib: false, name: (d) => (nameTo ? setName(d) : ''), category: () => 'none',
+      ...(nameTo ? { nameField: { length: letters, get: setName, set: (d, t) => { for (let i = 0; i < letters; i++) { const c = t.charCodeAt(i); d[nameAt + i] = c >= 32 && c < 127 ? c : 32; } return d; }, help: `Up to ${letters} letters, digits and signs`, send: (d, ctx) => kept(ctx, [nameMessage(d, ctx)]) } } : {}),
+      ...(from ? { fill, actions: [storedAction(from, fill)] } : {}),
+      note: from ? 'The unit takes these values but does not send the set in use: the page starts with plain values of our own. Get stored set shows a set of its memory. A change is heard at once, and every value sent is kept in the Branch Library. Record the set on the unit to store it.' : 'The unit takes these values but never sends them back: the page starts with plain values of our own, not with those of the unit. A change is heard at once, and every value sent is kept in the Branch Library. Record the set on the unit to store it.',
+      sendParam: (p, v, _d, ctx) => { const q = params.find((x) => x.key === p.key); return kept(ctx, [setMessage(ctx, q, v)]); },
+      sendAll: { label: 'Send all', title: 'Send every value of this page into the set in use (not stored)', memory: false, build: (d, ctx) => kept(ctx, [...(nameTo && setName(d) ? [nameMessage(d, ctx)] : []), ...params.map((p) => setMessage(ctx, p, p.signed ? ((d[p.offset] | (d[p.offset + 1] << 8)) << 16) >> 16 : d[p.offset] | (d[p.offset + 1] << 8)))]) },
     };
   });
 
@@ -280,6 +298,22 @@ export function armOrgan(u) {
     const own = msgs.filter(M.isPacket), got = M.dumpsOf(own), of = (k) => own.filter((m) => m[6] === k), items = memory && got[ALL] ? memory.items(got[ALL], of(ALL)) : [];
     for (const [kind, tail, from] of [[NOW, '', 0], ...(u.manual ?? [])]) if (got[kind]) for (const p of PAGES) { const m = new Uint8Array(size[NOW]); m.set(got[kind].subarray(from, from + size[NOW])); const d = slice(p, m); items.push({ key: `${kind}.${from}${p.key}`, label: `${p.label}${tail}`, name: nameIn(p, d), object: p.key, data: d, msgs: kind === NOW ? of(NOW) : M.dump(16, NOW, m) }); }
     if (got[SET]) items.push({ key: 'settings', label: 'Settings', name: '', object: 'settings', data: IN ? settingsOf(got[NOW]) : got[SYSTEM], msgs: of(SET) });
+    // values of the custom sets, as they were sent from here
+    const values = own.length ? [] : msgs.filter(M.isSet);
+    if (values.length) {
+      const found = big.load(values);
+      for (const o of customs) {
+        let x = null;
+        for (const m of values) {
+          const a = [...m.slice(6, 6 + count)], data = [...m.slice(6 + count, -1)], key = a.join('.'), p = o.params.find((q) => q.id === key), named = u.setNames?.[o.key.slice(7)]?.join('.') === key;
+          if (!p && !named) continue;
+          x ??= { object: o.key, label: o.label, data: o.init(), msgs: [] }; x.msgs.push(m);
+          if (named) x.data.set(data.slice(0, u.setNameLength ?? 16), o.size - (u.setNameLength ?? 16)); else { const v = unwire(p, data); x.data[p.offset] = v & 255; x.data[p.offset + 1] = (v >> 8) & 255; }
+        }
+        if (x) found.push(x);
+      }
+      for (const x of found) items.push({ key: x.object, label: x.label, name: '', ...x });
+    }
     return items;
   }
   /** What must never go out: damaged or unknown packets, other operations, resets. */
@@ -295,7 +329,7 @@ export function armOrgan(u) {
   const REQUESTS = IN ? [[NOW, 'What plays and settings', 3], [ALL, 'Whole memory', u.memorySeconds]] : [[NOW, 'Sound that plays', 3], [SYSTEM, 'Settings', 2]], ends = IN ? { [NOW]: NOW, [ALL]: ALL } : { [NOW]: MANUAL, [SYSTEM]: SYSTEM };
   const def = {
     coverage: u.coverage, ...(u.credits ? { credits: u.credits } : {}),
-    simulate: () => armSim({ M, P, IN, memory,  patches: u.demo, build: buildNow, settings: initSettings, at, programs: parts }),
+    simulate: () => armSim({ M, P, IN, memory, big, setNames: Object.values(u.setNames ?? {}), patches: u.demo, build: buildNow, settings: initSettings, at, programs: parts }),
     sysex: { manufacturer: [0x55], deviceIdDefault: 16 },
     minGap: 2,
     gapAfter: (b) => (M.isPacket(b) ? 50 : b[0] === 0xf0 ? 5 : 0),
@@ -313,9 +347,10 @@ export function armOrgan(u) {
     panelDump: u.panelDump ?? { text: 'On the unit: menu SYSTEM, MIDI. Choose the type under SEND DUMP TYPE, then SEND DUMP.', quiet: 3000 },
     libraryItems, skipOnSend: (raw) => refusal(raw) ?? (M.isAck(raw) ? 'answer to a packet' : null), neverSend: refusal,
     ...(memory ? { sendQuestion: memory.question } : {}),
-    objects: [...objects, ...customs, settings, ...(memory ? [memory.object] : [])],
+    opened,
+    objects: [...objects, ...customs, ...big.objects, settings, ...(memory ? [memory.object] : [])],
     midiNotes: u.midiNotes,
   };
-  def._test = { M, P, T, L, brings: u.brings, PAGES, at, stateOf, refresh, buildNow, initSettings, packetsOf, put };
+  def._test = { M, P, T, L, big, storedOf: u.stored, brings: u.brings, PAGES, at, stateOf, refresh, buildNow, initSettings, packetsOf, put };
   return def;
 }

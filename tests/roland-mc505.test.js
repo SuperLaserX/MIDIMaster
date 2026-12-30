@@ -28,11 +28,12 @@ function bench(def, id, yes = true) {
 for (const [name, [{ default: def, _test: T }, id, head]] of Object.entries(UNITS)) {
   const [patch, rhythm, setup, pattern, system] = def.objects;
 
+  const WITH = { 'EFX type': 13, 'Wave group ID': 3, 'Patch group type': 4 }; // these bring the values that go out in their message
   test(`${name}: each setting changes its own bytes; files give the same data back`, () => {
     for (const o of [patch, rhythm, setup, system]) {
       const d = o.init();
       assert.equal(new Set(o.params.map((q) => q.key)).size, o.params.length);
-      for (const q of o.params) { const x = { ...q, ...(q.dynamic?.(d, { names: {} }) ?? {}) }, v = x.options ? x.options.at(-1)[0] : x.max, e = Uint8Array.from(d); writeParam(e, q, v); assert.equal(readParam(e, q), v, `${o.key} ${q.section} ${q.label}`); assert.ok(e.every((b, i) => b === d[i] || (i >= q.offset && i < q.offset + (q.nibbles ?? 1))), q.label); }
+      for (const q of o.params) { const x = { ...q, ...(q.dynamic?.(d, { names: {} }) ?? {}) }, v = x.options ? x.options.at(-1)[0] : x.max, e = Uint8Array.from(d); writeParam(e, q, v); assert.equal(readParam(e, q), v, `${o.key} ${q.section} ${q.label}`); assert.ok(e.every((b, i) => b === d[i] || (i >= q.offset && i < q.offset + (WITH[q.label] ?? q.nibbles ?? 1))), q.label); }
       const syx = o.toSyx(d, { deviceId: 0x10 }), msgs = []; let m = [];
       for (const b of syx) { m.push(b); if (b === 0xf7) { msgs.push(Uint8Array.from(m)); m = []; } }
       assert.deepEqual(o.fromSyx(msgs), d, o.key);
@@ -43,7 +44,7 @@ for (const [name, [{ default: def, _test: T }, id, head]] of Object.entries(UNIT
   test(`${name}: only the values of the chosen EFX and delay type show`, () => {
     const d = patch.init(), type = at(patch, 'common', 'EFX type'), shown = () => patch.params.filter((q) => /^EFX parameter/.test(q.label)).map((q) => q.dynamic(d, {})).filter((x) => !x.hidden).map((x) => x.label);
     assert.equal(type.options.length, 24);
-    const seen = type.options.map(([v]) => { writeParam(d, type, v); type.after(d, v, {}); return shown().join(); });
+    const seen = type.options.map(([v]) => { writeParam(d, type, v); return shown().join(); });
     assert.equal(new Set(seen).size > 15, true);
     assert.ok(seen.every((x) => x && !/EFX parameter/.test(x)));
     const time = at(patch, 'common', 'Delay time'), long = at(patch, 'common', 'Delay type');

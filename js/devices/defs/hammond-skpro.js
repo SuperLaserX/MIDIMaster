@@ -3,6 +3,16 @@
 import { armOrgan } from './hammond-arm.js';
 import { EFFECTS } from './hammond-arm-params.js';
 import { GROUPS, LISTS, CUSTOM } from './hammond-skpro-table.js';
+import { volume, keys, FEET } from './hammond-arm-sets.js';
+import { upTo } from './hammond-packets.js';
+
+const VOLUME = volume(-92, 0.5, 193), wheel = (i) => (i < 12 ? String(i + 1) : i < 24 ? `F${i - 11}` : String(i - 11));
+const sets = [
+  { key: 'matrix', page: 'Matrix', icon: '▦', label: 'Volume of each key and drawbar', rowName: 'Drawbar', colName: 'Key', help: 'Drag over cells, click a drawbar name for its row or the top line for a key, then set the volume.',
+    tables: [{ name: 'All parts', rows: [...FEET, 'Percussion second', 'Percussion third'], rowAt: upTo(11), cols: keys(61), colAt: upTo(61), kind: VOLUME, base: [0x20, 0, 0], row: 2, col: 1 }] },
+  { key: 'leakage', page: 'Leakage', icon: '≋', label: 'Leakage from wheel to wheel', rowName: 'Wheel', colName: 'Leaking wheel', help: 'How much of a leaking wheel (across) is heard with a wheel (down).',
+    tables: [{ name: 'All parts', rows: upTo(85).map(wheel), rowAt: upTo(85), cols: upTo(31).map((i) => wheel(72 + i)), colAt: upTo(31).map((i) => 72 + i), kind: VOLUME, base: [0x30, 0, 0], row: 1, col: 2 }] },
+];
 
 /** The page of a sampled section whose groups start at g. */
 const voice = (key, title, icon, from, g) => ({
@@ -18,6 +28,7 @@ const component = (g) => ({ [`${g}.4`]: 127, [`${g}.3`]: 1, [`${g}.18`]: 127, [`
 export default armOrgan({
   name: 'SK PRO / SKX PRO', family: 'hammond-skpro', model: 0x24, packets: { now: 23, manual: 23, system: 12 }, manualName: 'MANUAL button', manual: [[8, ' of the MANUAL button', 0]], nameLength: 16, sequence: 9,
   tables: { GROUPS, LISTS, CUSTOM, effects: EFFECTS.pro, readOnly: new Set(['95.0', '95.8', '95.9']), split: { 16: [[0, 3, 'Leslie'], [16, 16, 'Leslie']], 27: [[0, 3, 'Common'], [4, 9, 'LFO'], [10, 26, 'Oscillator'], [27, 35, 'Filter'], [36, 40, 'Amplifier'], [41, 49, 'Envelopes']] }, help: { '16.0': 'On: the sound goes past the Leslie', ...Object.fromEntries(['14.5', '14.6', '14.7', '14.8', '14.10', '22.2'].map((k) => [k, EMPTY])), '14.9': `Named neither in the manual nor on the display. ${EMPTY}`, '27.17': ROUND, '27.18': ROUND } },
+  sets,
   ids: { device: '95.8', receive: '95.9', program: '95.3', regi: '95.4', midiIn: '95.0', individual: '95.2', rx: ['96.3', '96.4', '96.5'], tx: '96.0' },
   pages: [{
     key: 'patch', title: 'Combination', icon: '▦', label: 'Combination', what: 'combination', from: 0, size: 228, nameAt: 0, note: 'Which patches play in the sections, and where: changes are heard at once.',
@@ -49,6 +60,6 @@ export default armOrgan({
   },
   first: { '23.0': 8, '23.1': 8, '23.2': 8, '24.2': 8, '25.0': 6 },
   demo: [['Three Bars', { '23.0': 8, '23.1': 8, '23.2': 8, '24.2': 8, '25.0': 6 }], ['Full Organ', { ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`23.${i}`, 8])), '16.0': 0, '16.2': 1 }], ['Piano', { '6.3': 1, '3.3': 0, '41.81': 110 }], ['Mono Lead', { '8.3': 1, '3.3': 0, '27.1': 1, '27.3': 40, '27.29': 80, '27.30': 50 }], ['Pad', { '7.3': 1, '3.3': 0, '54.52': 11, '55.0': 1, '55.55': 8 }]],
-  coverage: 'Edits what plays on an SK PRO or SKX PRO: combination, organ, synth, piano and ensemble patch, and the settings; sends values of the custom cabinet, tone wheels, pipes and pedal drawbars. Storing is done with RECORD on the unit: it has no message for it. Checked with the message handlers of both programs in an emulator, not on hardware.',
+  coverage: 'Edits what plays on an SK PRO or SKX PRO: combination, organ, synth, piano and ensemble patch, and the settings; sends the values of the custom cabinet, tone wheels, matrix, leakage, pipes and pedal drawbars. Storing is done with RECORD on the unit: it has no message for it. Checked with the message handlers of both programs in an emulator, not on hardware.',
   midiNotes: ['Bank 0 with program 1-100: bundle combinations; bank 1: user; bank 2: factory; program 128: the MANUAL button.', 'The drawbars also travel as controllers 12-20 (upper), 21-29 (lower), 33 and 35 (pedal).'],
 });

@@ -98,7 +98,7 @@ function effectParams() {
   const range = (key, label, k, of) => word(key, label, M, FX.mod + 2 + 2 * k, ['', 0, 127, ''], { dynamic: (d) => (!ownInsert(d) ? { hidden: true } : of && aim(d) ? effectValue(aim(d)) : {}) });
   range('modsmin', 'Source from', 0); range('modsmax', 'Source to', 1);
   add('moddest', 'Destination', M, { offset: FX.mod + 1, size: 1, min: 0, max: 31, options: list(upTo(32).map(String)), relayout: true, spans: () => [[FX.mod + 1, 9]],
-    after: (d) => { const p = aim(d); if (p) { put16(d, FX.mod + 6, p[1]); put16(d, FX.mod + 8, p[2]); } },
+    set: (d, v) => { if (d[FX.mod + 1] === v) return; d[FX.mod + 1] = v; const p = aim(d); if (p) { put16(d, FX.mod + 6, p[1]); put16(d, FX.mod + 8, p[2]); } }, // (its message carries the new ends)
     dynamic: (d) => { const e = EFFECTS[insertOf(d)]; return e && ownInsert(d) ? { options: e[4].map((p, i) => [i, p[0]]).filter(([i, t]) => t !== 'Reserved' || i === d[FX.mod + 1]) } : { hidden: true }; } });
   range('moddmin', 'Destination from', 2, true); range('moddmax', 'Destination to', 3, true);
 

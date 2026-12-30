@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { installFakeDom } from './helpers/fakedom.js';
+import { readParam } from '../js/core/model/memmap.js';
 import { desk } from './helpers/a3000-desk.js';
 import { A3000, A4000, A5000 } from '../js/devices/defs/yamaha-aseries-models.js';
 import { make } from '../js/devices/defs/yamaha-aseries.js';
@@ -41,7 +42,9 @@ for (const M of [A4000, A5000]) test(`${M.name} 1.50: every setting of the four 
     if (k === 'sample') { await def._test.catalog({ g: x.g }); o.target.set(def._test.cur.cat.samples.indexOf('Two sides')); } await x.read(k); let n = 0;
     for (const p of o.params) {
       const d = x.g.objectData[k], q = { ...p, ...(p.dynamic?.(d, {}) ?? {}) }; if (q.readOnly || q.hidden || !p.io) continue; n++;
-      const v = q.options ? q.options[rnd(q.options.length)][0] : { start: 10, end: 1990, loopStart: 600, loopEnd: 1500 }[p.key] ?? q.min + rnd(q.max - q.min + 1); assert.ok((await x.set(k, p.key, v)).length, p.key);
+      const v = q.options ? q.options[rnd(q.options.length)][0] : { start: 10, end: 1990, loopStart: 600, loopEnd: 1500 }[p.key] ?? q.min + rnd(q.max - q.min + 1); let sent = await x.set(k, p.key, v), only = false;
+      if (!sent.length) { const now = readParam(x.g.objectData[k], q), other = q.options ? q.options.map(([a]) => a).find((a) => a !== now) : now === q.max ? q.min : q.max; sent = await x.set(k, p.key, other); only = !q.options && now === q.max && readParam(x.g.objectData[k], q) === now; } // the value it has already sends nothing
+      assert.ok(sent.length || only, p.key); // only: its partner leaves it no other value
     }
     const mine = Uint8Array.from(x.g.objectData[k]), back = await x.read(k); assert.ok(n >= 95, `${k} ${n}`); const unused = (s) => { const i = parseInt(s, 16), [at, type] = k === 'program' ? [M.fx.findLast((a) => i >= a + 8 && i < a + 40), 6] : k === 'system' ? [[0x320, 0x348, 0x370].findLast((a) => i >= a + 8 && i < a + 40), 6] : []; return at !== undefined && (i - at - 8) >> 1 >= EFFECTS[mine[at + type]][1].length; };
     assert.deepEqual(differ(W, mine, back, k === 'bank' ? 0x30 : 0).filter((s) => !unused(s)), [], k);

@@ -209,7 +209,7 @@ const SPECIAL = {
     add({
       at: o, min: 0, max: types.length - 1, default: 0, group: FX_CARD[kind], label: 'Type', options: types.map((t, i) => [i, t.name]), relayout: true, fx: kind, help: 'A new type starts with the first values that the unit gives it.',
       after: (d, v) => { d.set(fxFirst(N, kind, Math.min(v, types.length - 1)), from + F.first); if (kind === 'mfx' && d[from + 4] >= MFX[Math.min(v, MFX.length - 1)].dest.length) d[from + 4] = 0; return null; },
-      send: (v, ctx, d, old) => { const l = Uint8Array.from(d.slice(from, from + whole)); l[0] = Math.min(v, types.length - 1); if (!old) l.set(fxFirst(N, kind, l[0]), F.first); return dt1Chunks(MODEL, ctx.deviceId, intToAddr(b.at), l); },
+      send: (v, ctx, d, old) => { const l = Uint8Array.from(d.slice(from, from + whole)); l[0] = Math.min(v, types.length - 1); if (!old) { l.set(fxFirst(N, kind, l[0]), F.first); if (kind === 'mfx' && l[4] >= MFX[l[0]].dest.length) l[4] = 0; } return dt1Chunks(MODEL, ctx.deviceId, intToAddr(b.at), l); },
     }, 1);
     field(1, 0, types.length - 1, 0);
   },

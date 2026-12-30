@@ -14,6 +14,7 @@ import * as FW from '../js/devices/defs/roland-jdxi-fw.js';
 import { Emitter } from '../js/core/emitter.js';
 import def, { _test as T, MODEL } from '../js/devices/defs/roland-jdxi.js';
 import { headerCheck, NO_SUM } from './helpers/roland-header-check.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const tool = new URL('../tools/roland/sn/unit.mjs', import.meta.url);
 const M = existsSync(tool) ? await import(tool) : null;
@@ -40,7 +41,7 @@ function power() {
   return { u, ctx, raw, send, api, ask, flash };
 }
 let seed = 23;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 const shown = (p, d) => { const q = p.dynamic ? { ...p, ...p.dynamic(d, { data: {} }) } : p; return q.hidden || q.readOnly ? null : q; };
 const pick = (q) => (q.options ? q.options[rnd(q.options.length)][0] : q.min + rnd(q.max - q.min + 1));
 /** Every parameter somewhere in its range; effect parameters in the range of their type. */

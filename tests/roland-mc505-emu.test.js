@@ -7,6 +7,8 @@ import { asList } from '../js/devices/generic/objects.js';
 import { writeParam, readParam, formatParam, paramRange } from '../js/core/model/memmap.js';
 import { addrToInt } from '../js/core/midi/roland.js';
 import { efxLook } from '../js/devices/defs/roland-mc505-common.js';
+import { changeMessages } from '../js/devices/generic/generator.js';
+import { change } from './helpers/app-order.js';
 import { EFX, EFX_LISTS } from '../js/devices/defs/roland-mc505-fw.js';
 
 const emu = await import('../tools/roland/mc505/unit.mjs').catch(() => null);
@@ -57,6 +59,30 @@ for (const id of ['mc505', 'jx305']) {
     for (const m of asList(obj.patch.sendAll.build(d, ctx))) assert.deepEqual(u.rx(m), []);
     assert.deepEqual(obj.patch.fromSyx(u.request(def.fullDump.find((s) => s.label === 'Patch of Part 7').bytes(ctx)).map((m) => Uint8Array.from(m))), d);
     T.edit.part = 0;
+  });
+
+  test(`${id}: a choice that brings other values with it leaves the unit as the page shows it, and so does its undo`, { skip }, () => {
+    const u = new emu.Unit(id), step = (label) => def.fullDump.find((x) => x.label === label), take = (m) => assert.deepEqual(u.rx(m), []);
+    let n = 0;
+    for (const [key, label] of [['setup', 'Setup'], ['patch', 'Patch of Part 1'], ['rhythm', 'Rhythm set']]) {
+      const o = obj[key], d = chance(o), read = () => o.fromSyx(asList(step(label).bytes(ctx)).flatMap((m) => u.request(m)).map((m) => Uint8Array.from(m)));
+      for (const m of asList(o.sendAll.build(d, ctx))) take(m);
+      const seen = new Set();
+      for (const p of o.params) {
+        if (!['EFX type', 'Wave group ID', 'Patch group type'].includes(p.label) || view(p, d).hidden) continue;
+        const kind = p.label + p.section; if (seen.has(kind) || seen.size > 6) continue; seen.add(kind);
+        for (const [v] of view(p, d).options) {
+          const was = Uint8Array.from(d);
+          if (!change(o, p, v, d, ctx, take)) continue;
+          assert.deepEqual(read(), d, `${key} ${p.section} ${p.label} ${v}`);
+          if (n++ % 4) continue;
+          const rep = {}, back = changeMessages(o, d, was, ctx, { report: rep });
+          for (const m of rep.complete ? back.flatMap((c) => asList(c.out)) : asList(o.sendAll.build(was, ctx))) take(m); // (as tell.js)
+          assert.deepEqual(read(), was, `${key} ${p.section} ${p.label} ${v}: undone`); d.set(was);
+        }
+      }
+    }
+    assert.ok(n > 40, String(n));
   });
 
   test(`${id}: the tone delay mode has eight values, named as the JV-1080's display names the first seven`, { skip }, () => {

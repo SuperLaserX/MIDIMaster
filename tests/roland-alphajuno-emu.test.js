@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { JunoBoard, messages, image, present } from '../tools/roland/juno/board.mjs';
 import * as M from '../js/devices/defs/roland-alphajuno-data.js';
 import { paramRange, writeParam } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const JUNOS = { ju1: 'roland-alphajuno1', ju2: 'roland-alphajuno2', hs80: 'roland-hs80' };
 const load = async (id) => (await import(`../js/devices/defs/${id}.js`)).default;
@@ -15,7 +16,7 @@ const ctx = { channel: 0 };
 /** The tone being played, out of the unit's working memory, in the form of a memory record. */
 const live = (u) => { const r = u.iram(0x2f, 35), out = new Uint8Array(31), top = r.slice(0, 3); out.set(r.slice(4, 7)); for (let i = 0; i < 24; i++) out[3 + i] = r[7 + i] & 127 | (top[i >> 3] >> (7 - (i & 7)) & 1) << 7; for (let i = 0; i < 4; i++) out[27 + i] = r[31 + i] & 63 | (r[3] >> 2 * i & 3) << 6; return M.unpackTone(out); };
 const values = (p) => { const { min, max } = paramRange(p); return p.options ? p.options.map(([v]) => v) : M.upTo(max - min + 1).map((i) => min + i); };
-let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 7; const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 const random = (params, init, nameAt) => { const d = init(); for (const p of params) { const v = values(p); writeParam(d, p, v[rnd(v.length)]); } for (let i = 0; i < 10 && nameAt; i++) d[nameAt + i] = rnd(64); return d; };
 const tones = (n) => M.upTo(n).map(() => random(M.PARAMS, M.initTone, 36));
 const bytes = (list) => Uint8Array.from(list.flatMap((m) => Array.from(m)));

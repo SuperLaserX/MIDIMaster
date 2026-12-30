@@ -24,6 +24,7 @@ export const CATALOG_FIXES = {
   'korg-sas20': { cpu: ['8085'], midi: 'N', sysex: '' },
   'korg-poly800': { cpu: ['8085'] }, 'korg-ex800': { cpu: ['8085'] }, // docs/devices/korg-poly800.md
   'korg-mex8000': { cpu: ['HD6303'], type: 'oth' }, // keeps other units' sounds: docs/devices/korg-mex8000.md
+  'orla-dse12': { type: 'syn', midi: 'Y', sysex: '00 42 6F', cpu: ['6809'] }, // an FM expander, no drum machine: docs/devices/orla-dse12.md
   'evolution-evs1': { cpu: ['8051'], sysex: '00 20 08' },
   'roland-mks80': { cpu: ['8031'] }, // docs/devices/roland-mks80.md
   'roland-s10': { cpu: ['8032'] }, 'roland-mks100': { cpu: ['8032'] }, 'roland-s220': { cpu: ['8032'] }, // docs/devices/roland-s10.md, roland-s220.md
@@ -46,6 +47,8 @@ export const CATALOG_FIXES = {
   'gem-rp200': { cpu: ['H8/3003'], sysex: '2F' }, // docs/devices/gem-rp200.md
   'roland-gr1': { cpu: ['80C196KB'] }, // docs/devices/roland-gr1.md
   'yamaha-dsr1000': { type: 'syn', midi: 'Y', cpu: ['HD6303'] }, // HD63B01Y; an FM synthesizer with accompaniment: docs/devices/yamaha-dsr1000.md
+  'yamaha-pss480': { type: 'syn', midi: 'Y', cpu: ['65C02'] }, // an FM synthesizer with accompaniment; the PSS-580 has the same program: docs/devices/yamaha-pss480.md
+  'yamaha-pss680': { type: 'syn', midi: 'Y', cpu: ['65C02'] },
   'yamaha-hs8': { model: 'Electone HS-4 to HS-8', cpu: ['Mitsubishi 740'] }, // an FM organ, one program for HS-4, 5, 6, 7 and 8 (the detected H8 was a chance find): docs/devices/yamaha-hs8.md
   'kawai-k3': { model: 'K3/K3m', cpu: ['8051'] },
   'kawai-k11': { cpu: ['TMP90C051F (TLCS-90)'] },
@@ -246,6 +249,11 @@ export const CATALOG_EXTRA = [
     id: 'yamaha-motif-rack', maker: 'Yamaha', model: 'MOTIF-RACK', type: 'syn', midi: 'Y', sysex: '43',
     cpu: ['SH-3'], archives: ['Yamaha/MOTIF-RACK/motif_rack_v102.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [],
   },
+  // From their Data List and manuals (docs/devices/yamaha-cp5.md, yamaha-cp88.md, yamaha-ck61.md).
+  { id: 'yamaha-cp5', maker: 'Yamaha', model: 'CP5', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cp50', maker: 'Yamaha', model: 'CP50', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-cp88', maker: 'Yamaha', model: 'CP88', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'yamaha-ck61', maker: 'Yamaha', model: 'CK61', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // From their Data Lists and manuals (docs/devices/yamaha-cs6x.md).
   { id: 'yamaha-cs6x', maker: 'Yamaha', model: 'CS6x', type: 'syn', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   { id: 'yamaha-cs6r', maker: 'Yamaha', model: 'CS6R', type: 'syn', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
@@ -1238,6 +1246,8 @@ export const CATALOG_EXTRA = [
   { id: 'kiwi-technics-kiwi-3p', maker: 'Kiwi Technics', model: 'Kiwi-3P', type: 'syn', midi: 'Y', sysex: '00 21 16', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   { id: 'kiwi-technics-kiwi-8p', maker: 'Kiwi Technics', model: 'Kiwi-8P', type: 'syn', midi: 'Y', sysex: '00 21 16', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   { id: 'kiwi-technics-kiwi-1000', maker: 'Kiwi Technics', model: 'Kiwi-1000', type: 'syn', midi: 'Y', sysex: '00 21 16', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From its MIDI implementation and Reference Manual (docs/devices/boss-sde3000d.md).
+  { id: 'boss-sde3000d', maker: 'Boss', model: 'SDE-3000D', type: 'fx', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // From their manuals (docs/devices/boss-rv70.md, boss-gs10.md, boss-dr770.md).
   { id: 'boss-rv70', maker: 'Boss', model: 'RV-70', type: 'fx', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   { id: 'boss-gs10', maker: 'Boss', model: 'GS-10', type: 'fx', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
@@ -1269,10 +1279,18 @@ export const CATALOG_EXTRA = [
   { id: 'ketron-sd2', maker: 'Ketron', model: 'SD2', type: 'syn', midi: 'Y', sysex: '26 7B', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from its manual' }, strings: [] },
   // Its OS 5.4C runs in our emulator (docs/devices/ketron-audya.md).
   { id: 'ketron-audya', maker: 'Ketron', model: 'Audya', type: 'arr', midi: 'Y', sysex: '26 7B', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29' }, strings: [] },
+  // Its OS 1.06 runs in our emulator (docs/devices/viscount-legend-one.md).
+  { id: 'viscount-legend-one', maker: 'Viscount', model: 'Legend One', type: 'pno', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29' }, strings: [] },
+  // One program for all, run in our emulator (docs/devices/ketron-sd9.md).
+  { id: 'ketron-sd7', maker: 'Ketron', model: 'SD7', type: 'arr', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29' }, strings: [] },
+  { id: 'ketron-sd9', maker: 'Ketron', model: 'SD9', type: 'arr', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29' }, strings: [] },
+  { id: 'ketron-sd40', maker: 'Ketron', model: 'SD40', type: 'arr', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29' }, strings: [] },
+  { id: 'ketron-sd60', maker: 'Ketron', model: 'SD60', type: 'arr', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29' }, strings: [] },
+  { id: 'ketron-sd90', maker: 'Ketron', model: 'SD90', type: 'arr', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29' }, strings: [] },
   // From its manual (docs/devices/roland-a90ex.md).
   { id: 'roland-a90ex', maker: 'Roland', model: 'A-90EX', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // From its manual (docs/devices/roland-at80.md).
-  { id: 'roland-at80', maker: 'Roland', model: 'Atelier AT-80', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'roland-at80', maker: 'Roland', model: 'Atelier AT-80 / AT-90', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // From its manual (docs/devices/yamaha-psr-6700.md).
   { id: 'yamaha-psr-6700', maker: 'Yamaha', model: 'PSR-6700', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // From their manuals (docs/devices/kawai-spectra.md, roland-hp1000s.md).
@@ -2117,6 +2135,8 @@ export const CATALOG_EXTRA = [
     id: 'roland-rd700sx', maker: 'Roland', model: 'RD-700SX', type: 'pno', midi: 'Y', sysex: '41',
     cpu: ['SH-3'], archives: ['Roland/RD-700SX'], evidence: { added: 'by hand, 2026-12-25; from its update' }, strings: [],
   },
+  // From its MIDI implementation, on the V-Piano editor (docs/devices/roland-vpiano-grand.md).
+  { id: 'roland-vpiano-grand', maker: 'Roland', model: 'V-Piano Grand', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // Modelled piano: 28 pianos, settings for each of the 88 keys, 100 user tones (docs/devices/roland-vpiano.md).
   {
     id: 'roland-vpiano', maker: 'Roland', model: 'V-Piano', type: 'pno', midi: 'Y', sysex: '41',
@@ -2194,6 +2214,13 @@ export const CATALOG_EXTRA = [
     id: 'roland-fp60x', maker: 'Roland', model: 'FP-60X', type: 'pno', midi: 'Y', sysex: '41',
     cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; docs/devices/roland-fp30x.md' }, strings: [],
   },
+  // Workstation: General MIDI 2 messages one way (docs/devices/roland-gw8.md).
+  { id: 'roland-gw8', maker: 'Roland', model: 'GW-8', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // Workstation: channel messages one way (docs/devices/roland-gw7.md).
+  { id: 'roland-gw7', maker: 'Roland', model: 'GW-7', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // Live by the controllers of the manuals' charts (docs/devices/modal-electronics-00x.md).
+  { id: 'modal-electronics-001', maker: 'Modal Electronics', model: '001', type: 'syn', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  { id: 'modal-electronics-008', maker: 'Modal Electronics', model: '008', type: 'syn', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // Digital pianos of 2015-2019: General MIDI 2 messages one way, from one MIDI Implementation (docs/devices/roland-fp10.md).
   {
     id: 'roland-fp10', maker: 'Roland', model: 'FP-10', type: 'pno', midi: 'Y', sysex: '41',
@@ -2769,6 +2796,61 @@ export const CATALOG_EXTRA = [
     id: 'linn-adrenalinn-iii', maker: 'Linn', model: 'AdrenaLinn III', type: 'fx', midi: 'Y', sysex: '00 01 37',
     cpu: ['PIC18'], archives: ['Linn/AdrenaLinn/adr3_v303_os.syx'], evidence: { added: 'by hand, 2026-12-29, from its OS; docs/devices/linn-adrenalinn.md' }, strings: [],
   },
+  // Three pedals of one build: reverb, modulation, delay (docs/devices/strymon.md).
+  {
+    id: 'strymon-bigsky', maker: 'Strymon', model: 'BigSky', type: 'fx', midi: 'Y', sysex: '00 01 55',
+    cpu: ['SHARC'], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/strymon.md' }, strings: [],
+  },
+  {
+    id: 'strymon-mobius', maker: 'Strymon', model: 'Mobius', type: 'fx', midi: 'Y', sysex: '00 01 55',
+    cpu: ['SHARC'], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/strymon.md' }, strings: [],
+  },
+  {
+    id: 'strymon-timeline', maker: 'Strymon', model: 'TimeLine', type: 'fx', midi: 'Y', sysex: '00 01 55',
+    cpu: ['SHARC'], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/strymon.md' }, strings: [],
+  },
+  // Remote pages from the user guides: program change and controllers, no SysEx (docs/devices/headrush.md).
+  {
+    id: 'headrush-pedalboard', maker: 'Headrush', model: 'Pedalboard', type: 'gtr', midi: 'Y', sysex: '',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/headrush.md' }, strings: [],
+  },
+  {
+    id: 'headrush-gigboard', maker: 'Headrush', model: 'Gigboard', type: 'gtr', midi: 'Y', sysex: '',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/headrush.md' }, strings: [],
+  },
+  {
+    id: 'headrush-mx5', maker: 'Headrush', model: 'MX5', type: 'gtr', midi: 'Y', sysex: '',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/headrush.md' }, strings: [],
+  },
+  {
+    id: 'headrush-prime', maker: 'Headrush', model: 'Prime', type: 'gtr', midi: 'Y', sysex: '',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/headrush.md' }, strings: [],
+  },
+  {
+    id: 'headrush-core', maker: 'Headrush', model: 'Core', type: 'gtr', midi: 'Y', sysex: '',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/headrush.md' }, strings: [],
+  },
+  {
+    id: 'headrush-flex-prime', maker: 'Headrush', model: 'Flex Prime', type: 'gtr', midi: 'Y', sysex: '',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/headrush.md' }, strings: [],
+  },
+  {
+    id: 'headrush-looperboard', maker: 'Headrush', model: 'Looperboard', type: 'fx', midi: 'Y', sysex: '',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/headrush.md' }, strings: [],
+  },
+  // Amp and effects units; the maker documents scenes, blocks and names only (docs/devices/fractal-axe-fx-iii.md).
+  {
+    id: 'fractal-axe-fx-iii', maker: 'Fractal Audio', model: 'Axe-Fx III', type: 'fx', midi: 'Y', sysex: '00 01 74',
+    cpu: [], archives: ['Fractal Audio/Axe-Fx III/axefxiii_dsp_rel_33p01.zip'], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/fractal-axe-fx-iii.md' }, strings: [],
+  },
+  {
+    id: 'fractal-fm3', maker: 'Fractal Audio', model: 'FM3', type: 'fx', midi: 'Y', sysex: '00 01 74',
+    cpu: [], archives: ['Fractal Audio/FM3/fm3_dsp_rel_13p0.zip'], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/fractal-axe-fx-iii.md' }, strings: [],
+  },
+  {
+    id: 'fractal-fm9', maker: 'Fractal Audio', model: 'FM9', type: 'fx', midi: 'Y', sysex: '00 01 74',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/fractal-axe-fx-iii.md' }, strings: [],
+  },
   // One DSP56300 runs everything (docs/devices/eventide-eclipse.md).
   {
     id: 'eventide-eclipse', maker: 'Eventide', model: 'Eclipse', type: 'fx', midi: 'Y', sysex: '1C',
@@ -2791,6 +2873,25 @@ export const CATALOG_EXTRA = [
   {
     id: 'digitech-vocalist-ws-ex', maker: 'DigiTech', model: 'Vocalist Workstation EX', type: 'voc', midi: 'Y', sysex: '00 00 10',
     cpu: ['8052'], archives: ['Digitech_Vocalist_Workstation_Firmware_V202.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [],
+  },
+  // Presets, steps and setup from the units' own programs (docs/devices/tchelicon-voicelive2.md).
+  {
+    id: 'tchelicon-voicelive2', maker: 'TC-Helicon', model: 'VoiceLive 2', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-29; docs/devices/tchelicon-voicelive2.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-voicelive-rack', maker: 'TC-Helicon', model: 'VoiceLive Rack', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-29; docs/devices/tchelicon-voicelive2.md' }, strings: [],
+  },
+  // Presets and setup from the unit's own program (docs/devices/tchelicon-voicelive-touch.md).
+  {
+    id: 'tchelicon-voicelive-touch2', maker: 'TC-Helicon', model: 'VoiceLive Touch 2', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-29; docs/devices/tchelicon-voicelive-touch.md' }, strings: [],
+  },
+  // Linux on an ARM processor; presets, steps and setup from its own program (docs/devices/tchelicon-voicelive3.md).
+  {
+    id: 'tchelicon-voicelive3', maker: 'TC-Helicon', model: 'VoiceLive 3', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['ARM (Linux)'], archives: ['TC-Helicon/VoiceLive 3/VoiceLive3 2.3.07 Build379.syx'], evidence: { added: 'by hand, 2026-12-29; docs/devices/tchelicon-voicelive3.md' }, strings: [],
   },
   // From the maker's SysEx document 1.4; its software was not found (docs/devices/tchelicon-voiceworks.md).
   {
@@ -3012,6 +3113,14 @@ export const CATALOG_EXTRA = [
     cpu: ['ARM64 (Linux)'], archives: ['Melbourne Instruments/Nina/nina-firmware-3.3.0.swu'], evidence: { added: 'by hand, 2026-12-29, from its manuals and data files' }, strings: [],
   },
   {
+    id: 'nonlinear-labs-c15', maker: 'Nonlinear Labs', model: 'C15', type: 'syn', midi: 'Y', sysex: '', // docs/devices/nonlinear-labs-c15.md
+    cpu: ['x86-64 (Linux)'], archives: ['Nonlinear Labs/C15/nonlinear-c15-update-26.34.01.tar'], evidence: { added: 'by hand, 2026-12-29, from its manual and its program' }, strings: [],
+  },
+  {
+    id: 'manikin-memotron', maker: 'Manikin', model: 'Memotron', type: 'syn', midi: 'Y', sysex: '00 20 57', // docs/devices/manikin-memotron.md
+    cpu: ['MSP430', 'TMS320C6x'], archives: ['memotron_keyboard_os13.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS 1.3' }, strings: [],
+  },
+  {
     id: 'polyend-medusa', maker: 'Polyend', model: 'Medusa', type: 'syn', midi: 'Y', sysex: '', // docs/devices/polyend-medusa.md
     cpu: ['MK20DX256 (Cortex-M4)'], archives: ['Polyend/Medusa/Medusa_Firmware_4.0.1.zip'], evidence: { added: 'by hand, 2026-12-29, read from its program' }, strings: [],
   },
@@ -3038,6 +3147,10 @@ export const CATALOG_EXTRA = [
   {
     id: 'roland-js30', maker: 'Roland', model: 'JS-30', type: 'smp', midi: 'Y', sysex: '41', // docs/devices/roland-js30.md
     cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
+  },
+  {
+    id: 'rhodes-chroma-polaris', maker: 'Rhodes', model: 'Chroma Polaris', type: 'syn', midi: 'Y', sysex: '08', // docs/devices/rhodes-chroma-polaris.md
+    cpu: ['80186'], archives: [], evidence: { added: 'by hand, 2026-12-29, from its manuals and its program' }, strings: [],
   },
   {
     id: 'rhodes-vk1000', maker: 'Rhodes', model: 'VK-1000', type: 'pno', midi: 'Y', sysex: '41', // docs/devices/rhodes-vk1000.md
@@ -3162,5 +3275,37 @@ export const CATALOG_EXTRA = [
   {
     id: 'hammond-skpro', maker: 'Hammond', model: 'SK PRO / SKX PRO', type: 'pno', midi: 'Y', sysex: '55', // docs/devices/hammond-arm.md
     cpu: ['ARM'], archives: ['skpro_release20.zip', 'skxpro_release15.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'hammond-xk5', maker: 'Hammond', model: 'XK-5', type: 'pno', midi: 'Y', sysex: '55', // docs/devices/hammond-xk5.md
+    cpu: ['ARM'], archives: ['xk5release35.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'studiologic-numa-compact', maker: 'Studiologic', model: 'Numa Compact', type: 'pno', midi: 'Y', sysex: '', // docs/devices/studiologic-numa-compact.md
+    cpu: ['Dream SAM'], archives: ['Numacompact-1.05.dfu'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'studiologic-numa-concert', maker: 'Studiologic', model: 'Numa Concert', type: 'pno', midi: 'Y', sysex: '', // docs/devices/studiologic-numa-concert.md
+    cpu: ['C8051F34x', 'TMS320C67x'], archives: ['Numa Concert Firmware 2.3.fnc'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'studiologic-numa-stage', maker: 'Studiologic', model: 'Numa Stage', type: 'pno', midi: 'Y', sysex: '', // docs/devices/studiologic-numa-concert.md
+    cpu: ['C8051F34x', 'TMS320C67x'], archives: ['Numa Stage Firmware 2.2.fnc'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'studiologic-numa-compact-2x', maker: 'Studiologic', model: 'Numa Compact 2x', type: 'pno', midi: 'Y', sysex: '', // docs/devices/studiologic-numa-compact-2.md
+    cpu: ['Dream SAM5000'], archives: ['nc2x_firmware_2.0.1.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'studiologic-numa-compact-2', maker: 'Studiologic', model: 'Numa Compact 2', type: 'pno', midi: 'Y', sysex: '', // docs/devices/studiologic-numa-compact-2.md
+    cpu: ['Dream SAM5000'], archives: ['nc2_firmware_2.0.1.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'studiologic-numa-compact-se', maker: 'Studiologic', model: 'Numa Compact SE', type: 'pno', midi: 'Y', sysex: '', // docs/devices/studiologic-numa-compact-2.md
+    cpu: ['Dream SAM5000'], archives: ['NCSE_FW_UPDATE_1.0.2.bin'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'hammond-msolo', maker: 'Hammond', model: 'M-solo', type: 'pno', midi: 'Y', sysex: '', // docs/devices/hammond-msolo.md
+    cpu: ['ARM'], archives: ['msolo_Release12.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
   },
 ];

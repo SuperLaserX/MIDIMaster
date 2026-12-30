@@ -165,7 +165,7 @@ export function waveChoice(banks, types, bankNames, own = {}) {
  *   and what helps; second: { of, where, bank, sound }: the second sound of patch mode if it is not the pads', null: there is none;
  *   sampleIds: the wave group IDs of its samples if they are not 1 PRESET, 2 USER, 3 CARD, null: it has no samples; groupNote; kit: its word for a rhythm set; user: its user memories where they differ from USER_AT, with their place in their bank: { patch: [address, distance, count], chord: null };
  *   banks: its sound banks instead of the Fantom's, made by (fixed, user, SOUNDS, gm) => { patch, rhythm, performance }; presets: how many preset arpeggios, chords, rhythm groups and patterns there
- *   are when they have no user memory; oneStyle: true: both modes play the same arpeggio, chord and rhythm data; groupPatterns: 8: a rhythm group that is chosen selects the first of its patterns, 8 for each; 'pad 1': it selects the pattern of its pad 1, which only the unit knows: the editor sends its own pattern again; groupKit: true: a rhythm group that is chosen selects its recommended rhythm set for the rhythm part (in a performance the part of the Pad Transmit Channel), and the editor sends its own again; noChord: true: its OS holds a chord memory that nothing uses; extra: objects made of one block of its own, whose first 12 bytes are the name: [{ kind, fw: the block, at: where the one in use lies, user, label, plural, icon, note, rename: its labels, cards: [[label, card]], pick: a sound it names, as soundPicker takes it }]; waveBanks: names of the internal wave groups; waveIds: the group IDs of other wave types, as own of waveChoice; presetNotes: { F: 'S88 only' }: words after a preset bank's letter; autoSave: true: no command opens the memories or saves them. The user opens the
+ *   are when they have no user memory; oneStyle: true: both modes play the same arpeggio, chord and rhythm data; groupPatterns: 8: a rhythm group that is chosen selects the first of its patterns, 8 for each; 'pad 1': it selects the pattern of its pad 1, which only the unit knows: the editor sends its own pattern again; gmResets: true: the sound modes GM1, GM2 and GS put the master tune, key shift and level back; groupKit: true: a rhythm group that is chosen selects its recommended rhythm set for the rhythm part (in a performance the part of the Pad Transmit Channel), and the editor sends its own again; noChord: true: its OS holds a chord memory that nothing uses; extra: objects made of one block of its own, whose first 12 bytes are the name: [{ kind, fw: the block, at: where the one in use lies, user, label, plural, icon, note, rename: its labels, cards: [[label, card]], pick: a sound it names, as soundPicker takes it }]; waveBanks: names of the internal wave groups; waveIds: the group IDs of other wave types, as own of waveChoice; presetNotes: { F: 'S88 only' }: words after a preset bank's letter; autoSave: true: no command opens the memories or saves them. The user opens the
  *   Librarian page for a store, and the unit saves by itself; 'alone': it needs no page, and it knows the save command }
  */
 export function fantom(cfg) { // cfg.multisamples: { user, most: how many there are, samples: how many samples, note, keep: how they are kept }: the page Multisample
@@ -469,6 +469,12 @@ export function fantom(cfg) { // cfg.multisamples: { user, most: how many there 
     return base === null ? null : d;
   };
 
+  // cfg.gmResets: GM1, GM2 and GS put the master tune, key shift and level back, also when the unit has the mode already
+  const SOUND_MODE = sysBuilt.params.find((p) => /^Sound mode$/i.test(p.label)), START = defaults(sysBuilt);
+  const MASTERS = cfg.gmResets ? sysBuilt.params.filter((p) => /^Master (tune|key shift|level)$/i.test(p.label)) : [];
+  const isGm = (mode) => mode >= 2 && mode <= 4;
+  if (MASTERS.length) Object.assign(SOUND_MODE, { relayout: true, after: (d, v) => { if (isGm(v)) for (const p of MASTERS) d.set(START.subarray(p.offset, p.offset + (p.nibbles || 1)), p.offset); return null; } });
+
   // ------------------------------------------------------------------ selecting a sound
   const sysData = (ctx) => (ctx?.loaded?.has('system') ? ctx.data.system : null);
   const setMode = (ctx, mode) => { const s = sysData(ctx); if (s) s[0] = mode; return dt1(MODEL, ctx.deviceId, intToAddr(SETUP), [mode]); };
@@ -491,13 +497,25 @@ export function fantom(cfg) { // cfg.multisamples: { user, most: how many there 
       if (Date.now() - t0 > ms) return null;
     }
   }
+  // A patch of an expansion that is not in the unit: the GM tone with that number plays instead (JUNO-DS). One name can be the same by chance, two are not.
+  const GM = BANKS.patch?.find((b) => b.msb === 121 && b.lsb === 0)?.known;
+  const notThere = (b, i) => `The ${N} did not load ${b.label} ${num3(b.from + i + 1)}.${b.card ? ' Is a memory card with this bank inserted?' : b.board ? ` Is this ${typeof b.board === 'string' ? 'expansion' : 'board'} installed?` : ''}`;
+  async function gmInstead(api, kind, b, i, name, ms) {
+    const isGm = (k, n) => n?.trim() === GM[k]?.trim();
+    if (kind !== 'patch' || !b.board || b.count < 2 || !GM || !isGm(i, name)) return false;
+    const look = async (k) => { mark(api, kind); api.send(selectMsgs(api.ctx, kind, b, k)); return loadedName(api, kind, ms); };
+    const j = i ? i - 1 : 1;
+    if (isGm(j, await look(j))) return true;
+    await look(i);
+    return false;
+  }
   async function selectSound(api, kind, b, i) {
     const [mode, choice] = selectMsgs(api.ctx, kind, b, i);
     api.send([mode]); // loads what the mode played last: the mark goes over that name
     mark(api, kind);
     api.send([choice]);
     const n = await loadedName(api, kind, api.g?.demo ? 0 : 3000);
-    if (n === null) throw new Error(`The ${N} did not load ${b.label} ${num3(b.from + i + 1)}.${b.card ? ' Is a memory card with this bank inserted?' : b.board ? ` Is this ${typeof b.board === 'string' ? 'expansion' : 'board'} installed?` : ''}`);
+    if (n === null || await gmInstead(api, kind, b, i, n, api.g?.demo ? 0 : 3000)) throw new Error(notThere(b, i));
     return n;
   }
   /** Names of a card or a board: its sounds are selected one after the other; then what was there comes back, with its edits. */
@@ -514,6 +532,7 @@ export function fantom(cfg) { // cfg.multisamples: { user, most: how many there 
         api.send(selectMsgs(api.ctx, kind, b, i));
         const n = await loadedName(api, kind, api.g?.demo ? 0 : 1500);
         if (n === null) { api.toast(i ? `${b.label} holds ${i} sounds.` : `Nothing answers in ${b.label}.`, i ? 'info' : 'warn'); break; }
+        if (!i && await gmInstead(api, kind, b, i, n, api.g?.demo ? 0 : 1500)) { api.toast(notThere(b, i), 'warn'); break; }
         names[i] = n;
         onName(i, n);
       }
@@ -673,6 +692,7 @@ export function fantom(cfg) { // cfg.multisamples: { user, most: how many there 
     function load(kind, [msb, lsb, pc], to) { // the simulated unit has no boards and no card
       const b = BANKS[kind][bankIndex(kind, msb, lsb)];
       if (!b || pc >= b.count) return;
+      if (typeof b.board === 'string' && kind === 'patch' && GM) return put(kind, to, D[kind], GM[pc]); // it has no expansion
       if (b.user) copy(kind, userAddress(kind, b.from + pc), to); else if (b.known?.[pc]) put(kind, to, D[kind], b.known[pc]);
     }
     const sound = (three, base) => { const kind = kindOfBank(three[0], three[1]); if (kind) load(kind, three, base + (kind === 'rhythm' ? RHYTHM_AT : 0)); };
@@ -701,6 +721,7 @@ export function fantom(cfg) { // cfg.multisamples: { user, most: how many there 
           if (isUser(d) && !open) return [];
           if (isUser(d) && cfg.autoSave) saves++;
           p.data.forEach((b, i) => { if (mem.has(a + i)) mem.set(a + i, b); });
+          if (touches(a, n, SETUP, 1) && isGm(mem.get(SETUP))) for (const p of MASTERS) for (let i = 0; i < (p.nibbles || 1); i++) mem.set(p.address + i, START[p.offset + i]);
           if (touches(a, n, SETUP + AT.kbd)) sound(at3(SETUP + AT.kbd), PLAY.kbd);
           if (SECOND && touches(a, n, SETUP + AT.pad)) sound(at3(SETUP + AT.pad), PLAY.pad);
           if (touches(a, n, SETUP + AT.perf)) { load('performance', at3(SETUP + AT.perf), PERF); loadParts(); }

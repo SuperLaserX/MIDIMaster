@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readParam, writeParam } from '../../js/core/model/memmap.js';
 import { parseDt1, addrToInt, intToAddr, rq1 } from '../../js/core/midi/roland.js';
+import { step } from './random.js';
 
 const at = new URL('../../tools/roland/sn/unit.mjs', import.meta.url);
 export const M = existsSync(at) ? await import(at) : null;
@@ -13,7 +14,7 @@ export const hex = (a) => intToAddr(a).map((x) => x.toString(16).padStart(2, '0'
 export function snEmu({ id, def, MODEL, msCycles = 200000, start = {}, boot = M?.boot }) {
   const obj = (k) => def.objects.find((o) => o.key === k);
   let unit = null, seed = 29;
-  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
   function power(flash) {
     const u = boot(id, { ...start, ...(flash ? { flash } : {}) });
     const ctx = { deviceId: 0x10, channel: 0, data: {}, loaded: new Set(), names: {}, settings: {} };
@@ -51,5 +52,18 @@ export function snEmu({ id, def, MODEL, msCycles = 200000, start = {}, boot = M?
     for (let i = 0; i < want.length && bad.length < 8; i++) if (got[i] !== want[i]) { const p = o.params.find((x) => i >= x.offset && i < x.offset + (x.nibbles || 1) + (x.bank ? 1 : 0)); if (!p || !skip(p)) bad.push(`byte ${i} (${p ? `${p.section} ${p.group} ${p.label}` : 'reserved'}): the unit has ${got[i]}, sent ${want[i]}`); }
     assert.deepEqual(bad, [], `${o.key}: ${what}`);
   }
-  return { skip: !(M?.haveImage(id)) && 'no emulator tools or image', obj, rnd, shown, pick, set, get, fill, same, power, on: () => (unit ??= power()), off: () => { const f = unit.u.b.flash.m; unit = power(f); return unit; } };
+  /** Each sound mode: the unit then has the master tune, key shift and level the editor shows, also when it has the mode already. */
+  async function modes() {
+    const { send, api, ctx } = unit ??= power(), o = obj('system'), part = (l) => o.params.find((p) => l.test(p.label)), mode = part(/^Sound mode$/i), masters = [/^Master tune$/i, /^Master key shift$/i, /^Master level$/i].map(part);
+    const now = (d) => masters.map((p) => get(d, p)), d = await o.fetch(api), was = d.slice();
+    const put = (p, v) => { set(d, p, v); send(p.send(v, ctx, d)); p.after?.(d, v, ctx); };
+    for (const [v, name] of mode.options) for (let k = 0; k < 2; k++) {
+      masters.forEach((p, i) => put(p, p.min + 3 + i + k));
+      put(mode, v);
+      assert.deepEqual(now(await o.fetch(api)), now(d), `${name}, ${k ? 'again' : 'chosen'}`);
+      assert.equal(now(d)[0] === masters[0].min + 3 + k, !/^(GM\d|GS)$/.test(name), name);
+    }
+    for (const p of [mode, ...masters]) put(p, get(was, p));
+  }
+  return { modes, skip: !(M?.haveImage(id)) && 'no emulator tools or image', obj, rnd, shown, pick, set, get, fill, same, power, on: () => (unit ??= power()), off: () => { const f = unit.u.b.flash.m; unit = power(f); return unit; } };
 }

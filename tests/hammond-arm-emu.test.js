@@ -8,6 +8,7 @@ import readline from 'node:readline';
 import xk4 from '../js/devices/defs/hammond-xk4.js';
 import xk7 from '../js/devices/defs/hammond-xk7.js';
 import skpro from '../js/devices/defs/hammond-skpro.js';
+import { bytes } from '../js/devices/defs/hammond-arm-sets.js';
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
 
 const LONG = !!process.env.EMU_LONG, STEP = LONG ? 1 : 7, u8 = (x) => Uint8Array.from(x);
@@ -24,6 +25,7 @@ async function start(name) {
   return {
     send: async (out, w) => { const acks = [], writes = []; for (const m of !out ? [] : Array.isArray(out) ? out : [out]) { const r = await ask({ m: [...m], ...(w ? { w: 1 } : {}) }); acks.push(...r.acks); writes.push(...(r.w ?? [])); } return w ? writes : acks; },
     read: async (kind) => u8(Buffer.from((await ask({ read: kind === 10 ? '0A' : `0${kind}` })).d, 'hex')),
+    cells: async (list) => (await ask({ cells: list.map((m) => Buffer.from(m).toString('hex')) })).c,
     stop: () => py.kill(),
   };
 }
@@ -62,12 +64,28 @@ for (const [name, def, program] of [['XK-4', xk4, 'xk-4'], ['XK-7', xk7, 'xk-7']
       }
       assert.ok(n > (LONG ? 1000 : 150));
       // the custom sets are taken but never sent: the value arrives in the memory of the unit
-      for (const o of def.objects.filter((x) => x.key.startsWith('custom'))) for (const [k, p] of o.params.entries()) {
+      for (const o of def.objects.filter((x) => x.key.startsWith('custom') && !x.panel)) for (const [k, p] of o.params.entries()) {
         if (k % STEP) continue;
         const all = valuesOf(p), seen = [];
         for (const v of [all[0], all.at(-1)]) { const w = await unit.send(o.sendParam(p, v, o.init(), ctx), true); if (w.length) seen.push(w.some(([, size, x]) => x === ((v + 2 ** (8 * size)) % 2 ** (8 * size)))); }
         assert.ok(seen.includes(true), `${o.key} ${p.key} ${p.label} ${p.address.join('.')}`);
       }
+      // the grids: a value of a cell is written at a place of its own, as it was sent, and nothing else of the set changes (long form: every cell)
+      const places = new Set(); let cells = 0;
+      for (const s of def._test.big.sets) for (const t of s.tables) for (const v of [t.kind.max, 0]) {
+        const list = []; for (let r = 0; r < t.rows.length; r++) for (let c = 0; c < t.cols.length; c++) if (!t.skip?.(r, c) && (LONG || (r * t.cols.length + c) % 61 === 0 || (r === t.rows.length - 1 && c === t.cols.length - 1))) list.push(t.address(r, c));
+        for (let i = 0; i < list.length; i += 512) {
+          const part = list.slice(i, i + 512), got = await unit.cells(part.map((a) => M.set(16, a[0], a[1], a[2], ...a.slice(3), ...bytes(v, t.kind))));
+          got.forEach((w, k) => {
+            const to = new Set(w.map(([a]) => a)); assert.equal(to.size, 1, `${s.key} ${t.name} ${part[k].join('.')}: written to ${to.size} places`);
+            assert.deepEqual(w.at(-1).slice(1), [t.kind.two ? 2 : 1, v], `${s.key} ${t.name} ${part[k].join('.')}`);
+            if (v) { assert.ok(!places.has(w[0][0]), `${s.key} ${t.name}: a place twice`); places.add(w[0][0]); cells++; } else assert.ok(places.has(w[0][0]));
+          });
+        }
+      }
+      assert.equal(places.size, cells); assert.ok(cells > 50); if (LONG) t.diagnostic(`${cells} cells`);
+      for (const s of def._test.big.sets) for (const q of s.singles ?? []) for (const v of [1, 0]) { const [w] = await unit.cells([M.set(16, ...q.address.slice(0, 3), ...q.address.slice(3), v)]); assert.equal(w[0][2], v, q.name); }
+      for (const o of def.objects.filter((x) => x.key.startsWith('custom') && x.nameField)) { const d = o.init(); o.nameField.set(d, 'Sixteen letters!'); const [w] = await unit.cells([].concat(o.nameField.send(d, ctx))); assert.ok(String.fromCharCode(...w.map((x) => x[2])).includes('Sixteen letters!'), o.key); }
       clearTimeout(stateOf(ctx).after);
     } finally { unit.stop(); }
   });
