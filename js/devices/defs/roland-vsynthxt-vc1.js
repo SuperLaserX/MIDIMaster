@@ -20,6 +20,7 @@ import { dt1, readBlock, intToAddr, addrToInt, checksum } from '../../core/midi/
 import { MODEL, ALEN, REVERB, REVERB_SIZE, parse, dt1s } from './roland-d50-sysex.js';
 import { liveReverbObject } from './roland-d50-reverb.js';
 import { RANGES, LISTS, CHARSET, NAMES, LABELS, INIT, PRESET_NAMES } from './roland-vsynthxt-vc1-fw.js';
+import { XT_ENGINES } from './roland-vsynthxt.js';
 import { vc1Translator } from './roland-vsynthxt-vc1-translate.js';
 import { changedAt } from '../generic/namefield.js';
 
@@ -516,7 +517,15 @@ const currentLabel = () => {
 };
 const followed = (bank) => bank === 0 || (bank === vc1.current && bank > 0);
 
+/** Does a VC-1 answer: its temporary patch, read with the device ID of the VC-1 (never that of another engine). */
+export async function vc1Answers(g) {
+  const ID = 'roland-vsynth-xt-vc1', dev = g.entry?.id === ID ? g.deviceId : g.host?.settings?.device?.(ID, { deviceId: 0 }).value.deviceId ?? 0;
+  const r = await g.client.request(Uint8Array.from(rq1Msg(dev, TEMP, PATCH_SIZE)), { collect: (_m, raw) => !!parse(raw)?.ok && raw[4] === 0x12, complete: (got) => got.length > 0, timeout: 1500 }).catch(() => null);
+  return !!r?.messages?.length;
+}
+
 export default {
+  engines: XT_ENGINES,
   unitSetup: [
     { name: 'VC-1 mode', value: 'on', where: 'V-CARD, then touch VC-1 (D-50)', need: 'everything this editor reads and sends.', required: true },
     { name: 'Exclusive', value: 'On', where: 'MODE, SYSTEM, MIDI', need: 'everything this editor reads and sends.', required: true, more: 'Then touch <Write>: a changed system setting is lost at power off otherwise.' },

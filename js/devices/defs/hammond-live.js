@@ -38,11 +38,11 @@ export function hammondObject({ rows, on = 1, ...o }) {
   return liveObject({ rows, messages, read, ...o });
 }
 
-/** The dumps that the unit starts from its panel: packets of 128 bytes as 256 hexadecimal digits. model: [high, low]; types: [[code, name]]. */
-export function hammondDumps({ name, model, types }) {
+/** The dumps that the unit starts from its panel: packets of 128 bytes (or `bytes`) as hexadecimal digits. model: [high, low]; types: [[code, name]]. */
+export function hammondDumps({ name, model, types, bytes = 128 }) {
   const own = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x55 && raw[3] === model[0] && raw[4] === model[1];
-  const isPacket = (raw) => own(raw) && raw[5] === 0x11 && raw.length === 267 && types.some(([t]) => t === raw[6]);
-  const good = (raw) => isPacket(raw) && (raw.slice(9, 265).reduce((x, b) => x ^ b, 0) & 127) === raw[265];
+  const isPacket = (raw) => own(raw) && raw[5] === 0x11 && raw.length === 2 * bytes + 11 && types.some(([t]) => t === raw[6]);
+  const good = (raw) => isPacket(raw) && (raw.slice(9, 9 + 2 * bytes).reduce((x, b) => x ^ b, 0) & 127) === raw[9 + 2 * bytes];
   const packet = (dev, type, n, data) => { const digits = Array.from(data, (x) => [...x.toString(16).toUpperCase().padStart(2, '0')].map((c) => c.charCodeAt(0))).flat(); return [0xf0, 0x55, dev, ...model, 0x11, type, n >> 7, n & 127, ...digits, digits.reduce((x, b) => x ^ b, 0) & 127, 0xf7]; };
   return {
     good, packet,

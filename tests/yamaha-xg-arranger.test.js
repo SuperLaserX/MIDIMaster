@@ -1,13 +1,14 @@
 // Yamaha Clavinova CVP and PSR arrangers: messages, tables, the demo unit behind the app's own client, files and translators, against Yamaha's Data
 // Lists (docs/devices/yamaha-cvp-209.md), the MIDI Reference of the CVP-709 (docs/devices/yamaha-cvp-709.md) and the
-// manuals of the PSR-8000 (docs/devices/yamaha-psr-8000.md) and the CP300 (docs/devices/yamaha-cp300.md), and the Data List of the P-250 (docs/devices/yamaha-p-250.md).
+// manuals of the PSR-8000 (docs/devices/yamaha-psr-8000.md) and the CP300 (docs/devices/yamaha-cp300.md), the Data List of the P-250 (docs/devices/yamaha-p-250.md), and the
+// manual and the ROM lists of the PSR-740 (docs/devices/yamaha-psr740.md).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DeviceClient } from '../js/core/midi/device-client.js';
 import { Emitter } from '../js/core/emitter.js';
 import { formatParam, paramRange, readParam, writeParam } from '../js/core/model/memmap.js';
 
-const IDS = ['yamaha-cvp-209', 'yamaha-cvp-207', 'yamaha-cvp-205', 'yamaha-psr-2100', 'yamaha-psr-1100', 'yamaha-psr2000', 'yamaha-psr-1000', ...[3, 4, 5].flatMap((g) => [9, 5, 3, 1].map((n) => `yamaha-cvp-${g}0${n}`)), 'yamaha-cvp-709', 'yamaha-cvp-705', 'yamaha-cvp-701', 'yamaha-psr-8000', 'yamaha-cp300', 'yamaha-p-250'];
+const IDS = ['yamaha-cvp-209', 'yamaha-cvp-207', 'yamaha-cvp-205', 'yamaha-psr-2100', 'yamaha-psr-1100', 'yamaha-psr2000', 'yamaha-psr-1000', ...[3, 4, 5].flatMap((g) => [9, 5, 3, 1].map((n) => `yamaha-cvp-${g}0${n}`)), 'yamaha-cvp-709', 'yamaha-cvp-705', 'yamaha-cvp-701', 'yamaha-psr-8000', 'yamaha-cp300', 'yamaha-p-250', 'yamaha-psr740', 'yamaha-cvp-609'];
 const DEFS = Object.fromEntries(await Promise.all(IDS.map(async (id) => [id, (await import(`../js/devices/defs/${id}.js`)).default])));
 const obj = (def, k) => def.objects.find((o) => o.key === k), list = (o) => (!o?.length ? [] : typeof o[0] === 'number' ? [o] : o), hex = (m) => Array.from(m, (x) => x.toString(16).padStart(2, '0')).join(' ');
 const same = (a, b, what) => assert.deepEqual(Array.from(a), Array.from(b), what), ctx = { deviceId: 0, channel: 0, names: {} };
@@ -36,7 +37,7 @@ test('Clavinova: single settings as the Data Lists write them', () => {
 test('Clavinova: what a model has not is not on its pages', () => {
   const has = (id, o) => !!obj(DEFS[id], o), keys = (id, o) => obj(DEFS[id], o).params.map((p) => p.key);
   assert.deepEqual(IDS.filter((id) => !has(id, 'mic')), ['yamaha-psr-1100', 'yamaha-psr-1000', 'yamaha-cvp-301', 'yamaha-cvp-401', 'yamaha-cvp-501', 'yamaha-cvp-701', 'yamaha-cp300', 'yamaha-p-250']); assert.ok(!keys('yamaha-cvp-205', 'mic').includes('vhType'));
-  assert.deepEqual(IDS.map((id) => DEFS[id]._test.X.INSERTIONS), [5, 3, 0, 3, 0, 3, 0, 5, 3, 3, 3, 5, 3, 3, 3, 6, 3, 3, 3, 6, 3, 3, 4, 3, 3]);
+  assert.deepEqual(IDS.map((id) => DEFS[id]._test.X.INSERTIONS), [5, 3, 0, 3, 0, 3, 0, 5, 3, 3, 3, 5, 3, 3, 3, 6, 3, 3, 3, 6, 3, 3, 4, 3, 3, 4, 6]);
   assert.deepEqual(IDS.filter((id) => !keys(id, 'effects').includes('eqType')), ['yamaha-cvp-205', 'yamaha-psr-1100', 'yamaha-psr-1000']); assert.ok(!keys('yamaha-cvp-209', 'parts').includes('p0_29')); assert.ok(!keys('yamaha-cvp-301', 'voices').includes('c0d2'));
 });
 
@@ -118,26 +119,32 @@ test('Clavinova: a dump is told apart, its model name stays home', () => {
   const [name] = def.simulate().handle([0xf0, 0x43, 0x20, 0x4c, 1, 0, 0, 0xf7]); assert.match(String.fromCharCode(...name.slice(9, -2)), /^CVP-409/); assert.ok(def.skipOnSend(name));
 });
 
+test('CVP-709: the two-byte values of an insertion are read with the checksum that the unit makes from their 8-bit halves', () => {
+  const X = DEFS['yamaha-cvp-709']._test.X, head = [0, 20, 3, 0, 0x30], values = [200, 3000, 5, 0, 0, 0, 0, 0, 0, 0], data = values.flatMap((v) => [v >> 7, v & 127]);
+  const sum = (d) => -[...head, ...d].reduce((a, b) => a + b, 0) & 127, msg = (c) => [0xf0, 0x43, 0, 0x4c, ...head, ...data, c, 0xf7], own = sum(values.flatMap((v) => [v >> 8, v & 255]));
+  assert.notEqual(own, sum(data)); for (const c of [own, sum(data)]) assert.deepEqual(X.parseXg(msg(c)), { bulk: true, addr: [3, 0, 0x30], data }); assert.equal(X.parseXg(msg((own + 1) & 127)), null);
+});
+
 test('CVP-709: what is new in its generation', () => {
   const def = DEFS['yamaha-cvp-709'], X = def._test.X, fx = byKey(def, 'effects', 'insert1Type'), show = (o, d, key) => { const p = byKey(def, o, key); return { ...p, ...p.dynamic?.(d, ctx) }; };
-  // counts of the type lists of pages 2-7, and single types: Vintage Compressor 124/4, Real Large Hall 1/32
-  assert.deepEqual(['reverb', 'chorus', 'variation'].map((k) => X.EFFECT_TYPES[k].length), [59, 111, 328]); assert.equal(fx.options.length, 327); assert.ok(fx.options.some(([v, t]) => v === 124 * 128 + 4 && t === 'Vintage Compressor')); assert.ok(byKey(def, 'effects', 'reverbType').options.some(([v, t]) => v === 128 + 32 && t === 'Real Large Hall'));
-  assert.equal(byKey(DEFS['yamaha-cvp-701'], 'effects', 'insert1Type').options.length, 300);
+  // counts of the type lists of pages 2-7, less the four halls that the program takes in the reverb block only, and single types: Vintage Compressor 124/4, Real Large Hall 1/32
+  assert.deepEqual(['reverb', 'chorus', 'variation'].map((k) => X.EFFECT_TYPES[k].length), [59, 107, 324]); assert.equal(fx.options.length, 323); assert.ok(fx.options.some(([v, t]) => v === 124 * 128 + 4 && t === 'Vintage Compressor')); assert.ok(byKey(def, 'effects', 'reverbType').options.some(([v, t]) => v === 128 + 32 && t === 'Real Large Hall'));
+  assert.equal(byKey(DEFS['yamaha-cvp-701'], 'effects', 'insert1Type').options.length, 296);
   const d = obj(def, 'effects').init(); writeParam(d, fx, 124 * 128 + 4); fx.after(d, 124 * 128 + 4);
   const rows = obj(def, 'effects').params.filter((p) => p.section === 'insert1' && /[PW]\d+$/.test(p.key)).map((p) => ({ ...p, ...p.dynamic(d) })).filter((p) => !p.hidden), at = (name) => rows.find((r) => r.help === name);
   // tables 22-24 of the document at their ends and in the middle
   assert.equal(formatParam(at('Attack'), 0), '0.022ms'); assert.equal(formatParam(at('Attack'), 200), '50.40ms'); assert.equal(formatParam(at('Release'), 95), '131.22ms'); assert.equal(formatParam(at('Input Level'), 96), '-19.13dB');
   const w = byKey(def, 'effects', 'insert1W2'); writeParam(d, w, 100); assert.deepEqual(list(obj(def, 'effects').sendParam(w, 100, d, ctx)).map(hex), ['f0 43 10 4c 03 00 32 00 64 f7', 'f0 43 10 4c 03 00 03 64 f7']); writeParam(d, w, 150); assert.equal(hex(obj(def, 'effects').sendParam(w, 150, d, ctx)), 'f0 43 10 4c 03 00 32 01 16 f7');
   // the vocal harmony: the types of its own have numbered parameters, the XG types those of the older units
-  const m = obj(def, 'mic').init(), type = byKey(def, 'mic', 'vhType'); assert.ok(show('mic', m, 'vhn1').hidden && !show('mic', m, 'vh03').hidden); writeParam(m, type, 12 * 128); assert.equal(readParam(m, type), 12 * 128); assert.ok(!show('mic', m, 'vhn48').hidden && show('mic', m, 'vh03').hidden);
-  assert.deepEqual(sent(def, 'mic', 'vhn11', 5), ['f0 43 10 4c 04 00 20 05 f7']); assert.deepEqual(sent(def, 'mic', 'vhn48', 5), ['f0 43 10 4c 04 00 45 05 f7']); assert.deepEqual(sent(def, 'mic', 'vhFx', 127), ['f0 43 10 4c 04 00 76 7f f7']); assert.deepEqual(sent(def, 'mic', 'ad35', 1), ['f0 43 10 4c 10 00 35 01 f7']); assert.deepEqual(sent(def, 'mic', 'ad60', 4), ['f0 43 10 4c 10 00 60 04 f7']);
-  // a drum note has an EQ and the source of its sound
-  assert.deepEqual(sent(def, 'drums', 'd1_36_20', 20), ['f0 43 10 4c 31 24 24 14 f7']); assert.deepEqual(sent(def, 'drums', 'd0_36_33', 40), ['f0 43 10 4c 30 24 73 28 f7']); assert.equal(readParam(obj(def, 'drums').init(), byKey(def, 'drums', 'd0_36_33')), 36);
-  assert.deepEqual(sent(def, 'voices', 'c0o15', 2)[0].split(' ').slice(26, 27), ['02']); assert.ok(!obj(def, 'panel').params.some((p) => p.key === 'note')); assert.deepEqual(sent(def, 'voices', 'c2d4', 0x50), ['f0 43 73 01 50 11 02 04 50 f7']);
+  const m = obj(def, 'mic').init(), type = byKey(def, 'mic', 'vhType'); writeParam(m, type, 90 * 128); assert.ok(show('mic', m, 'vhn1').hidden && !show('mic', m, 'vh03').hidden); writeParam(m, type, 12 * 128 + 33); assert.equal(formatParam(type, readParam(m, type)), 'StudioVocals'); assert.ok(!show('mic', m, 'vhn48').hidden && show('mic', m, 'vh03').hidden);
+  assert.deepEqual(sent(def, 'mic', 'vhn11', 5), ['f0 43 10 4c 04 00 20 05 f7']); assert.deepEqual(sent(def, 'mic', 'vhn48', 5), ['f0 43 10 4c 04 00 45 05 f7']); assert.deepEqual(sent(def, 'mic', 'vhFx', 127), ['f0 43 10 4c 04 00 76 7f f7']);
+  // what the document has and the program does not take: 10 00 30-60, the EQ and the source of a drum note, the harmony type 13, Intro D and Ending D
+  assert.ok(!obj(def, 'mic').params.some((p) => p.key === 'ad35')); assert.equal(obj(def, 'drums').params.length, obj(DEFS['yamaha-cvp-509'], 'drums').params.length); assert.ok(!type.options.some(([v]) => v >> 7 === 13)); assert.ok(!byKey(def, 'panel', 'section').options.some(([, t]) => t === 'Intro D'));
+  assert.deepEqual(sent(def, 'voices', 'c0o15', 2)[0].split(' ').slice(26, 27), ['02']); assert.deepEqual(sent(def, 'panel', 'note', 1), ['f0 43 73 01 11 00 50 00 01 f7']); assert.deepEqual(sent(def, 'voices', 'c2d4', 0x50), ['f0 43 73 01 50 11 02 04 50 f7']);
 });
 
 test('a unit without a voice list takes any bank and kit by number', () => {
-  for (const id of ['yamaha-cvp-709', 'yamaha-psr-1000', 'yamaha-psr2000']) {
+  for (const id of ['yamaha-cvp-705', 'yamaha-psr-1000', 'yamaha-psr2000']) {
     const def = DEFS[id], d = obj(def, 'parts').init(), msb = byKey(def, 'parts', 'p2_msb'), lsb = byKey(def, 'parts', 'p2_lsb'), bank = byKey(def, 'parts', 'p2_bank');
     writeParam(d, msb, 8); writeParam(d, lsb, 33); assert.equal(readParam(d, bank), 8 * 128 + 33); assert.deepEqual(list(obj(def, 'parts').sendParam(lsb, 33, d, ctx)).map(hex).slice(0, 3), ['f0 43 10 4c 08 02 01 08 f7', 'f0 43 10 4c 08 02 02 21 f7', 'f0 43 10 4c 08 02 03 00 f7']);
     assert.equal(def._test.X.voiceOptions(127, 0).length, 128); assert.ok(def._test.X.kitNotes(127, 0).some(([n, t]) => n === 36 && /^(Bass Drum|Kick|BD)/.test(t))); assert.deepEqual(def._test.X.kitNotes(127, 16)[0], [13, '']);
@@ -193,4 +200,17 @@ test('P-250: its own type lists, and the bank by number', () => {
   const shown = (type) => { const d = fx.init(), t = byKey(def, 'effects', 'insert1Type'); writeParam(d, t, type); t.after(d, type); return fx.params.filter((p) => /^ins(ert)?1P\d/.test(p.key)).map((p) => ({ ...p, ...p.dynamic(d) })).filter((p) => !p.hidden).map((p) => p.label); };
   assert.deepEqual(shown(20 * 128), ['Delay Time', 'Feedback Level', 'HPF Cutoff', 'LPF Cutoff', 'Dry/Wet']); assert.ok(!shown(78 * 128).includes('Drive')); assert.deepEqual(shown(71 * 128 + 19), []);
   assert.deepEqual(sent(def, 'voices', 'c1d5', 9), ['f0 43 73 01 50 11 01 05 09 f7']); assert.deepEqual(def.unitSetup.map((x) => x.name), ['HOST SELECT', 'ReceiveParameter', 'TransmitParameter', 'MidiInChannel: Ch 1-16']);
+});
+
+test('PSR-740: its own blocks, lists and messages', () => {
+  const def = DEFS['yamaha-psr740'], X = def._test.X, fx = obj(def, 'effects'), own = (s) => s.split(' ').map((x) => parseInt(x, 16));
+  assert.deepEqual(['reverb', 'chorus', 'variation', 'insertion'].map((k) => X.EFFECT_TYPES[k].length), [24, 20, 103, 75]); assert.equal(X.PANEL_OPTIONS.length, 268 + 13); assert.equal(X.KITS.length, 13);
+  assert.equal(X.voiceName(0, 117, 88), 'Millenium'); assert.equal(X.voiceName(127, 0, 4), 'Hit Kit'); assert.ok(X.kitNotes(127, 4).some(([n, t]) => n === 54 && t === 'Tambourine Light')); assert.ok(X.kitNotes(127, 4).some(([n, t]) => n === 42 && t === 'Hi-Hat Closed'));
+  assert.deepEqual(fx.sections.slice(2).map((s) => s.label), ['DSP', 'DSP 1', 'DSP 2', 'DSP 3', 'DSP 4', 'Master EQ']); assert.ok(!fx.params.some((p) => /DSP 0/.test(`${p.label} ${p.group} ${p.help}`)));
+  assert.deepEqual(sent(def, 'effects', 'insert4Part', 64), ['f0 43 10 4c 03 03 0c 40 f7']); assert.deepEqual(sent(def, 'parts', 'p3_72', 0), ['f0 43 10 4c 08 03 72 00 f7']);
+  const harmony = byKey(def, 'mic', 'vhType'); assert.equal(harmony.options.length, 50); assert.deepEqual(sent(def, 'mic', 'vhType', 90 * 128 + 29)[0], 'f0 43 10 4c 04 00 00 5a 1d f7');
+  assert.deepEqual(sent(def, 'panel', 'section', 0x24), ['f0 43 7e 00 24 7f f7']); assert.deepEqual(sent(def, 'panel', 'notePart', 4), ['f0 43 73 01 11 00 50 01 04 f7']); assert.ok(!obj(def, 'panel').params.some((p) => ['clock', 'root'].includes(p.key)));
+  for (const m of ['f0 43 73 01 61 f7', 'f0 43 73 01 60 00 f7', 'f0 43 73 01 02 f7', 'f0 43 73 01 18 f7', 'f0 43 7e 02 31 00 7f 7f f7', 'f0 43 73 4b 1d f7']) assert.ok(def.neverSend(own(m)), m);
+  for (const o of def.objects) for (const p of o.params) { if (!p.send) continue; for (const [v] of p.options ?? [[60]]) for (const m of list(p.send(v, ctx, o.init()))) assert.equal(def.neverSend(m), null, hex(m)); }
+  const d = obj(def, 'voices').init(); assert.equal(def.neverSend(obj(def, 'voices').sendParam(obj(def, 'voices').params[0], 5, d, ctx)), null);
 });

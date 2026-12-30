@@ -157,9 +157,9 @@ export function samplesPage(root, g) {
     if (!r) return;
     const patch = await lib.getPatch(sub, r.id);
     const s = patch?.samples?.[0];
-    const bytes = s && (await lib.getSample(sub, s.id));
-    if (!bytes) { toast('The sample file was not found.', 'warn'); return; }
-    const a = parseWav(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    const wav = s && (await lib.getSampleWav(sub, s.id));
+    if (!wav) { toast('The sample file was not found.', 'warn'); return; }
+    const a = parseWav(wav);
     await sendAudio(a.channels, a.sampleRate, a.loop, patch.name);
   }
 

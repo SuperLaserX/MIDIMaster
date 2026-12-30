@@ -170,7 +170,7 @@ export function xgBoard(unit) {
   const modes = M.MODES.filter(([v]) => v === MODE.XG || unit.modes.includes(v));
   const modeOptions = modes.map(([v, l]) => [v, l]);
   const system = [
-    { key: 'module', label: 'Sound module', offset: MODE_AT, min: 0, max: 4, options: modeOptions, group: 'Sound module', readOnly: true, relayout: true, help: 'The mode this editor works in. Change it with the button Sound module.' },
+    { key: 'module', label: 'Sound module', offset: MODE_AT, min: 0, max: 4, options: modeOptions, group: 'Sound module', readOnly: true, relayout: true, help: modes.length > 1 ? 'The mode this editor works in. Change it with the button Sound module.' : 'The only mode of the board.' },
     ...(SYSTEM?.params ?? M.PARAMS.system.filter((p) => ['tune', 'volume', 'transpose'].includes(p.key))),
   ];
   const X = {
@@ -248,7 +248,7 @@ export function xgBoard(unit) {
         toSyx: (d, ctx) => X.objectMessages('system', d, { ...ctx, data: null }).flat(),
         fromSyx: (msgs) => { const r = (SYSTEM?.apply ?? ((m, base) => MU.applyMessages('system', m, base)))(msgs, system0()); return r.count ? r.data : null; },
         actions: [
-          { label: 'Sound module…', title: `Change the sound module mode: ${modes.map(([, l]) => l).join(', ')}`, run: changeModule },
+          ...(modes.length > 1 ? [{ label: 'Sound module…', title: `Change the sound module mode: ${modes.map(([, l]) => l).join(', ')}`, run: changeModule }] : []),
           { label: 'Start values', title: `Set the ${name} and every page to the start values of the present mode`, run: reset },
           { label: 'Send everything', title: `Send the mode, the system, effects, parts and drum setups: afterwards the ${name} holds what the pages show`, run: (api) => api.send(everything(api.g)) },
         ],

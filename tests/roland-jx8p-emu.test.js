@@ -8,10 +8,11 @@ import { Jx8pBoard, messages, image, present } from '../tools/roland/jx/jx8p_boa
 import * as T from '../js/devices/defs/roland-jx-tone.js';
 import def, { parse } from '../js/devices/defs/roland-jx8p.js';
 import { paramRange, readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const [tone, patch] = def.objects, { tidyPatch } = def._test, ctx = { channel: 0, loaded: new Set() };
 const values = (p) => { const { min, max } = paramRange(p); return p.options ? p.options.map(([v]) => v) : T.upTo(max - min + 1).map((i) => min + i); };
-let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 7; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const random = () => { const d = T.initTone(); for (const p of T.PARAMS) { const v = values(p); writeParam(d, p, v[rnd(v.length)]); } for (let i = 0; i < 10; i++) d[i] = T.CHARS.charCodeAt(rnd(T.CHARS.length)); return d; };
 const live = (u) => { const d = u.mem(0x8700, 59); d[10] = 32; return d; }, same = (a, b) => Buffer.from(a).equals(Buffer.from(b));
 /** The battery memory of a unit whose MIDI settings are on, channel 1, with 32 (and a cartridge's 32) tones. */

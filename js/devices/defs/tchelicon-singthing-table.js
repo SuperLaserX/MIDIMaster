@@ -1,0 +1,70 @@
+// TC-Helicon SingThing (OS 1.0.00): the parameters of a preset and of the setup, as the unit's own program lists them, and the texts its display
+// makes of their values. Made from the program by re/fx/tc-bundle/gent.mjs; proven by tools/tchelicon/voicelive2/check_touch.mjs. No preset of the
+// unit is here.
+//
+// A row: number for SysEx, lowest, highest, new value, texts (a number of TEXTS, or #format), then its number in the VoiceLive 2 when that is
+// different: the editor knows a parameter by that one. From 4000 the VoiceLive 2 does not have it.
+export const PRESET = [
+  [89,-61,0,-40,0,"gate"], [105,0,27,0,1,"harm.style"], [115,0,12,0,2,"key"], [118,0,5,1,3,"scale"], [155,0,9,1,4,"dbl.style"], [183,-23,0,0,5,"harm.level"],
+  [184,-23,0,0,5,"dbl.level"], [200,-35,0,0,6,"mod.level"], [201,-35,0,0,6,"delay.level"], [202,-35,0,0,6,"rev.level"], [204,0,100,100,7,"mod.width"],
+  [205,0,100,100,7,"delay.width"], [206,0,100,100,7,"rev.width"], [294,0,17,0,8,"delay.style"], [296,25,300,120,9,"tempo"],
+  [297,0,2500,0,"#ms","delay.time"], [298,0,2500,0,"#ms","delay.time2"], [301,0,100,0,"#raw","delay.feedback"], [306,0,1,0,10,"delay.filter"],
+  [314,0,27,0,11,"rev.style"], [316,1,290,100,12,"rev.decay"], [483,0,1,1,13,"tr.route"], [484,0,100,0,"#raw","tr.drive"], [488,-20,20,0,14,"tr.gain"],
+  [508,0,100,50,"#raw","tr.filter"], [511,0,8,0,15,"tr.style"], [512,0,6,1,16,"ht.style"], [517,-36,36,0,"#raw","ht.shift"],
+  [523,-50,50,0,"#raw","ht.gender"], [612,0,2,0,17,"on.delay"], [613,0,2,0,17,"on.rev"], [614,0,2,0,17,"on.harm"], [615,0,2,0,17,"on.dbl"],
+  [617,0,2,0,17,"on.ht"], [618,0,2,0,17,"on.tr"], [684,0,1000,150,18,"mod.speed"], [685,0,1,0,10], [686,0,1,0,10], [687,0,1,0,10], [688,0,1,0,10],
+  [689,0,1,0,10], [690,0,1,0,10], [691,0,1,0,10], [692,0,1,0,10], [693,0,1,0,10],
+];
+export const SETUP = [
+  [100,0,14,5,19,"gcomp.ratio"], [101,-30,0,0,20,"gcomp.threshold"], [102,0,12,0,21,"gcomp.makeup"], [103,0,19,0,"#raw","gcomp.attack"],
+  [104,0,19,9,"#raw","gcomp.release"], [180,-36,0,0,22,"mix.out"], [181,-36,0,0,22,"mix.digital"], [182,-36,0,0,22,"mix.phones"], [185,-36,6,0,23,"mix.dr"],
+  [186,-36,6,0,23,"mix.harm"], [208,0,2,0,24,"output"], [240,0,5,0,25,"loop.in"], [270,0,1,1,10,"bass"], [522,0,100,0,26,"pitch"], [524,0,4,0,27,"input"],
+  [525,0,4,0,27], [527,-35,0,0,6,"mix.lead"], [528,-36,0,0,22,"mix.guitar"], [529,-35,0,0,6,"mix.loop"], [530,-36,0,-5,22,"mix.aux"], [531,-36,0,-36,22],
+  [532,-36,0,0,22,"mix.grev"], [542,840,920,880,28,"tune"], [545,0,1,0,10,"g.key"], [548,0,12,0,2,"g.key.key"], [549,0,5,1,3,"g.key.scale"],
+  [550,0,1,0,10,"g.tempo"], [551,5,300,120,"#raw","g.tempo.bpm"], [552,0,2,0,29,"lead.delay"], [553,0,1,0,10,"lead.mute"], [565,0,3,0,30,"mp75"],
+  [566,0,5,2,"#raw","contrast"], [567,0,1,0,31,"updn"], [568,0,100,98,7,"loop.feedback"], [569,0,1,1,10,"loop.undo"], [571,0,65535,1,"#raw","now"],
+  [572,0,18,0,32,"filter"], [573,0,1,1,10,"hit"], [574,0,8,1,33,"tone"], [575,0,2,0,34,"aux.type"], [576,0,4,0,"#raw","mic.gain"],
+  [579,0,4095,4,"#raw","fn.mp75"], [580,0,4095,4,"#raw","fn.up"], [581,0,4095,128,"#raw","fn.down"], [582,0,4095,1,"#raw","fn.left"],
+  [583,0,4095,2,"#raw","fn.right"], [584,0,4095,1,"#raw","fn3.1"], [585,0,4095,2,"#raw","fn3.2"], [586,0,4095,4,"#raw","fn3.3"],
+  [587,0,4095,1,"#raw","fn6.1"], [588,0,4095,2,"#raw","fn6.2"], [589,0,4095,4,"#raw","fn6.3"], [590,0,4095,256,"#raw","fn6.4"],
+  [591,0,4095,1024,"#raw","fn6.5"], [592,0,4095,512,"#raw","fn6.6"], [680,0,2,1,35,"mic.boost"], [681,0,1,0,10], [682,0,1,0,10], [683,0,1,0,10],
+];
+/** Lists of texts: "a|b|c"; "~before~first~step~count~after" stands for a run of numbers. */
+export const TEXTS = [
+  "OFF|~~-60~1~61~ dB",
+  "HIGH|HIGHER|LOW|LOWER|OCTAVE UP|OCTAVE DOWN|HIGH & LOW|HIGH & HIGHER|HIGH & LOWER|HIGHER & LOWER|HIGHER & LOW|LOWER & LOW|OCT DOWN & UP|OCT DOWN & HIGHER|OCT DOWN & HIGH|OCT DOWN & LOW|OCT DOWN & LOWER|OCT UP & HIGHER|OCT UP & HIGH|OCT UP & LOW|OCT UP & LOWER|+7 SEMITONES|-5 SEMITONES|+7 &-5 SEMITONES|+12 &+7 SEMITONES|+12 &-5 SEMITONES|-12 &+7 SEMITONES|-12 &-5 SEMITONES",
+  "AUTO|C|C#|D|D#|E|F|F#|G|G#|A|A#|B",
+  "MAJ1|MAJ2|MAJ3|MIN1|MIN2|MIN3",
+  "1 VOICE TIGHT|1 VOICE LOOSE|2 VOICES TIGHT|2 VOICES LOOSE|SHOUT|1 VOICE OCT UP|1 VOICE OCT DOWN|2 VOICES OCT UP|2 VOICES OCT DN|OCT UP & OCT DN",
+  "~~-23~1~24~ dB",
+  "~~-35~1~36~ dB",
+  "~~0~1~101~ %",
+  "QUARTER|EIGHTH|TRIPLET|DOTTED 1/8|DOTTED 1/4|1/4 TRIPLET|SIXTEENTH|PING PONG 1|PING PONG 2|PING PONG 3|~MULTITAP ~1~1~6~|CLASSIC SLAP|SET TIME",
+  "~~25~1~276~ BPM",
+  "OFF|ON",
+  "SMOOTH PLATE|REFLECTION PLATE|THIN PLATE|BRIGHT PLATE|REAL PLATE|REAL PLATE LONG|JAZZ PLATE|QUICK PLATE|SOFT HALL|AMSTERDAM HALL|BROADWAY HALL|SNAPPY ROOM|LIBRARY|DARK ROOM|MUSIC CLUB|STUDIO ROOM|BOUNCY ROOM|COZY CORNER|BRIGHT CHAMBER|WOODEN CHAMBER|ST. JOSEPH CHURCH|DOME CHAPEL|HOCKEY ARENA|MUSEUM|INDOOR ARENA|WAREHOUSE|THIN SPRING|FULL SPRING",
+  "~~10~10~99~ ms|~~1.0~0.1~191~ s",
+  "OUTPUT|FX",
+  "~~-20~1~41~ dB",
+  "MEGAPHONE|RADIO|OVERDRIVE|COMBO|FAST ROTOR|FLANGER|AUTO WAH|CYLON MONO|ALIEN VOICEOVER",
+  "POP|COUNTRY GLISS|ROBOT|CORRECT NATURAL|CORRECT CHROMATIC|DRONE|GENDER BENDER",
+  "OFF|ON|HIT",
+  "STYLE|~~0.01~0.01~1000~ Hz",
+  "1.0|1.1|~~1.2~0.2~5~|2.5|3.2|4.0|5.6|8.0|16|32|64",
+  "~~-30~1~31~ dB",
+  "OFF|~~1~1~12~ dB",
+  "OFF|~~-35~1~36~ dB",
+  "OFF|~~-35~1~42~ dB",
+  "STEREO|MONO|DUAL MONO",
+  "VOCAL|GUITAR|AUX|VOCAL + GUITAR|GUITAR + AUX|ALL",
+  "OFF|~~1~1~100~ %",
+  "DYNAMIC|CONDENSER|MP-75|E835FX|MP-76",
+  "~~420.0~0.5~81~ Hz",
+  "NONE|VOICE SYNC|AUTO",
+  "HIT|HIT + TALK|PRESET UP|LOOP",
+  "LOOPING|SET KEY",
+  "ALL|FAVORITE|SHOWCASE|SONGS & ARTISTS|POP|ROCK|ALTERNATIVE|COUNTRY|HIP HOP/RAP|DANCE|ECHO|DOUBLING|REVERB|HARMONY|HARDTUNE|MEGAPHONE|EXTREME|CHARACTER|LOW",
+  "OFF|NORMAL|LESS BRIGHT|NORM + WARMTH|MORE COMP|NORM NO GATE|LESS BRIGHT NG|WARMTH NG|MORE COMP NG",
+  "LIVE|TRACKS|MONITOR",
+  "OFF|LOW|HIGH",
+];

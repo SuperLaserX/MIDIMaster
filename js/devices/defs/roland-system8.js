@@ -886,6 +886,7 @@ const saveToCard = async (api, page) => SD.saveAction(api, { page, engines: awai
 const SD_TITLE = 'Write a file the SYSTEM-8 can load from its SD card (UTILITY: IMPORT loads one patch at a time into the edit buffer; WRITE on the unit keeps it. A file with everything is kept in one step by UTILITY: RESTORE)';
 
 export default {
+  engines: INST.SYSTEM8_ENGINES,
   unitSetup: [...SYSTEM8_SETUP,
     { name: 'Upper Ch and Lower Ch', value: 'the channels to play the two parts on', where: 'SYSTEM settings, MIDI', need: 'playing a performance from here.' },
   ],
@@ -960,7 +961,7 @@ export default {
       name: nameOf,
       setName,
       nameField: s8NameField(NAME_AT, undefined, null),
-      note: 'The patch memory of PLUG-OUT slots 1-3: each patch read and stored whole (its three structs) as raw data. Each PLUG-OUT has its own editor in the device list (SYSTEM-8 PLUG-OUT JUPITER-8, SH-101, JUNO-106 ...). Names use the same 16 characters at 0x80. PLUG-OUT containers (Code8_<slot>.Dat) are kept and installed on the Branch Library page.',
+      note: 'The patch memory of PLUG-OUT slots 1-3: each patch read and stored whole (its three structs) as raw data. Each PLUG-OUT has its own pages: select it under SYSTEM-8 in the sidebar. Names use the same 16 characters at 0x80. PLUG-OUT containers (Code8_<slot>.Dat) are kept and installed on the Branch Library page.',
       actions: [
         { label: 'Install a PLUG-OUT from the Head Library...', needs: 'sysex', title: 'Select a PLUG-OUT file kept in the Head Library and install it into the slot it is made for (the same install as on the Branch Library page)', run: (api) => INST.installFromHeadLibraryAction(api) },
         { label: 'Save to SD card...', title: SD_TITLE, run: (api) => saveToCard(api, 'plugout') },

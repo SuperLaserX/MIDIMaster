@@ -17,6 +17,8 @@ import { rq1, addrToInt } from '../js/core/midi/roland.js';
 import def from '../js/devices/defs/roland-system1.js';
 import { wrongHeaders } from './helpers/roland-header.js';
 import { VALUES, WORDS } from '../js/devices/defs/roland-system1-data.js';
+import { ASK_TYPE, ASK_PLUGOUT, VIEWS, isQuestion } from '../js/devices/defs/roland-system1-plugouts.js';
+import { engineFor } from '../js/devices/engines.js';
 import { readBackup, writeBackup } from '../js/devices/defs/roland-system1-files.js';
 
 const FW = 'z:/firmwares/Roland/System-1/sys1_sys_v130.zip';
@@ -59,7 +61,7 @@ function unit() {
   let tail = Promise.resolve();
   me.feed = (bytes) => (tail = tail.then(async () => {
     const b = Array.from(bytes); done.messages++;
-    assert.equal(def.skipOnSend(Uint8Array.from(b)), null, 'the editor sends only what it lets out of a library');
+    if (!isQuestion(b)) assert.equal(def.skipOnSend(Uint8Array.from(b)), null, 'the editor sends only what it lets out of a library');
     const r = await call(b[0] === 0xf0 ? { midi: b, port: me.port, saves: true } : { channel: b, port: me.port, saves: true });
     me.saves.push(...r.saves); for (const m of r.out) t.emit('sysex', Uint8Array.from(m));
     return r.out;
@@ -198,4 +200,45 @@ test('SYSTEM-1: the complete dump asks only for what the unit answers', opt, asy
   for (const step of def.fullDump.filter((_, i) => i % 17 === 0 || i > 127)) { const out = []; for (const m of list(step.bytes(u.ctx))) out.push(...await u.all(m)); assert.equal(out.length, step.expect, step.label); assert.ok(out.every((m) => step.accept(Uint8Array.from(m)))); }
   assert.ok(addrToInt([3, 0, 4, 0x78]) + 8 === X.PLAYED + 0x280);
   if (process.env.SHOW) console.log(done);
+});
+
+// The records are made by us: a unit with a real PLUG-OUT was not seen.
+test('SYSTEM-1: the two questions about the PLUG-OUT are answered and change nothing', opt, async () => {
+  const call = (m) => u.call({ midi: Array.from(m), saves: true, notes: true, changed: true }), g = { client: u.client };
+  const quiet = async (m) => { await call(m); const r = await call(m); assert.deepEqual([r.changed, r.saves, r.notes, r.out.length], [0, [], [], 1]); }; // twice: the first fills the message memory
+  for (const m of [ASK_TYPE, ASK_PLUGOUT]) await quiet(m);
+  assert.equal((await def.engines.find(g)).places[0].empty, true);
+  for (const [key, name, id] of [['sh101', 'SH-101', 1], ['sh2', 'SH-2', 2], ['system100', 'SYSTEM-100', 3], ['promars', 'PROMARS', 4], [undefined, 'SYSTEM-8', 5], [undefined, 'SH-101', 2]]) {
+    await u.call({ plugout: [name, id, 0x107] });
+    for (const m of [ASK_TYPE, ASK_PLUGOUT]) await quiet(m);
+    const [p] = (await def.engines.find(g)).places;
+    assert.deepEqual([p.name, p.model, p.version, p.empty], [name, id, 0x107, false]);
+    assert.equal(engineFor('roland-system1', p)?.key, key);
+  }
+});
+
+test('SYSTEM-1: with the words of a PLUG-OUT every value goes to the same place, inside the OS\'s range', opt, async () => {
+  // Without a PLUG-OUT playing, the OS takes the values 2 and 3 of a switch as 0; the PLUG-OUT banks keep them.
+  const key = patch.params.find((p) => p.key === 'lfoKey'), two = X.firstPatch(), lfo = idOf.get('lfoKey') - FIRST; writeParam(two, { ...key, options: undefined, max: 3 }, 2);
+  await u.all(patch.slots.recall(0, 0, u.ctx)); await u.all(patch.sendAll.build(two, u.ctx)); await u.all(patch.slots.store(8, 0, u.ctx, two));
+  assert.deepEqual([(await u.dump(0))[lfo], (await u.dump(65))[lfo]], [0, 2]);
+  await u.call({ plugout: ['SH-101', 1, 0x107] }); await u.all(patch.slots.recall(8, 0, u.ctx));
+  await u.all(patch.sendAll.build(two, u.ctx)); assert.equal((await u.dump(0))[lfo], 2);
+  const bias = Object.fromEntries(patch.params.map((p) => [p.key, p.bias || 0])); // the view has the number of the message
+  for (const engine of Object.keys(VIEWS)) {
+    const view = (await def.variant({ engine })).objects.find((o) => o.key === patch.key);
+    assert.deepEqual(view.params.map((p) => p.key).sort(), patch.params.map((p) => p.key).sort());
+    for (const end of ['min', 'max']) {
+      const d = X.firstPatch(), was = [], bad = [];
+      for (const p of view.params) {
+        const { min, max } = await u.record(idOf.get(p.key)), v = p[end] - (p.bias === undefined ? bias[p.key] : 0);
+        if (max !== -1 && (v < min || v > max)) bad.push(`${p.key} ${v} in ${min}-${max}`);
+        writeParam(d, p, p[end]); was.push([p, v]);
+      }
+      assert.deepEqual(bad, [], `${engine}: ${end}`);
+      await u.all(view.sendAll.build(d, u.ctx));
+      const got = await u.dump();
+      for (const [p, v] of was) assert.equal(got[idOf.get(p.key) - FIRST] >>> 0, v >>> 0, `${engine} ${p.key} ${end}`);
+    }
+  }
 });

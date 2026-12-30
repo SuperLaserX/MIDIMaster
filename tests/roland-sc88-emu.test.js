@@ -13,6 +13,7 @@ import { readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
 import { dt1, rq1 } from '../js/core/midi/roland.js';
 import { gather, RAM_SIZE } from '../js/devices/defs/roland-sc88-common.js';
 import { TONES } from '../js/devices/defs/roland-sc88-data.js';
+import { change } from './helpers/app-order.js';
 
 const TOOL = new URL('../tools/roland/gs88/machine.mjs', import.meta.url), ROMS = new URL('../re/roland/gs88/rom/', import.meta.url);
 const WANT = process.env.SC88_UNIT ?? 'sc88_104', FULL = !!process.env.SC88_FULL;
@@ -58,9 +59,7 @@ for (const id of ['sc88_104', 'sc88_102', 'sc88vl_104'].filter((x) => WANT === '
         const values = q.options ? [q.options[0][0], q.options.at(-1)[0], q.options[rnd(q.options.length)][0]] : [q.min, q.max, q.min + rnd(q.max - q.min + 1)];
         for (const v of values) {
           const d = data(o.key), what = `${o.key} ${p.section ?? ''} ${p.label} = ${v}`;
-          writeParam(d, p, v);
-          for (const m of list(o.sendParam(p, v, d, ctx))) send(m);
-          p.after?.(d, v, ctx);
+          change(o, p, v, d, ctx, send);
           settle(what);
           assert.equal(hex(data(o.key)), hex(d), `${what}: the editor's own copy`);
         }

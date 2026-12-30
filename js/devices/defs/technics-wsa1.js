@@ -55,7 +55,8 @@ function byteWrites(base, d, p) {
   return (n === 2 ? (p.littleEndian ? [o + 1, o, o + 1] : [o, o + 1, o]) : [o]).map((i) => D.write(base + i, [d[i]]));
 }
 function change(key, base) {
-  return (p, _v, d) => { const b = typeof base === 'function' ? base() : base, out = byteWrites(b, d, p); if (p.reads) readBack(key, b, ...p.reads); return out; };
+  // the settings of an effect are where its type has them: the parameter itself knows only the first layout
+  return (p, _v, d) => { const b = typeof base === 'function' ? base() : base, out = byteWrites(b, d, p.dynamic ? { ...p, ...p.dynamic(d) } : p); if (p.reads) readBack(key, b, ...p.reads); return out; };
 }
 /** The whole of it: first what makes the unit load values of its own, then the rest; the words of the equalizers once more. */
 function whole(base, d, first, words) {

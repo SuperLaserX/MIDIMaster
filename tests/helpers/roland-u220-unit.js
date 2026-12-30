@@ -10,6 +10,7 @@ import { readParam, writeParam, paramRange, formatParam } from '../../js/core/mo
 import { Emitter } from '../../js/core/emitter.js';
 import { DeviceClient } from '../../js/core/midi/device-client.js';
 import { waitAfter } from '../../js/devices/generic/pacing.js';
+import { step } from './random.js';
 
 const RE = new URL('../../re/roland/', import.meta.url), file = (n) => new URL(n, RE), WAVES = [...[0, 1, 2, 3].map((i) => `u110/wave${i}.bin`), 'u220/wave4.bin', 'u220/wave5.bin'];
 export const ROMS = { '1.00': 'u-220-v100', 1.01: 'u-220-v101', 1.02: 'u-220-v102', 1.03: 'u-20-v103', 3.03: 'u-20-v303' };
@@ -27,7 +28,7 @@ export const obj = (def, key) => def.objects.find((o) => o.key === key), byKey =
 export const context = (deviceId = 16) => ({ deviceId, channel: 0, data: {}, loaded: new Set() });
 export const values = (p) => { const { min, max } = paramRange(p); return p.options ? p.options.map(([v]) => v) : Array.from({ length: max - min + 1 }, (_, i) => min + i); };
 export const few = (l, n) => (l.length <= n ? l : [l[0], l[1], l[l.length >> 1], l.at(-1)]);
-let seed = 7; export const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 7; export const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 export const list = (m) => (!m ? [] : Array.isArray(m[0]) || m[0] instanceof Uint8Array ? m : [m]), bytes = (m) => list(m).map((x) => Uint8Array.from(x));
 /** Every setting anywhere in its range; the reserves together at most 30. */
 export const random = (o) => { const d = o.init(); for (const p of o.params) { const v = values(p); if (p.label === 'Voice Reserve') writeParam(d, p, rnd(5)); else writeParam(d, p, v[rnd(v.length)]); } return o.key === 'chord' ? o.fromSyx(bytes(o.toSyx(d, context()))) : d; };

@@ -9,6 +9,7 @@ import def, { readProgram, sortOut, _test } from '../js/devices/defs/waldorf-rac
 import * as C from '../js/devices/defs/waldorf-rackattack-codec.js';
 import * as P from '../js/devices/defs/waldorf-rackattack-params.js';
 import { formatParam, paramRange, writeParam } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const DIR = 're/waldorf/ra/';
 const EMU = 'tools/waldorf/ra_emu.py';
@@ -24,7 +25,7 @@ const same = (a, b, what = 'the same bytes') => { const [x, y] = [Array.from(a),
 /** Step 128 counts only where a pattern is that long. */
 const held = (a, b, what) => { const x = Uint8Array.from(a); if (!C.kept(x, Uint8Array.from(b))) same(x, b, what); };
 let seed = 3;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 const random = (params, d) => { for (const p of params) if (!p.readOnly) { const { min, max } = paramRange(p); writeParam(d, p, min + rnd(max - min + 1)); } return d; };
 const anySound = () => random(P.SOUND_PARAMS, C.initSound());
 const anyProgram = (name) => { const d = random(P.PROGRAM_PARAMS, C.initProgram()); for (let n = 0; n < 24; n++) d.set(anySound(), soundAt(n)); program.nameField.set(d, name); return C.cleanProgram(d); };

@@ -10,10 +10,11 @@ import def from '../js/devices/defs/roland-mks80.js';
 import { paramRange, writeParam } from '../js/core/model/memmap.js';
 import { Emitter } from '../js/core/emitter.js';
 import { DeviceClient } from '../js/core/midi/device-client.js';
+import { step } from './helpers/random.js';
 
 const [patch, tone] = def.objects, skip = (v) => (present(v) ? false : 'no EPROM image'), ctx0 = () => ({ channel: 0, loaded: new Set(), data: {} });
 const values = (p) => { const { min, max } = paramRange(p); return p.options ? p.options.map(([v]) => v) : M.upTo(max - min + 1).map((i) => min + i); };
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 5; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const random = (params, init) => { const d = init(); for (const p of params) { const v = values(p); writeParam(d, p, v[rnd(v.length)]); } return d; };
 const memory = () => ({ tone: M.upTo(64).map(() => random(M.PARAMS, M.initTone)), patch: M.upTo(64).map(() => random(M.PATCH_PARAMS, M.initPatch)) });
 /** The battery RAM's form: small settings as whole bytes, the patch from 28h on. */

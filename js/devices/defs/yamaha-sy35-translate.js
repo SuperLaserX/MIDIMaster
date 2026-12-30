@@ -8,16 +8,14 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { clamp, tidy, hashBytes } from './translate-helpers.js';
 import { tg33Translator } from './yamaha-tg33-translate.js';
-import { AWM_WAVES, FM_WAVES } from './yamaha-sy35-fw.js';
 import { readVector, vectorWrites } from './yamaha-sy35-vector.js';
 
-const FAMILY = 'yamaha-sy35';
 const number = (label) => Number(/[-+]?\d+/.exec(String(label))?.[0] ?? NaN);
 
-/** VOICE, MULTI: the parameters of yamaha-sy35.js. */
-export function sy35Translator(VOICE, MULTI) {
+/** VOICE, MULTI: the parameters of yamaha-sy35-family.js; the unit's name, id and waves (SY35, SY22). */
+export function sy35Translator(VOICE, MULTI, { unit, family: FAMILY, awm, fm }) {
   const V = tg33Translator(VOICE, MULTI, {
-    unit: 'SY35', family: FAMILY, awm: AWM_WAVES, fm: FM_WAVES,
+    unit, family: FAMILY, awm, fm,
     four: (d) => (d[0x0a] & 0x80) !== 0,
     unnamed: (d) => Uint8Array.from([...d.subarray(0, 2), ...d.subarray(0x0a, 0x1ab)]), // without its name and check byte
     steps: (d) => readVector(d, 'level').steps,
@@ -25,7 +23,7 @@ export function sy35Translator(VOICE, MULTI) {
     effect: (d, get) => [get('Depth') / 7, get('Depth')],
     setEffect: (level, set) => set('Depth', level === null ? 0 : clamp(level * 7, 1, 7)),
   });
-  const find = (part, label) => { const p = MULTI.find((x) => x.part === part && x.label === label); if (!p) throw new Error(`SY35: no parameter ${label} ${part}`); return p; };
+  const find = (part, label) => { const p = MULTI.find((x) => x.part === part && x.label === label); if (!p) throw new Error(`${unit}: no parameter ${label} ${part}`); return p; };
   const M = (label, part) => find(part, label);
   const shown = (d, p) => { const v = readParam(d, p); return number(p.options.find(([x]) => x === v)?.[1]); };
   const putShown = (d, p, target) => {
@@ -57,7 +55,7 @@ export function sy35Translator(VOICE, MULTI) {
       return { data: d, report: r };
     }
     const parts = (c.parts || []).filter((p) => p && p.on !== false);
-    if (parts.length > 8) r.dropped.push(`${parts.length - 8} part(s) beyond the SY35's 8`);
+    if (parts.length > 8) r.dropped.push(`${parts.length - 8} part(s) beyond the ${unit}'s 8`);
     for (let n = 0; n < 8; n++) {
       const p = parts[n], put = (label, v) => writeParam(d, M(label, n), v);
       put('Receive Channel', p ? (Number.isInteger(p.channel) && p.channel >= 0 && p.channel < 16 ? p.channel : n) : 16);
@@ -70,7 +68,7 @@ export function sy35Translator(VOICE, MULTI) {
     }
     if (parts.length) {
       r.mapped.push('Parts: receive channel, volume, note shift, detune, key range');
-      r.approximated.push('Part voices left to choose (another instrument\'s program numbers do not apply to the SY35)');
+      r.approximated.push(`Part voices left to choose (another instrument's program numbers do not apply to the ${unit})`);
       if (parts.some((p) => typeof p.pan === 'number' && Math.abs(p.pan) > 0.01)) r.dropped.push('Part pan (it is in each voice\'s elements)');
     }
     const fx = V.effectFor(c.effects, r);

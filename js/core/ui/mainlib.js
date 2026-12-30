@@ -94,8 +94,10 @@ export async function targetsFor(patch) {
     // a file of the device that its definition takes with its own actions (def.files, action.headLibrary: PLUG-OUT files)
     const file = patch.device?.id === id && patch.native?.bytes ? row.f?.find(([kind]) => kind === patch.kind) : null;
     if (file) { out.push({ id, model: entry.model, object: null, label: file[1], mode: 'native' }); continue; }
-    for (const o of row.o) {
-      const obj = traitsOfRow(o), mode = modeFor(entry, { deviceIds: row.n }, obj, patch);
+    // the unit's own sound: the object it came from first
+    const home = row.o.filter((o) => o[0] === patch.kind);
+    for (const o of [...home, ...row.o.filter((x) => !home.includes(x))]) {
+      const obj = traitsOfRow(o, row.o), mode = modeFor(entry, { deviceIds: row.n }, obj, patch);
       if (mode) { out.push({ id, model: entry.model, object: obj.key, label: obj.label, mode }); break; }
     }
   }

@@ -1,7 +1,7 @@
-// The voices of the Yamaha CK88 / CK61, from the voice list of the manual (docs/devices/yamaha-ck61.md): ten categories, numbered through.
+// The voices of the Yamaha CK88 / CK76 / CK61, as the voice list of the unit has them (docs/devices/yamaha-ck61.md): ten categories.
 export const CATEGORIES = [
   ['Piano', 'CFX Stereo|CFX St Bright|CFX St Warm|CFX Mono|CFX Mn Bright|CFX Mn Warm|S700|Live CF3|Digi Piano 1|Digi Piano 2|U1|CP80 1|CP80 2'],
-  ['E.Piano', '78Rd|73Rd Studio|Wr Warm|Wr Bright|Clavi B|Clavi S|Harpsi 1|Harpsi 2|DX Legend|DX Woody|DX FTine|DX 7 II|DX Mellow|DX Crisp'],
+  ['E.Piano', '78Rd|73Rd Studio|74Rd Stage|67Rd Dark|67Rd Bright|Wr Warm|Wr Bright|Wr Wide|Clavi B|Clavi S|Harpsi 1|Harpsi 2|DX Legend|DX Woody|DX FTine|DX 7 II|DX Mellow|DX Crisp'],
   ['Organ', 'H|V|F|A|Y|Pipe Organ 1|Pipe Organ 2|Concert Organ|Grand Jeu|FondsEtAnches|Organo Pleno|Diapason|Claribel&Flut|Soft Reeds|Church Organ1|Church Organ2|Church Organ3|Church Organ4|Accordion|Musette'],
   ['Brass / Wind', 'BrassSection1|BrassSection2|BrassSection3|BrassSection4|BrassSection5|Sfz Brass|Forte Brass|SforzandoFall|High Brass|Mellow Brass1|Mellow Brass2|Soft Brass|Tp&Tb Section|Trb. Section|Horn Section|Horn Strings|Brass Strings|Sweet Trumpet|Trumpet|Trombone|French Horn|Horn|Sax Section 1|Sax Section 2|Sax Section 3|Sweet Alto|Alto Sax|Tenor Sax 1|Tenor Sax 2|Soprano Sax|Baritone Sax|Oboe|Bassoon|Clarinet|Flute 1|Flute 2|Alto Flute|Tape Flute|Recorder|Pan Flute 1|Pan Flute 2|Bottle|Shakuhachi|Ocarina|Harmonica 1|Harmonica 2|Bagpipe|Synth Brass 1|Synth Brass 2|Synth Brass 3|Synth Brass 4|Jump Brass|OB Brass 1|OB Brass 2|OB Brass 3|OB Brass 4|OB Brass 5|SoftSynBrs 1|SoftSynBrs 2|Big Squish|Analog Brass1|Analog Brass2'],
   ['Guitar / Bass', "Classic Gt|Nylon Guitar1|Nylon Gt Harm|Nylon Guitar2|Steel Gt 1|Steel Gt 2|Steel Gt 3|12 Str Gt 1|12 Str Gt 2|Clean Gt 1|Clean Gt 2|Clean Gt 3|60's Clean Gt|Funk Guitar|12 Str Clean|Dist Guitar 1|Dist Guitar 2|Over The Top|Crunch Guitar|Crunch Oct|Mute Dist|Jazz Guitar|Hawaiian Gt|Acoustic Bass|Upright Bass|Finger Bass 1|Finger Bass 2|Finger Bass 3|Finger Bass 4|Pick Bass 1OM|Pick Bass 1 M|Pick Bass 1 O|Pick Bass 2|Slap Bass|Fretless Ba 1|Fretless Ba 2|A.Bass + Cym|E.Bass + Cym|Synth Bass 1|Synth Bass 2|Synth Bass 3|Synth Bass 4|Synth Bass 5|Big Bass|101 Bass|Competitor|Perc Punch|Trance Bass|Dark Bass|Click SynBass|Acid Bass|Square Bass|Long Spit|Fundamental|One Voice|Fat Sine|Fat Sine Res|Unison Bass"],
@@ -11,3 +11,5 @@ export const CATEGORIES = [
   ['Chromatic Perc.', 'Marimba 1|Marimba 2|Xylophone 1|Xylophone 2|Balimba|Vib ST|Vibraphone|Hard Vibes|Glocken 1|Glocken 2|Music Box|Soft Crystal|Tinkle Bell|Tubular Bell|Carillon|Digi Bell 1|Digi Bell 2|Digi Bell 3|Nice Bell|Stack Bell|Bell Harp|Harp Vox|Round Glock|Air Bells|Star Dust|Heaven Bell'],
   ['Others', 'Kalimba|Kanoon|Shamisen|Sitar 1|Sitar 2|Banjo|Mandolin|Dulcimer|Koto|Timpani|Steel Drums|Agogo'],
 ].map(([name, l]) => [name, l.split('|')]);
+/** Four voices came with firmware 2.00: their numbers follow all the others. */
+export const ADDED = ['74Rd Stage', '67Rd Dark', '67Rd Bright', 'Wr Wide'];

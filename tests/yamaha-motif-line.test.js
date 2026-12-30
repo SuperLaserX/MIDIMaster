@@ -10,6 +10,8 @@ import { readParam, writeShown, paramRange, formatParam } from '../js/core/model
 import { DeviceClient } from '../js/core/midi/device-client.js';
 import { Emitter } from '../js/core/emitter.js';
 import { fullDumpSteps } from '../js/devices/generic/fulldump.js';
+/** Its own pages, without those of the plug-in boards (yamaha-plg-motif.test.js). */
+const mine = (def) => def.objects.filter((o) => def.format.KIND[o.key]);
 
 const ctx = { deviceId: 0, channel: 0, data: {}, names: {}, loaded: new Set() }, list = (out) => (Array.isArray(out[0]) || out[0] instanceof Uint8Array ? out : [out]);
 const shown = (p, d) => ({ ...p, ...(p.dynamic?.(d, ctx) ?? {}) }), object = (def, key) => def.objects.find((o) => o.key === key);
@@ -32,8 +34,8 @@ const UNITS = [
 ];
 for (const { name, def, sizes, items, insertions } of UNITS) {
   test(`${name}: objects, messages, identity; every setting has a page and a text`, () => {
-    assert.deepEqual(Object.fromEntries(def.objects.map((o) => [o.key, o.size])), sizes);
-    for (const o of def.objects) {
+    assert.deepEqual(Object.fromEntries(mine(def).map((o) => [o.key, o.size])), sizes);
+    for (const o of mine(def)) {
       assert.deepEqual(o.fromSyx(list(o.toSyx(o.init(), ctx)).map((x) => Uint8Array.from(x))), o.init(), o.key);
       assert.equal(new Set(o.params.map((p) => p.key)).size, o.params.length); assert.deepEqual(o.params.filter((p) => !p.group || !o.sections.some((s) => s.key === p.section)).map((p) => p.key), []);
     }
@@ -42,7 +44,7 @@ for (const { name, def, sizes, items, insertions } of UNITS) {
   });
   test(`${name}: every setting goes into the unit; both ends`, () => {
     let n = 0;
-    for (const o of def.objects) {
+    for (const o of mine(def)) {
       const { sim, handle, api } = open(def), d = o.init(), F = def.format;
       F.toMessages(o.key, ctx, d, F.KIND[o.key].header).forEach(handle);
       for (const end of [-1, 0]) for (const p of settings(o)) {
@@ -67,8 +69,8 @@ for (const { name, def, sizes, items, insertions } of UNITS) {
   });
   test(`${name}: memories, the dump and its parts`, async () => {
     const o = open(def);
-    for (const x of def.objects) assert.equal((await x.fetch(o.api)).length, x.size, x.key);
-    for (const x of def.objects.filter((q) => q.slots)) for (const [bank] of x.slots.banks.filter(([b]) => x.slots.writable(b))) {
+    for (const x of mine(def)) assert.equal((await x.fetch(o.api)).length, x.size, x.key);
+    for (const x of mine(def).filter((q) => q.slots)) for (const [bank] of x.slots.banks.filter(([b]) => x.slots.writable(b))) {
       const n = x.slots.count(bank), d = x.setName(x.init(), 'Kept');
       x.slots.store(bank, n - 1, ctx, d).forEach(o.handle);
       assert.deepEqual(await x.slots.fetch(o.api, bank, n - 1), d, `${x.key} ${bank}`);

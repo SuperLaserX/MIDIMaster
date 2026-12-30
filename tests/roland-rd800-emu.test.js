@@ -8,6 +8,7 @@ import rd800 from '../js/devices/defs/roland-rd800.js';
 import rd2000 from '../js/devices/defs/roland-rd2000.js';
 import rd2000ex from '../js/devices/defs/roland-rd2000ex.js';
 import { headerCheck, NO_SUM } from './helpers/roland-header-check.js';
+import { change } from './helpers/app-order.js';
 
 const tool = await import('../tools/roland/rd/rd800.mjs').catch(() => null);
 const gen = await import('../tools/roland/rd/gen800.mjs').catch(() => null);
@@ -60,6 +61,16 @@ for (const [id, def] of [['rd800', rd800], ['rd2000', rd2000], ['rd2000ex', rd20
     send(T.write(o.key, x, 0x10), 3e7);
     const back = read(o); if (o === S) back.set(x.slice(-2), back.length - 2);
     assert.deepEqual(differ(o, back, x, o === S ? filled : undefined), []);
+  });
+  test(`${N}: an effect type chosen on the page goes out with its first values, and the unit then holds what the page shows`, opts, () => {
+    // The RD-800 loads a tone again when its number is read: its next answer has the tone's effects and designer values, not the edits. No loss by the whole send (its first
+    // answer is as sent), no value that the unit refuses: so the setup goes out again after each reading, as readBack of the editor does it.
+    boot(); const d = T.safe('setup', S.init()), wrong = [], put = () => send(T.write('setup', d, 0x10), 3e7); let n = 0; put();
+    for (const pick of [(l) => l[1], (l) => l[l.length >> 1], (l) => l.at(-2)]) { // every effect gets its type, then the whole setup is read
+      for (const p of S.params.filter((q) => q.fxKind && !q.hidden)) if (change(S, p, pick(look(p, d).options.map(([v]) => v)), d, ctx, (m) => send([m], 3e6))) n++;
+      const back = read(S); back.set(d.slice(-2), back.length - 2); wrong.push(...differ(S, back, d, (i) => filled(i) || unused(S, d, i))); if (id === 'rd800') put();
+    }
+    assert.ok(n > 8, n); assert.deepEqual(wrong.slice(0, 12), []);
   });
   test(`${N}: every effect type has the settings, ranges, first values and texts of the unit's own pages`, opts, () => {
     const b = tool.boards(id).c, os = { id, b }, [a, d, r] = gen.AT[id].counts, flat = (x) => String(x).toLowerCase().replace(/msec/g, 'ms').replace(/deg/g, '°').replace(/cents/, 'cent').replace(/([a-z:])0+(?=\d)/g, '$1').replace(/[\s+]/g, '').replace(/^(\d{4,})hz$/, (_, x) => `${x / 1000}khz`).replace(/\.0+(?=\D|$)/, '');

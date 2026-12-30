@@ -31,15 +31,20 @@ for (const d0 of [touch2]) {
   test(T('every value of the unit has a control, or is kept'), () => {
     const mapped = new Set([...presetParams.map((p) => p.index), u.at(275)]); assert.deepEqual(range(u.VALUES).filter((i) => !mapped.has(i)), C.KEPT); const set = new Set(setupParams.map((p) => p.index)); assert.deepEqual(range(u.SETTINGS).filter((i) => !set.has(i)), C.SETUP_KEPT);
     for (const l of [presetParams, setupParams]) { assert.equal(new Set(l.map((p) => p.key)).size, l.length); assert.equal(new Set(l.map((p) => `${p.group}|${p.label}`)).size, l.length); }
-    for (const [rows, l] of [[u.PRESET, presetParams], [u.SETUP, setupParams]]) for (const p of l) if (p.index !== null && !p.key.match(/^s9(1[89]|2[0-6])$/)) { const [id, lo, hi] = rows[p.index], e = ends(p); assert.deepEqual([p.id, e[0], e.at(-1)], [id, lo, hi], p.label); }
+    for (const [rows, l] of [[u.PRESET, presetParams], [u.SETUP, setupParams]]) for (const p of l) if (p.index !== null && !p.key.match(/^(s9(1[89]|2[0-6])|p1017\.\d+)$/)) { const [id, lo, hi] = rows[p.index], e = ends(p); assert.deepEqual([p.id, e[0], e.at(-1)], [id, lo, hi], p.label); }
     assert.ok(C.SETUP_KEPT.includes(u.atSetup(u.IDS.own)) && C.SETUP_KEPT.includes(u.atSetup(u.IDS.now)));
   });
 
   test(T('live: each control, and the unit has the value of the editor'), () => {
     const o = open(d0, 3), d = u.initPreset('Live'); o.put(M.presetObject.sendAll.build(d, o.ctx)); const body = (x) => x.subarray(X.AT.values, X.AT.values + u.STEP); same(body(o.sim.state.edit), body(d)); u.put(d, 275, u.PRESET[u.at(275)][3]);
-    for (const p of presetParams) { if (/^tag\d+$/.test(p.key)) continue; const l = ends(p); for (const v of [l[0], l.at(-1), l[l.length >> 1]]) { writeParam(d, p, v); assert.equal(readParam(d, p), v, p.label); M.unit.dumpAt = -1e9; const out = M.live(p, v, d, o.ctx); assert.equal(out.length, 1, p.label); o.put(out); assert.equal(u.val(o.sim.state.edit, p.index), v, p.label); } }
+    for (const p of presetParams) { if (/^tag\d+$/.test(p.key)) continue; const l = ends(p); for (const v of [l[0], l.at(-1), l[l.length >> 1]]) { writeParam(d, p, v); assert.equal(readParam(d, p), v, p.label); M.unit.dumpAt = -1e9; const out = M.live(p, v, d, o.ctx); assert.equal(out.length, 1, p.label); o.put(out); assert.equal(p.key.startsWith('p1017.') ? p.get(o.sim.state.edit) : u.val(o.sim.state.edit, p.index), v, p.label); } }
     assert.deepEqual(M.live(by('tag3'), 1, d, o.ctx), [], 'genres go with Store'); M.presetObject.sendAll.build(d, o.ctx); assert.equal(M.live(P(689), 0, d, o.ctx).length, per + 1, 'after a whole send everything goes whole for a moment');
-    const s = u.initSetup(); u.setSetup(s, u.atSetup(u.IDS.own), 3); o.put(u.setupMessages(3, s)); M.unit.own = Uint8Array.from(s); for (const p of setupParams) { const l = ends(p); for (const v of [l[0], l.at(-1)]) { writeParam(s, p, v); M.unit.setupAt = -1e9; o.put(M.liveSetup(p, v, s, o.ctx)); assert.equal(u.setupVal(o.sim.state.setup, p.index), v, p.label); } } clearTimeout(M.unit.timer); M.unit.reads.clear();
+    const s = u.initSetup(); u.setSetup(s, u.atSetup(u.IDS.own), 3); o.put(u.setupMessages(3, s)); M.unit.own = Uint8Array.from(s); for (const p of setupParams) { const l = ends(p); for (const v of [l[0], l.at(-1)]) { writeParam(s, p, v); M.unit.setupAt = -1e9; o.put(M.liveSetup(p, v, s, o.ctx)); assert.equal(p.key.startsWith('s4990.') ? p.get(o.sim.state.setup) : u.setupVal(o.sim.state.setup, p.index), v, p.label); } } clearTimeout(M.unit.timer); M.unit.reads.clear();
+  });
+
+  test(T('the slider: a choice for each function, and only that of the function in use is there'), () => {
+    const d = u.initPreset('Slider'), l = presetParams.filter((p) => p.key.startsWith('p1017.')); assert.equal(l.length, 11); l.forEach((p, k) => p.set(d, k % 4)); assert.deepEqual(l.map((p) => p.get(d)), l.map((_p, k) => k % 4));
+    assert.equal(u.get(d, 1017), 0o32103210); writeParam(d, P(1019), 9); assert.deepEqual(l.filter((p) => !p.dynamic(d).hidden).map((p) => p.label), ['Harmony hold: goes back to']);
   });
 
   test(T('texts, and controls that are there only when they work'), () => {

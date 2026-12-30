@@ -6,16 +6,18 @@
 // sends one when a preset is chosen on the panel, both only at the MIDI sockets for input (USB sends, it does not receive).
 import { emptyReport, COMMON_MODEL } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
+import { checksum } from '../../core/midi/roland.js';
 import { hashBytes, tidy, clamp, nearestName } from './translate-helpers.js';
 
-const seq = (n, f = (i) => i) => Array.from({ length: n }, (_, i) => f(i)), opts = (l) => l.map((t, i) => [i, t]);
+export const seq = (n, f = (i) => i) => Array.from({ length: n }, (_, i) => f(i)), opts = (l) => l.map((t, i) => [i, t]);
 const plus = (mid, unit = '') => (v) => `${v > mid ? '+' : ''}${v - mid}${unit}`;
-const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], note = (v) => `${NOTE[v % 12]}${Math.floor(v / 12) - 1}`;
+const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+export const note = (v) => `${NOTE[v % 12]}${Math.floor(v / 12) - 1}`;
 const FAMILY = 'studiologic-numa-concert', PRESETS = 50;
 /** The sounds in the order of the buttons: [name, program change]. */
 export const SOUNDS = [['Concert Grand', 0], ['Stage Grand', 1], ['E Piano 1', 4], ['E Piano 2', 2], ['E Piano 3', 5], ['Clavi', 7], ['Pad 1', 50], ['Pad 2', 48], ['Organ 1', 17], ['Organ 2', 18], ['Bass 1', 32], ['Bass 2', 33]];
 const STRINGS = [0, 16, 18, 20, 22, 24, 28, 33, 38, 43, 48]; // what the unit reports for the strings resonance Off to 10
-const cc = (ch, c, v) => [0xb0 | ch, c, v & 127];
+export const cc = (ch, c, v) => [0xb0 | ch, c, v & 127];
 
 // ---------------------------------------------------------------- the record: 35 bytes, then the number of the preset shown
 const R = {
@@ -32,7 +34,8 @@ function init() {
   d[R.a + 3] = 15; d[R.a + 4] = 64; d[R.b + 3] = 1; d[R.b + 4] = 64;
   return d;
 }
-const TO = opts(['Both', 'Upper', 'Lower']), OCTAVES = seq(7, (i) => [28 + 12 * i, `${i > 3 ? '+' : ''}${i - 3}`]), HAS = [(d, a) => d[a] !== 2, (d, a) => d[a] !== 1];
+export const TO = opts(['Both', 'Upper', 'Lower']), OCTAVES = seq(7, (i) => [28 + 12 * i, `${i > 3 ? '+' : ''}${i - 3}`]);
+const HAS = [(d, a) => d[a] !== 2, (d, a) => d[a] !== 1];
 const modeOf = (d) => (d[R.split] ? 2 : d[R.layer] ? 1 : 0), two = (x = {}) => ({ dynamic: (d) => ({ hidden: !modeOf(d) }), ...x });
 // (the unit itself sets the level of an effect to 0 for a sound without it, and for both while the type is Off)
 const both = (c, v, to, type) => (d) => [0, 1].map((ch) => cc(ch, c, d[R[type]] && HAS[ch](d, R[to]) ? d[R[v]] : 0));
@@ -81,7 +84,7 @@ function check(d) {
 }
 const nameOf = (d) => [SOUNDS[d[R.upper]]?.[0], modeOf(d) ? SOUNDS[d[R.lower]]?.[0] : null].filter(Boolean).join(' + ');
 /** A change made on the panel (zone A on channel 16), or a preset chosen there. */
-const REPORTS = { 80: 'reverb', 81: 'mod', 91: 'mix', 93: 'amount', 13: 'speed', 8: 'balance' };
+export const REPORTS = { 80: 'reverb', 81: 'mod', 91: 'mix', 93: 'amount', 13: 'speed', 8: 'balance' };
 function receive(raw, data) {
   const got = fromRecord(raw); if (got) return got;
   const k = raw[0] & 0xf0, ch = raw[0] & 15, d = Uint8Array.from(data);
@@ -92,53 +95,60 @@ function receive(raw, data) {
 }
 
 // ---------------------------------------------------------------- unit page: not part of a preset
-const UNIT = [
+const DB = (v) => `${((v * 24) / 127 - 12).toFixed(1)} dB`; // as the sound processor takes them: shelves at 180 Hz and 3500 Hz
+export const UNIT = [
   { key: 'level', label: 'Volume', group: 'Output', offset: 0, max: 127, start: 100, msg: (v) => [0xf0, 0x7f, 0x7f, 0x04, 0x01, 0x00, v, 0xf7] },
-  { key: 'bass', label: 'Bass', group: 'Output', offset: 1, max: 127, start: 64, format: plus(64), msg: (v) => gs(0x40, 0x03, 0x0c, v) },
-  { key: 'treble', label: 'Treble', group: 'Output', offset: 2, max: 127, start: 64, format: plus(64), help: 'It is not proven which of the two messages is bass and which is treble.', msg: (v) => gs(0x40, 0x03, 0x04, v) },
+  { key: 'bass', label: 'Bass', group: 'Output', offset: 1, max: 127, start: 64, format: DB, msg: (v) => gs(0x40, 0x03, 0x04, v) },
+  { key: 'treble', label: 'Treble', group: 'Output', offset: 2, max: 127, start: 64, format: DB, msg: (v) => gs(0x40, 0x03, 0x0c, v) },
   { key: 'tune', label: 'Master tune', group: 'Tuning', offset: 3, max: 198, start: 99, format: plus(99, ' cents'), msg: (v) => { const n = 0x400 + (v - 99) * 10; return gs(0x40, 0, 0, 0, n >> 8, (n >> 4) & 15, n & 15); } },
 ].map((p) => ({ min: 0, ...p }));
-const gs = (...b) => [0xf0, 0x41, 0x00, 0x42, 0x12, ...b, 0x00, 0xf7]; // (the last byte is 0 in the messages of the unit too)
-const initUnit = () => Uint8Array.from(UNIT.map((p) => p.start));
-const unitValue = (raw) => {
+// The unit sends 0 as the sum and does not look at it; the editor sends the right one, so that the message is a whole one everywhere.
+const gs = (...b) => [0xf0, 0x41, 0x00, 0x42, 0x12, ...b, checksum(b), 0xf7];
+export const initUnit = () => Uint8Array.from(UNIT.map((p) => p.start));
+export const unitValue = (raw) => {
   for (const p of UNIT) {
     const m = p.msg(0); if (raw?.length !== m.length) continue;
     if (p.key === 'tune') { if (m.slice(0, 9).every((b, i) => raw[i] === b)) return [p, clamp(Math.round(((raw[9] << 8 | raw[10] << 4 | raw[11]) - 0x400) / 10) + 99, 0, 198)]; } else {
-      const at = p.key === 'level' ? 6 : 8; if (m.every((b, i) => i === at || raw[i] === b)) return [p, raw[at]];
+      const at = p.key === 'level' ? 6 : 8; if (m.every((b, i) => i === at || (i === at + 1 && p.key !== 'level') || raw[i] === b)) return [p, raw[at]];
     }
   }
   return null;
 };
 
 // ---------------------------------------------------------------- library
-function toCommon(d) {
-  const mode = modeOf(d), bal = [Math.min(127, 2 * d[R.balance]), Math.min(127, 2 * (127 - d[R.balance]))];
-  const parts = [0, 1].map((i) => {
-    const [name, number] = SOUNDS[d[i ? R.lower : R.upper]], oct = d[i ? R.octLower : R.octUpper] - 64;
-    return { label: mode === 2 ? ['Upper', 'Lower'][i] : `Sound ${i + 1}`, on: i ? !!mode : true, channel: i, name, program: { bank: 0, number }, level: mode ? bal[i] / 127 : 1, transpose: oct, keyLow: mode === 2 && !i ? d[R.point] + 1 : 0, keyHigh: mode === 2 && i ? d[R.point] : 127 };
-  });
-  return { model: COMMON_MODEL, kind: 'performance', name: nameOf(d), keyMode: mode === 2 ? 'split' : 'layer', parts, extra: { family: FAMILY, model: FAMILY, data: toBase64(d), match: hashBytes(d) } };
-}
-function fromCommonFor(NAME, c, base) {
-  const r = emptyReport(), d = Uint8Array.from(base?.length === SIZE ? base : init());
-  if (c?.extra?.family === FAMILY && c.extra.data) { const raw = fromBase64(c.extra.data); if (raw.length === SIZE) { r.mapped.push('every setting'); return { data: check(Uint8Array.from(raw)), report: r }; } }
-  const parts = (c?.parts ?? []).filter((p) => p?.on !== false), names = SOUNDS.map(([n]) => n), level = [1, 1];
-  // with a split, the higher part is the upper sound
-  if (c?.keyMode === 'split' && parts.length > 1 && (parts[0].keyLow ?? 0) < (parts[1].keyLow ?? 0)) parts.splice(0, 2, parts[1], parts[0]);
-  d[R.layer] = d[R.split] = 0;
-  parts.forEach((p, i) => {
-    if (i > 1) { r.dropped.push(`part ${i + 1}: the ${NAME} plays two sounds`); return; }
-    const k = p?.name ? nearestName(p.name, names) : -1;
-    if (k >= 0) { d[i ? R.lower : R.upper] = k; r.approximated.push(`sound ${i + 1}: ${names[k]} for ${p.name}`); } else r.dropped.push(`sound ${i + 1}: ${p?.name ?? 'no name'}`);
-    if (Number.isFinite(p?.level)) level[i] = Math.max(0, Math.min(1, p.level));
-    if (Number.isFinite(p?.transpose)) { const o = clamp(Math.round(p.transpose / 12), -3, 3); d[i ? R.octLower : R.octUpper] = 64 + 12 * o; }
-  });
-  if (parts.length > 1) {
-    if (c.keyMode === 'split') { d[R.split] = 1; if (Number.isFinite(parts[1].keyHigh) && parts[1].keyHigh < 127) d[R.point] = clamp(parts[1].keyHigh, 35, 95); r.mapped.push('split'); } else d[R.layer] = 1;
-    d[R.balance] = level[0] >= level[1] ? 127 - Math.round(63.5 * (level[1] / (level[0] || 1))) : Math.round(63.5 * (level[0] / level[1])); r.approximated.push('levels: as the balance');
+/** Both ways to the common form, for a record with these places (the Numa Piano has the same record without some bytes). */
+export function translator({ R, SIZE, FAMILY, init, check, modeOf, nameOf }) {
+  function toCommon(d) {
+    const mode = modeOf(d), bal = [Math.min(127, 2 * d[R.balance]), Math.min(127, 2 * (127 - d[R.balance]))];
+    const parts = [0, 1].map((i) => {
+      const [name, number] = SOUNDS[d[i ? R.lower : R.upper]], oct = d[i ? R.octLower : R.octUpper] - 64;
+      return { label: mode === 2 ? ['Upper', 'Lower'][i] : `Sound ${i + 1}`, on: i ? !!mode : true, channel: i, name, program: { bank: 0, number }, level: mode ? bal[i] / 127 : 1, transpose: oct, keyLow: mode === 2 && !i ? d[R.point] + 1 : 0, keyHigh: mode === 2 && i ? d[R.point] : 127 };
+    });
+    return { model: COMMON_MODEL, kind: 'performance', name: nameOf(d), keyMode: mode === 2 ? 'split' : 'layer', parts, extra: { family: FAMILY, model: FAMILY, data: toBase64(d), match: hashBytes(d) } };
   }
-  return { data: d, report: tidy(r) };
+  function fromCommonFor(NAME, c, base) {
+    const r = emptyReport(), d = Uint8Array.from(base?.length === SIZE ? base : init());
+    if (c?.extra?.family === FAMILY && c.extra.data) { const raw = fromBase64(c.extra.data); if (raw.length === SIZE) { r.mapped.push('every setting'); return { data: check(Uint8Array.from(raw)), report: r }; } }
+    const parts = (c?.parts ?? []).filter((p) => p?.on !== false), names = SOUNDS.map(([n]) => n), level = [1, 1];
+    // with a split, the higher part is the upper sound
+    if (c?.keyMode === 'split' && parts.length > 1 && (parts[0].keyLow ?? 0) < (parts[1].keyLow ?? 0)) parts.splice(0, 2, parts[1], parts[0]);
+    d[R.layer] = d[R.split] = 0;
+    parts.forEach((p, i) => {
+      if (i > 1) { r.dropped.push(`part ${i + 1}: the ${NAME} plays two sounds`); return; }
+      const k = p?.name ? nearestName(p.name, names) : -1;
+      if (k >= 0) { d[i ? R.lower : R.upper] = k; r.approximated.push(`sound ${i + 1}: ${names[k]} for ${p.name}`); } else r.dropped.push(`sound ${i + 1}: ${p?.name ?? 'no name'}`);
+      if (Number.isFinite(p?.level)) level[i] = Math.max(0, Math.min(1, p.level));
+      if (Number.isFinite(p?.transpose)) { const o = clamp(Math.round(p.transpose / 12), -3, 3); d[i ? R.octLower : R.octUpper] = 64 + 12 * o; }
+    });
+    if (parts.length > 1) {
+      if (c.keyMode === 'split') { d[R.split] = 1; if (Number.isFinite(parts[1].keyHigh) && parts[1].keyHigh < 127) d[R.point] = clamp(parts[1].keyHigh, 35, 95); r.mapped.push('split'); } else d[R.layer] = 1;
+      d[R.balance] = level[0] >= level[1] ? 127 - Math.round(63.5 * (level[1] / (level[0] || 1))) : Math.round(63.5 * (level[0] / level[1])); r.approximated.push('levels: as the balance');
+    }
+    return { data: d, report: tidy(r) };
+  }
+  return { toCommon, fromCommonFor };
 }
+const { toCommon, fromCommonFor } = translator({ R, SIZE, FAMILY, init, check, modeOf, nameOf });
 
 // ---------------------------------------------------------------- demo mode: the unit's side, as its program does it
 function simulate() {

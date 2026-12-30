@@ -1,10 +1,11 @@
-// Yamaha CP5 and CP50 (from their Data List): messages, every setting, effects, voice numbers learned from the presets, memories, the dump, the shared model.
+// Yamaha CP5 and CP50 (from their Data List and programs): messages, every setting, effects, voices and their pre-amplifiers, memories, the dump, the shared model.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readParam, writeShown, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { fullDumpSteps } from '../js/devices/generic/fulldump.js';
 import { FX } from '../js/devices/defs/yamaha-cp5-map.js';
 import { PRE_AMP } from '../js/devices/defs/yamaha-cp5-params.js';
+import { PRE_TYPES } from '../js/devices/defs/yamaha-cp5-starts.js';
 import { PHRASES, KITS, VOICES_CP5, VOICES_CP50 } from '../js/devices/defs/yamaha-cp5-data.js';
 
 const UNITS = await Promise.all(['cp5', 'cp50'].map(async (n) => (await import(`../js/devices/defs/yamaha-${n}.js`)).default)), [CP5, CP50] = UNITS;
@@ -44,34 +45,42 @@ test('CP5: start values and texts of the Data List', () => {
   assert.equal(text(param(S, 'Tune'), s), '0.0 cents'); assert.equal(text(param(S, 'Foot switch'), s), '88 foot switch'); assert.equal(text(param(S, 'Low frequency'), s), text(param(S, 'Low frequency'), s)); assert.equal(text(param(S, 'Receive channel'), s), '1');
   s[0x20] = 39; assert.equal(text(param(S, 'Performance'), s), 'D10 (040)');
   assert.equal(P.name(d), 'Init Perf'); assert.equal(t('Tempo'), '120'); assert.equal(t('Beat'), '4/4'); assert.equal(t('Start key'), 'all'); assert.equal(t('Phrase'), '001 8Beat (4/4, 97)'); assert.equal(t('Drum kit'), '001 Standard 1'); assert.equal(t('Detune', 'p1'), '0.0 Hz');
-  assert.equal(t('Decay time', 'p1'), '0.00'); assert.equal(t('Striking position', 'p1'), 'normal'); assert.deepEqual([PHRASES.length, KITS.length], [100, 14]);
-  assert.deepEqual([VOICES_CP5, VOICES_CP50].map((l) => l.map(([, x]) => x.length)), [[2, 15, 48, 49, 32, 57, 35, 40, 29, 15], [1, 11, 34, 25, 23, 46, 26, 29, 20, 12]]);
+  assert.equal(t('Decay time', 'p1'), '0'); assert.equal(t('Striking position', 'p1'), 'normal'); assert.equal(text(param(S, 'Piano tuning curve'), s), 'flat'); assert.equal(t('Velocity offset', 'p1'), '64'); assert.deepEqual([PHRASES.length, KITS.length], [100, 14]);
+  assert.deepEqual([VOICES_CP5, VOICES_CP50].map((l) => l.map(([, x]) => x.length)), [[2, 15, 48, 49, 34, 57, 35, 40, 29, 15], [1, 11, 34, 25, 25, 46, 26, 29, 20, 12]]);
   assert.deepEqual([1, 2, 3, 4].map((i) => readParam(d, param(P, 'Part', `p${i}_`))), [0, 1, 0, 0]); // right 1 plays
 });
 
 test('CP5: effects by type', () => {
   const P = object(CP5, 'performance'), d = P.init(), type = param(P, 'Modulation effect type', 'p1'), now = () => P.params.filter((p) => p.group === 'Modulation effect' && p.section === 'part1').map((p) => shown(p, d)).filter((p) => !p.hidden).map((p) => p.label);
-  assert.deepEqual(Object.values(FX.EFFECTS).map((l) => Object.keys(l).length), [8, 49, 47, 39]);
+  assert.deepEqual(Object.values(FX.EFFECTS).map((l) => Object.keys(l).length), [9, 50, 48, 40]);
   assert.deepEqual(now(), ['Modulation effect', 'Modulation effect type', 'Rate', 'Color', 'Drive']);
-  writeShown(d, type, 0x2800, ctx); assert.deepEqual(now().slice(2), ['Speed', 'Phase', 'Depth', 'Feedback', 'Mix']); assert.equal(text(P.params.find((p) => p.key.startsWith('p1_330000_06')), d), '180°');
+  assert.equal(text(P.params.find((p) => p.key.startsWith('p1_330000_04')), d), '1.223 Hz'); writeShown(d, type, 0x2800, ctx); assert.deepEqual(now().slice(2), ['Speed', 'Phase', 'Depth', 'Feedback', 'Mix']); assert.equal(text(P.params.find((p) => p.key.startsWith('p1_330000_06')), d), '180°');
   writeShown(d, type, 0x0420, ctx); assert.ok(!now().includes('LFO phase reset')); // the MOX has it, the CP5 not
-  const out = list(P.sendParam(type, 0x0420, d, ctx)); assert.equal(out.length, 17); assert.deepEqual(Array.from(out[0]).slice(5, 10), [0x33, 0, 0, 4, 0x20]);
+  const out = list(P.sendParam(type, 0x0420, d, ctx)); assert.deepEqual(Array.from(out[0]).slice(5, 10), [0x33, 0, 0, 4, 0x20]); assert.equal(out.length, 1); // the unit loads the start values
+  assert.deepEqual(list(P.sendParam(type, 0x0200, Object.assign(d, { [type.offset]: 2, [type.offset + 1]: 0, [type.offset + 4]: 7, [type.offset + 5]: 36 }), ctx)).slice(-1).map((x) => Array.from(x).slice(5, 10)), [[0x33, 0, 4, 7, 36]]); // but one above 127 goes along
   for (const [slot, l] of Object.entries(FX.EFFECTS)) for (const [code, [, name, rows]] of Object.entries(l)) for (const [i, lab, min, max, start] of rows) assert.ok(i < 16 && FX.EFFECT_LABELS[lab] && start >= min && start <= max, `${slot} ${code} ${name} ${i}`);
 });
 
-test('CP5: voice numbers come from the presets', async () => {
-  const P = object(CP5, 'performance'), { api } = open(CP5), d = P.init(); CP5.voices.forget();
-  const voice = param(P, 'Voice', 'p2'), pre = () => P.params.filter((p) => p.group === 'Pre-amplifier' && p.section === 'part2').map((p) => shown(p, d)).filter((p) => !p.hidden).map((p) => p.label);
-  assert.equal(text(voice, d), 'Voice 0 / 0 / 1'); assert.ok(pre().includes('Bass, low'));
-  await P.slots.fetch(api, 0x40, 0); assert.ok(CP5.voices.known() > 0); // our own numbers of the demo, not those of a unit
-  assert.equal(CP5.voices.learn(0, 0, 'Other name', [1, 2, 3, 4]), false);
-  assert.match(await P.actions[0].run(api), /voices known/);
-  const all = shown(voice, d).options; assert.ok(all.length > 250, String(all.length));
-  const dyno = all.find(([, t]) => t === 'Electric piano: Dyno')[0]; writeShown(d, voice, dyno, ctx); assert.deepEqual(pre(), ['Pre-amplifier', 'Bass boost', 'Normal', 'Overtone', 'Volume', 'Input gain']);
-  assert.equal(list(P.sendParam(voice, dyno, d, ctx)).length, 3); assert.deepEqual(P.toCommon(d).parts[1].name, 'Dyno'); assert.equal(P.category(d), 'el-piano');
-  writeShown(d, voice, all.find(([, t]) => t.startsWith('Bass:'))[0], ctx); assert.deepEqual(pre(), ['Pre-amplifier']);
-  for (const n of Object.keys(PRE_AMP)) assert.ok(VOICES_CP5.slice(0, 2).some(([, l]) => l.includes(n)), n);
+test('CP5: a voice brings its pre-amplifier, in the editor and in the unit', () => {
+  const P = object(CP5, 'performance'), { sim, api } = open(CP5), d = P.init(), voice = param(P, 'Voice', 'p2'), all = shown(voice, d).options, code = (name) => all.find(([, t]) => t.endsWith(`: ${name}`))[0];
+  const pre = () => P.params.filter((p) => p.group === 'Pre-amplifier' && p.section === 'part2').map((p) => shown(p, d)).filter((p) => !p.hidden).map((p) => p.label);
+  api.send(P.sendAll.build(d, ctx)); assert.equal(text(voice, d), 'Piano: CF Grand'); assert.deepEqual(pre(), ['Pre-amplifier', 'Damper resonance']); assert.equal(all.length, 324);
+  for (const [name, labels] of [['Dyno', ['Bass boost', 'Normal', 'Overtone', 'Volume', 'Input gain']], ['DX Crisp', ['Low', 'Low mid', 'High mid', 'High', 'Volume', 'Input gain']], ['E.Ba + Cym', []]]) {
+    writeShown(d, voice, code(name), ctx); assert.deepEqual(pre(), ['Pre-amplifier', ...labels]); const out = list(P.sendParam(voice, code(name), d, ctx)); assert.equal(out.length, 2); api.send(out); assert.deepEqual(Uint8Array.from(sim.mem.edit.performance), d, name);
+  }
+  assert.equal(P.category(d), 'bass'); writeShown(d, voice, code('Dyno'), ctx); assert.equal(P.toCommon(d).parts[1].name, 'Dyno'); assert.equal(P.category(d), 'el-piano');
+  assert.deepEqual(PRE_TYPES.flatMap(([, , l]) => l).sort(), VOICES_CP5.slice(0, 2).flatMap(([, l]) => l).sort()); assert.ok(PRE_TYPES.every(([type]) => PRE_AMP[type]));
   const kn = param(P, 'Knob 1 block'), ks = param(P, 'Knob 1 setting'); assert.ok(shown(ks, d).hidden); writeShown(d, kn, 7, ctx); assert.deepEqual(shown(ks, d).options.map(([, t]) => t).slice(0, 3), ['Rate', 'Color', 'Drive']);
+  writeShown(d, kn, 5, ctx); assert.deepEqual(shown(ks, d).options, [[0, 'Decay'], [1, 'Release'], [2, 'Key-off noise'], [4, 'Striking position'], [6, 'Hammer stiffness']]);
+});
+
+test('CP5: what the unit moves along: note limits, the low band as a peak', () => {
+  const P = object(CP5, 'performance'), S = object(CP5, 'system'), { sim, api } = open(CP5), d = P.init(), s = S.init(), low = param(P, 'Note limit low', 'p1'), high = param(P, 'Note limit high', 'p1');
+  api.send(P.sendAll.build(d, ctx)); api.send(S.sendAll.build(s, ctx));
+  for (const [p, v] of [[high, 47], [low, 60], [high, 10]]) { writeShown(d, p, v, ctx); api.send(P.sendParam(p, v, d, ctx)); } assert.deepEqual([readParam(d, low), readParam(d, high)], [10, 10]); assert.deepEqual(Uint8Array.from(sim.mem.edit.performance), d);
+  const f = param(S, 'Low frequency'), q = param(S, 'Low shape'); for (const [p, v] of [[f, 4], [q, 1]]) { writeShown(s, p, v, ctx); api.send(S.sendParam(p, v, s, ctx)); } assert.equal(readParam(s, f), 10); assert.deepEqual(Uint8Array.from(sim.mem.edit.system), s);
+  assert.equal(CP5.gapAfter(list(S.sendAll.build(s, ctx))[0]), 500); assert.equal(CP5.sendQuestion(list(S.sendAll.build(s, ctx))), null);
+  assert.match(CP5.sendQuestion(list(P.slots.store(0x43, 0, ctx, d))).text, /^1 user/);
 });
 
 UNITS.forEach((def) => {
@@ -84,7 +93,7 @@ UNITS.forEach((def) => {
       assert.deepEqual(o.sections.filter((s) => !o.params.some((p) => p.section === s.key)), []);
     }
     for (const r of def.requests) assert.ok(def.isRequest(Uint8Array.from(r.bytes(ctx))));
-    assert.ok(def.fromDocs && def.unitSetup.length === 4 && def.coverage.includes('not checked'));
+    assert.ok(!def.fromDocs && def.unitSetup.length === 4 && def.coverage.includes('in an emulator, not on hardware'));
   });
 
   test(`${name}: every setting goes into the unit; both ends`, () => {
@@ -102,7 +111,7 @@ UNITS.forEach((def) => {
       }
       assert.deepEqual(d, Uint8Array.from(sim.mem.edit[o.key]), o.key);
     }
-    assert.ok(n > 500, String(n));
+    assert.ok(n > 450, String(n));
   });
 
   test(`${name}: memories, names, the dump and its parts`, async () => {

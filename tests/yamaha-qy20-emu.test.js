@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import * as S from '../js/devices/defs/yamaha-qy20-song.js';
 import * as U from '../js/devices/defs/yamaha-qy20-ui.js';
 import { writeMidi } from '../js/devices/defs/yamaha-qy700-smf.js';
+import { step } from './helpers/random.js';
 
 const TOOL = new URL('../tools/yamaha/qy20_emu.mjs', import.meta.url), T = existsSync(TOOL) ? await import(TOOL.href) : null;
 const hex = (b) => Buffer.from(b).toString('hex'), plain = (x) => JSON.parse(JSON.stringify(x, (_, v) => (v instanceof Uint8Array ? hex(v) : v)));
@@ -13,7 +14,7 @@ const split = (o) => { const l = []; let a = 0; o.forEach((b, i) => { if (b === 
 const SHOWN = 0xedb8; // the pattern it shows, user patterns from 100 on
 
 function random(seed) {
-  const R = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  const R = (n) => { seed = step(seed); return (seed >> 8) % n; };
   const events = () => ({ events: Array.from({ length: 1 + R(60) }, (_, k) => ({ tick: k * R(900), note: R(128), vel: 1 + R(127), gate: R(90000) })).sort((a, b) => a.tick - b.tick), length: 60000 });
   const song = (i) => {
     const s = S.emptySong(), t = [0, 1, 2, 3].map((k) => (!k || R(4) ? events() : null));

@@ -167,7 +167,7 @@ export function rdStage800(unit) {
     add({
       at: TYPE_AT[kind], ...(kind === 'mfx' ? { nibbles: 2 } : {}), min: from, max: types.length - 1, default: list[0][0], group: card, label: 'Type', options: list, relayout: true, control: 'list', fxKind: kind, help: `A new type starts with its own first values.${kind === 'mfx' && !amp ? ' The types with * are not in the manual.' : ''}`,
       dynamic: (d) => { const t = fxTypeAt(kind, d, base); return list.some(([v]) => v === t) || t >= types.length ? {} : { options: [...list, [t, text(t)]] }; },
-      after: (d, v) => { setFx(d, kind, base, Math.min(v, types.length - 1)); return null; },
+      set: (d, v) => { if (fxTypeAt(kind, d, base) !== v) setFx(d, kind, base, v); }, // (its message carries the first values, so they are set with it)
       send: (_v, ctx, d) => (kind === 'mfx' ? [[1, 2]] : [[TYPE_AT[kind], 1]]).concat(cut(table, kind === 'mfx' ? ASSIGN : first)).map(([o, n]) => one(b.at + o, d.slice(base + o, base + o + n), ctx)),
     });
     if (kind === 'mfx') for (let i = 0; i < ASSIGNS; i++) add({ at: ASSIGN + i, min: 0, max: 16, default: 0, group: card, label: ['Depth knob', 'Rate knob', 'Third knob'][i], options: range(17, (k) => [k, String(k)]), fxAssign: true, fxBase: base, help: 'What the knob changes.', dynamic: (d) => { const l = choices(fxTypeAt(kind, d, base)); return { hidden: l.length < 2, max: l.length - 1, options: l.map((s, k) => [k, fxLabel(s)]) }; } });

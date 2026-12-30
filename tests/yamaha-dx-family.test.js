@@ -538,6 +538,17 @@ test('Format 2 memories: the DX5 packing (CB27 / F999), as the TX7, TX816 and DX
   assert.equal(tx7.libraryItems([Uint8Array.from(bulk(0, 2, twice))]).length, 32);
 });
 
+// TF1 EFE8 (table EFFF: 00 24 49 6D 92 B6 DB FF), TX7 D5EE (36 x value + 3), DX5 E9F2 ((value + 1) x volume); TX7 starts at 7 (D709)
+test('Attenuation of the 94-byte performance: 7 is the loudest, 0 the lowest, and a plain one starts at 7', async () => {
+  for (const id of ['dx5', 'tx7', 'tx816']) {
+    const def = (await import(`../js/devices/defs/yamaha-${id}.js`)).default;
+    for (const o of def.objects.filter((x) => x.toCommon && !['voice'].includes(x.key))) {
+      const d = o.init(), c = o.toCommon(d); assert.equal(c.parts[0].level, 1, `${id} ${o.key}`);
+      delete c.extra; c.parts = c.parts.map((p) => ({ ...p, level: 0 })); assert.equal(o.toCommon(o.fromCommon(c).data).parts[0].level, 0, `${id} ${o.key}`);
+    }
+  }
+});
+
 test('DX9: ALGORITHM 1-8 are DX7 algorithms 1, 14, 8, 7, 5, 22, 31, 32 (table D0D4)', async () => {
   const { default: dx9, DX9_ALGS } = await import('../js/devices/defs/yamaha-dx9.js');
   const v = objOf(dx9, 'voice');

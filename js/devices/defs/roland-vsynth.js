@@ -22,7 +22,7 @@ import { dt1, parseDt1, readBlock, intToAddr, addrToInt, checksum } from '../../
 import xt, {
   MODEL, A, ZONES, build, defaults, fetchParts, readPatchOf, rq1Msg, userPatch, writeParts, patchBases, fromSyxInto, receiver,
   slotNo, libraryItemsFor, describeFor, CATEGORY_IDS, FROM_CATEGORY, PATCH_GENERATOR, select, nameOf, blockChange,
-  readAndRememberWaves, rememberedWaves, renameWaveActions, digitalOutMsg, DIGITAL_OUT,
+  XT_ENGINES, readAndRememberWaves, rememberedWaves, renameWaveActions, digitalOutMsg, DIGITAL_OUT,
 } from './roland-vsynthxt.js';
 import { CATEGORIES } from './roland-vsynthxt-fw.js';
 import { PRESET_WAVES } from './roland-vsynthxt-waves.js';
@@ -250,9 +250,10 @@ export default {
     { name: 'Tx Edit', value: 'ON', where: '[MODE], <SYSTEM>, Com, MIDI/USB tab', need: 'seeing changes made on the V-Synth here.' },
     { name: 'USB Mode', value: 'MIDI', where: '[MODE], <SYSTEM>, Com, MIDI/USB tab, <USB Setup>', need: 'a USB connection. The MIDI sockets need nothing.', more: 'Set it before you connect the USB cable. Storage mode gives the computer the disk instead of MIDI.' },
   ],
-  coverage: 'Edits the V-Synth\'s patches and system settings, and the 512 user patches. Opens, saves and imports .p00 patch files. Digital Output Frequency can be set but not read. Made from OS 2.00 and checked against that OS in an emulator, not on hardware. The VC-1 and VC-2 cards are not covered.',
+  coverage: 'Edits the V-Synth\'s patches and system settings, and the 512 user patches. Opens, saves and imports .p00 patch files. Digital Output Frequency can be set but not read. Made from OS 2.00 and checked against that OS in an emulator, not on hardware. The VC-1 and VC-2 cards: select them with "Show all engines".',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 20,
+  engines: XT_ENGINES,
   simulate,
   describeIdentity: (raw) => (isVsynth(raw) ? 'V-Synth, or a VariOS with VariOS-8 or VariOS 303' : isFamily(raw) ? (raw[10] === 1 ? 'V-Synth XT: use the V-Synth XT editor' : 'another unit of the V-Synth family') : null),
   speedTest: {

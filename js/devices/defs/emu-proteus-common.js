@@ -188,12 +188,14 @@ export function proteusDevice(M) {
     let l = null;
     try { l = readLayout(await reply(api, CMD.askLayout, [], (raw) => isProteus(raw, CMD.layout) || (M.fx && isLaterLayout(raw)), 1500), await reply(api, CMD.askInstruments, [], (raw) => isProteus(raw, CMD.instruments), 6000)); } catch (err) { if (err?.cancelled) throw err; /* 2.00 and 2.03 do not know the question */ }
     if (!l?.presets || !l.list.length) l = { ...M.layout, presets: M.fx ? M.layout.presets : v[0] ? 384 : 192, plain: true };
-    known = l; api.g.host?.device?.update?.({ proteusLayout: l }); api.g.emit?.('names', 'preset');
+    known = l; M.fill?.(l); api.g.host?.device?.update?.({ proteusLayout: l }); api.g.emit?.('names', 'preset');
     if (l.plain) return;
     // (the FX manual does not name the command for the preset names: without an answer they come bank by bank)
     try { await names(api); } catch (err) { if (err?.cancelled || !M.fx) throw err; known = { ...l, plain: true }; api.g.host?.device?.update?.({ proteusLayout: known }); }
   }
 
+  /** The Proteus/3 has a sound bank of its own; its other messages are those of the /1. */
+  const mine = (raw) => !isPreset(raw) || [P.P.pri, P.P.sec].every((n) => { const v = P.word(presetData(raw), n); return !(v & 255) || v >> 8 in M.names; });
   /** Units with the same product number: a preset's instruments and a version message tell which one sent it. */
   const ofThis = (raw) => (raw[4] === CMD.version ? raw[5] === M.number : !isPreset(raw) || [P.P.pri, P.P.sec].every((n) => { const v = P.word(presetData(raw), n); return !(v & 255) || v >> 8 in M.names; }));
   const envelope = (keys) => ({ envelope: { times: keys.slice(0, 3).concat(keys[4]).map((n) => `p${n}`), levels: [1, 1, `p${keys[3]}`, 0], start: 0, sustain: 2 } });
@@ -235,8 +237,8 @@ export function proteusDevice(M) {
     simulate: () => simulate(M, params),
     identity: false,
     ...(M.fromDocs ? { fromDocs: true } : {}),
-    restore: (g) => { known = P.layoutOf(M, { settings: g.host?.device?.value }); },
-    coverage: `Edits every parameter of the ${M.name}'s presets, its master and channel settings, the program map and the user tuning. Reads, names and stores the presets${M.second || M.fx ? '' : ' of the standard and XR versions'}. ${M.doc} ${M.fromDocs ? 'Written from its owner\'s manual: not checked on a unit or in an emulator.' : 'Checked with its own OS in an emulator, not on hardware.'}`,
+    restore: (g) => { known = P.layoutOf(M, { settings: g.host?.device?.value }); if (known !== M.layout) M.fill?.(known); },
+    coverage: `Edits every parameter of the ${M.name}'s presets, its master and channel settings, the program map and the user tuning. Reads, names and stores the presets${M.second || M.fx ? '' : ' of the standard and XR versions'}. ${M.doc} ${M.proof ?? (M.fromDocs ? 'Written from its owner\'s manual: not checked on a unit or in an emulator.' : 'Checked with its own OS in an emulator, not on hardware.')}`,
     unitSetup: [
       { name: 'ID', value: 'the device ID set here (0 at first)', where: 'MIDI MODE page of the master settings', need: 'everything: the unit answers only its own ID.', required: true },
     ],
@@ -245,7 +247,7 @@ export function proteusDevice(M) {
     // (the later units load a preset for every channel's 259 before they take the next message)
     gapAfter: (b) => (M.second && isMasterPart(b) && b.length > 200 ? 55 * pairsOf(b).filter(([n]) => n === 259).length : isProteus(b, CMD.preset) ? 60 : isProteus(b, CMD.set) && b.length > 100 ? 40 : isProteus(b, CMD.song) || isProteus(b, CMD.tuning) || isProteus(b, CMD.map) ? 40 : 0),
     deviceIds: [M.id],
-    recognise: (raw) => isProteus(raw) && (!M.number || ofThis(raw)),
+    recognise: (raw) => isProteus(raw) && (!M.number || ofThis(raw)) && (!M.fill || mine(raw)),
     describe(raw) {
       if (!isProteus(raw)) return null;
       return `E-mu ${M.name} ${WHAT[raw[4]] ?? BEAT_WHAT[raw[4]] ?? `message ${raw[4]}`}${isPreset(raw) ? ` ${three(presetNumber(raw))} "${P.presetName(presetData(raw))}"` : ''}`;
@@ -268,7 +270,7 @@ export function proteusDevice(M) {
           return m && P.word(m, P.masterAt(264)) && c !== ctx.channel ? `The unit edits the preset of its channel ${c + 1}, the editor plays channel ${ctx.channel + 1}. Set Channel on the Master page.` : null;
         },
         note: 'The preset of the channel the unit shows. Changes are heard at once and lost when another preset is selected: use Store.',
-        sendAll: { label: 'Send to edit buffer', ...(M.fx ? { memory: false } : {}), title: 'Send the whole preset (heard at once, not stored)', build: (d, ctx) => editMessages(dev(ctx), d) },
+        sendAll: { label: 'Send to edit buffer', ...(M.fx || M.fill ? { memory: false } : {}), title: 'Send the whole preset (heard at once, not stored)', build: (d, ctx) => editMessages(dev(ctx), d) },
         toSyx: (d, ctx) => presetMessage(dev(ctx), P.userRange(lay(ctx))[0], d),
         fromSyx: (msgs) => { const m = msgs.find(isPreset); return m ? presetData(m) : null; },
         actions: [

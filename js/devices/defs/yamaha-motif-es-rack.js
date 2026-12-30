@@ -5,6 +5,12 @@ import { motifDevice } from './yamaha-motif-device.js';
 import { choice, ccText } from './yamaha-motif-show.js';
 import { RACK_OBJECTS } from './yamaha-motif-family.js';
 import { changedLabels, NO_ARP_BUTTONS } from './yamaha-motif-labels.js';
+import { withPlgVl } from './yamaha-plg-vl.js';
+import { withPlgAn } from './yamaha-plg-an.js';
+import { withPlgDx } from './yamaha-plg-dx.js';
+import { withPlgDrums } from './yamaha-plg-drums.js';
+import { withPlgAp } from './yamaha-plg-ap.js';
+import { motifHost } from './yamaha-plg-board.js';
 
 const bank = (lsb, label) => ({ msb: 63, lsb, label, object: 'voice', bank: lsb }), PRESETS = [0, 1, 2, 3, 4, 5].map((i) => bank(i, `Preset ${i + 1}`)), USERS = [8, 9, 10].map((i) => bank(i, `User ${i - 7}`));
 const none = (...offsets) => Object.fromEntries(offsets.map((o) => [o, null]));
@@ -15,7 +21,7 @@ const FORMATS = {
   output: { options: (min, max) => OUTPUTS.filter(([v]) => v <= max) }, partOutput: { options: () => [...OUTPUTS, [127, 'as the drum voice']] }, footswitch: { options: (min, max) => Array.from({ length: max - min + 1 }, (_, i) => [min + i, ccText(min + i)]) },
 };
 const AUDITION = { 0: ['Phrase', 'Audition'], 2: ['Note shift', 'Audition'], 3: ['Velocity shift', 'Audition'] };
-export default motifDevice({
+const def = motifDevice({
   id: 'yamaha-motif-es-rack', name: 'Motif ES Rack', model: [0x7f, 0], map: { ...map, formats: FORMATS }, objects: RACK_OBJECTS, anyMode: true, modes: { voice: 0, drum: 0, performance: 1, mixing: 3 }, offClears: true, drumOutput: true, arpTurnsOn: 0x16, wholeOnly: ['407000_34', '467000_34', '300000_34', '360000_34'],
   labels: changedLabels({
     400700: AUDITION, 460600: AUDITION, 407000: NO_ARP_BUTTONS, 300000: NO_ARP_BUTTONS, 467000: { ...NO_ARP_BUTTONS, ...none('38', '39', '3a', '3b', '3d', '4a') },
@@ -26,7 +32,7 @@ export default motifDevice({
     },
   }),
   identity: [0xf0, 0x7e, 0x7f, 6, 2, 0x43, 0, 0x41, 0x19, 6, 0, 0, 0, 0x7f, 0xf7],
-  coverage: 'Edits the Motif ES Rack live: voices with all four elements, drum voices with their 73 keys, performances, Multis and the system settings, all with their effects; changes the mode of the unit itself; reads all memories and stores the user ones. Checked with its own OS in an emulator, not on hardware.',
+  coverage: 'Edits the Motif ES Rack live: voices with all four elements, drum voices with their 73 keys, performances, Multis and the system settings, all with their effects; changes the mode of the unit itself; reads all memories and stores the user ones. Checked with its own OS in an emulator, not on hardware. For a PLG100-XG board: Show all engines, under the name of the unit.',
   banks: [
     ...USERS, ...PRESETS, { msb: 0, lsb: 0, label: 'GM', object: 'voice', bank: 6 },
     { msb: 63, lsb: 40, label: 'User drums', object: 'drum', bank: 0x28, count: 32 }, { msb: 63, lsb: 32, label: 'Preset drums', object: 'drum', bank: 0x20, count: 64 }, { msb: 127, lsb: 0, label: 'GM drums', object: 'drum', bank: 0x21, count: 1 },
@@ -43,3 +49,7 @@ export default motifDevice({
     { name: 'BankSelSw and PgmChangeSw', value: 'on', where: 'UTILITY, MIDI page', when: 'for Play', need: 'Play in the voice and drum voice lists.' },
   ],
 });
+
+// the plug-in boards it can carry by its manual (docs/devices/yamaha-motif-es-rack.md)
+const host = motifHost(def, 'Motif ES Rack', 2, 'DeviceNo.');
+export default withPlgAp(withPlgDrums(withPlgDx(withPlgAn(withPlgVl(def, 'Motif ES Rack', host), 'Motif ES Rack', host), 'Motif ES Rack', host), 'Motif ES Rack', host), 'Motif ES Rack', host);

@@ -7,6 +7,8 @@ import { fullDumpSteps } from '../js/devices/generic/fulldump.js';
 const UNITS = await Promise.all(['cs6x', 'cs6r', 's80'].map(async (n) => (await import(`../js/devices/defs/yamaha-${n}.js`)).default)), [CS6X, CS6R, S80] = UNITS, NAMES = ['CS6x', 'CS6R', 'S80'];
 const ctx = { deviceId: 0, channel: 0, data: {}, names: {}, loaded: new Set() }, list = (out) => (Array.isArray(out[0]) || out[0] instanceof Uint8Array ? out : [out]);
 const object = (def, key) => def.objects.find((o) => o.key === key), shown = (p, d) => ({ ...p, ...(p.dynamic?.(d, ctx) ?? {}) }), param = (o, label, start = '') => o.params.find((p) => p.label === label && p.key.startsWith(start)), text = (p, d) => formatParam(shown(p, d), readParam(d, p));
+/** Its own pages, without those of the plug-in boards (yamaha-plg-an.test.js, yamaha-plg-dx.test.js). */
+const mine = (def) => def.objects.filter((o) => def.format.KIND[o.key]);
 function open(def) {
   const sim = def.simulate(), handle = (b) => (sim.handle(Uint8Array.from(b)) ?? []).map((x) => Uint8Array.from(x));
   const request = async (b, { match, collect, complete }) => {
@@ -39,8 +41,8 @@ test('CS6x: the byte counts of the bulk table; what each of the three has', () =
 UNITS.forEach((def, u) => {
   const F = def.format, name = NAMES[u];
   test(`${name}: objects; every setting has a page`, () => {
-    assert.deepEqual(def.objects.map((o) => o.key), ['voice', 'drum', 'performance', 'remote', 'system']);
-    for (const o of def.objects) {
+    assert.deepEqual(mine(def).map((o) => o.key), ['voice', 'drum', 'performance', 'remote', 'system']);
+    for (const o of mine(def)) {
       assert.deepEqual(o.fromSyx(list(o.toSyx(o.init(), ctx)).map((x) => Uint8Array.from(x))), o.init(), o.key);
       assert.equal(new Set(o.params.map((p) => p.key)).size, o.params.length, o.key); assert.deepEqual(o.params.filter((p) => !p.group || !o.sections.some((s) => s.key === p.section)).map((p) => p.key), []);
       assert.deepEqual(o.sections.filter((s) => s.key !== 'keys' && !o.params.some((p) => p.section === s.key)), []);
@@ -51,7 +53,7 @@ UNITS.forEach((def, u) => {
 
   test(`${name}: every setting goes into the unit; both ends`, () => {
     let n = 0;
-    for (const o of def.objects) {
+    for (const o of mine(def)) {
       const { sim, handle, api } = open(def), d = o.init();
       F.toMessages(o.key, ctx, d, F.KIND[o.key].header).forEach(handle);
       const l = o.params.filter((p) => o.key !== 'drum' || !/^k\d/.test(p.key) || /^k(0|72)_/.test(p.key)), all = [...l.filter((p) => p.effectType), ...l.filter((p) => !p.effectType)];
@@ -69,8 +71,8 @@ UNITS.forEach((def, u) => {
 
   test(`${name}: memories, the dump and its parts`, async () => {
     const o = open(def);
-    for (const x of def.objects) assert.equal((await x.fetch(o.api)).length, x.size, x.key);
-    for (const x of def.objects.filter((q) => q.slots)) for (const [bank] of x.slots.banks.filter(([b]) => x.slots.writable(b))) {
+    for (const x of mine(def)) assert.equal((await x.fetch(o.api)).length, x.size, x.key);
+    for (const x of mine(def).filter((q) => q.slots)) for (const [bank] of x.slots.banks.filter(([b]) => x.slots.writable(b))) {
       const n = x.slots.count(bank), d = x.setName(x.init(), 'Kept');
       x.slots.store(bank, n - 1, ctx, d).forEach(o.handle);
       assert.deepEqual(await x.slots.fetch(o.api, bank, n - 1), d, `${x.key} ${bank}`);
@@ -144,4 +146,29 @@ test('CS6x, CS6R, S80: sounds through the shared model, whole among the three', 
   const s = object(S80, 'voice'), d = s.init(), w = param(s, 'Wave', 'e1_'); writeShown(d, w, 550, ctx); const r = object(CS6X, 'voice').fromCommon(s.toCommon(d)); assert.equal(readParam(r.data, param(object(CS6X, 'voice'), 'Wave', 'e1_')), 1); assert.match(r.report.approximated.join(), /1 wave/);
   const c = object(CS6X, 'voice').toCommon(object(CS6X, 'voice').init()); delete c.extra; const back = object(CS6X, 'voice').fromCommon({ ...c, osc: [{ wave: 'saw' }, { wave: 'square', coarse: 12 }] });
   assert.equal(back.data[object(CS6X, 'voice').params.find((p) => p.key.endsWith('400000_01_b0')).offset], 3); assert.match(text(param(object(CS6X, 'voice'), 'Wave', 'e1_'), back.data), /Saw2/);
+});
+
+test('CS6x, CS6R, S80: the pages of the PLG150-VL, PLG150-AN and PLG150-DX: the part the unit fixes, its voice through the plug-in voice or part', () => {
+  UNITS.forEach((def, u) => {
+    const hex = (m) => Array.from(m, (b) => b.toString(16).padStart(2, '0')).join(' '), F = def.format, an = object(def, 'plgan'), dx = object(def, 'plgdx');
+    const fresh = (part) => { const data = { remote: F.init('remote'), performance: F.init('performance'), plgan: an.init(), plgdx: dx.init() }; for (const o of [an, dx]) data[o.key][o.params.find((p) => p.key === 'assign').offset] = part; return { deviceId: 0, data }; };
+    for (const o of [an, dx]) { const p = o.params.find((x) => x.key === 'assign'); assert.deepEqual(p.options.map(([v]) => v), [0, 15, 14]); assert.equal(o.sendParam(p, 15, o.init(), ctx), null); assert.match(o.note(fresh(0)), /not checked with the board.*Send only/); assert.ok(!/Parts page/.test(o.note(fresh(0))) && o.note(fresh(0)).includes(NAMES[u])); }
+    let c = fresh(0);
+    assert.deepEqual(an.slots.recall(2, 5, c).map(hex), ['f0 43 10 64 4c 10 00 24 f7', 'f0 43 10 64 4c 10 01 02 f7', 'f0 43 10 64 4c 10 02 05 f7']);
+    assert.deepEqual([...c.data.remote.subarray(F.blockAt('remote', '4c1000').at).subarray(0, 3)], [36, 2, 5]);
+    assert.ok(def.gapAfter(an.slots.recall(2, 5, c)[2], c) >= 100);
+    c = fresh(14); assert.equal(hex(dx.slots.recall(1, 1, c)[0]), 'f0 43 10 64 31 61 00 23 f7');
+    c = fresh(15); assert.equal(hex(dx.slots.recall(1, 1, c)[2]), 'f0 43 10 64 31 60 02 21 f7');
+    // the whole page: no Part Assign message; the DX board gets one of its User voices first
+    c = fresh(0); delete c.data.remote;
+    const whole = an.sendAll.build(c.data.plgan, c).map(hex); assert.ok(whole.every((m) => m.startsWith('f0 43 00 5c')), whole[0]);
+    const d = dx.sendAll.build(c.data.plgdx, c).map(hex); assert.equal(d[0], 'f0 43 10 64 4c 10 00 23 f7'); assert.ok(!d.some((m) => m.startsWith('f0 43 10 4c')));
+    assert.ok(def.recognise(Uint8Array.from(an.sendAll.build(c.data.plgan, c)[0]))); assert.deepEqual(def.connectOptions.map((o) => o.key), ['plgVl', 'plgAn', 'plgDx', 'plgDr', 'plgPc', 'plgAp']);
+    // the PLG150-VL: no common values here (the unit's), the rest with model 57
+    const vl = object(def, 'plgvl'), v = { deviceId: 0, data: { plgvl: vl.init(), remote: F.init('remote') } }, all = vl.sendAll.build(v.data.plgvl, v).map(hex);
+    assert.deepEqual(all.slice(0, 3), ['f0 43 10 64 4c 10 00 21 f7', 'f0 43 10 64 4c 10 01 00 f7', 'f0 43 10 64 4c 10 02 00 f7']); assert.ok(!all.some((m) => m.startsWith('f0 43 10 4c 08') || m.startsWith('f0 43 10 4c 70')));
+    const at = (l) => vl.params.find((p) => p.addr?.[0] === 9 && p.addr[2] === l), change = (p, n) => hex([vl.sendParam(p, n, Object.assign(v.data.plgvl, { [p.offset]: n }), v)].flat());
+    assert.equal(change(at(3), 11), 'f0 43 10 57 09 00 03 0b f7'); assert.equal(change(at(1), 2), 'f0 43 10 4c 09 00 01 02 f7'); assert.match(vl.note(v), /not checked with the board/);
+    assert.ok(!vl.params.some((p) => p.addr?.[0] === 8 && p.kind !== 'voice'));
+  });
 });

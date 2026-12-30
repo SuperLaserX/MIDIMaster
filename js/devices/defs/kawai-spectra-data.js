@@ -14,6 +14,10 @@ export const WAVES = [
   ...words('DC VIOLIN|DC VIOLIN & RANDOM|DC HARMONICA|DC HARMONICA & RANDOM|DC CLARINET|DC OBOE|DC OBOE & RANDOM|DC SAX 1|DC SAX & RANDOM|DC SAX 2|SE PIANO & COWBELL|SE PIANO & PIANO|SE STRINGS & BRASS AC|SE STRINGS & PIANO|SE STRINGS & PIANO E|SE STRINGS & PIANO E (L)|SE VOICE & BRASS AC|SE VOICE & PIANO E|SE BASS SYN & BD|SE PRG & BANK 10|SE DC OMNI|DR RIDE & CRASH'),
   ...words('SP BASS E & CLAVI|SP BASS E & PIANO E|SP BASS SYN & STRINGS|SP BASS SYN & VOICE|SP BASS WOOD & PIANO|SP STRINGS & BRASS AC|SP VOICE & BRASS AC|SP VOICE & BRASS SYN|10 SPLIT REV DRUM'),
 ];
+/** The XS-1 (kawai-xs1.js), its manual p. 59: another text at these numbers. */
+const XS1_WAVE = { 18: 'BASS E & PRG', 20: 'BASS SYN & RANDOM', 40: 'VIBRAPHONE', 45: 'BRASS AC & BRASS AC 2', 53: 'BRASS SYN & PRG', 67: 'DC BASS FRETLESS & ORGAN', 72: 'DC GUITAR E & GUITAR DIST', 73: 'DC GUITAR A & GUITAR DIST', 92: 'DC PIANO E & MALLET 2', 117: 'SE PRG & RANDOM', 124: 'SP BASS WOOD & VIB' };
+export const XS1_WAVES = WAVES.map((t, i) => XS1_WAVE[i + 1] ?? t);
+export const XS1_PRESETS = words('PIANO 1|LOW PIANO|BRIGHT PIANO|PIANO 2|SYN BRASS|AC BRASS|OCT BRASS|LIPS|CONDENCER|RHODOS|WURL EP|DC EP|PALLAS|E. ORGAN|Bee 52|CHURCH ORGAN|SPINETT|CLAVI|FLUTE|RECORDER|TIN WHISTLE|ALTO|OBOE|SPINETT|BELLS|SPIELUHR|WATER BELL|MALLET|VIBRAPHONE|SQR LEAD|SAW LEAD|BELLS|SYN BASS|CONTRABASS|FRETLESS|SHARP BASS|DC BASS|PULL BASS|NORM VOICE|CHA CHA|FAT STRINGS|NORM STRING|SPACE STRINGS|FAST STRINGS|OCT STRINGS|W. BASS/VIBE|STRINGS/BRASS|E. BASS/E. PIANO|NYLON|DIST|BANJO|WATER DANCE|STEELY GTR|SYN BASS/STRINGS|E. BASS/CLAVI|SYN BASS/VOICE|ACCORDION|SITAR|WATER DREAM|LUCY|PIANO STRING|STRING VOICE|BRASS VOICE|11 CC');
 /** The 64 preset singles, 111 to 188. */
 export const PRESETS = words('STRING VOICE|SYN BRASS|PIANO 1|CONDENCER|NORM VOICE|SYN BASS|E. ORGAN|W. BASS/PIANO|NORM STRING|AC BRASS|LOW PIANO|BELLS|FLUTE|CONTRABASS|Bee 52|STRINGS/BRASS|PIANO STRING|SQR LEAD|BRIGHT PIANO|RHODOS|ALTO|FRETLESS|CHURCH ORGAN|E. BASS/E. PIANO|FAT STRINGS|OCT BRASS|SPINETT|SPIELUHR|RECORDER|NYLON|HARPO|SYN BASS/STRINGS|SPACE STRINGS|SAW LEAD 1|WURL EP|WATER BELL|OBOE|GUITAR/BASS|SITAR|E. BASS/CLAVI|FAST STRINGS|LIPS|PIANO 2|MALLET|TENOR SAX|SEQ BASS|BANJO|SYN BASS/VOICE|OCT STRINGS|BRASS VOICE|CLAVI|WATER DANCE|TIN WHISTLE|SHARP BASS|HARMONICA|JIVE CHIMES|WATER DREAM|BRASS STRINGS|STEELY GTR|PALLAS|CHA CHA|PULL BASS|WARM BASS|LUCY');
 /** The instruments on the keys C1 to G3, from the factory. */
@@ -59,33 +63,39 @@ export const noteName = (n) => `${NOTES[n % 12]}${Math.floor(n / 12) - 2}`; // C
 /** 111 to 188 the presets, 211 to 248 your singles; multis 111 to 128. */
 export const singleText = (n) => `${n < 64 ? 1 : 2}${((n & 63) >> 3) + 1}${(n & 7) + 1}`;
 export const multiText = (i) => `1${(i >> 3) + 1}${(i & 7) + 1}`;
-export const waveOf = (d) => WAVES[d[1] & 127];
-export const partName = (n) => (n < 64 ? PRESETS[n] : `Single ${singleText(n)}`);
-export const multiName = (d) => { const on = [0, 1, 2, 3].filter((i) => d[i * 10] & 3).map((i) => partName(Math.min(95, d[i * 10 + 1]))); return on.length ? on.join(' + ') : 'No section on'; };
-
 const list = (l, from = 0) => l.map((t, i) => [i + from, t]), ON = list(['Off', 'On']), plus = (z) => (v) => (v > z ? `+${v - z}` : String(v - z)), keys = (a, b) => upTo(b - a + 1).map((i) => [a + i, noteName(a + i)]);
 const amount = (bits) => ({ bits, min: 0, max: 2 ** bits - 1 }), around = (z, bits) => ({ bits, min: 0, max: 2 * z, center: z, format: plus(z) });
-export function singleParams() {
-  const S = (key, offset, group, label, x) => ({ key, group, label, offset, ...x });
-  const env = (n, at) => [
-    S(`e${n}.level`, at, `Envelope ${n}`, 'Level', amount(5)), S(`e${n}.attack`, at + 1, `Envelope ${n}`, 'Attack', amount(5)), S(`e${n}.decay`, at + 2, `Envelope ${n}`, 'Decay', amount(5)), S(`e${n}.sustain`, at + 3, `Envelope ${n}`, 'Sustain', amount(5)), S(`e${n}.release`, at + 4, `Envelope ${n}`, 'Release', amount(5)),
-    S(`e${n}.key`, at + 5, `Envelope ${n}`, 'Key scaling', { ...around(15, 5), help: 'Plus: louder on high keys. Minus: louder on low keys' }), S(`e${n}.curve`, at + 6, `Envelope ${n}`, 'Velocity curve', { bits: 2, options: list(['0 Always loud', '1 Fast, flat, fast', '2 Straight', '3 Soft, then fast']) }),
-  ];
-  return [
-    S('wave', 1, 'Sound', 'Wave', { bits: 7, options: WAVES.map((t, i) => [i, `${i + 1} ${t}`]), help: 'Two sounds: envelope 1 shapes the first, envelope 2 the second' }), S('volume', 0, 'Sound', 'Volume', amount(6)), S('solo', 2, 'Sound', 'Solo', { bits: 1, options: ON, help: 'On: one note at a time' }), S('chorus', 24, 'Sound', 'Chorus', { bits: 1, options: ON }),
-    S('fix', 22, 'Sound', 'Pitch', { bits: 1, options: list(['Fixed', 'Normal']), help: 'As page 24 of the manual says: 1 is normal. Its data list can also be read the other way' }), S('fixKey', 23, 'Sound', 'Fixed key', { bits: 7, options: keys(24, 108) }),
-    S('vibSpeed', 3, 'Vibrato', 'Speed', amount(5)), S('vibDepth', 4, 'Vibrato', 'Depth', amount(5)), S('vibShape', 5, 'Vibrato', 'Shape', { bits: 2, options: list(['Triangle', 'Saw', 'Square', 'Random']) }),
-    S('bendTime', 6, 'Auto bend', 'Time', { ...amount(5), help: 'Also the wait before the vibrato starts' }), S('bendDepth', 7, 'Auto bend', 'Depth', { ...around(31, 6), help: 'Plus: the pitch falls to the note. Minus: it rises to the note' }),
-    ...env(1, 8), ...env(2, 15),
-  ];
+
+/** What the two units name differently. xs1: no chorus, a section is on or off, the drums on a channel of choice. */
+export function spectraLists({ WAVES: waves, PRESETS: presets, xs1 = false }) {
+  const waveOf = (d) => waves[d[1] & 127];
+  const partName = (n) => (n < 64 ? presets[n] : `Single ${singleText(n)}`);
+  const multiName = (d) => { const on = [0, 1, 2, 3].filter((i) => d[i * 10] & 3).map((i) => partName(Math.min(95, d[i * 10 + 1]))); return on.length ? on.join(' + ') : 'No section on'; };
+
+  function singleParams() {
+    const S = (key, offset, group, label, x) => ({ key, group, label, offset, ...x });
+    const env = (n, at) => [
+      S(`e${n}.level`, at, `Envelope ${n}`, 'Level', amount(5)), S(`e${n}.attack`, at + 1, `Envelope ${n}`, 'Attack', amount(5)), S(`e${n}.decay`, at + 2, `Envelope ${n}`, 'Decay', amount(5)), S(`e${n}.sustain`, at + 3, `Envelope ${n}`, 'Sustain', amount(5)), S(`e${n}.release`, at + 4, `Envelope ${n}`, 'Release', amount(5)),
+      S(`e${n}.key`, at + 5, `Envelope ${n}`, 'Key scaling', { ...around(15, 5), help: 'Plus: louder on high keys. Minus: louder on low keys' }), S(`e${n}.curve`, at + 6, `Envelope ${n}`, 'Velocity curve', { bits: 2, options: list(['0 Always loud', '1 Fast, flat, fast', '2 Straight', '3 Soft, then fast']) }),
+    ];
+    return [
+      S('wave', 1, 'Sound', 'Wave', { bits: 7, options: waves.map((t, i) => [i, `${i + 1} ${t}`]), help: 'Two sounds: envelope 1 shapes the first, envelope 2 the second' }), S('volume', 0, 'Sound', 'Volume', amount(6)), S('solo', 2, 'Sound', 'Solo', { bits: 1, options: ON, help: 'On: one note at a time' }), ...(xs1 ? [] : [S('chorus', 24, 'Sound', 'Chorus', { bits: 1, options: ON })]),
+      S('fix', 22, 'Sound', 'Pitch', { bits: 1, options: list(['Fixed', 'Normal']), help: xs1 ? 'The manual says both ways round: if the keys do not change the pitch, choose the other' : 'As page 24 of the manual says: 1 is normal. Its data list can also be read the other way' }), S('fixKey', 23, 'Sound', 'Fixed key', { bits: 7, options: keys(24, 108) }),
+      S('vibSpeed', 3, 'Vibrato', 'Speed', amount(5)), S('vibDepth', 4, 'Vibrato', 'Depth', amount(5)), S('vibShape', 5, 'Vibrato', 'Shape', { bits: 2, options: list(['Triangle', 'Saw', 'Square', 'Random']) }),
+      S('bendTime', 6, 'Auto bend', 'Time', { ...amount(5), help: 'Also the wait before the vibrato starts' }), S('bendDepth', 7, 'Auto bend', 'Depth', { ...around(31, 6), help: 'Plus: the pitch falls to the note. Minus: it rises to the note' }),
+      ...env(1, 8), ...env(2, 15),
+    ];
+  }
+  function multiParams() {
+    const single = programList({ object: 'single', count: 96, label: (v) => (v < 64 ? `${singleText(v)} ${presets[v]}` : singleText(v)), slot: (v) => (v < 64 ? null : [0, v - 64]) }), channels = upTo(16).map((v) => [v, !xs1 && v === 9 ? '10 (drums only)' : String(v + 1)]);
+    return upTo(4).flatMap((s) => {
+      const M = (key, rel, label, x) => ({ key: `s${s + 1}.${key}`, section: `s${s + 1}`, group: `Section ${s + 1}`, label, offset: s * 10 + rel, ...x });
+      return [M('play', 0, 'Plays', { bits: 2, options: list(xs1 ? ['Off', 'On'] : ['Off', 'Keyboard', 'MIDI', 'Both']) }), M('single', 1, 'Single', { bits: 7, control: 'list', ...single }), M('channel', 2, 'Receive channel', { bits: 4, options: channels }), M('level', 4, 'Level', amount(5)), M('tune', 3, 'Tune', { ...around(10, 5), help: '10 steps are a semitone' }), M('transpose', 5, 'Transpose', around(12, 5)), M('low', 7, 'Lowest key', { bits: 7, options: keys(36, 96) }), M('high', 6, 'Highest key', { bits: 7, options: keys(36, 96) })];
+    });
+  }
+  return { waveOf, partName, multiName, singleParams, multiParams, WAVES: waves, PRESETS: presets, xs1, initMulti: () => initMulti(xs1 ? 1 : 3) };
 }
-export function multiParams() {
-  const single = programList({ object: 'single', count: 96, label: (v) => (v < 64 ? `${singleText(v)} ${PRESETS[v]}` : singleText(v)), slot: (v) => (v < 64 ? null : [0, v - 64]) }), channels = upTo(16).map((v) => [v, v === 9 ? '10 (drums only)' : String(v + 1)]);
-  return upTo(4).flatMap((s) => {
-    const M = (key, rel, label, x) => ({ key: `s${s + 1}.${key}`, section: `s${s + 1}`, group: `Section ${s + 1}`, label, offset: s * 10 + rel, ...x });
-    return [M('play', 0, 'Plays', { bits: 2, options: list(['Off', 'Keyboard', 'MIDI', 'Both']) }), M('single', 1, 'Single', { bits: 7, control: 'list', ...single }), M('channel', 2, 'Receive channel', { bits: 4, options: channels }), M('level', 4, 'Level', amount(5)), M('tune', 3, 'Tune', { ...around(10, 5), help: '10 steps are a semitone' }), M('transpose', 5, 'Transpose', around(12, 5)), M('low', 7, 'Lowest key', { bits: 7, options: keys(36, 96) }), M('high', 6, 'Highest key', { bits: 7, options: keys(36, 96) })];
-  });
-}
+export const { waveOf, partName, multiName, singleParams, multiParams } = spectraLists({ WAVES, PRESETS });
 export function drumParams() {
   return [{ key: 'volume', section: 'common', group: 'Drum section', label: 'Volume', offset: 0, ...amount(5) }, ...upTo(KEYS).flatMap((k) => [
     { key: `k${k}.sound`, section: 'keys', group: 'Keys', label: `${noteName(FIRST_KEY + k)} sound`, offset: 1 + 2 * k, bits: 5, control: 'list', options: upTo(32).map((v) => [v, `Sound ${v}`]) },
@@ -94,5 +104,5 @@ export function drumParams() {
 
 // ------------------------------------------------------------------ plain contents; the settings are ours, not the unit's
 export function initSingle() { const d = new Uint8Array(SIZES.single); d.set([50, 60, 0, 15, 0, 0, 0, 31, 31, 0, 0, 31, 5, 15, 2, 31, 0, 0, 31, 5, 15, 2, 1, 60, 0]); return d; }
-export function initMulti() { const d = new Uint8Array(SIZES.multi); for (let s = 0; s < 4; s++) d.set([s ? 0 : 3, s, s, 10, 25, 12, 96, 36, 0, 0], s * 10); return d; }
+export function initMulti(on = 3) { const d = new Uint8Array(SIZES.multi); for (let s = 0; s < 4; s++) d.set([s ? 0 : on, s, s, 10, 25, 12, 96, 36, 0, 0], s * 10); return d; }
 export function initDrum() { const d = new Uint8Array(SIZES.drum); d[0] = 25; for (let k = 0; k < KEYS; k++) { d[1 + 2 * k] = k; d[2 + 2 * k] = 25; } return d; }

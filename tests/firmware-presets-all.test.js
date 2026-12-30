@@ -34,10 +34,12 @@ const FILES = {
   'lexicon-lxp1': 'Lexicon/Lexicon LXP1 v1.06.zip',
   'novation-supernova2': 'Novation/supernova-ii-keyboard-os-2.zip', 'novation-nova2': 'Novation/nova-ii-keyboard-os2.zip', 'novation-nova': 'Novation/nova-laptop-os3.zip', 'novation-supernova': 'Novation/supernova-os2.zip',
   'peavey-spectrumsynth': 'Peavey/Peavey Spectrum Synth EPROM Firmware (v1.0).zip',
+  'redsound-elevata': 'Red Sound/Red_Sound_EleVAta_1.13.zip',
   'rocktron-intellifex': 'Rocktron/Rocktron Intellifex LDT firmware v1.0 - Jan-1995 eprom 27C256.zip', 'roland-srv2000': 'Roland/Roland SRV-2000 - Version 1.5.zip', 'roland-dep5': 'Roland/Roland - DEP-5 - ROM -  V1.6.zip',
   'roland-alphajuno1': 'Roland/Roland_Alpha_Juno-1_v2.6U.zip', 'roland-alphajuno2': 'Roland/Roland_Alpha_Juno-2_v2.5U_IC24.zip', 'roland-hs80': 'Roland/Roland HS-80 - Version 5.0.zip', 'roland-jx8p': 'Roland/Roland JX8P 3.1 A rom.zip', 'roland-jx10': 'Roland/Roland_JX-10_Firmware.zip', 'roland-mks70': 'Roland/Roland_MKS-70_Firmware_v1.06.zip', 'roland-mks7': 'Roland/ROLAND_MKS7_ROMS.zip',
   'sequential-prophet-600-gligli': 'Sequential/Sequential Circuits_Prophet_600 (gligli V 2.0).zip', 'sony-dpsr7': 'Sony/Sony_DPSR7_v1.20.zip', 'sony-dpsv77': 'Sony/sony_dps-v77.zip', 'sony-hrmp5': 'Sony/Sony HR-MP5 1.10E and 1.11J ROMs.zip', 'viscount-efx10': 'Viscount/viscount_efx-10.zip', 'yamaha-spx990': 'Yamaha/yamaha_spx990.zip',
   'yamaha-mu50': 'Yamaha/Yamaha MU50 (1.06) [27C4096].zip', 'yamaha-mu80': 'Yamaha/yamaha_mu80.zip', 'yamaha-mu90': 'Yamaha/yamaha_mu90.zip', 'yamaha-mu100': 'Yamaha/yamaha_mu100r.zip',
+  'yamaha-pss480': 'Yamaha/yamaha_pss480_pss580.zip', 'yamaha-pss680': 'Yamaha/yamaha_pss680.zip',
   'yamaha-ry30': 'Yamaha/yamaha_ry30.zip', 'yamaha-rx21': 'Yamaha/Yamaha_RX21_ver1.0_85.03.28.zip',
   'yamaha-sy35': null, // the maker's archive is a .rar: tests/yamaha-sy35.test.js has it unpacked
 };

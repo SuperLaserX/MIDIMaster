@@ -223,9 +223,8 @@ export function samplesPage(root, g) {
     if (!r) return;
     const patch = await lib.getPatch(sub, r.id);
     const s = patch?.samples?.[0];
-    const bytes = s && (await lib.getSample(sub, s.id));
-    if (!bytes) { toast('The sample file was not found.', 'warn'); return; }
-    const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const buf = s && (await lib.getSampleWav(sub, s.id));
+    if (!buf) { toast('The sample file was not found.', 'warn'); return; }
     const a = parseWav(buf);
     await sendAudio(n, a.channels, a.sampleRate, a.loop, patch.name, wavUnityNote(buf));
   }

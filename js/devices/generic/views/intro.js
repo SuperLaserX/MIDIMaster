@@ -12,9 +12,10 @@ import { h, clear, toast, shortNote, badge, confirmDialog } from '../../../core/
 import { icon } from '../../../core/ui/icons.js';
 import { portPicker, rescanButton, missingPortHelp } from '../../../core/ui/ports.js';
 import { describeUniversal, manufacturerName } from '../../../core/midi/describe.js';
-import { deviceLogo, MIDI_LABEL } from '../../registry.js';
+import { deviceLogo, MIDI_LABEL, getDevice, loadDef } from '../../registry.js';
 import { isFullEditor, firmwareHold } from '../../levels.js';
 import { hardwareVerified, verifiedLine, VERIFIED_TAG } from '../../verified.js';
+import { enginesOf } from '../../engines.js';
 import { measureSpeed, speedPlan, planTitle, speedSummary, pendingBackup, putBackBackup, lowerFirst, SPEED_GAPS } from '../speedtest.js';
 import { selfTestCard } from './selftest.js';
 import { unitSetupBox, setupHint, setupItems, SETUP_TITLE } from '../unit-setup.js';
@@ -293,6 +294,7 @@ export function introView(root, g, params = {}) {
           return h('label.row.check', { title: o.help || '' }, box, h('span', o.label));
         })),
       unitSetupBox(def),
+      enginesCard(g),
       h('div.card.col',
         cardTitle('microchip', 'Device'),
         h('dl.facts', facts.map(([k, v]) => [h('dt', k), h('dd', v)])),
@@ -312,4 +314,25 @@ export function introView(root, g, params = {}) {
   if (params?.find && findBtn) findUnit().catch((err) => g.error(err, findLabel));
   if (!g.connected && host.device.value.output) g.connect().catch((err) => toast(err.message, 'warn'));
   return { focusParam: (key) => (key === 'channel' ? showControl(chSel, { mark: chSel.parentNode || chSel }) : false), destroy() { off(); offPort?.(); ports.destroy?.(); tests?.destroy?.(); } };
+}
+/** The engines of a unit that holds several (js/devices/engines.js): how far each one's pages go, on the Connect page. */
+function enginesCard(g) {
+  const host = g.host.engines?.host, t = host && enginesOf(host);
+  if (!t) return null;
+  const row = (id, label, note, open) => {
+    const entry = getDevice(id), hw = !note && hardwareVerified(id), hold = firmwareHold(id); // a note says where else the pages were checked
+    return h('div.engine-line', h('b', label), ' ', badge(isFullEditor(entry) ? 'Full editor' : hold ? 'Mapped' : 'Mapped from the firmware', isFullEditor(entry) ? 'live' : 'ram'),
+      hw ? [' ', badge(VERIFIED_TAG, 'ram', { title: verifiedLine(id), appearance: 'accent' })] : null, note ? h('div.small.muted', note) : null, open);
+  };
+  const cover = (id) => { // the engine's own text, loaded when it is opened
+    const box = h('div.small', 'Loading');
+    let asked = false;
+    return h('details.small', { ontoggle: (ev) => { if (!ev.target.open || asked) return; asked = true; loadDef(id).then((d) => { box.textContent = d?.coverage || ''; }).catch(() => { box.textContent = 'The text did not load.'; }); } }, h('summary', 'What it covers'), box);
+  };
+  const views = t.engines.filter((e) => !e.id);
+  return h('div.card.col.engines-card', cardTitle('layer-group', 'Engines'),
+    h('div.small.muted', 'Select the engine under the name of the unit, at the left.'),
+    row(host, t.own, '', cover(host)),
+    ...t.engines.filter((e) => e.id).map((e) => row(e.id, e.label, e.note, cover(e.id))),
+    views.length ? h('div.engine-line', h('b', views.map((e) => e.label).join(', ')), h('div.small.muted', 'PLUG-OUTs: the same Patch page with the names of the PLUG-OUT. Not checked with a real PLUG-OUT.')) : null);
 }

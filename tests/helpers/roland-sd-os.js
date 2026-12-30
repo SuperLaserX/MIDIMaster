@@ -7,6 +7,7 @@ import { readParam, writeParam } from '../../js/core/model/memmap.js';
 import { parseDt1, addrToInt, intToAddr } from '../../js/core/midi/roland.js';
 import { fxFirst, FX } from '../../js/devices/defs/roland-xv-map.js';
 import { AFX_TYPES, MIXER_TYPES, WAVES } from '../../js/devices/defs/roland-sd-fw.js';
+import { step } from './random.js';
 
 const tool = new URL('../../tools/roland/sd90/unit.mjs', import.meta.url);
 const M = existsSync(tool) ? await import(tool) : null;
@@ -24,11 +25,12 @@ export function osTests({ def, T, unit, name }) {
     return started;
   };
   const send = (msgs, quiet) => { for (const m of (typeof msgs[0] === 'number' ? [msgs] : msgs)) on().send([...m], quiet ?? (def.gapAfter(Uint8Array.from(m)) ? 2e7 : 25e4)); };
-  const at = (address, size, again = 3) => { const out = new Uint8Array(size); let n = 0; for (const [a, d] of on().ask(intToAddr(address), size)) { out.set(d, M.lin(a) - address); n += d.length; } if (n < size && again) { on().send([0xfe], 5e6); return at(address, size, again - 1); } return n === size ? Array.from(out) : `${n} of ${size} bytes`; };
+  // A large jump of an EQ or tone gain of the audio effect keeps the OS busy (up to 2e9 instructions seen); it answers after that.
+  const at = (address, size, again = 3) => { const out = new Uint8Array(size); let n = 0; for (const [a, d] of on().ask(intToAddr(address), size)) { out.set(d, M.lin(a) - address); n += d.length; } if (n < size && again > -40) { if (again > 0) on().send([0xfe], 5e6); else on().m.run(1e8, () => false); return at(address, size, again - 1); } return n === size ? Array.from(out) : `${n} of ${size} bytes`; };
   const read = (built) => built.parts.map((p) => at(built.rebase(p.address), p.size));
   const check = (what, fn) => test(`${name}: ${what}`, { skip }, () => { started = null; fn(); });
   let seed = 11;
-  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
   /** Every parameter somewhere in its range; effect parameters in the range of their type. */
   function fill(o, pick) {
     const d = o.init();

@@ -12,10 +12,11 @@ import jx from '../js/devices/defs/roland-jx10.js';
 import mks from '../js/devices/defs/roland-mks70.js';
 import { Emitter } from '../js/core/emitter.js';
 import { paramRange, readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const CH = 3, values = (p) => { const { min, max } = paramRange(p); return p.options ? p.options.map(([v]) => v) : T.upTo(max - min + 1).map((i) => min + i); };
 const obj = (def, k) => def.objects.find((o) => o.key === k), same = (a, b) => Buffer.from(a).equals(Buffer.from(b));
-let seed = 11; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 11; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const letters = (n) => String.fromCharCode(...T.upTo(n).map(() => 65 + rnd(26)));
 const some = (params, d) => { for (const p of params) { const v = values(p); writeParam(d, p, v[rnd(v.length)]); } return d; };
 const tones = () => T.upTo(50).map(() => T.setName(some(T.PARAMS, T.initTone()), letters(10)));

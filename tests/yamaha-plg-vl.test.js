@@ -18,7 +18,7 @@ const open = (def) => { const ctx = { deviceId: 0, data: { parts: partsOf(def).i
 for (const h of HOSTS) {
   test(`PLG100-VL on the ${h}: the page only while the box is ticked, one module for all`, async () => {
     const def = defs[h], on = [], settings = { value: {} };
-    assert.equal(def.connectOptions.at(-1).key, B.SETTING);
+    assert.ok(def.connectOptions.some((o) => o.key === B.SETTING));
     let drawn = 0, gone = false;
     const host = { device: { get value() { return settings.value; } }, settings: { on: (e, f) => { on.push(f); return () => { gone = true; }; } }, shell: { renderNav() { drawn++; } } };
     const inst = await def.wrapModule({ id: h, create: async () => ({ pages: [{ key: 'system' }, { key: B.KEY }], context: { objectData: {}, on: () => () => {} }, destroy() {} }) }).create(host);

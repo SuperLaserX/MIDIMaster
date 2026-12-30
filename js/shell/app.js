@@ -5,7 +5,7 @@
 import { MidiTransport } from '../core/midi/transport.js';
 import { listenRescan } from '../core/midi/rescan.js';
 import { MidiInputs, slotsOf, effectiveMapping, outChannel, InputPacer, newMappingId } from '../core/midi/inputs.js';
-import { Settings, rememberDevice, recentDevices, clearRecent, connectedDevices, saveConnected, resumePage, continueTarget, pinnedDevices } from '../core/settings.js';
+import { Settings, rememberDevice, recentDevices, clearRecent, connectedDevices, saveConnected, resumePage, continueTarget, pinnedDevices, storedDevice } from '../core/settings.js';
 import { UX } from '../core/ux.js';
 import { applyTheme } from '../core/theme.js';
 import { h, clear, toast, toastRule, confirmDialog } from '../core/ui/dom.js';
@@ -17,6 +17,7 @@ import { Emitter } from '../core/emitter.js';
 import { library, openDb } from '../core/library.js';
 import { MainLibrary, KvStore } from '../core/mainlib/store.js';
 import { getDevice, loadModule, loadDef } from '../devices/registry.js';
+import { hostOf, listedIds, enginesOf, engineOf, engineChoices, runningNote } from '../devices/engines.js';
 import { homeView, keepStartCards } from './home.js';
 import { monitorView } from './monitor.js';
 import { mountMessages } from './messages.js';
@@ -426,6 +427,7 @@ export class Shell extends Emitter {
 
   /** Open a device found by the scan, on the ports it was found on. */
   openConnected(d, id = d.id) {
+    if (id === d.id && d.engine) id = d.engine; // the answer named the engine too (identify.js)
     this.settings.device(id).update({ input: d.input || '', output: d.output || '' });
     this.go(`#/d/${encodeURIComponent(id)}`);
   }
@@ -505,6 +507,10 @@ export class Shell extends Emitter {
   async openDevice(id, page, params = {}) {
     if (this.device?.entry.id === id) return this.showDevicePage(page || this.device.page || this.device.instance.pages[0].key, params);
     this.closeDevice();
+    const pick = this._pick?.id === id ? this._pick : null; // chosen in the list of engines: the device it was chosen in, its place
+    this._pick = null;
+    this._engineHost = pick?.host || null;
+    this._enginePlace = pick?.place || null;
     const entry = getDevice(id);
     if (!entry) { toast(`Unknown device "${id}"`, 'warn'); this.go('#/'); return; }
     if (!entry.openable) { toast(`${entry.title} has no MIDI, so there is nothing to edit.`, 'warn'); this.go('#/'); return; }
@@ -527,7 +533,7 @@ export class Shell extends Emitter {
       this.go('#/');
       return;
     }
-    this.device = { entry: { ...entry, title: module.title || entry.title }, module, instance, host, page: null, docks: [] };
+    this.device = { entry: { ...entry, title: this.deviceTitle(id, module.title || entry.title, host) }, module, instance, host, page: null, docks: [] };
     rememberDevice(id);
     keepStartCards();
     this.applyKeyboardVisibility();
@@ -538,6 +544,81 @@ export class Shell extends Emitter {
     // else Connect; showDevicePage falls back to Connect when that page is no longer there
     const resume = resumePage(host.device.value, { demo: this.demo, resume: UX.resumeLastPage });
     this.showDevicePage(page || resume || instance.pages[0].key, params);
+  }
+
+  // ------------------------------------------------------------ the engines of a device (devices/engines.js)
+  /** The device whose engines stand beside `id`: the one it was chosen in, else its own host; null: a device without engines. */
+  engineHost(id = this.device?.entry.id) {
+    const picked = enginesOf(this._engineHost)?.engines.some((e) => e.id === id) ? this._engineHost : null;
+    return picked || hostOf(id) || (enginesOf(id) ? id : null);
+  }
+  /** The engine shown under `host`: its key, '' for the unit's own. */
+  engineKey(host, id = this.device?.entry.id, device = this.device?.host?.device) {
+    const { engines } = enginesOf(host);
+    if (id !== host) return engines.find((e) => e.id === id)?.key ?? '';
+    const key = device?.value?.engine;
+    return engines.some((e) => !e.id && e.key === key) ? key : '';
+  }
+  deviceTitle(id, title, device = null) {
+    const host = this.engineHost(id), key = host ? this.engineKey(host, id, device?.device) : '';
+    return key ? `${getDevice(host).title}, ${enginesOf(host).engines.find((e) => e.key === key).label}` : title;
+  }
+  /** What the unit said about its engines, while the same ports are open; undefined: not asked. */
+  enginesFound(host) {
+    const x = this._engines, t = this.transport;
+    return x && x.host === host && t === this.real && x.input === t.input?.name && x.output === t.output?.name ? x.found : undefined;
+  }
+  /** The row under the name of the unit: which engine is shown, and what the unit holds. */
+  engineRow() {
+    const host = this.engineHost();
+    if (!host) return null;
+    const found = this.enginesFound(host), current = this.engineKey(host), model = getDevice(host).model;
+    const connected = !!this.transport.output && !this.demo, all = this._allEngines === host;
+    const c = engineChoices(host, { found, current, place: this._enginePlace, all, demo: this.demo, connected });
+    const mine = c.list.find((x) => x.value === c.current), run = runningNote(host, found, current, model);
+    const sel = h('select', { id: 'engine-choice', 'aria-label': `Engine of the ${model}`, title: 'The pages of this engine open on the same connection', onchange: () => { this.chooseEngine(c.list.find((x) => x.value === sel.value)); } },
+      c.list.map((x) => h('option', { value: x.value, selected: x.value === c.current, disabled: !!x.off }, x.label)));
+    const asks = connected && !!this.device.instance.context?.def?.engines?.find;
+    return h('div.nav-engine', sel,
+      run ? h('div.small.c-warn', { role: 'status' }, run) : null,
+      mine?.note ? h('div.small.muted', mine.note) : null,
+      c.reason && (!connected || found !== undefined) ? h('div.small.muted', c.reason) : null,
+      c.canShowAll || asks ? h('div.row',
+        c.canShowAll ? h('button.btn.small', { type: 'button', 'aria-pressed': String(all), title: all ? 'List only what the unit reports' : 'Also list engines that the unit does not report', onclick: () => { this._allEngines = all ? null : host; this.renderNav(); } }, all ? 'Show installed engines' : 'Show all engines') : null,
+        asks ? h('button.btn.small', { type: 'button', title: `Ask the ${model} again which engines it has. This changes nothing in it.`, onclick: () => { this.device?.instance.context?.askEngines(true).catch((err) => this.error(err, 'Engines')); } }, 'Ask again') : null) : null);
+  }
+  /** Open the pages of an engine (an item of engineChoices) on the connection that is open. */
+  async chooseEngine(x) {
+    const host = this.engineHost(), here = this.device;
+    if (!host || !x || x.off) return;
+    const job = this.deviceJob();
+    if (job) { toast(`${job.title} is running. Wait for it, or stop it first.`, 'warn'); this.renderNav(); return; }
+    const id = x.id || host, page = this.onShellPage ? here.page : this.page;
+    const pick = { id, host, place: x.place || null };
+    const to = this.settings.device(id);
+    if (x.bank !== undefined) to.update({ views: { patch: { bank: x.bank } } });
+    if (id === here.entry.id) {
+      if (x.key === this.engineKey(host)) { this._enginePlace = pick.place; if (x.bank !== undefined && page === 'patch') { delete here.instance.context?.viewState?.patch?.bank; this.showDevicePage('patch'); } this.renderNav(); return; }
+      if (here.instance.leaveAsks?.() && !(await here.instance.beforeLeave())) { this.renderNav(); return; }
+      here.host.device.update({ engine: x.key });
+      this._pick = pick;
+      await this.reopenDevice(page);
+      return;
+    }
+    if (id === host) to.update({ engine: '' });
+    // the ports that are open come along; the rest only where this engine has no value of its own
+    const t = this.transport, from = here.host.device.value, own = storedDevice(id);
+    // an engine with a MIDI port of its own keeps it, and the unit keeps its own; without one yet, the Connect page opens
+    const apart = !!(x.ownPort || engineOf(here.entry.id, host)?.ownPort);
+    if (!apart && t === this.real && t.output) {
+      const port = { input: t.input?.name || '', output: t.output.name };
+      to.update({ ...port, ...(own.channel === undefined ? { channel: from.channel ?? 0 } : {}),
+        ...(!enginesOf(host).ownIds && own.deviceId === undefined && from.deviceId != null ? { deviceId: from.deviceId } : {}),
+        ...(from.speed && from.speed.port === port.output && own.speed?.port !== port.output ? { speed: from.speed } : {}) });
+    }
+    this._pick = pick;
+    this.go(`#/d/${encodeURIComponent(id)}/${apart && !own.output && !this.demo ? 'intro' : page}`);
+    if (this.device === here) this.renderNav(); // (a question before leaving: the list shows the open engine meanwhile)
   }
 
   /** Close the open device and open it again on `page`: a setting changed that changes its pages (def.variant). */
@@ -626,6 +707,16 @@ export class Shell extends Emitter {
       useTransport(t) { shell.transport = t; shell.renderTop(); },
       nav: (page, params) => shell.showDevicePage(page, params),
       reopen: (page) => shell.reopenDevice(page),
+      /** What the unit holds (def.engines, generic/module.js askEngines); null for a device without engines. */
+      engines: (() => {
+        const owner = shell.engineHost(entry.id);
+        return !owner ? null : {
+          host: owner,
+          get key() { return shell.engineKey(owner, entry.id, dev); },
+          get found() { return shell.enginesFound(owner); },
+          set(found) { const t = shell.transport; shell._engines = { host: owner, input: t.input?.name, output: t.output?.name, found }; shell.renderNav(); },
+        };
+      })(),
       error: (err, ctx, opts) => shell.error(err, ctx, opts),
       setStatus(nodes) { clear(shell.el.status).append(...[].concat(nodes || [])); },
       setOnline(v) { shell.online = v; shell.renderTop(); },
@@ -686,7 +777,7 @@ export class Shell extends Emitter {
       const { entry, instance } = this.device;
       nav.append(
         item('All devices', '‹', false, () => this.go('#/'), { class: 'nav-back' }),
-        h('div.nav-device', h('div.nav-maker', entry.maker), h('div.nav-model', entry.model)),
+        this.navHead(entry),
         ...instance.pages.map((p) => item(p.label, p.icon || '•', !this.onShellPage && this.page === p.key, () => this.showDevicePage(p.key), { dataset: { page: p.key } })),
         h('div.nav-sep'),
         ...this.device.docks.map((d) => item(d.spec.label, d.spec.icon || '▣', d.api.isOpen, () => d.api.toggle(), { title: `Show or hide the ${d.spec.label} beside any page` })),
@@ -701,12 +792,12 @@ export class Shell extends Emitter {
       item('MIDI Monitor', '≡', this.page === 'monitor', () => this.go('#/monitor')),
       item('Settings', '⚙', this.page === 'settings', () => this.go('#/settings')));
     // the person's own picks (the star on a device card): they stay, whatever was opened since
-    const pinned = pinnedDevices().map(getDevice).filter((d) => d?.openable);
+    const pinned = listedIds(pinnedDevices()).map(getDevice).filter((d) => d?.openable);
     if (pinned.length) {
       nav.append(h('div.nav-sep'), h('div.nav-head', 'My devices'));
       for (const d of pinned) nav.append(item(d.title, 'star', false, () => this.go(`#/d/${d.id}`)));
     }
-    const recent = recentDevices().map(getDevice).filter(Boolean);
+    const recent = listedIds(recentDevices()).map(getDevice).filter(Boolean);
     if (recent.length) {
       nav.append(h('div.nav-sep'), h('div.nav-head.nav-head-row', h('span', 'Recent'),
         h('button.nav-clear', { title: 'Clear the list of recently opened devices', onclick: (ev) => { ev.stopPropagation(); this.clearRecent(); } }, 'Clear')));
@@ -720,6 +811,11 @@ export class Shell extends Emitter {
     }
   }
 
+  navHead(entry) {
+    const unit = getDevice(this.engineHost(entry.id)) || entry;
+    return h('div.nav-device', h('div.nav-maker', unit.maker), h('div.nav-model', unit.model), this.engineRow());
+  }
+
   /** The sidebar of an open device: Connect with the state of the connection, then the pages in groups (navgroups.js). */
   renderDeviceNav(nav, item) {
     const { entry, instance, docks } = this.device;
@@ -729,7 +825,7 @@ export class Shell extends Emitter {
     this.navDot = connect.appendChild(h('span.dot.nav-dot'));
     this.renderNavDot();
     nav.append(item('All devices', '‹', false, () => this.go('#/'), { class: 'nav-back' }),
-      h('div.nav-device', h('div.nav-maker', entry.maker), h('div.nav-model', entry.model)), connect);
+      this.navHead(entry), connect);
     const more = {
       library: [item('Head Library', '❖', this.onShellPage && this.page === 'library', () => this.go('#/library'))],
       tools: [...docks.map((d) => item(d.spec.label, d.spec.icon || '▣', d.api.isOpen, () => d.api.toggle(), { title: `Show or hide the ${d.spec.label} beside any page` })),

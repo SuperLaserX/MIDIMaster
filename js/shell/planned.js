@@ -2,6 +2,7 @@
 // list is large and the front page draws the editors without it: js/shell/home.js loads this file after the first paint.
 
 import { DEVICES } from '../devices/registry.js';
+import { listedOnly } from '../devices/engines.js';
 import { hardwareVerified, verifiedLine } from '../devices/verified.js';
 import { isFullEditor, firmwareHold } from '../devices/levels.js';
 import { RESEARCHED, LEFT_OUT } from '../devices/researched.js';
@@ -21,6 +22,7 @@ export { hardwareVerified, verifiedLine, isFullEditor, firmwareHold }; // for th
 export function deviceCounts(list = DEVICES, researched = RESEARCHED, leftOut = LEFT_OUT) {
   const hasEditor = (d) => !!d && !!d.hasDef;
   const { fromList, fromApp } = plannedDevices(list, researched, leftOut);
+  list = listedOnly(list); // the engines of a unit are inside its editor (engines.js)
   return {
     editors: list.filter(hasEditor).length,
     verified: list.filter((d) => hasEditor(d) && hardwareVerified(d.id)).length,
@@ -58,7 +60,7 @@ export function plannedDevices(list = DEVICES, researched = RESEARCHED, leftOut 
 export function listedDevices(list = DEVICES, researched = RESEARCHED, leftOut = LEFT_OUT) {
   const { fromList, fromApp } = plannedDevices(list, researched, leftOut);
   const byId = new Map(list.map((d) => [d.id, d]));
-  const editors = list.filter((d) => d.openable && d.hasDef);
+  const editors = listedOnly(list).filter((d) => d.openable && d.hasDef);
   const shown = new Set([...editors, ...fromApp].map((d) => d.id));
   const rows = fromList.map(([id, maker, model, have, ids, type]) => {
     const own = (ids || []).map((x) => byId.get(x)).filter(Boolean), app = own.find((d) => d.openable);
@@ -68,7 +70,7 @@ export function listedDevices(list = DEVICES, researched = RESEARCHED, leftOut =
   });
   return {
     listed: [...editors, ...rows, ...fromApp.map((d) => ({ ...d, planned: true }))],
-    others: list.filter((d) => d.openable && !shown.has(d.id)),
+    others: listedOnly(list).filter((d) => d.openable && !shown.has(d.id)),
   };
 }
 

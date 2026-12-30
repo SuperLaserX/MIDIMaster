@@ -28,7 +28,7 @@
 
 import { dt1, rq1, parseDt1, readBlock, addrToInt, intToAddr } from '../../core/midi/roland.js';
 import { fromBase64 } from '../../core/mainlib/format.js';
-import { readParam, writeParam, paramRange } from '../../core/model/memmap.js';
+import { readParam, writeParam, writeShown, paramRange } from '../../core/model/memmap.js';
 import { charRange } from '../generic/namefield.js';
 import { GS_MODEL, BLOCK_OF_PART, partOfBlock, hexBytes, noteText, panText, partPanText } from './roland-gs.js';
 import { LCD_MODEL, TEXT_SIZE, REVERBS, CHORUSES, tuneText } from './roland-sc-common.js';
@@ -425,7 +425,8 @@ export function soundCanvas88(cfg) {
 
   // ---------------------------------------------------------------- messages
   const carry = (p, d) => (p.sendAt ? p.sendAt(d) : [[p.ad, byteAt(d, p.offset)]]);
-  const sendParam = (p, v, data, ctx) => { if (p.module > 1 && p.mid) return groupPart(p, v, data, ctx); if (p.map > 3) return groupDrum(p, v, data, ctx); const d = Uint8Array.from(data); writeParam(d, p, v); const out = carry(p, d).map(([a, x]) => set(a, x, ctx)); return out.length === 1 ? out[0] : out; };
+  // writeShown: the user instruments are only in the list that the part shows now; by the fixed list the last preset tone went out for them
+  const sendParam = (p, v, data, ctx) => { if (p.module > 1 && p.mid) return groupPart(p, v, data, ctx); if (p.map > 3) return groupDrum(p, v, data, ctx); const d = Uint8Array.from(data); writeShown(d, p, v, ctx); const out = carry(p, d).map(([a, x]) => set(a, x, ctx)); return out.length === 1 ? out[0] : out; };
   /** Bytes of the memory as a bulk write (two nibbles a byte), 128 a message. */
   const bulk = (hh, from, bytes, ctx) => { const nib = toNibbles(bytes), at = addrToInt([hh, 0, 0]) + 2 * from, out = []; for (let i = 0; i < nib.length; i += 128) out.push(set(intToAddr(at + i, 3), nib.slice(i, i + 128), ctx)); return out; };
   const raw = (hh, from, bytes, ctx) => { const at = addrToInt([hh, 0, 0]) + from, out = []; for (let i = 0; i < bytes.length; i += 128) out.push(set(intToAddr(at + i, 3), Array.from(bytes.subarray(i, i + 128)), ctx)); return out; };
@@ -479,7 +480,7 @@ export function soundCanvas88(cfg) {
   }
   function groupPart(p, v, data, ctx) {
     const d = Uint8Array.from(data), { module: m, block: b } = p, more = p.offset >= X(m, b) && p.offset < X(m, b) + MORE;
-    writeParam(d, p, v);
+    writeShown(d, p, v, ctx);
     if (p.relayout || p.label === 'Tone') { p.after?.(d, v, ctx); return groupKit(d, m, b, ctx, p.label === 'Part mode' && sameMap(d, m, b).length > 0); }
     const own = ownBytes(p, d), changed = [...d.keys()].filter((i) => d[i] !== data[i] || own.has(i)), at = [changed[0], changed.at(-1) + 1];
     const out = [];
@@ -496,7 +497,7 @@ export function soundCanvas88(cfg) {
   }
   function groupDrum(p, v, data, ctx) {
     const d = Uint8Array.from(data), o = within('gsDrums', MAPS_AT[p.map] + TABLES_AT);
-    writeParam(d, p, v); p.after?.(d, v, ctx);
+    writeShown(d, p, v, ctx); p.after?.(d, v, ctx);
     const own = ownBytes(p, d), out = [...d.keys()].filter((i) => d[i] !== data[i] || own.has(i)).flatMap((i) => drumPages(d, p.map, i - o, ctx));
     return out.length === 1 ? out[0] : out;
   }
@@ -543,7 +544,7 @@ export function soundCanvas88(cfg) {
   const effectMessages = (d, ctx, s = cur.effect) => { keepEffect(s, d); return effectBytes(s, d, Array.from({ length: FX }, (_, k) => k)).map(([a, x]) => set(a, x, ctx)); };
   const patchMessages = (d, ctx, p = cur.patch) => { const at = addrToInt(patchBulkAddr(p, 0)), nib = toNibbles(d), out = []; for (let i = 0; i < nib.length; i += 128) out.push(set(intToAddr(at + i, 3), nib.slice(i, i + 128), ctx)); return out; };
   /** An edit with all that follows from it: a type brings its starting values. */
-  const edited = (p, v, data, ctx) => { const d = Uint8Array.from(data); writeParam(d, p, v); p.after?.(d, v, ctx); return d; };
+  const edited = (p, v, data, ctx) => { const d = Uint8Array.from(data); writeShown(d, p, v, ctx); p.after?.(d, v, ctx); return d; };
   const sendEffectParam = (p, v, data, ctx) => {
     const d = edited(p, v, data, ctx), ks = p.size === 2 ? Array.from({ length: 0x1a }, (_, k) => k) : [p.offset];
     keepEffect(cur.effect, d);

@@ -7,6 +7,7 @@ import def, * as D from '../js/devices/defs/yamaha-qy300.js';
 import * as S from '../js/devices/defs/yamaha-qy300-song.js';
 import { meterOf } from '../js/devices/defs/yamaha-qy700-files.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const TOOL = new URL('../tools/yamaha/qy300_emu.mjs', import.meta.url);
 const T = existsSync(TOOL) ? await import(TOOL.href) : null, HERE = !!T?.haveRom();
@@ -28,7 +29,7 @@ function send(m, msgs) {
   m.ms(400);
 }
 const key = (m, k) => { m.panel = [k]; m.ms(260); m.panel = []; m.ms(600); };
-const rnd = ((seed) => (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor(seed / 65536) % n; })(7);
+const rnd = ((seed) => (n) => { seed = nextSeed(seed); return Math.floor(seed / 65536) % n; })(7);
 /** What the unit's tone generator holds, as page data. */
 function state(m) {
   const d = new Uint8Array(D.init().length), r = m.ram;

@@ -17,7 +17,7 @@ import { byteName, charRange, paramChanges } from '../generic/namefield.js';
 import { dt1, parseDt1, readBlock, intToAddr, addrToInt, checksum } from '../../core/midi/roland.js';
 import { E, FX, FX_BLOCKS, P } from './roland-vsynthxt-vc2-fw.js';
 import { LISTS } from './roland-vsynthxt-vc2-lists.js';
-import { fxSlot as vsFxSlot, readAndRememberWaves, rememberedWaves, select } from './roland-vsynthxt.js';
+import { XT_ENGINES, fxSlot as vsFxSlot, readAndRememberWaves, rememberedWaves, select } from './roland-vsynthxt.js';
 import { vc2Translator } from './roland-vsynthxt-vc2-translate.js';
 import { INIT } from './roland-vsynthxt-vc2-init.js';
 import { VC2_MAP, ALG_GROUPS, ALG_WAVES, ALG_INIT, ALG_INIT_DIFF, FACTORY_WAVES } from './roland-vsynthxt-vc2-map.js';
@@ -615,6 +615,7 @@ const p02Actions = [
 ];
 
 export default {
+  engines: XT_ENGINES,
   unitSetup: [
     { name: 'VC-2 mode', value: 'on', where: 'V-CARD, then touch VC-2 (Vocal Designer)', need: 'everything this editor reads and sends.', required: true },
     { name: 'Rx Sys-Ex', value: 'ON', where: 'MODE, SYSTEM, MIDI/USB', need: 'everything this editor reads and sends.', required: true, more: 'Then touch <Write>: a changed system setting is lost at power off otherwise.' },

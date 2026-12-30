@@ -463,6 +463,14 @@ export async function readSlots(api) {
   return { type, os: slots[0]?.os ?? 0, slots };
 }
 
+/** The engines the unit holds, for the choice of engine (js/devices/engines.js def.engines): the slot records. */
+export const SYSTEM8_ENGINES = {
+  needs: 'sysex',
+  find: async (g) => ({
+    places: (await readSlots({ g, ctx: g.ctx })).slots.filter((s) => s.slot > 0).map(({ slot, model, name, version, empty }) => ({ place: `PLUG-OUT ${slot}`, bank: slot, model, name, version, empty })),
+  }),
+};
+
 /** Why `c` cannot go into `slot` of a unit with `slots` (readSlots), or null. Roland's plugin rules. */
 export function installProblem(c, slot, unit) {
   if (slot < 1 || slot > 3) return 'the PLUG-OUT slots are 1-3';
@@ -526,6 +534,7 @@ export async function installAction(api, entry, opts = {}) {
     run: (io) => installPlugout(io, c, slot, { dev, listen: listenOn(api), sendRaw: (b) => g.transport.send(Uint8Array.from(b)), bank, ...opts }),
   });
   if (!res) return res;
+  await g.askEngines?.(true); // the choice of engine names the new one
   // another PLUG-OUT than before, the slot's patches left as they are: patches of another PLUG-OUT can be silent (doc
   // "PLUG-OUT matrix": SYSTEM-100 played none of the 64 patches left by the SH-101). A basic sound goes to the
   // temporary patch, then the editor offers patches for the new PLUG-OUT (roland-system8-presets.js)

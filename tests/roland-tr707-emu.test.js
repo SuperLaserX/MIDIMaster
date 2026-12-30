@@ -4,13 +4,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { step as nextSeed } from './helpers/random.js';
 const M = await import('../js/devices/defs/roland-tr707-memory.js');
 const S = await import('../js/devices/defs/roland-tr707-model.js');
 const TOOL = '../tools/roland/tr/tr707_board.mjs', { Tr707Board, present = () => false } = fs.existsSync(new URL(TOOL, import.meta.url)) ? await import(TOOL) : {};
 const { bench: open, boardPort, simPort } = await import('./helpers/roland-tr-bench.js');
 const DEFS = { tr707: (await import('../js/devices/defs/roland-tr707.js')).default, tr727: (await import('../js/devices/defs/roland-tr727.js')).default };
 const u8 = (x) => Uint8Array.from(x), upTo = M.upTo;
-let seed = 5; const rnd = (n) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 12) % n;
+let seed = 5; const rnd = (n) => ((seed = nextSeed(seed)) >> 12) % n;
 
 /** A pattern of our own: random hits the panel could make. */
 function somePattern(p = {}) {

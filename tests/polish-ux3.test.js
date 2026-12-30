@@ -683,3 +683,18 @@ test('busy line: progress that an object reports itself while the device connect
   assert.equal(shown.at(-1), null, 'and goes away');
   assert.equal(g.opBusy, null);
 });
+
+test('the line of a page\'s own read goes when the read ends during the reads made at connect', async () => {
+  const { GenericContext } = await import('../js/devices/generic/module.js');
+  let shown = null;
+  const g = Object.assign(Object.create(GenericContext.prototype), { host: { setBusy: (n, text) => { shown = n ? text : null; } } });
+  g.setBusy(1, 'Reading Program memory'); // the page opened by its address reads first
+  g.setBusy(1, 'Reading Global', true); g.standardRead = true; // loadStandard starts
+  g.setBusy(0); // the page's read ends
+  g.standardRead = false; g.setBusy(0, undefined, true);
+  assert.equal(shown, null);
+  // while the person's read is open, the end of a background read keeps its line
+  g.askedReads = 1; g.setBusy(1, 'Reading Program'); g.standardRead = true;
+  g.setBusy(0, undefined, true);
+  assert.equal(shown, 'Reading Program');
+});

@@ -5,6 +5,7 @@ import { missingPortHelp, rescanButton } from '../core/ui/ports.js';
 import { icon } from '../core/ui/icons.js';
 import { emptyState } from '../core/ui/states.js';
 import { DEVICES, MIDI_LABEL, getDevice } from '../devices/registry.js';
+import { hostOf, engineOf, enginesOf, listedId, listedIds, listedOnly } from '../devices/engines.js';
 import { FAMILIES, deviceFamily } from '../devices/families.js';
 import { deviceFinder } from './finddevice.js';
 import { goToRow, byLetter, partsOf } from './gotorow.js';
@@ -29,12 +30,16 @@ const TYPE_NAMES = {
   voc: 'Vocal', cpu: 'Computer/card', data: 'Sound data', oth: 'Other',
 };
 
+/** "SYSTEM-8, JUPITER-8" for an engine of a unit (devices/engines.js), else ''. */
+const engineName = (id) => (hostOf(id) ? `${getDevice(hostOf(id)).model}, ${engineOf(id).label}` : '');
+
 /** What the page needs to show Recent and My devices before the device list is here (js/shell/early.js). */
 export function keepStartCards(counts = null) {
   const cards = {};
   for (const id of [...pinnedDevices(), ...recentDevices()]) {
     const d = getDevice(id);
-    if (d) cards[id] = { maker: d.maker, model: d.model, type: TYPE_NAMES[d.type] || d.type };
+    const unit = d && getDevice(listedId(id));
+    if (d) cards[id] = { maker: d.maker, model: unit.model, type: TYPE_NAMES[d.type] || d.type, ...(unit !== d ? { unit: unit.id, full: engineName(id) } : {}) };
   }
   const was = startCards();
   const now = { counts: counts || was.counts || '', cards };
@@ -78,7 +83,7 @@ export function groupDevices(list, sort = SORTS[0][0], rank = null) {
 /** What a device is found by. */
 export const searchItem = (d) => ({
   label: d.model, names: [`${d.maker} ${d.model}`, d.also].filter(Boolean),
-  words: `${d.id} ${(d.cpu || []).join(' ')} ${TYPE_NAMES[d.type] || ''} ${FAMILIES.find((f) => f.key === deviceFamily(d))?.label ?? ''}`,
+  words: `${d.id} ${enginesOf(d.id)?.engines.map((e) => e.label).join(' ') ?? ''} ${(d.cpu || []).join(' ')} ${TYPE_NAMES[d.type] || ''} ${FAMILIES.find((f) => f.key === deviceFamily(d))?.label ?? ''}`,
 });
 const findDevices = deviceFinder(searchItem);
 
@@ -96,7 +101,7 @@ export function homeView(root, shell) {
   // the editors at once; the planned devices with the researched list, after the first paint (loadPlanned)
   let listed = [], others = [], makers = [], types = [];
   function readLists() {
-    ({ listed, others } = planned ? planned.listedDevices() : { listed: DEVICES.filter((d) => d.openable && d.hasDef), others: [] });
+    ({ listed, others } = planned ? planned.listedDevices() : { listed: listedOnly(DEVICES).filter((d) => d.openable && d.hasDef), others: [] });
     const universe = [...listed, ...others];
     makers = [...new Set(universe.map((d) => d.maker))].sort((a, b) => a.localeCompare(b));
     types = [...new Set(universe.map((d) => d.type))].sort();
@@ -145,10 +150,12 @@ export function homeView(root, shell) {
   // the person's own picks (core/settings.js pinnedDevices): a star on each card, "My devices" above Recent
   let pins = new Set(pinnedDevices());
   const stars = new Set();
-  const pinText = (id) => (pins.has(id) ? 'Remove from My devices' : 'Add to My devices');
-  const paintStar = (b) => { const on = pins.has(b.dataset.id); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.title = pinText(b.dataset.id); b.setAttribute('aria-label', b.title); };
+  const pinned = (id) => [...pins].some((x) => listedId(x) === id); // (an engine that was pinned stands as its unit)
+  const pinText = (id) => (pinned(id) ? 'Remove from My devices' : 'Add to My devices');
+  const paintStar = (b) => { const on = pinned(b.dataset.id); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.title = pinText(b.dataset.id); b.setAttribute('aria-label', b.title); };
   function togglePin(d) {
-    pins = new Set(setPinned(d.id, !pins.has(d.id)));
+    if (pinned(d.id)) for (const x of [...pins].filter((y) => listedId(y) === d.id)) pins = new Set(setPinned(x, false));
+    else pins = new Set(setPinned(d.id, true));
     for (const b of stars) { if (b.isConnected === false) stars.delete(b); else paintStar(b); }
     renderPins();
     shell.renderNav?.();
@@ -285,21 +292,21 @@ ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openab
   const pinBox = h('div');
   function renderPins() {
     keepStartCards();
-    const mine = [...pins].map((id) => DEVICES.find((d) => d.id === id && d.openable)).filter(Boolean);
+    const mine = listedIds([...pins]).map((id) => DEVICES.find((d) => d.id === id && d.openable)).filter(Boolean);
     clear(pinBox).append(mine.length ? h('div.card.col',
       h('div.card-head-row', h('span.card-title', icon('star'), h('h2', 'My devices'))),
       h('div.dev-grid', mine.map((d) => card(d, { tab: true })))) : '');
   }
   const recentBox = h('div');
   function renderRecent() {
-    const recent = recentDevices().map((id) => DEVICES.find((d) => d.id === id)).filter(Boolean);
+    const recent = listedIds(recentDevices()).map((id) => DEVICES.find((d) => d.id === id)).filter(Boolean);
     // "Continue": the device opened last, on the page it showed last (core/settings.js continueTarget)
     const t = recent.length ? continueTarget({ demo: !!shell.demo, resume: shell.ux?.resumeLastPage ?? true }) : null;
     const dev = t ? DEVICES.find((d) => d.id === t.id && d.openable) : null;
     clear(recentBox).append(recent.length ? h('div.card.col',
       h('div.card-head-row', h('span.card-title', icon('clock-rotate-left'), h('h2', 'Recent')), h('span.grow'), h('button.btn.small', { title: 'Clear the list of recently opened devices (here and in the sidebar)', onclick: () => shell.clearRecent() }, 'Clear')),
       dev ? h('div.row', h('button.btn.primary.continue', { title: `Open the ${dev.title} on the page shown last`, onclick: () => shell.go(`#/d/${dev.id}${t.page ? `/${t.page}` : ''}`) },
-        icon('arrow-right'), `Continue: ${dev.model}${t.label ? `, ${t.label}` : ''}`)) : null,
+        icon('arrow-right'), `Continue: ${engineName(dev.id) || dev.model}${t.label ? `, ${t.label}` : ''}`)) : null,
       h('div.dev-grid', recent.map((d) => card(d)))) : '');
     renderStart();
   }
@@ -330,10 +337,10 @@ ${MIDI_LABEL[d.midi] || d.midi}, ${d.archives.length} firmware file(s)${d.openab
   const connBox = h('div');
   const scan = { running: false, progress: h('span.small.muted') };
   function connectedCard(d) {
-    const e = d.id ? DEVICES.find((x) => x.id === d.id) : null;
+    const e = d.id ? DEVICES.find((x) => x.id === listedId(d.id)) : null; // (a scan kept from before may name an engine)
     const [how, cls] = HOW[d.how] || [d.how, ''];
     const ports = `${d.output}${d.input && d.input !== d.output ? ` / ${d.input}` : ''}`;
-    const alts = (d.alternatives || []).map((id) => DEVICES.find((x) => x.id === id)).filter(Boolean);
+    const alts = listedIds(d.alternatives).filter((id) => id !== listedId(d.id)).map((id) => DEVICES.find((x) => x.id === id)).filter(Boolean);
     const noEditor = e && !e.hasDef;
     return h('div.dev-card' + (e ? '' : '.off'), { title: `${d.detail || ''}
 Out: ${d.output}

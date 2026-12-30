@@ -4,11 +4,12 @@ import { partsDump } from '../generic/partsdump.js';
 import { programChoices } from '../generic/program-list.js';
 import * as X from './tchelicon-voicelive3-common.js';
 import * as P from './tchelicon-voicelive3-preset.js';
+import { phantomGuard } from './tchelicon-phantom.js';
 
 const { PRESETS, ask, equal, flat, idOf, join, parse, range } = X, UNIT = 'VoiceLive 3';
 const unit = { g: null, now: 0, target: 0, undo: [], own: null, dumpAt: -1e9, sentAt: 0, timer: null }; const watched = new WeakSet(), clock = () => globalThis.performance?.now?.() ?? Date.now();
 const NO_ANSWER = `No answer. Connect USB or both MIDI cables. On the ${UNIT}, compare the SysEx ID (Setup, MIDI page) with the one here.`;
-function watch(g) { if (!g || watched.has(g)) return; watched.add(g); const forget = () => { unit.undo = []; unit.own = null; clearTimeout(unit.timer); unit.timer = null; }; const off = g.transport?.on?.('connection', forget); g.on?.('destroyed', () => { forget(); off?.(); }); }
+function watch(g) { if (!g || watched.has(g)) return; watched.add(g); const forget = () => { unit.undo = []; unit.own = null; unit.power = undefined; clearTimeout(unit.timer); unit.timer = null; }; const off = g.transport?.on?.('connection', forget); g.on?.('destroyed', () => { forget(); off?.(); }); }
 
 // ------------------------------------------------------------------ reading
 /** Sends a request and waits for its last part. take(message) gives a result, or undefined to wait on. */
@@ -21,7 +22,7 @@ async function request(api, bytes, take, quiet = 1200) {
 }
 /** A stored preset, or null when the place is empty. n = 0: the edit buffer, one step. */
 function readPreset(api, n) { const j = X.joiner(); return request(api, ask.preset(idOf(api.ctx), n), (m) => { if (m.what === 'done') return m.n === n ? null : undefined; const r = j(m); return r?.what === 'preset' && r.n === n ? r.data : undefined; }); }
-async function readSetup(api) { const j = X.joiner(), d = await request(api, ask.setup(idOf(api.ctx)), (m) => (j(m)?.data)); unit.own = Uint8Array.from(d); unit.now = X.setupVal(d, 1); return d; }
+async function readSetup(api) { const j = X.joiner(), d = await request(api, ask.setup(idOf(api.ctx)), (m) => (j(m)?.data)); unit.own = Uint8Array.from(d); phantom.note(d); unit.now = X.setupVal(d, 1); return d; }
 /** The SysEx ID, the pedal calibration and the number of the preset in use go into the unit with a whole setup. The editor sends those the unit has. */
 const keepOwn = (d0) => { const d = X.cleanSetup(d0); if (unit.own) { P.SETUP_KEPT.forEach((i) => X.setSetup(d, i, X.setupVal(unit.own, i))); if (unit.now) X.setSetup(d, 1, unit.now); } return d; };
 const readHead = (api, n) => request(api, ask.head(idOf(api.ctx), n), (m) => (m.what === 'head' && m.n === n ? m : m.what === 'done' && m.n === n ? null : undefined)), readValue = (api, n) => request(api, ask.value(idOf(api.ctx), n), (m) => (m.what === 'value' && m.n === n ? m.v : undefined));
@@ -40,8 +41,10 @@ function live(p, _v, d, ctx) {
   if (p.key === 'steps' || p.key.startsWith('tag')) return []; /* only stored */ if (P.LOADS.has(p.index)) readSoon(); if (p.id === null || clock() - unit.dumpAt < 1500) return whole(ctx, d); unit.sentAt = Date.now();
   return Object.assign([X.valueMessage(idOf(ctx), p.id, X.val(d, p.index))], { sendKey: `preset:${p.id}` });
 }
-const wholeSetup = (ctx, d) => Object.assign(X.setupMessages(idOf(ctx), keepOwn(d)), { sendKey: 'setup:all' });
-function liveSetup(p, _v, d, ctx) { unit.sentAt = Date.now(); if (p.id === null || clock() - unit.setupAt < 1000) { unit.setupAt = clock(); return wholeSetup(ctx, d); } return Object.assign([X.valueMessage(idOf(ctx), p.id, X.setupVal(d, p.index))], { sendKey: `setup:${p.id}` }); }
+const wholeSetup = (ctx, d) => { phantom.hold(d); return Object.assign(X.setupMessages(idOf(ctx), keepOwn(d)), { sendKey: 'setup:all' }); };
+function plainSetup(p, d, ctx) { unit.sentAt = Date.now(); if (p.id === null || clock() - unit.setupAt < 1000) { unit.setupAt = clock(); return wholeSetup(ctx, d); } return Object.assign([X.valueMessage(idOf(ctx), p.id, X.setupVal(d, p.index))], { sendKey: `setup:${p.id}` }); }
+const phantom = phantomGuard(unit, P.setupParams, plainSetup);
+const liveSetup = (p, _v, d, ctx, from) => phantom.live(p, d, ctx, from) ?? plainSetup(p, d, ctx);
 unit.setupAt = -1e9;
 const change = (ctx, n) => { const c = (ctx?.channel ?? 0) & 15; return [Uint8Array.of(0xb0 | c, 32, n >> 7), Uint8Array.of(0xc0 | c, n & 127)]; };
 
@@ -53,7 +56,7 @@ const messages = (id, q) => (q.what === 'setup' ? X.setupMessages(id, keepOwn(q.
 async function keep(g, name, msgs, notes) { if (!g.host?.library?.put) return; await g.host.library.put({ device: g.entry.id, name, bytes: flat(msgs), kind: 'sysex', notes: `${UNIT}, ${new Date().toLocaleString()}: ${notes}` }); g.emit?.('library'); }
 /** Before a write: read what it replaces, into the Branch Library and for "Put back". */
 async function beforeWrite(api, msgs) {
-  const w = writes(msgs), undo = []; if (!w.length) return true; for (const q of w) { const data = await readOne(api, q); if (data) undo.push({ what: q.what, n: q.n, data }); } if (!undo.length) return true;
+  const w = writes(msgs), undo = []; if (!w.length) return true; for (const q of w) { const data = await readOne(api, q); if (data) undo.push({ what: q.what, n: q.n, data }); } w.forEach((q) => { if (q.what === 'setup') phantom.note(q.data); }); if (!undo.length) return true;
   await keep(api.g, `Before a store: ${textFor(undo)}`, undo.flatMap((q) => messages(idOf(api.ctx), q)), 'what a store replaced. Send it to put it back.'); unit.undo.push(undo); if (unit.undo.length > 20) unit.undo.shift(); return true;
 }
 const alike = (q, d) => !!d && (q.what === 'setup' ? range(X.SETTINGS).every((i) => P.SETUP_KEPT.includes(i) || X.setupVal(X.cleanSetup(q.data), i) === X.setupVal(d, i)) : equal(q.data, d));
@@ -63,7 +66,7 @@ const afterSend = (api, msgs) => check(api, writes(msgs));
 const putBack = {
   label: 'Put back', title: 'Undo the last store: write what it replaced', available: () => unit.undo.length > 0,
   run: async (api) => {
-    const last = unit.undo.at(-1); if (!last || !(await api.confirm('Put back', `Write back what the last store replaced: ${textFor(last)}?`, 'Put back'))) return false;
+    const last = unit.undo.at(-1); if (!last || !(await api.confirm('Put back', `Write back what the last store replaced: ${textFor(last)}?${last.map((q) => (q.what === 'setup' ? phantom.says(q.data) : '')).join('')}`, 'Put back'))) return false;
     for (const q of last) for (const m of messages(idOf(api.ctx), q)) await api.g.client.send(m); unit.undo.splice(unit.undo.indexOf(last), 1); const r = await check(api, last);
     if (r.lost.length || r.unread.length) { api.toast(`Not put back: ${[...r.lost, ...r.unread].join(', ')}.`, 'warn', 10000); return true; } api.toast('The last store is undone.', 'good'); api.g.emit?.('refresh'); return true;
   },
@@ -89,7 +92,7 @@ const presetObject = {
 const setupObject = {
   key: 'setup', page: 'Setup', icon: '⚙', label: 'Setup', size: X.SETUP_SIZE, init: X.initSetup, params: P.setupParams, cols: 4, mainlib: false, generator: false, namesFrom: ['preset'], sections: P.SETUP_SECTIONS, layout: P.SETUP_LAYOUT,
   sendParam: liveSetup, note: 'Changes work at once. The editor keeps the SysEx ID and the pedal calibration as they are.', fetch: readSetup, toSyx: (d, ctx) => flat(X.setupMessages(idOf(ctx), d)), fromSyx: (msgs) => join(msgs).find((q) => q.what === 'setup')?.data ?? null,
-  sendAll: { label: 'Send', title: 'Send the whole setup', question: () => 'Replace the whole setup of the unit? The editor keeps the old one in the Branch Library.', build: (d, ctx) => X.setupMessages(idOf(ctx), keepOwn(d)) }, actions: [putBack],
+  sendAll: { label: 'Send', title: 'Send the whole setup', question: (d) => `Replace the whole setup of the unit? The editor keeps the old one in the Branch Library.${phantom.says(d)}`, build: (d, ctx) => X.setupMessages(idOf(ctx), keepOwn(d)) }, actions: [putBack],
 };
 
 // ------------------------------------------------------------------ files and the definition
@@ -99,7 +102,7 @@ function describe(raw) {
   return { ask: `${UNIT} request: ${m.of === 'value' ? `value ${m.n}` : m.of === 'setup' ? 'setup' : `preset${place}`}`, head: m.what === 'head' ? `${UNIT} preset${place} "${String.fromCharCode(...m.name.filter(Boolean)).trim()}", ${m.count} step${m.count === 1 ? '' : 's'}` : '', part: `${UNIT} preset, part ${m.k + 1}`, setupPart: `${UNIT} setup, part ${m.k + 1}`, value: `${UNIT}: value ${m.n} is ${m.v}`, done: `${UNIT}: ${X.RESULTS[m.code] || `answer ${m.code}`}`, broken: `${UNIT}: damaged message` }[m.what] || (DANGER[m.op] ? `${UNIT}: ${DANGER[m.op]}` : `${UNIT} message ${m.op?.toString(16)}h`);
 }
 const libraryItems = (msgs) => join(msgs).map((q, i) => (q.what === 'setup' ? { key: `u-${i}`, label: 'Setup', name: '', object: 'setup', data: q.data, msgs: q.msgs } : { key: `p${q.n}-${i}`, label: q.n ? `Preset ${q.n}` : 'Edit buffer', name: X.nameOf(q.data), object: 'preset', data: q.data, msgs: q.msgs }));
-const sendQuestion = (msgs) => { const w = writes(msgs); return w.length ? { title: 'Store', ok: 'Send', text: `This replaces ${textFor(w)}.`, more: 'The editor reads what is replaced first and keeps it in the Branch Library.' } : null; };
+const sendQuestion = (msgs) => { const w = writes(msgs), power = w.map((q) => (q.what === 'setup' ? phantom.says(q.data) : '')).join(''), one = !power && msgs.map(M.parse).some((m) => m?.what === 'value' && phantom.powers?.(m.n, m.v)); return w.length ? { title: 'Store', ok: 'Send', text: `This replaces ${textFor(w)}.${power}`, more: 'The editor reads what is replaced first and keeps it in the Branch Library.' } : one ? { title: 'Phantom power', ok: 'Send', text: 'This switches phantom power (48 V) on. Some microphones do not take it.' } : null; };
 const refused = (raw) => { const m = parse(raw); return DANGER[m?.op] ? 'message(s) that delete a preset, update or test the unit' : m?.what === 'broken' ? 'message(s) that are damaged' : m?.what === 'other' ? 'message(s) of an unknown kind' : m?.what === 'value' && (m.n < 1 || m.n > 474) ? 'message(s) for values the unit does not have' : null; };
 /** The ID of the unit goes into messages of files. */
 const rewriteOnSend = (raw, ctx) => { const m = parse(raw); if (!m || !ctx || m.id === idOf(ctx)) return null; const out = Uint8Array.from(raw); out[4] = idOf(ctx); return [out]; };
@@ -124,7 +127,7 @@ export const def = {
   ],
   coverage: 'Edits presets with up to 10 steps: harmony, double, choir, uMod, delay, reverb, HardTune, synth, transducer, rhythmic, the guitar amp and its effects, buttons, pedal and loop triggers, and the setup. A change plays at once. Reads, stores and loads the 500 presets. Loops do not go over MIDI. OS 2.3. Checked with the unit\'s own program in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x01, 0x38], model: X.MODEL, deviceIdDefault: 0 }, identity: (r) => r[5] === 0 && r[6] === 1 && r[7] === 0x38 && r[8] === X.MODEL, keyboard: false, controllers: false, panic: false, minGap: 2, gapAfter, describe, recognise: X.isOurs, isOwn: X.isOurs, isRequest: (raw) => parse(raw)?.what === 'ask',
-  missingParts, completeDump, completeDumpTitle: 'Read all presets and the setup and save them in the Branch Library', skipOnSend: refused, rewriteOnSend, simulate: X.simulate, libraryItems, sendQuestion, beforeWrite, afterSend, objects: [presetObject, setupObject],
+  missingParts, completeDump, completeDumpTitle: 'Read all presets and the setup and save them in the Branch Library', skipOnSend: refused, rewriteOnSend, simulate: X.simulate, libraryItems, sendQuestion, beforeWrite, afterSend, opened: phantom.opened, objects: [presetObject, setupObject],
   midiNotes: [
     'SysEx F0 00 01 38 <SysEx ID> 6D <command> <data> F7. Numbers have seven bits in a byte, the high ones first: a preset number two bytes, a value four.',
     'Requests: 45 <preset 1-500, 0 = edit buffer>, 46 the same but only its name, 15 00 the setup, 47 <number> one value. The unit answers with 20 and 21, 20, 13 and 22. An empty preset gives 34 02.',

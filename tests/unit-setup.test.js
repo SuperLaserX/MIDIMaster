@@ -10,8 +10,11 @@ import { installFakeDom } from './helpers/fakedom.js';
 // has a def.unitSetup or is added here after checking its device notes and firmware menus.
 const NONE = new Set([
   'yamaha-dtx502', // takes every device number; no switch for SysEx; every setting is on the Settings page
+  'roland-vp550', // fixed channels; its manual has three settings, none for MIDI
+  'novation-bassstation', // no manual and no program of the keyboard here: its settings are not known
   'korg-sv1', // it takes SysEx whatever its MIDI channel; no setting for it
   'korg-sv2', // the same: its messages carry no channel, the Global page sets the rest
+  'roland-e70', // its manual prints no panel switch for GS mode; the GS reset button of the pages sets it
   'roland-ex50', // takes every channel after power-on, seen in its OS; nothing to set on the unit
   'roland-rd700nx', 'roland-rd300nx', // device ID always 17, everything else goes over MIDI
   'roland-rd800', 'roland-rd2000', 'roland-rd2000ex', // the same

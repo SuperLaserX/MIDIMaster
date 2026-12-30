@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import concert, { SOUNDS } from '../js/devices/defs/studiologic-numa-concert.js';
+import { isDamagedRoland } from '../js/core/midi/roland.js';
 import stage from '../js/devices/defs/studiologic-numa-stage.js';
 
 const T = concert._test, { R, P, UNIT } = T, [preset, unit] = concert.objects;
@@ -43,6 +44,19 @@ test('translators: there and back, and from another keyboard', () => {
   assert.equal(r.data[R.upper], 0); assert.match(SOUNDS[r.data[R.lower]][0], /Bass/); assert.equal(r.data[R.split], 1); assert.equal(r.data[R.point], 59); assert.ok(r.data[R.balance] > 64); assert.match(r.report.dropped.join(), /two sounds/);
 });
 
+/** A Roland message as the unit sends it: with 0 as its sum. */
+const zero = (m) => (m[1] === 0x41 ? m.with(-2, 0) : m);
+test('the messages of the unit page are whole Roland messages, and those of the unit with 0 as the sum are read too', () => {
+  for (const p of UNIT) for (const v of [0, 20, 64, 101]) { const m = p.msg(v); assert.equal(isDamagedRoland(m), false); assert.deepEqual(T.unitValue(m), [p, v]); assert.deepEqual(T.unitValue(zero(m)), [p, v]); }
+  assert.deepEqual([0, 127].map(UNIT[1].format), ['-12.0 dB', '12.0 dB']);
+});
+test('OS 2.3 and 2.2: the panel program passes the messages on with the right sum as with 0', { skip, timeout: 280000 }, () => {
+  for (const which of ['concert', 'stage']) {
+    const u = new tool.NumaPanel(which); u.receive(T.toRecord(T.init())); u.take();
+    for (const [k, v] of [[1, 20], [2, 90], [3, 40], [3, 150]]) for (const m of [UNIT[k].msg(v), zero(UNIT[k].msg(v))]) { u.x[0xa88] = 0; u.receive(m); assert.deepEqual(u.take().dsp.flatMap((x) => x.slice(1)), m); if (k === 3) assert.equal((u.x[0xa88] << 24) >> 24, v - 99); }
+  }
+});
+
 const press = (u, code) => { u.call(0xf000, 0x40 | code); u.loop(); }, release = (u, code) => { u.call(0xf000, 0x20 | code); u.loop(); }, click = (u, code) => { press(u, code); release(u, code); };
 const FN = 0x12, STORE = 11, MINUS = 0x13, PLUS = 0x14;
 for (const which of ['concert', 'stage']) test(`${which}: a record stored on the panel comes back when the preset is chosen, byte for byte`, { skip, timeout: 280000 }, () => {
@@ -76,7 +90,7 @@ test('OS 2.3: the panel with zone A on channel 16 moves the page as it moves the
 });
 test('OS 2.3: the unit page sends what the knobs and Master Tune of the unit send', { skip, timeout: 280000 }, () => {
   const u = new tool.NumaPanel('concert'), d = T.init(); u.receive(T.toRecord(d)); u.take();
-  for (const [k, knob] of [[0, 6], [1, 3], [2, 4]]) { u.knobs[knob] = 0x20; for (let i = 0; i < 400; i++) u.loop(); const m = u.take().midi, out = m.slice(m.lastIndexOf(0xf0)); assert.deepEqual(out, UNIT[k].msg(out.at(k ? -3 : -2))); assert.equal(T.unitValue(out)[0].key, UNIT[k].key); }
-  press(u, FN); click(u, 3); release(u, FN); for (const b of [MINUS, MINUS, MINUS, PLUS]) { click(u, b); const m = u.take().midi, cents = (u.x[0xa88] << 24) >> 24; assert.deepEqual(m, UNIT[3].msg(99 + cents)); }
+  for (const [k, knob] of [[0, 6], [2, 3], [1, 4]]) { u.knobs[knob] = 0x20; for (let i = 0; i < 400; i++) u.loop(); const m = u.take().midi, out = m.slice(m.lastIndexOf(0xf0)); assert.deepEqual(zero(out), zero(UNIT[k].msg(out.at(k ? -3 : -2)))); assert.equal(T.unitValue(out)[0].key, UNIT[k].key); }
+  press(u, FN); click(u, 3); release(u, FN); for (const b of [MINUS, MINUS, MINUS, PLUS]) { click(u, b); const m = u.take().midi, cents = (u.x[0xa88] << 24) >> 24; assert.deepEqual(m, zero(UNIT[3].msg(99 + cents))); }
   for (const c of [-99, -1, 0, 57, 99]) { u.receive(UNIT[3].msg(99 + c)); assert.equal((u.x[0xa88] << 24) >> 24, c); }
 });

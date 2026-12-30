@@ -22,7 +22,7 @@ const ALLOWED = new Set(['midi', 'midiSysex', 'fileSystem', 'clipboard-sanitized
 const USB_UNITS = [{ vendorId: 0x1c75, productId: 0x0602 }, { vendorId: 0x0ffc, productId: 0x0002 }]; // Arturia MiniFreak, Clavia Nord Modular G2
 const usbUnit = (d) => USB_UNITS.some((u) => u.vendorId === d?.vendorId && u.productId === d?.productId);
 // The same for WebHID (js/core/link/webhid.js)
-const HID_UNITS = [{ vendorId: 0x16d0, productId: 0x0daf }]; // Polyend Medusa
+const HID_UNITS = [{ vendorId: 0x16d0, productId: 0x0daf }, { vendorId: 0x2b73, productId: 0x0049 }]; // Polyend Medusa, AlphaTheta Chordcat
 const hidUnit = (d) => HID_UNITS.some((u) => u.vendorId === d?.vendorId && u.productId === d?.productId);
 const ourOrigin = (o) => o === ORIGIN || o === `${ORIGIN}/`;
 const ours = (url) => typeof url === 'string' && url.startsWith(`${ORIGIN}/`);

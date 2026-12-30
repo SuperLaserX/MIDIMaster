@@ -24,7 +24,9 @@ const PWHL = 0, LFO = [7, 8], AUX = 9, VEL = 1, TO = { pitch: 1, volume: 4, cuto
 const kindOf = (name) => { const m = String(name).match(/^(\d)(?: Pole|nd|th).*(Lowpass|Hipass|Bandpass)$/); return m && { type: { Lowpass: 'lpf', Hipass: 'hpf', Bandpass: 'bpf' }[m[2]], slope: 6 * Number(m[1]) }; };
 
 export function proteusTranslator(M, params) {
-  const PLAIN = M.plain, feats = M.layout.list.map(([value, label]) => ({ value, label, id: PLAIN[label] ?? null }));
+  const PLAIN = M.plain, listed = (l) => l.list.map(([value, label]) => ({ value, label, id: PLAIN[label] ?? null })), feats = listed(M.layout);
+  // (a unit whose instrument names are not known here: they come from the unit)
+  if (M.fill) M.fill = (l) => { for (const [v, name] of l.list) (M.names[v >> 8] ??= [])[(v & 255) - 1] = name; feats.splice(0, feats.length, ...listed(l)); };
   const FILTERS = (M.lists.FILTERS ?? []).map(kindOf), FC = [P.P.filter + 1, P.P.filter + 4], byNum = new Map(params.map((p) => [p.num, p]));
   const nameOf = (v) => (v & 255 ? M.names[v >> 8]?.[(v & 255) - 1] ?? null : 'None');
   const plainFallback = { saw: M.saw, square: M.square, triangle: 'Oct 1 Sine', sine: 'Oct 1 Sine' };

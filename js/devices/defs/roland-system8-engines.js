@@ -18,6 +18,8 @@ import { osDescribe, osText } from './roland-system8-os.js';
 import { SHARED, NAME_CHARS, s8NameField } from './roland-system8.js';
 import { saveAction } from './roland-system8-sd.js';
 import { tidy } from './translate-helpers.js';
+import { engineFor } from '../engines.js';
+import { SYSTEM8_ENGINES } from './roland-system8-install.js';
 import { SYSTEM8_SETUP } from './unit-setup-common.js';
 
 const { S_PATCH, FULL_SIZE, A } = M;
@@ -204,6 +206,7 @@ export function engineDef(name) {
   const groups = [...new Set(own.map((p) => p.group))];
   const isPlugSlot = (raw) => { const p = SHARED.DATA(raw); const l = p && M.locate(p.addr); return !!l && ((l.kind === 'slot' && l.slot > 0) || l.kind === 'temp'); };
   return {
+    engines: SYSTEM8_ENGINES,
     unitSetup: SYSTEM8_SETUP,
     coverage: `${E.name} PLUG-OUT (model id ${E.model}) patches in the SYSTEM-8's PLUG-OUT slots 1-3: the engine's own values with its pages, labels and value lists from its region 0 image and the plugin's names for the rest; the OS's effects, chord memory and 64-step sequencer; temporary patch read and live edits, slot read, store and recall; translator.`,
     sysex: { manufacturer: [0x41], model: M.MODEL, deviceIdDefault: M.DEV },
@@ -235,7 +238,10 @@ export function engineDef(name) {
       layout: [...groups, ...SHARED.SOUND_GROUPS].map((group) => ({ group })),
       groupInfo: { ...SHARED.SOUND_GROUP_INFO, 'Off the panel': { wide: true, envelope: false, note: 'Values of the patch that this engine shows on no page of the unit, kept as the plugin and the unit store them.' } },
       cols: 4,
-      note: `The ${E.name} engine plays these patches only from a PLUG-OUT slot that holds it ("Find its slot"). Every change goes at once to the temporary patch over SYSTEM-8 CTRL.`,
+      note: (_ctx, g) => { // the slot, when the unit has said it (def.engines)
+        const at = (g?.host?.engines?.found?.places || []).filter((p) => !p.empty && engineFor('roland-system8', p)?.name === E.name).map((p) => p.place);
+        return `${at.length ? `The ${E.name} is in ${at.join(' and ')}.` : `The ${E.name} engine plays these patches only from a PLUG-OUT slot that holds it ("Find its slot").`} Every change goes at once to the temporary patch over SYSTEM-8 CTRL.`;
+      },
       actions: [
         { label: 'Find its slot', needs: 'sysex', title: 'Read the PLUG-OUT slot records (70 00 01 00) and say which slots hold this engine', run: (api) => findSlots(api, E) },
         { label: 'Import default patches...', needs: 'sysex', title: `Replace the 64 patches of the slot that holds ${E.name} by a patch bank file of its plugin, or by a backup in the Branch Library`, run: async (api) => (await import('./roland-system8-presets.js')).patchesAction(api, { source: 'file', model: E.model }) },

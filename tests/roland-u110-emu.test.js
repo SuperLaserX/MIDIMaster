@@ -9,6 +9,7 @@ import def from '../js/devices/defs/roland-u110.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { Emitter } from '../js/core/emitter.js';
 import { DeviceClient } from '../js/core/midi/device-client.js';
+import { step } from './helpers/random.js';
 
 const RE = new URL('../re/roland/', import.meta.url), file = (n) => new URL(n, RE), WAVES = [0, 1, 2, 3].map((i) => `u110/wave${i}.bin`);
 const cardFile = (n) => file(`cm32p/cards/sn-u110-${String(n).padStart(2, '0')}.bin`), skip = { skip: ![...WAVES, 'u110/U110v203.BIN', 'u110/U110v200.BIN'].every((n) => existsSync(file(n))) && 're/roland/u110 is missing' };
@@ -22,7 +23,7 @@ async function unit(v = '203', cards = []) {
 const context = (deviceId = 15) => ({ deviceId, channel: 0, data: {}, loaded: new Set() });
 const values = (p) => { const { min, max } = paramRange(p); return p.options ? p.options.map(([v]) => v) : Array.from({ length: max - min + 1 }, (_, i) => min + i); };
 const few = (l, n = 20) => (l.length <= n ? l : [l[0], l[1], l[l.length >> 2], l[l.length >> 1], l.at(-2), l.at(-1)]);
-let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 7; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const random = (o, not = []) => { const d = o.init(); for (const p of o.params) { const v = values(p); if (!not.includes(p.key)) writeParam(d, p, v[rnd(v.length)]); } return d; };
 const same = (a, b, msg = 'the unit holds what the editor shows') => assert.deepEqual(Array.from(a), Array.from(b), msg);
 const list = (m) => (!m ? [] : Array.isArray(m[0]) || m[0] instanceof Uint8Array ? m : [m]);

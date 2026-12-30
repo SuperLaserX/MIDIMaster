@@ -7,7 +7,7 @@
 
 import { beforeWrite } from './beforewrite.js';
 import { h, clear, toast, dialog, confirmDialog } from '../../core/ui/dom.js';
-import { objectFromPatch, kindsOf, sharedKindOf } from '../patches.js';
+import { objectFromPatch, kindsOf, ownKind, sharedKindOf } from '../patches.js';
 import { rowKind, sharedKind, fromBase64 } from '../../core/mainlib/format.js';
 import { asList, objectApi } from './objects.js';
 import { checkStored, notStored } from './storecheck.js';
@@ -54,6 +54,9 @@ export function fitFor(g, r) {
   if (r.kind === 'data' || (def?.dataKinds || []).includes(r.kind)) return same(r.device) ? { mode: 'data' } : null;
   const file = same(r.device) && r.native !== false ? fileKind(def, r.kind) : null;
   if (file) return { mode: 'file', file };
+  // a sound this editor saved goes back to the page it came from
+  const home = same(r.device) && (def?.objects || []).find((o) => o.key === r.kind);
+  if (home && (r.native !== false || home.fromNative)) return { obj: home, mode: 'native' };
   for (const obj of def?.objects || []) {
     if (!kindsOf(obj).includes(r.kind)) continue;
     if (same(r.device) && (r.native !== false || obj.fromNative)) return { obj, mode: 'native' };
@@ -67,10 +70,10 @@ export function fitFor(g, r) {
 /** How row `r` loads into object `obj` of the open device ({obj, mode}), or null: fitFor() names the first object
  *  that takes the kind, this one asks for a given page (a sound pasted into it). */
 export function fitObject(g, r, obj) {
-  if (!obj || !kindsOf(obj).includes(r.kind)) return null;
+  if (!obj) return null;
   const same = r.device === g.entry.id || (g.def?.deviceIds || []).includes(r.device);
-  if (same && (r.native !== false || obj.fromNative)) return { obj, mode: 'native' };
-  return r.hasCommon && obj.fromCommon ? { obj, mode: 'translate' } : null;
+  if (same && ownKind(obj, r.kind, (g.def?.objects || []).map((o) => o.key)) && (r.native !== false || obj.fromNative)) return { obj, mode: 'native' };
+  return kindsOf(obj).includes(r.kind) && r.hasCommon && obj.fromCommon ? { obj, mode: 'translate' } : null;
 }
 
 /** The writable (bank, slot) positions of an object's memory, in order. */
@@ -332,6 +335,7 @@ export async function sendToDevice(g, lib, rows, opts = {}) {
 // (its one multi, a kit, a tuning; a unit with no edit buffer), the definition says so in one of two ways:
 //   sendAll.question(data, ctx) -> text   the page's Send asks this first (views/editor.js); null: this send stores nothing
 //   sendAll.memory: true                  always; the page's Send does not ask (its label and title say what it writes)
+// sendAll.auditionWhy(ctx) -> text or null   a reason of the unit's own not to audition now (the M13 with Auto Save on), shown as it is
 // sendAll.memory: false states the opposite: edit buffer only. tests/audition-audit.test.js wants one of the three from
 // every sound object, so a new editor cannot leave it open.
 // Audition never makes such a send (auditionRefusal). The Send dialog and the Branch Library's "Send to device" ask first.
@@ -360,6 +364,8 @@ export function auditionRefusal(g, obj, data = null) {
   if (!obj.toCommon) return { code: 'memory', why: `Audition takes sounds only. ${use}` };
   if (!obj.sendAll?.build) return { code: 'buffer', why: `The ${model} has no edit buffer for ${withArticle(obj.label.toLowerCase())}. Use "Send to the ${model}..." to store it.` };
   const writes = { code: 'memory', why: `Audition is not possible: this send writes into the ${model}'s memory. Use "Send to the ${model}...".` };
+  const own = obj.sendAll.auditionWhy?.(g.ctx);
+  if (own) return { code: 'memory', why: own };
   if (obj.sendAll.memory === true) return writes;
   if (!data) return null;
   let q = null;

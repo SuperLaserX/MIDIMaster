@@ -9,6 +9,7 @@ import { JV1080_EFX } from '../js/devices/defs/roland-jv1080-fw.js';
 import { PRESET_PATCHES } from '../js/devices/defs/roland-jv2080-presets.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { dt1, parseDt1, addrToInt, rq1, intToAddr } from '../js/core/midi/roland.js';
+import { step } from './helpers/random.js';
 
 const tool = new URL('../tools/roland/jv1010/unit.mjs', import.meta.url);
 const { Unit, haveRom, BASE } = existsSync(tool) ? await import(tool.href) : {};
@@ -18,7 +19,7 @@ const obj = (k) => def.objects.find((o) => o.key === k);
 const A = (s) => addrToInt(s.split(' ').map((x) => parseInt(x, 16)));
 const OBJECTS = [['patch', T.patchBuilt, T.PATCH_BASE, A('11 00 00 00')], ['performance', T.perfBuilt, T.PERF_BASE, A('10 00 00 00')], ['rhythm', T.rhythmBuilt, A('02 09 00 00'), A('10 40 00 00')], ['system', T.sysBuilt, 0]];
 let seed = 7;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 function read(u, built, base) {
   const out = new Uint8Array(built.size);
   for (const part of built.parts) {
@@ -35,7 +36,8 @@ function random(built, d) {
     const q = { ...p, ...(p.dynamic?.(d, ctx) || {}) };
     if (p.group === 'Name') { writeParam(d, p, 32 + rnd(94)); continue; }
     if (q.hidden) { writeParam(d, p, 0); continue; }
-    writeParam(d, p, q.options ? q.options[rnd(q.options.length)][0] : q.min + rnd(q.max - q.min + 1));
+    // an old group number can stay behind a new group type; that group may have no list: any number then
+    writeParam(d, p, q.options?.length ? q.options[rnd(q.options.length)][0] : q.min + rnd(q.max - q.min + 1));
   }
   return d;
 }

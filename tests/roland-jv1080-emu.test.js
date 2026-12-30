@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import def, { _test as T } from '../js/devices/defs/roland-jv1080.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { dt1, parseDt1, addrToInt, rq1, intToAddr } from '../js/core/midi/roland.js';
+import { step } from './helpers/random.js';
 
 const tool = new URL('../tools/roland/jv1080/unit.mjs', import.meta.url);
 const { Unit, haveRom, DIR, TABLE } = existsSync(tool) ? await import(tool.href) : {};
@@ -17,7 +18,7 @@ const shown = (p, d) => { const q = { ...p, ...(p.dynamic?.(d, ctx) || {}) }; co
 /** The unit in performance mode with boards 5 and 19 in EXP-A and B. */
 const unit = () => { const u = new Unit(); u.boards([5, 19, 0xff, 0xff]); return u; };
 let seed = 7;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 /** Read an object back through the unit's answers to the editor's own requests. */
 function read(u, built, base) {
   const out = new Uint8Array(built.size);

@@ -730,6 +730,12 @@ export class MainLibrary {
     return { bytes, info: JSON.parse((await f.readText(`samples/${sampleId}.json`)) || '{}') };
   }
 
+  /** A sample's WAV file as an ArrayBuffer of its own (for parseWav), or null. */
+  async getSampleWav(subId, sampleId) {
+    const b = (await this.getSample(subId, sampleId))?.bytes;
+    return b ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : null;
+  }
+
   /** Index rows of every reachable sub-library, each with its sub id: [{sub, ...row}]. */
   async allRows() {
     const out = [];

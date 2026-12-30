@@ -1,6 +1,7 @@
-// Remote pages of the Headrush guitar effects units: Pedalboard, Gigboard, MX5, Prime, Core, Flex Prime and Looperboard. From the user guides only
-// (docs/devices/headrush.md). They take a program change and a fixed list of controllers, no SysEx, and never send their rigs or settings.
+// Remote pages of the Headrush guitar effects units: Pedalboard, Gigboard, MX5, Prime, Core, Flex Prime and Looperboard. From the user guides
+// (docs/devices/headrush.md); the page for rig files is headrush-rigs.js. They take a program change and a fixed list of controllers, no SysEx, and never send their rigs or settings.
 import { h, clear, shortNote } from '../../core/ui/dom.js';
+import { rigPage } from './headrush-rigs.js';
 
 const chan = (ctx) => (ctx?.channel ?? 0) & 15, cc = (ctx, n, v) => [0xb0 | chan(ctx), n, v & 127], range = (n) => Array.from({ length: n }, (_, i) => i);
 /** Buttons in groups: [name, [[label, controller, help?], ...]]. A row holds what all units have that know its controllers. */
@@ -69,8 +70,8 @@ export function headrush(id) {
   };
   const where = rigs ? 'Global Settings, MIDI' : 'Global Settings';
   return {
-    fromDocs: true, deviceId: false, identity: false, noSysex: true, sds: false, keyboard: false, controllers: false, /* on the Prime 120 and 123 are actions, so no panic */ panic: false, minGap: 2, describe: () => null, simulate: () => simulate(u), objects: [page], pages: [{ key: 'buttons', label: 'Buttons', icon: '▦', view: buttonPage(u) }],
-    coverage: `Remote page, not an editor: the ${u.model} takes no SysEx and never sends its ${rigs ? 'rigs' : 'loops'}. ${rigs ? 'It loads rigs, and presses the footswitches, blocks and looper' : 'It moves the mixer and presses the actions of the footswitches'}. From the user guide ${u.guide}, not checked on hardware.`,
+    fromDocs: true, deviceId: false, identity: false, noSysex: true, sds: false, keyboard: false, controllers: false, /* on the Prime 120 and 123 are actions, so no panic */ panic: false, minGap: 2, describe: () => null, simulate: () => simulate(u), objects: [page], pages: [{ key: 'buttons', label: 'Buttons', icon: '▦', view: buttonPage(u) }, ...(rigs ? [{ key: 'rigs', label: 'Rig files', icon: '▤', view: rigPage(u) }] : [])],
+    coverage: `Remote page, not an editor: the ${u.model} takes no SysEx and never sends its ${rigs ? 'rigs' : 'loops'}. ${rigs ? 'It loads rigs, and presses the footswitches, blocks and looper' : 'It moves the mixer and presses the actions of the footswitches'}. ${rigs ? 'The Rig files page changes the rig, block and setlist files that the unit exports to a computer. ' : ''}From the user guide ${u.guide}${rigs ? ' and the program 2.7 of the MX5' : ''}, not checked on hardware.`,
     unitSetup: [
       { name: 'MIDI cable', value: `From the computer to ${u.input}`, where: 'On the back', need: 'everything on this page.', required: true, more: `${u.plug ?? ''}For the USB port to the computer the guide names only audio.` },
       { name: rigs ? 'MIDI Channel' : 'External MIDI Channel', value: 'The channel on this page, or Omni', where, need: 'everything on this page.', required: true },

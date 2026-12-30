@@ -9,6 +9,8 @@ import s90 from '../js/devices/defs/yamaha-s90.js';
 import mo from '../js/devices/defs/yamaha-mo6.js';
 import { readParam, writeShown, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { fullDumpSteps } from '../js/devices/generic/fulldump.js';
+/** Its own pages, without those of the plug-in boards (yamaha-plg-motif.test.js). */
+const mine = (def) => def.objects.filter((o) => def.format.KIND[o.key]);
 
 const F = def.format, ctx = { deviceId: 0, channel: 0, data: {}, names: {}, loaded: new Set() }, list = (out) => (Array.isArray(out[0]) || out[0] instanceof Uint8Array ? out : [out]);
 const object = (key, d = def) => d.objects.find((o) => o.key === key), shown = (p, d) => ({ ...p, ...(p.dynamic?.(d, ctx) ?? {}) }), param = (o, key) => o.params.find((p) => p.key === key);
@@ -32,8 +34,8 @@ test('MOTIF-RACK: its messages: one model byte, the right headers only', () => {
 });
 
 test('MOTIF-RACK: objects; every setting has a page and a text', () => {
-  assert.deepEqual(Object.fromEntries(def.objects.map((o) => [o.key, o.size])), { voice: 918, drum: 3903, mixing: 1225, system: 80 });
-  for (const o of def.objects) {
+  assert.deepEqual(Object.fromEntries(mine(def).map((o) => [o.key, o.size])), { voice: 918, drum: 3903, mixing: 1225, system: 80 });
+  for (const o of mine(def)) {
     assert.deepEqual(o.fromSyx(list(o.toSyx(o.init(), ctx)).map((x) => Uint8Array.from(x))), o.init(), o.key);
     assert.equal(new Set(o.params.map((p) => p.key)).size, o.params.length); assert.deepEqual(o.params.filter((p) => !p.group || !o.sections.some((s) => s.key === p.section)).map((p) => p.key), []);
   }
@@ -43,7 +45,7 @@ test('MOTIF-RACK: objects; every setting has a page and a text', () => {
 
 test('MOTIF-RACK: every setting goes into the unit; both ends', () => {
   let n = 0;
-  for (const o of def.objects) {
+  for (const o of mine(def)) {
     const { sim, handle, api } = open(), d = o.init();
     F.toMessages(o.key, ctx, d, F.KIND[o.key].header).forEach(handle);
     const l = o.params.filter((p) => o.key !== 'drum' || !/^k\d/.test(p.key) || /^k(0|72)_/.test(p.key)), all = [...l.filter((p) => p.effectType), ...l.filter((p) => !p.effectType)];
@@ -69,8 +71,8 @@ test('MOTIF-RACK: effects and arpeggios by name; no ribbon on its pages', () => 
 
 test('MOTIF-RACK: memories, the presets, the dump and its parts', async () => {
   const o = open();
-  for (const x of def.objects) assert.equal((await x.fetch(o.api)).length, x.size, x.key);
-  for (const x of def.objects.filter((q) => q.slots)) for (const [bank] of x.slots.banks) {
+  for (const x of mine(def)) assert.equal((await x.fetch(o.api)).length, x.size, x.key);
+  for (const x of mine(def).filter((q) => q.slots)) for (const [bank] of x.slots.banks) {
     const n = x.slots.count(bank), last = n - 1;
     if (!x.slots.writable(bank)) { assert.equal((await x.slots.fetch(o.api, bank, last)).length, x.size, `${x.key} ${bank}`); continue; }
     const d = x.setName(x.init(), 'Kept');

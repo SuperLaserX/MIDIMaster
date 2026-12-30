@@ -10,6 +10,7 @@ import * as D from '../js/devices/defs/technics-wsa1-data.js';
 import * as P from '../js/devices/defs/technics-wsa1-params.js';
 import * as I from '../js/devices/defs/technics-wsa1-init.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
+import { change } from './helpers/app-order.js';
 
 const STATE = 're/technics/state.bin', skip = !existsSync(STATE) || !existsSync('tools/technics/wsa1.mjs') ? 'no emulator here' : false;
 const FULL = process.env.WSA1_FULL === '1';
@@ -54,7 +55,7 @@ test('WSA1 program: every effect type, first and last value of each setting', { 
     if (which !== 'eff1' && type % 3 && type < 20) continue; // the layouts are the same in each block: a part of them for the others
     const byKey = new Map(P.SOUND.map((p) => [p.key, p])); let d = await T.sound.fetch(api); d[at] = type; feed(u, T.sound.sendParam(byKey.get(`${which}Type`), type, d, {})); d = await T.sound.fetch(api);
     if (d[at] !== type) { wrong.push(`${which} type ${type} refused`); continue; }
-    for (const side of [0, 1]) { for (let i = 1; i < 20; i++) { const p0 = byKey.get(`${which}P${i}`), p = { ...p0, ...p0.dynamic(d) }; if (p.hidden) continue; const v = p.options ? p.options.at(side ? -1 : 0)[0] : side ? p.max : p.min; writeParam(d, p, v); feed(u, T.sound.sendParam(p, v, d, {})); }
+    for (const side of [0, 1]) { for (let i = 1; i < 20; i++) { const p0 = byKey.get(`${which}P${i}`), p = { ...p0, ...p0.dynamic(d) }; if (p.hidden) continue; const v = p.options ? p.options.at(side ? -1 : 0)[0] : side ? p.max : p.min; change(T.sound, p0, v, d, {}, (m) => feed(u, [m])); }
       const got = await T.sound.fetch(api); for (let o = at; o < at + 17; o++) if (got[o] !== d[o]) wrong.push(`${which} ${D.FX[type][0]} +${o - at}: ${d[o]} is ${got[o]}`); }
   }
   assert.deepEqual(wrong.slice(0, 12), []);

@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { DeviceClient } from '../../js/core/midi/device-client.js';
 import { readParam, writeParam, formatParam } from '../../js/core/model/memmap.js';
+import { change } from './app-order.js';
 import { dt1 } from '../../js/core/midi/roland.js';
 
 const FULL = !!process.env.SC88_FULL;
@@ -44,9 +45,7 @@ export async function checkPro(t, { u, def, SC, TONES, pointers, panel }) {
   /** One edit as the page makes it, on the unit, the demo unit and the editor's own copy. */
   const edit = (o, p, v, what) => {
     const d = data(o.key);
-    writeParam(d, p, v);
-    for (const m of list(o.sendParam(p, v, d, ctx))) send(m);
-    p.after?.(d, v, ctx);
+    change(o, p, v, d, ctx, send);
     settle(what);
     assert.equal(blank(o.key, data(o.key)), blank(o.key, d), `${what}: the editor's own copy`);
   };

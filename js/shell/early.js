@@ -34,7 +34,8 @@ function loading(text) {
 export function earlyContent(hash, { demo = false, ux = UX } = {}) {
   const { cards, counts } = startCards();
   const card = (id) => (cards[id] && typeof cards[id].model === 'string' ? { id, ...cards[id] } : null);
-  const list = (ids) => (Array.isArray(ids) ? ids.map(card).filter(Boolean) : []);
+  // an engine stands as its unit, once (devices/engines.js; keepStartCards wrote the unit's id on its card)
+  const list = (ids) => { const seen = new Set(); return (Array.isArray(ids) ? ids.map(card).filter(Boolean) : []).map((c) => ({ ...c, id: c.unit || c.id })).filter((c) => !seen.has(c.id) && seen.add(c.id)); };
   const [first, id] = String(hash || '').replace(/^#\/?/, '').split('/').map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
   if (first === 'd') return { opening: card(id)?.model || '' };
   if (first) return null;
@@ -43,7 +44,7 @@ export function earlyContent(hash, { demo = false, ux = UX } = {}) {
   if (ux.start === 'open' && dev) return { opening: dev.model };
   return {
     counts, pinned: list(pinnedDevices()), recent: list(recentDevices()),
-    go: dev ? { id: dev.id, hash: `#/d/${dev.id}${to.page ? `/${to.page}` : ''}`, text: `Continue: ${dev.model}${to.label ? `, ${to.label}` : ''}` } : null,
+    go: dev ? { id: dev.id, hash: `#/d/${dev.id}${to.page ? `/${to.page}` : ''}`, text: `Continue: ${dev.full || dev.model}${to.label ? `, ${to.label}` : ''}` } : null,
   };
 }
 

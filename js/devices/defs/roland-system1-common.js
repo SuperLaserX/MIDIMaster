@@ -5,7 +5,8 @@
 // - RQ1 (11h) and DT1 (12h), model 00 00 7E, device ID 10h only. The units send nothing by themselves.
 // - 03 00 is the patch being played; 20-27 / 0-7 the 64 SYSTEM-1 patches, 40-47 / 0-7 the 64 PLUG-OUT patches of the memory.
 // - A message starts at the address of a value and stays inside its block: one that runs on past the last value makes the
-//   operating system call other data as code. Address 70 belongs to updates and PLUG-OUTs. Neither is ever sent (skipOnSend).
+//   operating system call other data as code. Address 70 belongs to updates and PLUG-OUTs. Neither is ever sent (skipOnSend),
+//   but for the two questions of roland-system1-plugouts.js after connecting, which the operating system only answers.
 import { compatibleIds } from '../../core/mainlib/compatible.js';
 import { dt1, rq1, parseDt1, intToAddr, addrToInt, readBlock } from '../../core/midi/roland.js';
 import { writeParam, byteLength } from '../../core/model/memmap.js';
@@ -15,6 +16,7 @@ import { A } from './roland-dt1-blocks.js';
 import { paramIO } from './translate-helpers.js';
 import { BLOCKS, PATCH_SIZE, PATCH_END, NAME, NAME_LENGTH, placeOf, VALUES, WORDS, BASE, BANKS, SECTIONS, sectionOf, LAYOUT, INFO, G, PANEL, PANEL_LAYOUT, SYSTEM, SYSTEM_LAYOUT, waveName, upTo } from './roland-system1-data.js';
 import { readBackup, writeBackup, isBackup, fileText } from './roland-system1-files.js';
+import { VIEWS, findPlugout, isQuestion } from './roland-system1-plugouts.js';
 import { system1Translator } from './roland-system1-translate.js';
 
 const DEV = 0x10, MODEL = [0, 0, 0x7e], PLAYED = A('03 00 00 00');
@@ -127,6 +129,8 @@ export function makeSystem1(which) {
     if (!w) return `messages to an address the ${UNIT} does not have`;
     return !isRequest(raw) && addrToInt(addr) + raw.length - 13 > w.end ? 'messages longer than their block' : null;
   };
+  // the SysEx Console: address 70 only as one of the two questions the editor asks itself (roland-system1-plugouts.js)
+  const neverSend = (raw) => (isOwn(raw) && raw[7] === 0x70 && !isQuestion(raw) ? 'address 70 is for updates and PLUG-OUTs' : null);
   const describe = (raw) => {
     if (!isOwn(raw)) return null;
     const x = parse(raw), addr = addressOf(raw), w = place(addr), where = w ? w.label : `address ${hex(addr)}`;
@@ -235,7 +239,7 @@ export function makeSystem1(which) {
       fetch: (api, b, i) => readAll(api, memory(b, i)),
       fetchName: async (api, b, i) => { const d = firstPatch(); d.set(await readBlock(api.g.client, MODEL, DEV, adr(memory(b, i) + NAME), 2 * NAME_LENGTH), NAME_AT); return nameOf(d); },
       store: (b, i, _ctx, d) => writeAll(d, memory(b, i)), writable: () => true, recall, recallNeeds: 'sysex',
-      note: (b) => (b < 8 ? '' : 'Play needs a PLUG-OUT in the unit. The PLUG-OUT uses the values its own way: the words on this page are those of the SYSTEM-1 sound.'),
+      note: (b) => (b < 8 ? '' : 'Play needs a PLUG-OUT in the unit. The PLUG-OUT uses the values its own way: the words on this page are those of the SYSTEM-1 sound. Select the PLUG-OUT under the name of the unit for its own words.'),
     },
     ...system1Translator(PARAMS, { id, size: PATCH_SIZE, init: initPatch, nameOf, setName }),
   };
@@ -247,9 +251,9 @@ export function makeSystem1(which) {
     sendAll: { label: `Send to ${UNIT}`, build: s.all }, toSyx: (d) => s.all(d).flat(), fromSyx: (msgs) => s.take(msgs, s.init()), ...more,
   });
 
-  return {
-    simulate,
-    coverage: 'Edits every value of a patch live. Reads and stores the 64 SYSTEM-1 and 64 PLUG-OUT patches with their names. Effects, tuning and panel settings. Not covered: the MIDI settings (no messages). Checked with its own OS 1.30 in an emulator, not on hardware.',
+  const def = {
+    simulate, engines: findPlugout(id, UNIT),
+    coverage: 'Edits every value of a patch live. Reads and stores the 64 SYSTEM-1 and 64 PLUG-OUT patches with their names. Effects, tuning and panel settings. Four PLUG-OUTs (SH-101, SH-2, SYSTEM-100, PROMARS) with their own names. Not covered: the MIDI settings (no messages). Checked with its own OS 1.30 in an emulator, not on hardware and not with a real PLUG-OUT.',
     sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: DEV },
     deviceId: false, identity: { family: [0x7e, 2], model: [0, 0] }, // F0 7E 10 06 02 41 7E 02 00 00 ...
     deviceIds: compatibleIds(id),
@@ -260,7 +264,7 @@ export function makeSystem1(which) {
       m1 ? { name: 'MIDI channel', value: 'the channel chosen here', where: 'Hold [WRITE], press [LFO KEY TRIG]. Turn [SELECT]. Press [LFO KEY TRIG]', need: 'Notes from here.', more: 'The first value is 1; N is every channel, OFF is none. Reading, editing and storing work on any channel.' }
         : { name: 'MIDI channel', value: 'the channel chosen here', where: 'Hold [SYSTEM-1] at power on. Turn the SCATTER [TYPE] dial. Press [ARPEGGIO]', need: 'Notes from here.', more: 'The SCATTER lights show it: 10 and 1 to 6 for 11 to 16, all for every channel. The first value is 1. Reading, editing and storing work on any channel.' },
     ],
-    recognise: (raw) => !!parse(raw)?.ok, isOwn, isRequest, describe, libraryItems, fullDump, skipOnSend,
+    recognise: (raw) => !!parse(raw)?.ok, isOwn, isRequest, describe, libraryItems, fullDump, skipOnSend, neverSend,
     files: [{
       kind: 'system1-prm', label: 'SYSTEM-1 backup file', accept: '.prm', ext: '.PRM',
       identify: (bytes) => { const t = fileText(bytes); return isBackup(t) ? { name: nameOf(readBackup(t, kind, firstPatch)), notes: 'A patch from the BACKUP folder of the unit' } : null; },
@@ -279,4 +283,8 @@ export function makeSystem1(which) {
     ],
     _test: { MODEL, PLAYED, memory, place, known, parse, panel, system, readAll, writeAll, firstPatch, initPatch, nameOf, setName, kind, get, P },
   };
+  // the engine chosen in the sidebar (js/devices/engines.js): the same data and messages, the Patch page in its words
+  const views = {};
+  def.variant = (s) => (Object.hasOwn(VIEWS, s?.engine ?? '') ? (views[s.engine] ??= import('./roland-system1-views.js').then(({ plugoutView }) => ({ ...def, objects: [plugoutView(patchObject, s.engine, UNIT), ...def.objects.slice(1)] }))) : def);
+  return def;
 }

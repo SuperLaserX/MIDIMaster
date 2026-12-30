@@ -7,6 +7,7 @@ import def from '../js/devices/defs/yamaha-sy99.js';
 import * as F from '../js/devices/defs/yamaha-sy99-format.js';
 import * as D from '../js/devices/defs/yamaha-sy99-data.js';
 import { paramRange, readParam, writeShown, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const TOOL = new URL('../tools/yamaha/sy99_emu.mjs', import.meta.url);
 const T = existsSync(TOOL) ? await import(TOOL.href) : null, skip = T?.haveRoms() ? false : 'no SY99 ROMs or emulator here';
@@ -186,7 +187,7 @@ test('SY99 OS: from any page an edit brings the whole sound, and no memory chang
 
 test('SY99 OS: sounds of any contents leave the unit running', { skip, timeout: 900000 }, async () => {
   const u = boot(), { ctx, send, mem, m } = u;
-  let seed = 5; const rnd = (k) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % k; };
+  let seed = 5; const rnd = (k) => { seed = step(seed); return (seed >> 8) % k; };
   for (let i = 0; i < 48; i++) {
     const o = [V, V, R, M][i % 4], kind = o.key, d = o.init();
     if (o === V) d[F.MODE] = rnd(10);

@@ -96,7 +96,7 @@ function sendPerf(p, d, c) {
 }
 
 function perfToCommon(d) {
-  const part = (b) => ({ on: true, channel: d[b + 1] ? d[b + 1] - 1 : 0, program: d[b], level: 1 - d[b + 26] / 7, transpose: d[b + 29] - 24 });
+  const part = (b) => ({ on: true, channel: d[b + 1] ? d[b + 1] - 1 : 0, program: d[b], level: d[b + 26] / 7, transpose: d[b + 29] - 24 });
   const mode = ['single', 'dual', 'split'][d[60]] || 'single';
   return {
     model: COMMON_MODEL, kind: 'performance', keyMode: mode === 'dual' ? 'layer' : mode, splitPoint: d[63] + 21,
@@ -118,7 +118,7 @@ function perfFromCommon(c) {
     if (Number.isInteger(p.program)) d[b] = Math.max(0, Math.min(127, p.program));
     if (Number.isInteger(p.channel)) d[b + 1] = Math.max(0, Math.min(15, p.channel)) + 1;
     if (p.transpose !== undefined) d[b + 29] = Math.max(0, Math.min(48, 24 + Math.round(p.transpose)));
-    if (p.level !== undefined) d[b + 26] = Math.max(0, Math.min(7, Math.round((1 - p.level) * 7)));
+    if (p.level !== undefined) d[b + 26] = Math.max(0, Math.min(7, Math.round(p.level * 7)));
   };
   if (parts[0]) { put(0, parts[0]); report.mapped.push('channel A: voice, source channel, key shift, attenuation'); }
   if (parts[1]) {

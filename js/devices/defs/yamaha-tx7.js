@@ -70,7 +70,7 @@ const fnData = (raw) => { const d = Uint8Array.from(parseBulk(raw).data); for (c
 
 function initPerf() {
   const d = new Uint8Array(PERF_SIZE);
-  const half = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99, 99, 0, 0, 1, 24];
+  const half = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99, 99, 7, 0, 1, 24];
   d.set(half, 0); d.set(half, 30); d[30] = 32; d[63] = 39;
   d.set([...' YAMAHA  TX7  FUNCTION  DATA  '].map((c) => c.charCodeAt(0)), 64);
   return d;
@@ -82,7 +82,7 @@ function perfToCommon(d) {
   const mono = !!d[2];
   return {
     model: COMMON_MODEL, kind: 'performance', keyMode: 'single',
-    parts: [{ on: true, channel: 0, program: d[0], level: 1 - d[26] / 7 }],
+    parts: [{ on: true, channel: 0, program: d[0], level: d[26] / 7 }],
     voice: { mode: mono ? 'mono' : 'poly', portamento: { on: d[5] > 0 && !d[6], time: d[5] / 99 }, bendUp: d[3], bendDown: d[3] },
     extra: { family: 'yamaha-dx', model: 'TX7', pced: toBase64(Uint8Array.from(d)), match: toBase64(Uint8Array.from(d.subarray(0, 30))) },
   };
@@ -99,7 +99,7 @@ function perfFromCommon(c) {
   const p = c?.parts?.find((x) => x.on !== false) || c?.parts?.[0];
   if (Number.isInteger(p?.program)) { d[0] = Math.max(0, Math.min(31, p.program)); report.mapped.push('voice number'); }
   if (c?.parts?.length > 1) report.dropped.push('parts after the first (the TX7 plays one voice)');
-  if (p?.level !== undefined) d[26] = Math.max(0, Math.min(7, Math.round((1 - p.level) * 7)));
+  if (p?.level !== undefined) d[26] = Math.max(0, Math.min(7, Math.round(p.level * 7)));
   const v = c?.voice || {};
   if (v.mode) { d[2] = v.mode === 'mono' || v.mode === 'legato' ? 1 : 0; report.mapped.push('poly/mono'); }
   if (v.bendUp !== undefined) { d[3] = Math.max(0, Math.min(12, Math.round(v.bendUp))); report.mapped.push('pitch wheel range'); }

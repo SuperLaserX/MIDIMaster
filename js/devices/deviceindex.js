@@ -10,7 +10,7 @@
 //   could not be put into keys (it is always loaded), r: the endings of its files, or 1 }
 //   flags: 1 fromCommon, 2 fromNative
 
-import { kindsOf, sharedKindOf } from './patches.js';
+import { kindsOf, ownKind, sharedKindOf } from './patches.js';
 
 const hex = (b) => b.toString(16).padStart(2, '0');
 /** The maker of a message as a key: '41', '00 20 33'. */
@@ -44,7 +44,7 @@ export function rowOf(def, sysexOf = () => null) {
 }
 
 /** What loadMode (patches.js) asks of an object, from a row or from the object itself. */
-export const traitsOfRow = ([key, label, kinds, flags, as]) => ({ key, label, kinds: kindsOf({ key, patchKinds: kinds || undefined }), common: !!(flags & 1), native: !!(flags & 2), as: as || null });
+export const traitsOfRow = ([key, label, kinds, flags, as], all = []) => ({ key, label, kinds: kindsOf({ key, patchKinds: kinds || undefined }), own: (kind) => ownKind({ key, patchKinds: kinds || undefined }, kind, all.map((o) => o[0])), common: !!(flags & 1), native: !!(flags & 2), as: as || null });
 
 let table = null;
 /** The table: {id: row}. */

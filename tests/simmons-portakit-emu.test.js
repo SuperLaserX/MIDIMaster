@@ -9,6 +9,7 @@ import * as P from '../js/devices/defs/simmons-portakit-params.js';
 import * as Q from '../js/devices/defs/simmons-portakit-sequences.js';
 import { demoSeq, IDENTITY } from '../js/devices/defs/simmons-portakit-sim.js';
 import { readParam, writeShown } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const ROOT = new URL('../', process.env.PORTAKIT_TESTS ?? import.meta.url), ROM = new URL('re/drumrow/x2/portakit-1.6-orig.bin', ROOT), BOARD = new URL('tools/simmons/portakit_board.mjs', ROOT), here = existsSync(ROM) && existsSync(BOARD), skip = { skip: here ? false : 'no Portakit ROM or emulator here' };
 const { Portakit } = here ? await import(BOARD.href) : {}, rom = here ? readFileSync(ROM) : null, object = (key) => def.objects.find((o) => o.key === key), hex = (a) => Buffer.from(a).toString('hex'), same = (a, b, what) => assert.equal(hex(a), hex(b), what);
@@ -32,7 +33,7 @@ function unit({ sysex = true, ram = fresh() } = {}) {
 /** The display without what blinks. */
 const full = (u) => { let b = u.screen(); for (let i = 0; i < 6; i++) { u.run(130); b = [...u.screen()].map((c, k) => (c === ' ' ? b[k] : c)).join(''); } return b; };
 const kitAt = (u, n) => u.ram.slice(0x191f + n * 208, 0x191f + (n + 1) * 208), songAt = (u, n) => u.ram.slice(0x41bf + n * 89, 0x41bf + (n + 1) * 89);
-const wild = (o, seed) => { const d = o.init(); let s = seed; for (const p of o.params) { s = (s * 1103515245 + 12345) & 0x7fffffff; const l = p.options?.map(([v]) => v).filter((v) => v !== F.UNKNOWN), lo = p.min ?? 0, v = l ? l[(s >> 12) % l.length] : lo + ((s >> 12) % (p.max - lo + 1)); if (p.key !== 'events') writeShown(d, p, v, {}); } return d; };
+const wild = (o, seed) => { const d = o.init(); let s = seed; for (const p of o.params) { s = nextSeed(s); const l = p.options?.map(([v]) => v).filter((v) => v !== F.UNKNOWN), lo = p.min ?? 0, v = l ? l[(s >> 12) % l.length] : lo + ((s >> 12) % (p.max - lo + 1)); if (p.key !== 'events') writeShown(d, p, v, {}); } return d; };
 
 test('Portakit OS: identity and the answers to each request', skip, () => {
   const { answer } = unit({ sysex: false }); assert.deepEqual(answer([0xf0, 0x7e, 0x7f, 6, 1, 0xf7]).map((m) => Array.from(m)), [IDENTITY]);
@@ -98,7 +99,7 @@ test('Portakit OS: a song steps through its events as set here', skip, () => {
 });
 
 test('Portakit OS: replacing sequences leaves every other one whole, wherever they lie', { ...skip, timeout: 600000 }, async () => {
-  let seed = 11; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 12) % n; };
+  let seed = 11; const rnd = (n) => { seed = nextSeed(seed); return (seed >> 12) % n; };
   const make = (max) => { const h = F.initSeq(), l = []; F.setName(h, `S${rnd(999)}`); h[F.Q.bars] = 1 + rnd(20); h[F.Q.tempo] = rnd(200); for (let i = rnd(max); i > 0; i--) { const tick = rnd(F.ticksOf(h) - 20), c = rnd(16), a = rnd(128); l.push({ tick, bytes: [0x90 | c, a, 1 + rnd(127)] }, { tick: tick + 6, bytes: [0x80 | c, a, 0] }); } return F.encodeEvents(h, l); };
   for (let round = 0; round < 3; round++) {
     const { u, g, api } = unit(), all = Array.from({ length: 12 }, () => (rnd(5) ? make(300) : F.initSeq())), word = (o) => u.ram[o] * 256 + u.ram[o + 1], first = new Map(all.map((d, i) => [i, d]).sort(() => rnd(3) - 1));

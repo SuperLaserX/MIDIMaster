@@ -22,6 +22,7 @@
 //      'identity-unknown' (id null; alternatives: that maker's editors)
 
 import { DEVICES, loadDef } from './registry.js';
+import { listedId, listedIds, hostOf } from './engines.js';
 import { hardwareVerified } from './verified.js';
 import { identityInfo, describeUniversal, manufacturerName } from '../core/midi/describe.js';
 
@@ -132,6 +133,14 @@ function wordRuns(portWords) {
     for (let j = i; j < Math.min(portWords.length, i + 5); j++) { s += portWords[j]; runs.add(s); }
   }
   return runs;
+}
+
+/** A device found, as the lists name it: an engine stands as its unit (engines.js). engine: the id of the engine that answered,
+ *  where only that engine gives such an answer (the V-Synth XT's VC-1 and VC-2). */
+export function underHost(d) {
+  if (!d.id) return { ...d, alternatives: listedIds(d.alternatives) };
+  const id = listedId(d.id), proven = ['identity', 'request'].includes(d.how) && hostOf(d.id) === 'roland-vsynth-xt';
+  return { ...d, id, ...(id !== d.id ? { title: DEVICES.find((x) => x.id === id)?.title ?? d.title, ...(proven ? { engine: d.id } : {}) } : {}), alternatives: listedIds(d.alternatives).filter((x) => x !== id) };
 }
 
 const ORDER = new Map(DEVICES.map((d, i) => [d.id, i]));
@@ -375,5 +384,5 @@ export async function scanPorts(access, { onProgress = () => {}, identityMs = 90
       named.push(name);
     }
   }
-  return { at: Date.now(), devices, silent: silent.filter((n) => !named.includes(n)), busy, stopped };
+  return { at: Date.now(), devices: devices.map((d) => underHost(d)), silent: silent.filter((n) => !named.includes(n)), busy, stopped };
 }

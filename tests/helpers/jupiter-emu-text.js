@@ -17,7 +17,7 @@ export function textTests(E) {
   }
   // what the unit writes in other words: [the editor, the unit]
   const SAME = [
-    [/^AFT$/, /^AFTERTOUCH$/], [/^BEND$/, /^PITCH BEND$/], [/^BEND-(UP|DOWN)$/, /^BEND (UP|DOWN)$/], [/^OFF$/, /^000: OFF$|^-$/], [/^MUTE$/, /^M$/], [/^---$/, /^OFF$/], [/^C-1$/, /^C -$/], [/cent$/, /\[Hz\]$/],
+    [/^AFT$/, /^AFTERTOUCH$/], [/^BEND$/, /^PITCH BEND$/], [/^BEND-(UP|DOWN)$/, /^BEND (UP|DOWN)$/], [/^OFF$/, /^000: OFF$|^-$/], [/^MUTE$/, /^M$/], [/^FULL$/, /^64$/], /* Voice Reserve: the MIDI Implementation says FULL */ [/^---$/, /^OFF$/], [/^C-1$/, /^C -$/], [/cent$/, /\[Hz\]$/],
     [/dB$/, /^\d+$/], [/^SUPER-SAW$/, /^SP-SAW$/], [/^\d+$/, /^\(NOT READY\)$/], [/^SYS$/, /^SYSTEM$/], [/^REG$/, /^REGISTRATION$/], [/^REG-(UP|DOWN)$/, /^REGISTRATION (UP|DOWN)$/],
     [/^16TH$/, /^\x11$/], [/^8TH$/, /^\x12$/], [/^CC\d\d \S/, /^CC\d\d$/], ...(E.bare ?? []), // a note sign; the matrix control page has no controller names
   ];

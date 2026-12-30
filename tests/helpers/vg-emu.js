@@ -13,12 +13,13 @@ import { wrongHeaders } from './roland-header.js';
 import { parseDt1, addrToInt, intToAddr, rq1 } from '../../js/core/midi/roland.js';
 
 import { FAVORITES as PLACES } from '../../js/devices/defs/roland-vg-blocks.js';
+import { step } from './random.js';
 
 const tool = new URL('../../tools/roland/gr/vg.mjs', import.meta.url);
 const M = existsSync(tool) ? await import(tool) : null;
 const list = (m) => (typeof m[0] === 'number' ? [m] : m);
 let seed = 5;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 
 /** The files that a generator writes are the tracked ones. job: the generator's name and arguments, out: [written, tracked] pairs. */
 export const sameFiles = (what, ids, tool, args, pairs) => test(what, { skip: !(M && ids.every((x) => M.haveImage(x))) && 'no image' }, () => {

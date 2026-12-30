@@ -10,6 +10,7 @@ import { settingsIndex } from '../js/devices/generic/search.js';
 import { searchItems, settingItems, goSetting } from '../js/shell/search.js';
 import { showControl } from '../js/core/ui/found.js';
 import { DEVICES, getDevice, loadDef } from '../js/devices/registry.js';
+import { listedOnly } from '../js/devices/engines.js';
 
 let restore;
 const kept = new Map();
@@ -160,7 +161,7 @@ test('no device open: "m1" finds the M1 first; a device that cannot be opened is
   kept.set('midimaster.recent', JSON.stringify(['roland-jv2080']));
   const items = searchItems(fakeShell(null));
   const devices = items.filter((x) => x.group === 'Devices');
-  assert.equal(devices.length, DEVICES.filter((d) => d.openable).length);
+  assert.equal(devices.length, listedOnly(DEVICES).filter((d) => d.openable).length);
   const best = findItems(items, 'm1')[0].items[0];
   assert.equal(best.label, getDevice('korg-m1').title);
   assert.ok(!items.some((x) => x.group === 'Application' && x.label === 'All devices'), 'not the page that is shown');

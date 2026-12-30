@@ -7,13 +7,14 @@ import def, { GS, SC, _test as T } from '../js/devices/defs/roland-kr370.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { dt1, rq1 } from '../js/core/midi/roland.js';
 import { wrongHeaders } from './helpers/roland-header.js';
+import { step } from './helpers/random.js';
 
 const TOOL = new URL('../tools/roland/ra/kr370.mjs', import.meta.url), tool = existsSync(TOOL) ? await import(TOOL) : null;
 const opts = tool?.haveRom() ? {} : { skip: 'the KR-370 ROM or tools/ are not here' };
 const ctx = { deviceId: 0x10 }, hex = (x) => Buffer.from(x).toString('hex'), list = (x) => (typeof x[0] === 'number' ? [x] : x);
 const obj = (key) => def.objects.find((o) => o.key === key), KEYS = { gsSystem: 'system', gsParts: 'parts', gsDrums: 'drums' };
 const DONE = 1.2e6, GAP = 640000; // instructions until everything sent has landed (it takes about 0.2 s); 40 ms in clocks
-let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 7; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 function unit() {
   const m = tool.powered(), feed = (raw, after = 1000) => m.midi(Array.from(raw), after);
   const paced = (msgs) => { for (const raw of msgs) { feed(raw); const to = m.cpu.cycles + GAP; while (m.cpu.cycles < to) m.run(500); } m.run(DONE); };

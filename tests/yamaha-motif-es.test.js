@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import def from '../js/devices/defs/yamaha-motif-es.js';
 import { readParam, writeShown, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { fullDumpSteps, stepComplete } from '../js/devices/generic/fulldump.js';
+/** Its own pages, without those of the plug-in boards (yamaha-plg-motif.test.js). */
+const mine = (def) => def.objects.filter((o) => def.format.KIND[o.key]);
 
 const F = def.format, [V, D, P, X, M, S] = def.objects, HEAD = 0x0e;
 const ctx = { deviceId: 0, channel: 0, data: {}, names: {}, loaded: new Set() };
@@ -33,12 +35,12 @@ test('the messages: header, blocks, footer; requests, changes, recognised or not
   assert.equal(F.parseBulk(m), null);
   assert.ok(!def.recognise(Uint8Array.from([0xf0, 0x43, 0, 0x5c, 0, 0, 0xf7])) && !def.recognise(Uint8Array.from(F.ask(ctx, [HEAD, 8, 0]))));
   for (const r of def.requests) assert.ok(def.isRequest(Uint8Array.from(r.bytes(ctx))));
-  for (const o of def.objects) assert.deepEqual(o.fromSyx(list(o.toSyx(o.init(), ctx)).map((x) => Uint8Array.from(x))), o.init(), o.key);
+  for (const o of mine(def)) assert.deepEqual(o.fromSyx(list(o.toSyx(o.init(), ctx)).map((x) => Uint8Array.from(x))), o.init(), o.key);
 });
 
 test('every byte with a range has a setting or is one of the known ones without a page', () => {
   const left = new Map();
-  for (const o of def.objects) for (const b of F.KIND[o.key].blocks) {
+  for (const o of mine(def)) for (const b of F.KIND[o.key].blocks) {
     const has = new Set(o.params.filter((p) => p.offset >= b.at && p.offset < b.at + b.len).flatMap((p) => Array.from({ length: p.size }, (_, i) => p.offset + i - b.at)));
     for (const [off, , min, max] of b.rows) if (min !== max && !has.has(off) && !(off < 10 && b === F.KIND[o.key].blocks[0] && o.name)) left.set(b.base, (left.get(b.base) ?? new Set()).add(off.toString(16)));
   }
@@ -46,12 +48,12 @@ test('every byte with a range has a setting or is one of the known ones without 
   const part = '14', board = Array.from({ length: 0x43 }, (_, i) => i).filter((i) => F.BLOCK['302000'].rows.some(([o, , a, b]) => o === i && a !== b)).map((i) => i.toString(16)).join(' ');
   const want = { '000000': 'd 14 1d 21 22 23 24 27 28 29 2c', 407000: '36', 467000: '36', 300000: '36 5f', 360000: '36 5f', 302000: board, 362000: board, 310000: part, 370000: part, 316000: part, 376000: part, 410000: '2', 344000: '5', 384000: '5' };
   assert.deepEqual(got, want);
-  for (const o of def.objects) { assert.equal(new Set(o.params.map((p) => p.key)).size, o.params.length); assert.deepEqual(o.params.filter((p) => !p.group || !o.sections.some((s) => s.key === p.section)).map((p) => p.key), []); }
+  for (const o of mine(def)) { assert.equal(new Set(o.params.map((p) => p.key)).size, o.params.length); assert.deepEqual(o.params.filter((p) => !p.group || !o.sections.some((s) => s.key === p.section)).map((p) => p.key), []); }
 });
 
 test('every setting goes into the unit, with every kind of effect; both ends, with a text', () => {
   let n = 0;
-  for (const o of def.objects) {
+  for (const o of mine(def)) {
     const { sim, handle } = open(), d = o.init();
     F.toMessages(o.key, ctx, d, F.KIND[o.key].header).forEach(handle);
     const list1 = o.params.filter((p) => o !== D || !/^k\d/.test(p.key) || /^k(0|72)_/.test(p.key));
@@ -123,7 +125,7 @@ test('what the panel of the unit allows: eight insertion switches, its master mo
 
 test('memories: read, store, play; what cannot be written stays', async () => {
   const o = open();
-  for (const x of def.objects) assert.equal((await x.fetch(o.api)).length, x.size, x.key);
+  for (const x of mine(def)) assert.equal((await x.fetch(o.api)).length, x.size, x.key);
   for (const [x, bank] of [[V, 9], [D, 0x28], [P, 0x40], [M, 0x70]]) {
     const n = x.slots.count(bank), d = x.setName(x.init(), 'Kept');
     x.slots.store(bank, n - 1, ctx, d).forEach(o.handle);

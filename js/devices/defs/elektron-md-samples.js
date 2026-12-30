@@ -156,9 +156,9 @@ export function samplesPage(root, g) {
     if (!rows.length) { toast('No patch of that sub-library holds a sample.', 'warn'); return; }
     const r = await formDialog('Send a Head Library sample', [{ key: 'id', label: 'Patch', type: 'select', value: rows[0].id, options: rows.map((p) => ({ value: p.id, label: `${p.name} (${p.model})` })) }], 'Next');
     if (!r) return;
-    const patch = await lib.getPatch(sub, r.id), s = patch?.samples?.[0], bytes = s && (await lib.getSample(sub, s.id));
-    if (!bytes) { toast('The sample file was not found.', 'warn'); return; }
-    const a = parseWav(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    const patch = await lib.getPatch(sub, r.id), s = patch?.samples?.[0], wav = s && (await lib.getSampleWav(sub, s.id));
+    if (!wav) { toast('The sample file was not found.', 'warn'); return; }
+    const a = parseWav(wav);
     await send(a.channels, a.sampleRate, a.loop, patch.name);
   }
   const take = () => job('Waiting: choose SEND in the SAMPLE MGR on the unit', (io, prog) => receiveSample(io, { onProgress: (f) => prog(f, `Receiving: ${Math.round(f * 100)} %`), cancelled: () => st.cancel }));

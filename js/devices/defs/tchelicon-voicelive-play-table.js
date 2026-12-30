@@ -1,0 +1,72 @@
+// TC-Helicon VoiceLive Play (OS 1.4.00): the parameters of a preset and of the setup, as the unit's own program lists them, and the texts its display
+// makes of their values. Made from the program by re/fx/tc-bundle/gent.mjs; proven by tools/tchelicon/voicelive2/check_touch.mjs. No preset of the
+// unit is here.
+//
+// A row: number for SysEx, lowest, highest, new value, texts (a number of TEXTS, or #format), then the name the
+// editor knows it by, the same on the four units of the family. A row without a name is not on a page of the unit.
+export const PRESET = [
+  [55,-61,0,-40,0,"gate"], [66,0,27,0,1,"harm.style"], [76,0,12,0,2,"key"], [79,0,5,1,3,"scale"], [116,0,9,1,4,"dbl.style"], [140,-36,0,0,5,"harm.level"],
+  [141,-36,0,0,5,"dbl.level"], [163,-51,0,0,6,"mod.level"], [164,-51,0,0,6,"delay.level"], [165,-51,0,0,6,"rev.level"], [166,0,100,100,7,"mod.width"],
+  [167,0,100,100,7,"delay.width"], [168,0,100,100,7,"rev.width"], [220,0,23,0,8,"mod.style"], [239,0,17,0,9,"delay.style"], [241,25,300,120,10,"tempo"],
+  [242,0,2500,0,"#ms","delay.time"], [243,0,2500,0,"#ms","delay.time2"], [246,0,100,0,"#raw","delay.feedback"], [251,0,12,0,11,"delay.filter"],
+  [259,0,27,0,12,"rev.style"], [261,1,290,100,13,"rev.decay"], [418,0,7,1,14,"tr.style"], [419,0,1,1,15,"tr.route"], [420,0,100,0,"#raw","tr.drive"],
+  [424,-20,20,0,16,"tr.gain"], [444,0,100,50,"#raw","tr.filter"], [447,0,6,1,17,"ht.style"], [452,-36,36,0,"#raw","ht.shift"],
+  [458,-50,50,0,"#raw","ht.gender"], [525,0,2,0,18,"on.mod"], [526,0,2,0,18,"on.delay"], [527,0,2,0,18,"on.rev"], [528,0,2,0,18,"on.harm"],
+  [529,0,2,0,18,"on.dbl"], [530,0,2,0,18,"on.tr"], [531,0,2,0,18,"on.ht"], [635,5,1000,150,19,"mod.speed"], [636,0,1,0,20], [637,0,1,0,20], [638,0,1,0,20],
+  [639,0,1,0,20], [640,0,1,0,20], [641,0,1,0,20], [642,0,1,0,20], [643,0,1,0,20], [644,0,1,0,20],
+];
+export const SETUP = [
+  [142,-36,0,0,5,"mix.out"], [143,-36,0,0,5,"mix.usbout"], [144,-36,0,0,5,"mix.phones"], [145,-36,0,0,5,"mix.usbin"], [146,-36,6,0,21,"mix.dr"],
+  [147,-36,6,0,21,"mix.harm"], [169,0,2,0,22,"output"], [213,0,2,0,23,"loop.in"], [457,0,100,0,24,"pitch"], [459,0,7,0,25,"input"], [460,0,7,0,25],
+  [462,-61,0,-5,0,"mix.aux"], [463,-36,0,-36,5,"mix.room"], [464,-36,0,0,5,"mix.pipe"], [474,840,920,880,26,"tune"], [477,0,1,0,20,"g.key"],
+  [480,0,12,0,2,"g.key.key"], [481,0,1,0,20,"g.tempo"], [482,0,2,0,27,"lead.delay"], [483,0,1,0,20,"lead.mute"], [499,0,3,0,28,"mp75"],
+  [500,0,5,2,"#raw","contrast"], [501,0,1,0,29,"updn"], [502,0,100,98,7,"loop.feedback"], [503,0,1,1,20,"loop.undo"], [505,0,65535,1,"#raw","now"],
+  [506,0,18,0,30,"filter"], [507,0,1,1,31,"room.gain"], [508,0,2,0,32,"room"], [509,0,1,1,20,"hit"], [510,0,8,1,33,"tone"], [511,0,2,1,34,"aux.type"],
+  [512,0,1,1,20,"aux.main"], [513,-36,0,0,5,"mix.loop"], [596,-61,0,0,0,"phones.limit"], [601,0,1,0,20,"vocal.cancel"], [619,0,2,1,35,"mic.boost"],
+  [620,0,1,0,36,"sw3.mode"], [621,0,1,0,20,"harm.moment"], [622,0,1,0,20,"delay.moment"], [623,0,12,0,37,"sw3.1"], [624,0,12,1,37,"sw3.2"],
+  [625,0,12,2,37,"sw3.3"], [626,0,112,0,"#hz","room.lowcut"], [627,0,17,0,38,"mp76.right"], [628,0,17,0,38,"mp76.bottom"], [629,0,17,0,38,"mp76.left"],
+  [630,0,17,0,38,"mp76.top"], [631,0,1,0,39,"mp76"], [632,0,1,0,20], [633,0,1,0,20], [634,0,1,0,20],
+];
+/** Lists of texts: "a|b|c"; "~before~first~step~count~after" stands for a run of numbers. */
+export const TEXTS = [
+  "OFF|~~-60~1~61~ dB",
+  "HIGH|HIGHER|LOW|LOWER|OCTAVE UP|OCTAVE DOWN|HIGH & LOW|HIGH & HIGHER|HIGH & LOWER|HIGHER & LOWER|HIGHER & LOW|LOWER & LOW|OCT DOWN & UP|OCT DOWN & HIGHER|OCT DOWN & HIGH|OCT DOWN & LOW|OCT DOWN & LOWER|OCT UP & HIGHER|OCT UP & HIGH|OCT UP & LOW|OCT UP & LOWER|+7 SEMITONES|-5 SEMITONES|+7 &-5 SEMITONES|+12 &+7 SEMITONES|+12 &-5 SEMITONES|-12 &+7 SEMITONES|-12 &-5 SEMITONES",
+  "AUTO|C|C#|D|D#|E|F|F#|G|G#|A|A#|B",
+  "MAJ1|MAJ2|MAJ3|MIN1|MIN2|MIN3",
+  "1 VOICE TIGHT|1 VOICE LOOSE|2 VOICES TIGHT|2 VOICES LOOSE|SHOUT|1 VOICE OCT UP|1 VOICE OCT DOWN|2 VOICES OCT UP|2 VOICES OCT DN|OCT UP & OCT DN",
+  "OFF|~~-35~1~36~ dB",
+  "OFF|~~-50~1~51~ dB",
+  "~~0~1~101~ %",
+  "MICROMOD CLONE|MICROMOD WIDER|THICKEN|LIGHT CHORUS|MEDIUM CHORUS|WIDE CHORUS|MONO CHORUS|FAST ROTOR|PANNER|FLANGER|FLANGE FEEDBACK|FLANGE NEGATIVE|MONO FLANGE|SOFT FLANGE|TUBE|UP TUBE|DOWN TUBE|DOWN & UP TUBE|RISE AND FALL|AUTO WAH|UNDERWATER|CYLON MONO|CYLON STEREO|ALIEN VOICEOVER",
+  "QUARTER|EIGHTH|TRIPLET|DOTTED 1/8|DOTTED 1/4|1/4 TRIPLET|SIXTEENTH|PING PONG 1|PING PONG 2|PING PONG 3|~MULTITAP ~1~1~6~|CLASSIC SLAP|SET TIME",
+  "~~25~1~276~ BPM",
+  "DIGITAL|TAPE|ANALOG|RADIO|MEGAPHONE|CELL PHONE|LO-FI|HI CUT 1|HI CUT 2|HI CUT 3|LOW CUT 1|LOW CUT 2|LOW CUT 3",
+  "SMOOTH PLATE|REFLECTION PLATE|THIN PLATE|BRIGHT PLATE|REAL PLATE|REAL PLATE LONG|JAZZ PLATE|QUICK PLATE|SOFT HALL|AMSTERDAM HALL|BROADWAY HALL|SNAPPY ROOM|LIBRARY|DARK ROOM|MUSIC CLUB|STUDIO ROOM|BOUNCY ROOM|COZY CORNER|BRIGHT CHAMBER|WOODEN CHAMBER|ST. JOSEPH CHURCH|DOME CHAPEL|HOCKEY ARENA|MUSEUM|INDOOR ARENA|WAREHOUSE|THIN SPRING|FULL SPRING",
+  "~~10~10~99~ ms|~~1.0~0.1~191~ s",
+  "MEGAPHONE|RADIO|ON THE PHONE|OVERDRIVE|BUZZ CUT|STACK|TWEED|COMBO",
+  "OUTPUT|FX",
+  "~~-20~1~41~ dB",
+  "POP|COUNTRY GLISS|ROBOT|CORRECT NATURAL|CORRECT CHROMATIC|DRONE|GENDER BENDER",
+  "OFF|ON|HIT",
+  "~~0.05~0.01~996~ Hz",
+  "OFF|ON",
+  "OFF|~~-35~1~42~ dB",
+  "STEREO|MONO|DUAL MONO",
+  "LEAD MIX|AUX|LEAD MIX AND AUX",
+  "OFF|~~1~1~100~ %",
+  "DYNAMIC MIC|CONDENSER MIC|MP-75 MIC|E835FX MIC|MP-76 MIC|USB LEFT|USB RIGHT|ROOMSENSE",
+  "~~420.0~0.5~81~ Hz",
+  "NONE|VOICE SYNC|AUTO",
+  "HIT|HIT + TALK|PRESET UP|LOOP",
+  "LOOPING|SET KEY",
+  "ALL|FAVORITE|SHOWCASE|SONGS & ARTISTS|POP|ROCK|ALTERNATIVE|COUNTRY|HIP HOP/RAP|DANCE|ECHO|DOUBLING|REVERB|HARMONY|HARDTUNE|MEGAPHONE|EXTREME|CHARACTER|LOW",
+  "LOW|HIGH",
+  "AMBIENT|AMBIENT/AUTO|VOICE",
+  "OFF|NORMAL|LESS BRIGHT|NORM + WARMTH|MORE COMP|NORM NO GATE|LESS BRIGHT NG|WARMTH NG|MORE COMP NG",
+  "LIVE|TRACKS|MONITOR",
+  "OFF|LOW|HIGH",
+  "LOOP MODE|CUSTOM",
+  "LOOP REC/PLAY|LOOP STOP/CLEAR|LOOP UNDO|LOOP START/STOP|1 BTN LOOPER|TAP TEMPO|HARMONY|DELAY|uMOD|TRANSDUCER|HARDTUNE|DOUBLING|REVERB",
+  "PRESET DOWN|PRESET UP|HIT|HIT & TALK|HIT & TAP|LOOP|LOOP STOP/CLEAR|LOOP UNDO|TAP TEMPO|uMOD|DELAY|DELAY MOMENT|REVERB|HARMONY|HARM MOMENT|DOUBLING|TRANSDUCER|HARDTUNE",
+  "DEFAULT|CUSTOM",
+];

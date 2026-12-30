@@ -2,13 +2,19 @@
 // live over MIDI (docs/devices/yamaha-motif-es.md).
 import * as map from './yamaha-motif-es-map.js';
 import { motifDevice, cardFiles } from './yamaha-motif-device.js';
+import { withPlgVl } from './yamaha-plg-vl.js';
+import { withPlgAn } from './yamaha-plg-an.js';
+import { withPlgDx } from './yamaha-plg-dx.js';
+import { withPlgDrums } from './yamaha-plg-drums.js';
+import { withPlgAp } from './yamaha-plg-ap.js';
+import { motifHost } from './yamaha-plg-board.js';
 
 const PRESETS = [0, 1, 2, 3, 4, 5].map((i) => ({ msb: 63, lsb: i, label: `Preset ${i + 1}`, object: 'voice', bank: i }));
-export default motifDevice({
+const def = motifDevice({
   id: 'yamaha-motif-es', name: 'Motif ES', model: [0x7f, 0], map: { ...map, blocks: map.BLOCKS },
   keepEdits: true, modes: { voice: 0, drum: 0, performance: 1, master: 4 }, readModes: { mixing: 3 },
   identity: [0xf0, 0x7e, 0x7f, 6, 2, 0x43, 0, 0x41, 0x6b, 5, 0, 0, 0, 0x7f, 0xf7],
-  coverage: 'Edits the Motif ES live: voices with all four elements, drum voices with their 73 keys, performances, the mixing of the selected song or pattern, masters and the system settings, all with their effects; reads all memories and stores the user ones. Songs, patterns, phrases, arpeggios and waveforms (as WAV) are edited in the files of its card (.W7, .W8), which no MIDI message carries. Checked with its own OS in an emulator, not on hardware.',
+  coverage: 'Edits the Motif ES live: voices with all four elements, drum voices with their 73 keys, performances, the mixing of the selected song or pattern, masters and the system settings, all with their effects; reads all memories and stores the user ones. Songs, patterns, phrases, arpeggios and waveforms (as WAV) are edited in the files of its card (.W7, .W8), which no MIDI message carries. Checked with its own OS in an emulator, not on hardware. For a PLG100-XG board: Show all engines, under the name of the unit.',
   /** Bank select of the parts and of Voice mode; count: programs in the bank; part: false, only for parts' lists when true. */
   banks: [
     { msb: 63, lsb: 8, label: 'User 1', object: 'voice', bank: 8 }, { msb: 63, lsb: 9, label: 'User 2', object: 'voice', bank: 9 }, ...PRESETS, { msb: 0, lsb: 0, label: 'GM', object: 'voice', bank: 6 },
@@ -30,3 +36,7 @@ export default motifDevice({
     { name: 'Mode', value: 'Song or Pattern', where: 'the mode buttons', when: 'for the song / pattern mixing', need: 'sending a mixing.', more: 'The other pages set the mode of the unit themselves (Get, Send). A sound edited on the unit and not stored is then lost.' },
   ],
 });
+
+// the plug-in boards it can carry by its manual (docs/devices/yamaha-motif-es.md)
+const host = motifHost(def, 'Motif ES', 3, 'DEVNO.');
+export default withPlgAp(withPlgDrums(withPlgDx(withPlgAn(withPlgVl(def, 'Motif ES', host), 'Motif ES', host), 'Motif ES', host), 'Motif ES', host), 'Motif ES', host);

@@ -11,6 +11,7 @@ globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {}
 const { deviceIndex, setDeviceIndex, traitsOfRow, modelKey, makerKey, rowOf } = await import('../js/devices/deviceindex.js');
 const { DEF_IDS, loadDef, getDevice } = await import('../js/devices/registry.js');
 const { loadMode, modeFor, patchFromObject } = await import('../js/devices/patches.js');
+const { fitFor, fitObject } = await import('../js/devices/generic/sendto.js');
 const { targetsFor } = await import('../js/core/ui/mainlib.js');
 const { defsForMessages, importSysex } = await import('../js/core/mainlib/importers.js');
 const TOOL = fileURLToPath(new URL('../tools/device_index.mjs', import.meta.url));
@@ -32,14 +33,35 @@ test('"Loads into" from the table is what the definitions say', async () => {
     assert.ok(out.length <= DEF_IDS.length);
     for (const [id, d] of defs) {
       let want = null;
-      for (const o of d.objects) { const mode = loadMode(getDevice(id), d, o, patch); if (mode) { want = { object: o.key, mode }; break; } }
+      for (const o of [...d.objects.filter((x) => x.key === patch.kind), ...d.objects]) { const mode = loadMode(getDevice(id), d, o, patch); if (mode) { want = { object: o.key, mode }; break; } }
       const got = out.find((t) => t.id === id);
       assert.deepEqual(got ? { object: got.object, mode: got.mode } : null, want, `${from} ${obj.key} into ${id}`);
       n++;
-      for (const [i, o] of d.objects.entries()) assert.equal(modeFor(getDevice(id), d, traitsOfRow(table[id].o[i]), patch), loadMode(getDevice(id), d, o, patch));
+      for (const [i, o] of d.objects.entries()) assert.equal(modeFor(getDevice(id), d, traitsOfRow(table[id].o[i], table[id].o), patch), loadMode(getDevice(id), d, o, patch));
     }
   }
   assert.ok(n > 60, String(n));
+});
+
+test('a sound saved in an editor goes back to the page it came from, in every editor', async () => {
+  const table = await deviceIndex(), wrong = []; let n = 0;
+  for (const id of DEF_IDS) {
+    const row = table[id]; if (!row) continue;
+    const objects = row.o.map(([key, label, kinds]) => ({ key, label, ...(kinds ? { patchKinds: kinds } : {}) })), files = (row.f ?? []).map(([kind, label]) => ({ kind, label, actions: [{ headLibrary: true }] }));
+    const g = { entry: { id }, def: { objects, files } };
+    for (const [i, o] of objects.entries()) {
+      if (files.some((f) => f.kind === o.key)) continue; // a file of the unit has its own way in
+      const patch = { kind: o.key, device: { id }, native: { bytes: 'AA==' } }, r = { kind: o.key, device: id, native: true };
+      const fit = fitFor(g, r), page = fitObject(g, r, o);
+      if (fit?.obj !== o || fit.mode !== 'native' || page?.mode !== 'native' || modeFor({ id }, {}, traitsOfRow(row.o[i], row.o), patch) !== 'native') wrong.push(`${id} ${o.key}`);
+      n++;
+    }
+  }
+  assert.deepEqual(wrong, []); assert.ok(n > 1500, String(n));
+  // "Loads into" says it too; the OB-12's program is not its timbre
+  for (const [id, key] of [['boss-gt5', 'patch'], ['roland-td30', 'kit'], ['oberheim-ob12', 'program']]) assert.equal((await targetsFor({ kind: key, device: { id }, native: { bytes: 'AA==' } })).find((t) => t.id === id)?.object, key, id);
+  const ob = { entry: { id: 'oberheim-ob12' }, def: { objects: table['oberheim-ob12'].o.map(([key, label, kinds]) => ({ key, label, patchKinds: kinds || undefined })) } };
+  assert.equal(fitObject(ob, { kind: 'program', device: 'oberheim-ob12', native: true }, ob.def.objects.find((o) => o.key === 'timbre')), null);
 });
 
 test('an editor without a row is loaded instead', async () => {

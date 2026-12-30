@@ -15,7 +15,7 @@ export const COMPATIBLE = [
   ['yamaha-sy55', 'yamaha-tg55'], // one OS for both: docs/devices/yamaha-sy55.md
   ['crumar-bit99', 'crumar-bit01'], // the same bytes and values: docs/devices/crumar-bit99.md
   ['korg-x5dr', 'korg-x5d'], // one OS, the same records and sounds: docs/devices/korg-x5dr.md
-  ['yamaha-dx7', 'yamaha-tx7', 'yamaha-dx5', 'yamaha-dx9', 'yamaha-tx816'],
+  ['yamaha-dx7', 'yamaha-tx7', 'yamaha-dx1', 'yamaha-dx5', 'yamaha-dx9', 'yamaha-tx816'],
   ['yamaha-dx7ii', 'yamaha-dx7s', 'yamaha-tx802'],
   ['yamaha-dx100', 'yamaha-dx11', 'yamaha-dx21', 'yamaha-tx81z'],
   ['sequential-prophet2000', 'sequential-prophet2002'], // one OS (the 2002+ runs the 2000's 4.3B): docs/devices/seq-prophet2000.md

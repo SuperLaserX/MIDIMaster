@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import { deviceCounts, countsText, countsTitle } from '../js/shell/planned.js';
 import { DEVICES } from '../js/devices/registry.js';
+import { listedOnly } from '../js/devices/engines.js';
 import { RESEARCHED, LEFT_OUT, RESEARCHED_DATE } from '../js/devices/researched.js';
 
 const dev = (id, extra = {}) => ({ id, maker: 'Maker', model: id, openable: true, ...extra });
@@ -40,8 +41,9 @@ test('deviceCounts: editors, planned from the researched list and the app catalo
 
 test('deviceCounts: the real catalog and researched list', () => {
   const c = deviceCounts();
-  const editors = DEVICES.filter((d) => d.hasDef).length;
+  const editors = listedOnly(DEVICES).filter((d) => d.hasDef).length;
   assert.equal(c.editors, editors);
+  assert.equal(DEVICES.filter((d) => d.hasDef).length - editors, 12, 'nine SYSTEM-8 PLUG-OUTs, VC-1, VC-2 and the PLG100-XG are inside their units (engines.js)');
   assert.ok(c.planned >= RESEARCHED.length - editors, `planned ${c.planned} covers the researched devices without an editor`);
   assert.ok(c.planned > 100, 'planned counts every researched device, not only the app catalog');
   assert.ok(c.wanted > 0 && c.wanted < c.planned);

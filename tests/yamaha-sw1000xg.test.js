@@ -17,7 +17,7 @@ const random = (seed) => (n) => { seed = (seed * 1103515245 + 12345) & 0x7ffffff
 function open(seed = 1) {
   const sim = def.simulate(), rnd = random(seed);
   const g = { objectData: Object.fromEntries(def.objects.map((o) => [o.key, o.init()])), emit() {}, get ctx() { return { deviceId: 0, data: g.objectData }; } };
-  const send = (out) => { for (const m of list(out)) { assert.ok(m.every((b) => Number.isInteger(b) && b >= 0 && b < 256), String(m)); assert.equal(def.neverSend(m), null); assert.notEqual(m[2] & 0xf0, 0x20, 'nothing is asked for'); assert.equal(sim.handle(Uint8Array.from(m)), null, 'no answer'); } };
+  const send = (out) => { for (const m of list(out)) { assert.ok(m.every((b) => Number.isInteger(b) && b >= 0 && b < 256), String(m)); assert.equal(def.neverSend(m), null); assert.ok(m[0] !== 0xf0 || (m[2] & 0xf0) !== 0x20, 'nothing is asked for'); assert.equal(sim.handle(Uint8Array.from(m)), null, 'no answer'); } };
   const api = (key, extra) => ({ g, send, get ctx() { return g.ctx; }, get data() { return g.objectData[key]; }, confirm: async () => true, ...extra });
   const live = (key, p, value) => {
     const o = obj(key), d = g.objectData[key], v = { ...p, ...(p.dynamic?.(d, g.ctx) ?? {}) };
@@ -43,7 +43,8 @@ test('SW1000XG: what the pages show is what the card holds, in each mode, whatev
     await o.mode(mode);
     assert.equal(o.sim.own.mode, mode);
     o.same('start values');
-    for (const ob of def.objects) for (const p of ob.params) if (!/^set(1|2|3|11)$/.test(p.key) && (ob.key !== 'drums' || p.addr[1] % 8 === 6)) o.live(ob.key, p);
+    // (the PLG150-AP page's Voice sets a bank that this card without the board refuses)
+    for (const ob of def.objects.filter((x) => !x.notLive && x.key !== 'plgap')) for (const p of ob.params) if (!/^set(1|2|3|11)$/.test(p.key) && (ob.key !== 'drums' || p.addr[1] % 8 === 6)) o.live(ob.key, p);
     o.same('every parameter');
     const voice = obj('parts').params.filter((p) => p.kind === 'voice' || p.kind === 'adProgram' || ['Part Mode', 'Element Reserve', 'Channel'].includes(p.label));
     for (let i = 0; i < 400; i++) o.live('parts', voice[o.rnd(voice.length)]);
@@ -91,7 +92,7 @@ test('SW1000XG: files, libraries, the Head Library, messages never sent', () => 
     if (!o.toCommon) continue;
     d[2] = 21;
     const c = JSON.parse(JSON.stringify(o.toCommon(d)));
-    assert.equal(c.extra.family, o.key === 'plgvl' ? 'yamaha-vl' : 'yamaha-sw1000xg'); // the plug-in board's page
+    assert.equal(c.extra.family, { plgvl: 'yamaha-vl', plgan: 'yamaha-an1x', plgdx: 'yamaha-dx', plgdr: 'yamaha-plg150dr', plgpc: 'yamaha-plg150dr' }[o.key] ?? 'yamaha-sw1000xg'); // the plug-in boards' pages
     assert.deepEqual(o.fromCommon(c, o.init()).data, d, o.key);
     // the MU100R's own bytes fit
     const other = mu100.objects.find((x) => x.key === o.key), e = other.init();

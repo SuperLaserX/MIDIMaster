@@ -11,9 +11,22 @@ import { MainLibrary, MemoryFolder, KvStore } from '../js/core/mainlib/store.js'
 import { importFiles, importSysex } from '../js/core/mainlib/importers.js';
 import { patchFromObject, objectFromPatch, loadMode } from '../js/devices/patches.js';
 import { getDevice } from '../js/devices/registry.js';
+import { parseWav, writeWav } from '../js/core/wav.js';
 
 const LIVE = (f) => new URL(`../re/jp8080/live/${f}`, import.meta.url);
 const has = (u) => fs.existsSync(u);
+
+test('Head Library: a sample as a WAV for the pages that send it to a unit', async () => {
+  const lib = await new MainLibrary(new KvStore(null), { pickFolder: async () => new MemoryFolder() }).load(), sub = await lib.createSub('Samples');
+  const wav = new Uint8Array(writeWav([Int16Array.from({ length: 64 }, (_, i) => 9000 * Math.sin(i / 5))], 31250)), shifted = new Uint8Array(wav.length + 7).subarray(7); shifted.set(wav); // not at the start of its buffer
+  await lib.addPatches(sub, [makePatch({ name: 'One', device: { id: 'sequential-studio440', maker: 'Sequential', model: 'Studio 440', types: [] }, samples: [{ id: 'w1', file: 'samples/w1.wav' }] })], [{ id: 'w1', bytes: shifted, info: {} }]);
+  const got = await lib.getSampleWav(sub, 'w1'), a = parseWav(got);
+  assert.ok(got instanceof ArrayBuffer); assert.equal(got.byteLength, wav.length); assert.equal(a.sampleRate, 31250); assert.equal(a.channels[0].length, 64);
+  assert.equal(await lib.getSampleWav(sub, 'none'), null);
+  // getSample gives {bytes, info}: no page takes it for the bytes themselves
+  const dir = new URL('../js/devices/defs/', import.meta.url);
+  for (const f of fs.readdirSync(dir)) if (f.endsWith('.js')) assert.doesNotMatch(fs.readFileSync(new URL(f, dir), 'utf8'), /\bbytes = s && \(await lib\.getSample\([^)]*\)\);/, f);
+});
 
 test('Head Library: categories from names and devices, device types', () => {
   assert.equal(categorize('BA ActuallySkrlx').id, 'synth-bass');

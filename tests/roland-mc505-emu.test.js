@@ -10,10 +10,11 @@ import { efxLook } from '../js/devices/defs/roland-mc505-common.js';
 import { changeMessages } from '../js/devices/generic/generator.js';
 import { change } from './helpers/app-order.js';
 import { EFX, EFX_LISTS } from '../js/devices/defs/roland-mc505-fw.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const emu = await import('../tools/roland/mc505/unit.mjs').catch(() => null);
 const ctx = { deviceId: 0x10, channel: 0, names: {} };
-let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 7; const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 const view = (q, d) => ({ ...q, ...(q.dynamic?.(d, ctx) ?? {}) });
 const valueOf = (q, d) => { const v = view(q, d), { min, max } = paramRange(v); return v.options ? v.options[rnd(v.options.length)][0] : min + rnd(max - min + 1); };
 /** An object with chance settings; the display's kept values too. */

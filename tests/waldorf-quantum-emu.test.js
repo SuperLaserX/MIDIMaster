@@ -10,6 +10,7 @@ import * as CI from '../js/devices/defs/korg-opsix-ci.js';
 import { shown } from '../js/devices/defs/waldorf-quantum-texts.js';
 import { depOf } from '../js/devices/defs/waldorf-quantum-params.js';
 import { simulate } from '../js/devices/defs/waldorf-quantum-sim.js';
+import { step } from './helpers/random.js';
 
 const [OS, PY] = ['re/waldorf/quantum/q406.bin', 'tools/waldorf/quantum_check.py'];
 const there = fs.existsSync(OS) && fs.existsSync(PY) && spawnSync('python', ['-I', '-c', 'import unicorn']).status === 0;
@@ -17,7 +18,7 @@ const opt = { skip: there ? false : 'no OS image or emulator' };
 const b64 = (b) => Buffer.from(b).toString('base64');
 const un64 = (t) => new Uint8Array(Buffer.from(t, 'base64'));
 let seed = 7;
-const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+const rnd = () => (seed = step(seed)) / 2147483648;
 const T = F.tableOf('quantum');
 
 /** A made-up patch file of a version: random values, some settings missing. */

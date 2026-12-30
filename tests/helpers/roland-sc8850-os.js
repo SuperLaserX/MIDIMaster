@@ -8,7 +8,9 @@
 import assert from 'node:assert/strict';
 import { DeviceClient } from '../../js/core/midi/device-client.js';
 import { readParam, writeParam } from '../../js/core/model/memmap.js';
+import { change } from './app-order.js';
 import { dt1, rq1 } from '../../js/core/midi/roland.js';
+import { step } from './random.js';
 
 const FULL = !!process.env.SC88_FULL;
 const ctx = { deviceId: 0x10 }, u8 = (x) => Uint8Array.from(x), hex = (x) => Buffer.from(x).toString('hex');
@@ -56,13 +58,11 @@ export async function osTests(t, { def, SC, u, T: { TONES, EFFECTS, EFX_TEXTS },
   const full = () => ({ ...ctx, loaded: new Set(['gsSystem', 'gsUserKits']), data: { gsSystem: data('gsSystem'), gsUserKits: data('gsUserKits') } }); // as the app has it once these pages are read
   const api = { g: { client: clientOf(ask), objectData: {} }, ctx };
   const data = (key) => (key === 'gsUserTone' ? Uint8Array.from({ length: 11 }, (_, i) => mem.ram[0x2a40 + (SC.cur.tone >> 7) * 0x580 + i * 128 + (SC.cur.tone & 127)]) : SC.gather(mem.ram, key));
-  let seed = 11; const rnd = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  let seed = 11; const rnd = (n) => (seed = step(seed)) % n;
   const shown = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, ctx) } : p);
   const edit = (o, p, v, what) => {
     const d = data(o.key);
-    writeParam(d, p, v);
-    for (const m of list(o.sendParam(p, v, d, full()))) send(m);
-    p.after?.(d, v, ctx);
+    change(o, p, v, d, full(), send);
     settle(what);
     assert.equal(hex(data(o.key)), hex(d), `${what}: the editor's own copy`);
   };

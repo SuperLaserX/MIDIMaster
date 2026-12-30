@@ -26,7 +26,7 @@ class Board {
   read(part) {
     const d = B.init();
     for (const p of page.params) {
-      if (!p.addr || p.kind === 'vl') continue;
+      if (!p.addr || p.kind === 'vl' || p.kind === 'part150') continue;
       const [h, m, l] = p.addr;
       d.set(this.value(h === 8 || h === 9 ? [h, part, l] : [h, m, l], h === 8 || (h === 9 && l < 0x17) ? 0x4c : 0x57), p.offset);
     }
@@ -37,7 +37,7 @@ class Board {
   }
 }
 /** Bytes the page shows ; the voice's bank and program are checked by its name. */
-const shownBytes = [...new Set(page.params.filter((p) => !['assign', 'voice'].includes(p.kind)).flatMap((p) => Array.from({ length: p.nibbles || p.size || 1 }, (_, i) => p.offset + i)))].sort((a, b) => a - b);
+const shownBytes = [...new Set(page.params.filter((p) => !['assign', 'voice', 'part150'].includes(p.kind)).flatMap((p) => Array.from({ length: p.nibbles || p.size || 1 }, (_, i) => p.offset + i)))].sort((a, b) => a - b);
 const differ = (a, b) => shownBytes.filter((o) => a[o] !== b[o]).map((o) => `${o.toString(16)}: ${a[o]}/${b[o]}`).join(' ');
 
 test('PLG100-VL: the part, a voice, the whole page, every parameter one by one, the memories', opt, () => {
@@ -63,6 +63,7 @@ test('PLG100-VL: the part, a voice, the whole page, every parameter one by one, 
     p.after?.(d, value, ctx);
   }
   assert.equal(differ(d, u.read(0)), '', 'every parameter');
+  assert.ok(page.params.some((p) => p.kind === 'part150')); // the PLG150-VL's Breath Mode: sent above too, and this board let it pass
   // after a choice the board has another element: the next change sends the page's
   put(page.slots.recall(0, 1, ctx));
   const p = page.params.find((x) => x.kind === 'vl' && !x.whole);

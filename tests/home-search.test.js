@@ -5,10 +5,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deviceFinder, nearly } from '../js/shell/finddevice.js';
 import { DEVICES } from '../js/devices/registry.js';
+import { listedOnly } from '../js/devices/engines.js';
 
 globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
 const { searchItem, groupDevices } = await import('../js/shell/home.js');
-const editors = DEVICES.filter((d) => d.openable && d.hasDef);
+const editors = listedOnly(DEVICES).filter((d) => d.openable && d.hasDef);
 const find = deviceFinder(searchItem), names = (t) => [...(find(editors, t).rank ?? new Map()).keys()].map((d) => d.model);
 
 test('every editor is found by its name as written, without its signs and without its spaces, and stands first', () => {
@@ -28,7 +29,9 @@ test('the other ways to look: the maker, the kind, the family; no text finds eve
   assert.ok(names('drum machine').length > 40);
   assert.ok(names('fm').includes('DX7'));
   assert.ok(names('s-1').length < 30 && names('s-1').includes('S-1'), names('s-1').join());
-  assert.ok(names('roland juno').every((n) => /juno/i.test(n)));
+  // (the SYSTEM-8 holds a JUNO-106 and a JUNO-60: found after every Juno)
+  assert.deepEqual([...new Set(names('roland juno').map((n) => /juno/i.test(n)))], [true, false]);
+  assert.deepEqual(names('roland juno').filter((n) => !/juno/i.test(n)), ['SYSTEM-8']);
 });
 
 test('a letter wrong, missing or swapped still finds the device, and only when nothing fits', () => {

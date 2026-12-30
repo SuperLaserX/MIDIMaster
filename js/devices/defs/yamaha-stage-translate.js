@@ -1,4 +1,4 @@
-// Yamaha CP88 / CP73 and CK88 / CK61 Live Set Sounds <-> the shared sound model (core/mainlib/common.js): the parts with their voices by name, volume,
+// Yamaha CP88 / CP73, CK and YC Live Set Sounds <-> the shared sound model (core/mainlib/common.js): the parts with their voices by name, volume,
 // octave, split and sends, delay and reverb. Between two units of one kind the whole sound comes back.
 import { COMMON_MODEL, emptyReport, unit, fromUnit } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
@@ -12,15 +12,16 @@ const WORDS = [[/clav/i, 'clav'], [/harpsi/i, 'harpsi'], [/wur|\bwr\b|reeds/i, '
 export const KINDS = { clav: 'keyboards', harpsi: 'keyboards', wurly: 'el-piano', rhodes: 'el-piano', cp: 'el-piano', dx: 'el-piano', upright: 'ac-piano', pipe: 'organ', organ: 'organ', bass: 'bass', grand: 'ac-piano', vibes: 'mallet', marimba: 'mallet', glock: 'bell', bell: 'bell', guitar: 'ac-guitar', choir: 'vox', brass: 'ac-brass', strings: 'strings', pad: 'soft-pad', lead: 'hard-lead' };
 const wordOf = (t) => WORDS.find(([re]) => re.test(t))?.[1] ?? null;
 
-/** U: { family, model, L, init, nameOf, setName, voices: [names], groups: [[category, names]], likes: kind -> voice name, voiceAt(d, i), putVoice(d, i, v), parts: 3, on(i), volume(i), octave: get / set, split: get(d) / set(d, wanted parts), delay: {on, type, names, level(d), ...}, reverb: {...} } */
+/** homeOf(v): the part a voice wants, or a list of the only parts that can have it. delay may be left out.
+ * U: { family, model, L, init, nameOf, setName, voices: [names], groupOf(v): the category of a voice, likes: kind -> voice name, voiceAt(d, i), putVoice(d, i, v), parts: 3, on(i), volume(i), octave: get / set, split: get(d) / set(d, wanted parts), delay: {on, type, names, level(d), ...}, reverb: {...} } */
 export function stageTranslators(U) {
-  const kindOfVoice = (v) => { let n = v; for (const [c, l] of U.groups) { if (n < l.length) return wordOf(l[n]) ?? wordOf(c); n -= l.length; } return null; };
+  const kindOfVoice = (v) => wordOf(U.voices[v] ?? '') ?? wordOf(U.groupOf(v) ?? '');
   const find = (t) => { const p = plain(t); return p ? U.voices.findIndex((v) => plain(v) === p) : -1; };
   return {
     category: (d) => { const i = [0, 1, 2].find((k) => d[U.on(k)]); const k = i === undefined ? null : kindOfVoice(U.voiceAt(d, i)); return k ? KINDS[k] : categoryFromName(U.nameOf(d))?.id ?? null; },
     toCommon(d) {
       const split = U.split(d), fx = {};
-      if (d[U.delay.on]) fx.delay = { type: `${U.delay.names[d[U.delay.type]].toLowerCase()} delay`, level: unit(U.delay.level(d)), time: unit(d[U.delay.time]) };
+      if (U.delay && d[U.delay.on]) fx.delay = { type: `${U.delay.names[d[U.delay.type]].toLowerCase()} delay`, level: unit(U.delay.level(d)), time: unit(d[U.delay.time]) };
       if (d[U.reverb.on]) fx.reverb = { type: 'reverb', level: unit(U.reverb.level(d)) };
       return {
         model: COMMON_MODEL, kind: 'performance', name: U.nameOf(d), keyMode: split.point === null ? 'layer' : 'split', ...(split.point === null ? {} : { splitPoint: split.point }),
@@ -38,12 +39,13 @@ export function stageTranslators(U) {
       for (const i of [0, 1, 2]) d[U.on(i)] = 0;
       const free = [0, 1, 2];
       list.slice(0, 3).forEach((p) => {
-        const exact = find(p.name), kind = wordOf(p.name ?? '') ?? wordOf(name), v = exact >= 0 ? exact : U.voices.indexOf(U.likes[kind] ?? U.likes.grand), home = U.homeOf?.(v), i = free.includes(home) ? home : free[0];
+        const exact = find(p.name), kind = wordOf(p.name ?? '') ?? wordOf(name), v = exact >= 0 ? exact : U.voices.indexOf(U.likes[kind] ?? U.likes.grand), home = U.homeOf?.(v), i = Array.isArray(home) ? home.find((k) => free.includes(k)) : free.includes(home) ? home : free[0];
+        if (i === undefined) { r.dropped.push(`the part ${p.name || U.voices[v]}`); return; }
         free.splice(free.indexOf(i), 1); U.putVoice(d, i, v); d[U.on(i)] = p.on === false ? 0 : 1; if (typeof p.level === 'number') d[U.volume(i)] = fromUnit(p.level); if (typeof p.transpose === 'number') U.setShift(d, i, p.transpose, r);
         (exact >= 0 ? r.mapped : r.approximated).push(exact >= 0 ? `the voice ${U.voices[v]}` : `${p.name || 'the sound'} as ${U.voices[v]}`);
         p.at = i;
       });
-      if (c?.keyMode === 'split' && typeof c.splitPoint === 'number') { U.setSplit(d, clamp(c.splitPoint, 1, 126), list.slice(0, 3).map((p) => [p.at, p.low ?? 0, p.high ?? 127])); r.mapped.push('the split point'); }
+      if (c?.keyMode === 'split' && typeof c.splitPoint === 'number') { U.setSplit(d, clamp(c.splitPoint, 1, 126), list.slice(0, 3).filter((p) => p.at !== undefined).map((p) => [p.at, p.low ?? 0, p.high ?? 127])); r.mapped.push('the split point'); }
       for (const p of list) delete p.at;
       const fx = { ...c?.effects, ...c?.fx };
       for (const [k, e] of Object.entries(fx)) {

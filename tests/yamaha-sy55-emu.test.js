@@ -8,6 +8,7 @@ import tg55 from '../js/devices/defs/yamaha-tg55.js';
 import * as F from '../js/devices/defs/yamaha-sy55-format.js';
 import * as D from '../js/devices/defs/yamaha-sy55-data.js';
 import { paramRange, readParam, writeShown, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const TOOL = new URL('../tools/yamaha/sy55_emu.mjs', import.meta.url);
 const T = existsSync(TOOL) ? await import(TOOL.href) : null, skip = T?.haveRoms() ? false : 'no SY55 ROMs or emulator here';
@@ -157,7 +158,7 @@ for (const model of ['SY55', 'TG55']) {
       writeShown(d, by(o, on), 1, ctx); send(o.sendParam(by(o, on), 1, d, ctx));
       assert.deepEqual(mem(kind), d, on);
     }
-    let seed = 5; const rnd = (k) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % k; };
+    let seed = 5; const rnd = (k) => { seed = step(seed); return (seed >> 8) % k; };
     for (let i = 0; i < 60; i++) {
       const [o] = [[V], [R], [M]][i % 3], d = o.init();
       if (o === V) d[F.MODE] = 5 + rnd(3);

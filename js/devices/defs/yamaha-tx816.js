@@ -67,7 +67,7 @@ function fnParams() {
 }
 export function initFn(voice = 0, voiceName = 'INIT VOICE') {
   const d = new Uint8Array(FN_SIZE);
-  const half = [voice, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99, 99, 0, 0, 1, 24];
+  const half = [voice, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 99, 99, 7, 0, 1, 24];
   d.set(half, 0); d.set(half, 30); d[63] = 39;
   const name = `${String(voice + 1).padStart(2, '0')} ${voiceName.padEnd(10).slice(0, 10)}  Lo:C -2 Hi:G 8 `; // D826: 30 characters
   d.set([...name].map((c) => c.charCodeAt(0)), NAME);
@@ -91,7 +91,7 @@ function fnToCommon(d) {
   const b = d[61] ? 30 : 0;
   return {
     model: COMMON_MODEL, kind: 'performance', keyMode: 'single',
-    parts: [{ on: true, channel: 0, program: d[b] & 31, level: 1 - d[b + 26] / 7, low: readLimit(d, LO, 0), high: readLimit(d, HI, 127) }],
+    parts: [{ on: true, channel: 0, program: d[b] & 31, level: d[b + 26] / 7, low: readLimit(d, LO, 0), high: readLimit(d, HI, 127) }],
     voice: { mode: d[b + 2] ? 'mono' : 'poly', portamento: { on: d[b + 5] > 0 && !d[b + 6], time: d[b + 5] / 99 }, bendUp: d[b + 3], bendDown: d[b + 3] },
     extra: { family: 'yamaha-dx', model: 'TX816', pced: toBase64(Uint8Array.from(d)), match: toBase64(Uint8Array.from(d.subarray(0, 64))) },
   };
@@ -107,7 +107,7 @@ function fnFromCommon(c) {
   }
   const p = c?.parts?.find((x) => x.on !== false) || c?.parts?.[0];
   if (Number.isInteger(p?.program)) { d[0] = d[30] = Math.max(0, Math.min(31, p.program)); report.mapped.push('voice number'); }
-  if (p?.level !== undefined) d[26] = d[56] = Math.max(0, Math.min(7, Math.round((1 - p.level) * 7)));
+  if (p?.level !== undefined) d[26] = d[56] = Math.max(0, Math.min(7, Math.round(p.level * 7)));
   if (Number.isInteger(p?.low)) writeLimit(d, LO, p.low);
   if (Number.isInteger(p?.high)) writeLimit(d, HI, p.high);
   const v = c?.voice || {};
@@ -141,7 +141,7 @@ function moduleParams() {
     P(2, 'Key limit low', 127, { options: noteOpts, send: (v, _ctx, d) => paramChange(d[b], 4, 133, v) });
     P(3, 'Key limit high', 127, { options: noteOpts, send: (v, _ctx, d) => paramChange(d[b], 4, 134, v) });
     P(4, 'Master tune', 127, { format: (v) => `${v > 64 ? '+' : ''}${v - 64}`, send: (v, _ctx, d) => paramChange(d[b], 1, 64, v), help: 'Master tune of the module: 64 = 0.' });
-    P(5, 'Attenuation', 7, { send: (v, _ctx, d) => paramChange(d[b], 1, 26, v), help: 'The module\'s output attenuation (also on the Function data page).' });
+    P(5, 'Attenuation', 7, { send: (v, _ctx, d) => paramChange(d[b], 1, 26, v), help: '7 is the loudest, 0 is silent (also on the Function data page).' });
     P(6, 'Memory protect', 1, { options: opts(['off', 'on']), send: (v, _ctx, d) => paramChange(d[b], 4, 135, v ? 127 : 0), help: 'Memory protect of the module. Keep it off to send voices.' });
     P(7, 'Last channel sent', 15, { hidden: true });
     P(8, 'Omni', 1, { options: opts(['off', 'on']), readOnly: true, help: 'On when the module takes every channel. It is set on the module itself; Find modules reads it.' });
@@ -151,13 +151,13 @@ function moduleParams() {
 }
 export function initRack() {
   const d = new Uint8Array(8 * MOD);
-  for (let m = 0; m < 8; m++) d.set([m, 0, 0, 127, 64, 0, 0, m, 0, 0], m * MOD);
+  for (let m = 0; m < 8; m++) d.set([m, 0, 0, 127, 64, 7, 0, m, 0, 0], m * MOD);
   return d;
 }
 function rackToCommon(d) {
   return {
     model: COMMON_MODEL, kind: 'performance', keyMode: 'multi',
-    parts: Array.from({ length: 8 }, (_, m) => ({ on: true, channel: d[m * MOD], program: d[m * MOD + 1], low: d[m * MOD + 2], high: d[m * MOD + 3], level: 1 - d[m * MOD + 5] / 7 })),
+    parts: Array.from({ length: 8 }, (_, m) => ({ on: true, channel: d[m * MOD], program: d[m * MOD + 1], low: d[m * MOD + 2], high: d[m * MOD + 3], level: d[m * MOD + 5] / 7 })),
     extra: { family: 'yamaha-dx', model: 'TX816', rack: toBase64(Uint8Array.from(d)) },
   };
 }
@@ -177,7 +177,7 @@ function rackFromCommon(c) {
     d[b + 1] = Number.isInteger(p.program) ? Math.max(0, Math.min(31, p.program)) : 0;
     d[b + 2] = Math.max(0, Math.min(127, p.low ?? 0));
     d[b + 3] = Math.max(0, Math.min(127, p.high ?? 127));
-    d[b + 5] = Math.max(0, Math.min(7, Math.round((1 - (p.level ?? 1)) * 7)));
+    d[b + 5] = Math.max(0, Math.min(7, Math.round((p.level ?? 1) * 7)));
   });
   report.mapped.push('parts: channel, voice 1-32, key limits, level as attenuation');
   report.approximated.push('one module per part (the modules\' channels are set on them as sent)');

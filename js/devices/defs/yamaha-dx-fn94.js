@@ -44,7 +44,7 @@ export const HALF = [
   { o: 15, label: 'Br.', max: 15, extra: { help: 'Breath controller range.' } },
   { o: 16, label: 'Br. EAP', max: 7, eap: true },
   ...Array.from({ length: 9 }, (_, i) => ({ o: 17 + i, label: `DX1 byte ${17 + i}`, max: 127, dx1: true })),
-  { o: 26, label: 'Att', max: 7, extra: { help: 'Attenuation 0-7.' } },
+  { o: 26, label: 'Att', max: 7, extra: { help: '7 is the loudest, 0 is silent.' } },
   { o: 27, label: 'P out', max: 1, extra: { options: opts(OFFON), help: 'Whether this channel goes to the DX5\'s output P.' } },
   { o: 28, label: 'Sus pdl', max: 1, extra: { options: opts(OFFON), help: 'The sustain pedal acts on this channel.' } },
   { o: 29, label: 'Key sft', max: 48, extra: { format: (v) => `${v > 24 ? '+' : ''}${v - 24}`, help: 'Key shift -24 to +24 semitones.' } },

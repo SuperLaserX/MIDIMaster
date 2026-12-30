@@ -9,6 +9,7 @@ import * as D from '../js/devices/defs/yamaha-fs1r-data.js';
 import * as Q from '../js/devices/defs/yamaha-fs1r-fseq.js';
 import { fromDx } from '../js/devices/defs/yamaha-fs1r-dx.js';
 import { readParam, writeShown, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const TOOL = new URL('../tools/yamaha/fs1r_unit.mjs', import.meta.url), tool = existsSync(TOOL) ? await import(TOOL).catch(() => null) : null;
 const skip = !tool || !(() => { try { return tool.haveRom('v120'); } catch { return false; } })() ? 'no FS1R ROM or emulator here' : false;
@@ -19,7 +20,7 @@ let U = null;
 const unit = () => { U ??= tool.unit(); U.back(); return U; };
 const read = (u, a) => { const d = u.read(a, a[0] >> 1 === 0x30 ? 9000 : 4500); return d && F.parseDump(u.raw).data; };
 let seed = 1;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 /** Every setting some value of its range. */
 function shuffle(params, d, skipKey = /^$/) {
   for (const p of params) {
@@ -146,7 +147,7 @@ test('sequences of every length go to the part and come back; an effect type\'s 
 test('parts that ask for more than 16 channels: what the editor sends instead leaves the unit working, live changes too', { skip }, () => {
   const u = unit(), C = [0, 5, 15, 16, 127], M = [0, 2, 14, 15, 127], alive = (n) => { u.change([0x10, 0, 0x10], n, 200); assert.equal(u.value([0x10, 0, 0x10]), n); };
   let unsafe = 0;
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 24 || (unsafe < 3 && i < 100); i++) { // 24 or more, until three of them would stop the unit
     const d = P.init();
     for (let p = 0; p < 4; p++) { d[F.part(p) + 4] = C[rnd(5)]; d[F.part(p) + 3] = M[rnd(5)]; }
     unsafe += F.stopsUnit(d);

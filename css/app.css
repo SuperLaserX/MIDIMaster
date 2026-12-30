@@ -311,6 +311,10 @@ button.brand:not(:disabled):hover { background: var(--wa-color-neutral-fill-quie
 .nav-device { padding: 10px 10px 12px; margin: 2px 0 8px; border-bottom: 1px solid var(--line); }
 .nav-maker { font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .1em; font-weight: 600; color: var(--muted); }
 .nav-model { font-size: var(--fs-l); font-weight: 650; letter-spacing: -0.01em; color: var(--text); line-height: 1.25; margin-top: 2px; }
+/* the engine of a unit that holds several (js/shell/app.js engineRow) */
+.nav-engine { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.nav-engine select { width: 100%; }
+.nav-engine .row { gap: 4px; }
 .card-head-row { display: flex; align-items: center; gap: 8px; }
 .card-head-row h2 { flex: 1; margin: 0; }
 .dev-ports { font-size: var(--fs-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,0 +1,7 @@
+// Yamaha PSR-280: its MIDI channels and effects (yamaha-portable.js).
+import { portable } from './yamaha-portable.js';
+import { PSR280_VOICES } from './yamaha-portable-data.js';
+
+const unit = portable({ name: 'PSR-280', voices: PSR280_VOICES, sound: false, identity: [0x00, 0x44, 0x2d, 0x14] });
+export default unit.def;
+export const _test = unit;

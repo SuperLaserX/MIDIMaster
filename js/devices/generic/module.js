@@ -341,6 +341,9 @@ export class GenericContext extends Emitter {
   setBusy(n, text, background = false) {
     if (this.standardRead && !this.askedReads) background = true; // the progress that an object's own fetch reports in loadStandard
     const mine = n ? text || true : null;
+    // the end of a page's own read can come during loadStandard, when it counts as a background one: no read that the
+    // person asked for is open then, so its line goes too (it stayed for ever on a page opened by its address)
+    if (!n && background && this.standardRead && !this.askedReads) this.fgBusy = null;
     if (background) this.bgBusy = mine; else this.fgBusy = mine;
     const line = this.fgBusy || this.bgBusy; // what the person asked for comes first
     if (line && line !== mine) { n = 1; text = line === true ? undefined : line; } // the other line is still in work
@@ -362,6 +365,25 @@ export class GenericContext extends Emitter {
   }
 
   /**
+   * Ask the unit which engines it holds (def.engines.find, js/devices/engines.js): reads, once for the ports that are
+   * open; `again` asks anew (an install, the person's wish). Returns true when the unit runs another engine than this one.
+   */
+  async askEngines(again = false) {
+    const E = this.def?.engines, kept = this.host.engines;
+    if (!E?.find || !kept || this.demo || !this.connected || !this.can(E.needs)) return false;
+    if (again || E.live || kept.found === undefined) {
+      this.setBusy(1, 'Asking which engines the unit has', true);
+      let found = null;
+      try { found = await E.find(this); } catch { found = null; } finally { this.setBusy(0, undefined, true); }
+      if (this.destroyed) return false;
+      kept.set(found || null);
+      this.emit('engines');
+    }
+    const running = kept.found?.running;
+    return running !== undefined && running !== kept.key;
+  }
+
+  /**
    * Read what a definition marks as standard information when the device connects:
    * objects with autoLoad (settings, edit buffers), then the definition's connectTasks
    * (e.g. finding installed expansion boards), then slot banks listed in
@@ -380,6 +402,8 @@ export class GenericContext extends Emitter {
     const failed = []; // (failed.refused, only when the unit refused something: {object label: its reason})
     const refused = {};
     try {
+      if (await this.askEngines()) return; // the unit runs another engine: it would answer none of these reads
+      if (stop()) return;
       for (const obj of objs.filter((o) => o.autoLoad && canFetch(o) && this.can(o.needs))) {
         if (stop()) return;
         if (this.loadedKeys.has(obj.key) || this.loading.has(obj.key)) continue; // an open page read it
@@ -513,6 +537,7 @@ const titled = (p) => ({ ...p, view(root, g, params) {
 
 // def.variant(settings) -> definition | null (opt-in): another definition of the same device by its settings on this
 // computer (host.device.value), e.g. the H3500's "Tiliqua mode"; a switch of def.connectOptions with `reopen` changes it.
+// It may be a promise. def.engines: the engines the unit holds (js/devices/engines.js).
 // def.sendOnly: true: the unit sends no MIDI back. The input port, Find, the tests, the speed card, Complete dump and the
 // recording of dumps are not shown; the definition leaves out what reads (fetch, receive, scanBank, panelDump ...).
 // def.opened(g) (opt-in): called once when the device is open and what was kept is back.
@@ -521,7 +546,7 @@ export function createGenericModule(entry, base = null) {
     id: entry.id,
     title: entry.title,
     async create(host) {
-      const def = base?.variant?.(host.device.value) ?? base;
+      const def = (await base?.variant?.(host.device.value)) ?? base;
       const g = new GenericContext(host, entry, def);
       // the generic Sample Dump page: samplers and def.sds; def.sds === false when the editor has its own
       const sampler = (entry.type === 'smp' || def?.sds) && def?.sds !== false;

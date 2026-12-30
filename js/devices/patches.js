@@ -128,6 +128,13 @@ const SAME_KIND = [['patch', 'program', 'voice', 'single'], ['performance', 'com
 /** Patch kinds an object takes: its own (obj.patchKinds or obj.key) and their equivalents. */
 export const kindsOf = (obj) => [...new Set((obj.patchKinds || [obj.key]).flatMap((k) => SAME_KIND.find((g) => g.includes(k)) || [k]))];
 
+/**
+ * True when a patch of kind `kind`, saved from the unit itself, holds this object's own data: the object's key (what
+ * patchFromObject writes, whatever patchKinds lists), a kind it lists by that word, or an equivalent word that is not the key of
+ * another object of the unit (`keys`: the keys of all of them). The OB-12's "program" is not its "timbre".
+ */
+export const ownKind = (obj, kind, keys = []) => obj.key === kind || (obj.patchKinds || []).includes(kind) || (kindsOf(obj).includes(kind) && !keys.includes(kind));
+
 const shared = new WeakMap();
 /** What an object holds in the shared model's terms ('sound', 'rhythm' or null), whatever its key is (format.js sharedKind). */
 export function sharedKindOf(obj) {
@@ -138,18 +145,18 @@ export function sharedKindOf(obj) {
 
 /** How (if at all) `patch` can be loaded into object `obj` of device `entry`: 'native' | 'translate' | null. */
 export function loadMode(entry, def, obj, patch) {
-  return modeFor(entry, def, { kinds: kindsOf(obj), common: !!obj.fromCommon, native: !!obj.fromNative, get as() { return sharedKindOf(obj); } }, patch);
+  return modeFor(entry, def, { kinds: kindsOf(obj), own: (kind) => ownKind(obj, kind, (def.objects || []).map((o) => o.key)), common: !!obj.fromCommon, native: !!obj.fromNative, get as() { return sharedKindOf(obj); } }, patch);
 }
-/** The same from what is known of an object: {kinds, common: it has fromCommon, native: fromNative, as: its shared kind}
+/** The same from what is known of an object: {kinds, own(kind): ownKind, common: it has fromCommon, native: fromNative, as: its shared kind}
  *  (deviceindex.js has that of every editor's objects). */
 export function modeFor(entry, def, obj, patch) {
+  const native = patch.device.id === entry.id || (def.deviceIds || []).includes(patch.device.id);
+  // obj.fromNative(patch) -> {data, dropped: [texts]} | null: patches that keep the unit's own objects, not the editor's data
+  if (native && obj.own(patch.kind) && (patch.native?.bytes || (patch.native && obj.native))) return 'native';
   if (!obj.kinds.includes(patch.kind)) {
     const as = sharedKind(patch.common); // another word for the same thing: a "sound", a "preset", a "tone"
     return as && patch.device.id !== entry.id && obj.as === as ? 'translate' : null;
   }
-  const native = patch.device.id === entry.id || (def.deviceIds || []).includes(patch.device.id);
-  // obj.fromNative(patch) -> {data, dropped: [texts]} | null: patches that keep the unit's own objects, not the editor's data
-  if (native && (patch.native?.bytes || (patch.native && obj.native))) return 'native';
   if (patch.common && obj.common) return 'translate';
   return null;
 }

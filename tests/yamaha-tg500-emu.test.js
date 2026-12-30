@@ -7,6 +7,7 @@ import def from '../js/devices/defs/yamaha-tg500.js';
 import * as F from '../js/devices/defs/yamaha-tg500-format.js';
 import * as D from '../js/devices/defs/yamaha-tg500-data.js';
 import { paramRange, readParam, writeShown, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const TOOL = new URL('../tools/yamaha/tg500_emu.mjs', import.meta.url);
 const T = existsSync(TOOL) ? await import(TOOL.href) : null, skip = T?.haveRoms() ? false : 'no TG500 ROMs or emulator here';
@@ -167,7 +168,7 @@ test('TG500 OS: an edit from another page brings the whole sound; dumps of any c
     writeShown(d, by(o, k), value + 1, ctx); const out = list(o.sendParam(by(o, k), value + 1, d, ctx)); assert.equal(out.length, 1); send(out);
     assert.deepEqual(mem(o.key, d), d);
   }
-  let seed = 5; const rnd = (k) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % k; };
+  let seed = 5; const rnd = (k) => { seed = step(seed); return (seed >> 8) % k; };
   for (let i = 0; i < 60; i++) {
     const o = [V, P, R, M][i % 4], d = o.init();
     for (const p of o.params) { const q = view(p, d, ctx); if (q.hidden || rnd(3)) continue; const { min, max } = paramRange(q); writeShown(d, p, q.options ? q.options[rnd(q.options.length)][0] : min + rnd(max - min + 1), ctx); }

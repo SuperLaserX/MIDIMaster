@@ -5,6 +5,11 @@ import * as data from './yamaha-mu1000-data.js';
 import { SWITCH } from './yamaha-xg-mu.js';
 import { muEditor } from './yamaha-xg-mu-editor.js';
 import { withPlgVl } from './yamaha-plg-vl.js';
+import { withPlgAn } from './yamaha-plg-an.js';
+import { withPlgDx } from './yamaha-plg-dx.js';
+import { withPlgDrums } from './yamaha-plg-drums.js';
+import { withPlgAp } from './yamaha-plg-ap.js';
+import { withPlgVh } from './yamaha-plg-vh.js';
 
 const { def, _test } = muEditor({
   name: 'MU1000', family: 'yamaha-mu1000', data,
@@ -27,5 +32,5 @@ const { def, _test } = muEditor({
   relatives: ['yamaha-mu128', 'yamaha-mu100', 'yamaha-mu90', 'yamaha-mu80', 'yamaha-mu50', 'yamaha-db50xg', 'yamaha-db60xg', 'yamaha-mu10', 'yamaha-qy700'],
   identity: [0x1c, 0x04, 0x0a, 0, 0, 1],
 });
-export default withPlgVl(def, 'MU1000');
+export default withPlgVh(withPlgAp(withPlgDrums(withPlgDx(withPlgAn(withPlgVl(def, 'MU1000'), 'MU1000'), 'MU1000'), 'MU1000'), 'MU1000'), 'MU1000', 64);
 export { _test };

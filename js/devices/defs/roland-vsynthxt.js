@@ -641,6 +641,20 @@ const UPPERS = Array.from({ length: ZONES }, (_, z) => patchBuilt.params.find((p
 const zoneUsed = (d, z) => { if (!z) return true; let hi = -1; for (let k = 0; k < z; k++) hi = Math.max(hi, readParam(d, UPPERS[k])); return readParam(d, UPPERS[z]) > hi; };
 const ZONE_LAYOUT = new Set(['Zones', 'Zone knob sets']);
 const zoneOfParam = (p) => { const m = /^z(\d+)$/.exec(p.section || ''); return m ? Number(m[1]) : null; };
+/**
+ * Which application the unit runs (js/devices/engines.js def.engines): only that one answers. The identity reply, asked at
+ * every connection, tells the V-Synth (family 53 01) and the VC-2 (0D 02). The VC-1 is not known to give one: only when no
+ * identity came is it asked for the temporary patch, the read its own page starts with.
+ */
+export const XT_ENGINES = {
+  live: true, // the panel can change it at any time
+  find: async (g) => {
+    const raw = g.identityReply;
+    if (raw?.length) return raw[5] !== 0x41 ? null : raw[6] === 0x53 && raw[7] === 0x01 ? { running: '' } : raw[6] === 0x0d && raw[7] === 0x02 ? { running: 'vc2' } : null;
+    const { vc1Answers } = await import('./roland-vsynthxt-vc1.js');
+    return (await vc1Answers(g)) ? { running: 'vc1' } : null;
+  },
+};
 export const PATCH_GENERATOR = {
   parts: [
     { key: 'common', label: 'Common', test: (p) => p.section === 'common' && !ZONE_LAYOUT.has(p.group) },
@@ -663,11 +677,12 @@ export const PATCH_GENERATOR = {
 };
 
 export default {
+  engines: XT_ENGINES,
   unitSetup: [
     { name: 'Rx Sys-Ex', value: 'ON', where: 'MODE, SYSTEM, Com, MIDI/USB tab', need: 'everything this editor reads and sends.', required: true, more: 'Then touch <Write>: a changed system setting is lost at power off otherwise.' },
     { name: 'Tx Edit', value: 'ON', where: 'MODE, SYSTEM, Com, MIDI/USB tab', need: 'seeing changes made on the XT here.' },
   ],
-  coverage: 'Edits the V-Synth engine\'s patches and system settings, and the 512 user patches. Opens, saves and imports .p00 patch files from the XT\'s drive (USB storage). Digital Output Frequency can be set but not read. The VC-1 and VC-2 engines are separate devices. Checked on hardware.',
+  coverage: 'Edits the V-Synth engine\'s patches and system settings, and the 512 user patches. Opens, saves and imports .p00 patch files from the XT\'s drive (USB storage). Digital Output Frequency can be set but not read. VC-1 and VC-2 have their own pages: select them under the name of the unit. Checked on hardware.',
   sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): the parameters have DT1s of their own, so the test changes the temporary

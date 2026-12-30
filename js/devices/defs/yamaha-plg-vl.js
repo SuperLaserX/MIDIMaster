@@ -1,4 +1,5 @@
-// The PLG100-VL plug-in board (OS V1.12) as a page of the units that can carry it (MU100R, MU128, MU1000, SW1000XG). Its tone generator
+// The PLG100-VL plug-in board (OS V1.12) as a page of the units that can carry it (MU100R, MU128, MU1000, SW1000XG), and the PLG150-VL, whose
+// manual has the same tables but for one value (in those units and the CS6x, CS6R and S80). Its tone generator
 // is the VL70-m's: the same voice data, memories and names (yamaha-vl70m-format.js). Send only: the units pass none of the board's
 // answers to MIDI OUT. docs/devices/yamaha-plg100vl.md.
 //
@@ -10,6 +11,7 @@
 import * as F from './yamaha-vl70m-format.js';
 import { PRESETS } from './yamaha-vl70m-data.js';
 import { voiceToCommon, voiceFromCommon } from './yamaha-vl70m-translate.js';
+import { XG_HOST, NOT_CHECKED } from './yamaha-plg-board.js';
 
 const { PART, PART9, NAME, ELEMENT, PARTIAL, VOICE_SIZE, VL_SIZE, VOICE, VLXG, MODE_AT, PART_AT } = F;
 export const KEY = 'plgvl', SETTING = 'plgVl';
@@ -23,8 +25,8 @@ const partText = (p) => `Part ${p + 1} (A${String(p + 1).padStart(2, '0')})`;
 const dev = (ctx) => (ctx?.deviceId ?? 0) & 15;
 const xg = (ctx, addr, bytes) => [0xf0, F.YAMAHA, 0x10 | dev(ctx), F.XG_MODEL, ...addr, ...bytes, 0xf7];
 const wire = (b) => Math.ceil(b.length * 0.32); // ms on the cable: the client counts a pause from the start of a message
-/** 09 pp: 00-16 with model 4C (the note filter is taken in no other way), 17-1C with 57. */
-const part9 = (ctx, addr, bytes) => (addr[2] < 0x17 ? xg : F.setMsg)(ctx, addr, bytes);
+/** 09 pp: 00-16 with model 4C (the note filter is taken in no other way), 17-1C with 57. A CS6x hears no 4C itself, so there all but the first go with 57, which the board takes too. */
+const part9 = (ctx, addr, bytes, host) => (addr[2] < (host?.fixed ? 3 : 0x17) ? xg : F.setMsg)(ctx, addr, bytes);
 /** The context the VL70-m's functions expect. */
 const vl = (ctx, d, mode = VLXG) => {
   const system = F.systemInit();
@@ -48,7 +50,8 @@ function sendElement(d, ctx, at, size, whole) {
   return F.setMsg(ctx, [0x20, at >> 7, at & 127], now.slice(at, at + size));
 }
 /** Sees every message on its way: one that loads a voice, or starts the unit anew, replaces the board's element. */
-function watch(b, ctx) {
+function watch(b, ctx, host) {
+  if (host.loads?.(b)) held(ctx).element = null;
   if (b[1] === F.YAMAHA && b[3] === F.MODEL && !(b[2] & 0xf0) && b[6] === 0x20) { held(ctx).element = Array.from(b.slice(9, -2)); return; }
   const xgMsg = b[0] === 0xf0 && b[1] === F.YAMAHA && b[3] === F.XG_MODEL, bulk = xgMsg && !(b[2] & 0xf0), a = bulk ? b.slice(6, 9) : b.slice(4, 7);
   const voice = xgMsg && a[0] === 8 && a[2] < 4 && (b[2] & 0xf0) !== 0x20 && (b[2] & 0xf0) !== 0x30, reset = (xgMsg && (a[0] === 0x70 || (!a[0] && a[2] >= 0x7e))) || (b[0] === 0xf0 && b[1] !== F.YAMAHA), program = (b[0] & 0xf0) === 0xc0;
@@ -80,6 +83,8 @@ const voiceParams = F.VOICE_PARAMS.filter((p) => ['voice', 'control', 'tone'].in
   else if (p.dynamic) q.dynamic = (d, ctx) => p.dynamic(d, vl(ctx, d));
   return q;
 });
+// the one value the PLG150-VL has more (its manual, table 5)
+voiceParams.push({ key: 'v09_01', label: 'Breath Mode', addr: [9, 0, 1], offset: PART9 + 1, size: 1, min: 0, max: 3, section: 'voice', group: 'PLG150-VL only', kind: 'part150', options: [[0, 'as the board'], [1, 'BC/WX'], [2, 'Velocity'], [3, 'Touch EG']], help: 'What blows the sound in this part. The PLG100-VL does not have it.' });
 const BOARD_SYSTEM = F.SYSTEM.filter((p) => p.addr && p.addr[2] >= 0x0b);
 const LOCKS = { 0x0d: 'Kept by the board; what it locks was not found out.', 0x0e: 'Kept by the board; what it locks was not found out.' };
 export const PARAMS = [
@@ -88,6 +93,8 @@ export const PARAMS = [
   ...BOARD_SYSTEM.map((p) => ({ ...p, offset: SYS + p.offset, section: 'board', kind: 'system', dynamic: undefined, help: LOCKS[p.addr[2]] ?? p.help.replace(/ ?On the unit: .*$/, '').replace(' No screen on the unit; read from its operating system.', '') })),
   ...voiceParams,
 ];
+/** In a CS6x, CS6R or S80 the common values belong to the unit's plug-in voice or part: they are on its pages. */
+const forFixed = (host) => PARAMS.filter((p) => p.kind === 'voice' || p.addr?.[0] !== 8).map((p) => (p.kind === 'assign' ? { ...p, options: host.parts, help: host.partHelp, after: undefined } : p));
 export const SECTIONS = [['board', 'Board and breath'], ['voice', 'Voice'], ['control', 'Controllers'], ['tone', 'Filter and EG'], ...F.SECTIONS.slice(-F.VL_SECTIONS.length)];
 
 export function init() {
@@ -97,17 +104,17 @@ export function init() {
   return d;
 }
 const bytesOf = (d, p) => Array.from(d.subarray(p.offset, p.offset + (p.nibbles || p.size || 1)));
-const choice = (d, ctx) => [1, 2, 3].map((l) => xg(ctx, [8, d[ASSIGN], l], [d[PART + l]]));
-export function sendParam(p, _v, d, ctx) {
-  if (p.kind === 'assign') return assignMsg(ctx, d[ASSIGN]);
+const choice = (d, ctx, host) => (host?.fixed ? host.choose(ctx, d[ASSIGN], [...d.subarray(PART + 1, PART + 4)]) : [1, 2, 3].map((l) => xg(ctx, [8, d[ASSIGN], l], [d[PART + l]])));
+export function sendParam(p, _v, d, ctx, host) {
+  if (p.kind === 'assign') return host?.fixed ? null : assignMsg(ctx, d[ASSIGN]);
   if (p.kind === 'system') return F.setMsg(ctx, p.addr, bytesOf(d, p));
   if (p.kind === 'vl') return sendElement(d, ctx, p.vl.offset, p.nibbles || p.size || 1, p.whole);
   const [h, , l] = p.addr ?? [];
   if (h === 0x10) return F.setMsg(ctx, p.addr, bytesOf(d, p));
   if (d[ASSIGN] >= PARTS) return null; // off: there is no part to set
-  if (p.kind === 'voice') { held(ctx).element = null; toParts(d, ctx, [1, 2, 3]); return choice(d, ctx); }
+  if (p.kind === 'voice') { held(ctx).element = null; toParts(d, ctx, [1, 2, 3]); return choice(d, ctx, host); }
   if (p.kind === 'element') { held(ctx).element = null; return [0x1b, 0x1c].map((x) => F.setMsg(ctx, [9, d[ASSIGN], x], [d[PART9 + x]])); }
-  if (h === 9) return part9(ctx, [9, d[ASSIGN], l], bytesOf(d, p));
+  if (h === 9) return part9(ctx, [9, d[ASSIGN], l], bytesOf(d, p), host);
   // a limit or bend that takes another value with it on the board: that one goes too, the unit would leave it
   const was = d.slice(PART, PART + 0x74);
   p.after?.(d, _v);
@@ -118,23 +125,23 @@ export function sendParam(p, _v, d, ctx) {
 }
 
 /** The whole page to the board: a voice of its own first (only then it takes an element), its values, the element, the system. */
-export function boardMessages(d, ctx) {
+export function boardMessages(d, ctx, host) {
   if (d[ASSIGN] >= PARTS) throw new Error('Select the part the board plays first (Part Assign).');
   if (!OWN_BANKS.includes(d[PART + 1])) throw new Error('Select a voice of the board first (Bank 033 or 081): with another one it takes no VL element.');
   const own = new Set(), part = [];
   toParts(d, ctx, [1, 2, 3]);
   for (const p of voiceParams) {
-    if (p.kind === 'voice' || p.kind === 'element' || p.kind === 'vl' || !p.addr || own.has(p.key)) continue;
+    if (p.kind === 'voice' || p.kind === 'element' || p.kind === 'vl' || !p.addr || own.has(p.key) || (p.kind === 'part150' && !d[p.offset]) || (host?.fixed && p.addr[0] === 8)) continue;
     own.add(p.key);
     const data = bytesOf(d, p), [h, , l] = p.addr;
     if (h === 8) toParts(d, ctx, data.map((_, i) => l + i));
-    part.push(h === 8 ? xg(ctx, [8, d[ASSIGN], l], data) : h === 9 ? part9(ctx, [9, d[ASSIGN], l], data) : F.setMsg(ctx, p.addr, data));
+    part.push(h === 8 ? xg(ctx, [8, d[ASSIGN], l], data) : h === 9 ? part9(ctx, [9, d[ASSIGN], l], data, host) : F.setMsg(ctx, p.addr, data));
   }
   const name = Array.from({ length: F.NAME_LEN }, (_, i) => F.setMsg(ctx, [0x10, 0, i], [d[NAME + i]]));
   const from = [0x1b, 0x1c].map((l) => F.setMsg(ctx, [9, d[ASSIGN], l], [d[PART9 + l]]));
   // an Internal memory from a file has its element's number and the element's controllers only: the board loads the rest itself
   const element = d[PARTIAL] ? [...from, ...F.singles(Array.from({ length: 0x33 }, (_, i) => ELEMENT + 0x0a + i), d, vl(ctx, d))] : [...from, elementMsg(d, ctx)];
-  return [assignMsg(ctx, d[ASSIGN]), ...choice(d, ctx), ...element, ...part, ...name, ...systemMessages(d, ctx)];
+  return [...(host?.fixed ? [] : [assignMsg(ctx, d[ASSIGN])]), ...choice(d, ctx, host), ...element, ...part, ...name, ...systemMessages(d, ctx)];
 }
 export const systemMessages = (d, ctx) => BOARD_SYSTEM.map((p) => F.setMsg(ctx, p.addr, [d[SYS + p.offset]]));
 /** Only on a voice of its own banks the board takes an element; which one does not matter, all of it is replaced. */
@@ -157,16 +164,16 @@ const ELEMENT_NAME = {
   length: 10, label: 'Element name', section: 'vlCtrl', card: 'Name', group: 'Name', help: '10 characters: letters, digits, signs and spaces.',
   get: (d) => F.vlName(d, ELEMENT), set: (d, n) => F.setVlName(d, n, ELEMENT), send: (d, ctx) => sendElement(d, ctx, 0, 10),
 };
-const pageObject = (name) => ({
-  key: KEY, page: 'PLG100-VL', icon: '♪', label: 'PLG100-VL voice', size: SIZE, cols: 3, init, params: PARAMS, sendParam,
+const pageObject = (name, host, board) => ({
+  key: KEY, page: board, icon: '♪', label: `${board} voice`, size: SIZE, cols: 3, init, params: host.fixed ? forFixed(host) : PARAMS, sendParam: (p, v, d, ctx) => sendParam(p, v, d, ctx, host),
   sections: SECTIONS.map(([key, label]) => ({ key, label })), sectionLabel: 'Page',
   name: F.voiceName, setName: (d, n) => F.setName(d, n), nameField: [NAME_FIELD, ELEMENT_NAME],
   groupInfo: { 'Not on the unit\'s screens': { note: 'Kept by the board, without a screen.' } },
   note: (ctx) => {
     const d = ctx?.data?.[KEY], off = d && d[ASSIGN] >= PARTS;
-    return `${off ? 'The board plays no part: select one at Part Assign. ' : ''}Send only: the ${name} passes no answers of the board. After selecting a voice the page does not show its values; the first change of a VL element setting sends the page's whole element. Volume, pan and effect sends are on the Parts page.`;
+    return `${off ? host.noPart : ''}${host.fixed ? `${host.setup}${NOT_CHECKED} ` : ''}Send only: the ${name} passes no answers of the board. After selecting a voice the page does not show its values; the first change of a VL element setting sends the page's whole element. Volume, pan and effect sends are ${host.where}.${host.fixed ? '' : ' With a PLG150-VL not checked: its manual has the same tables.'}`;
   },
-  sendAll: { label: 'Send to the board', title: 'Send the part, the whole voice and the breath settings to what plays now (about 5 s); no memory is changed', build: boardMessages },
+  sendAll: { label: 'Send to the board', title: 'Send the part, the whole voice and the breath settings to what plays now (about 5 s); no memory is changed', memory: false, build: (d, ctx) => boardMessages(d, ctx, host) },
   toSyx, fromSyx: (msgs) => { const r = apply(msgs); return r.count ? r.data : null; },
   slots: {
     label: 'Voice', banks: F.BANK_NAMES.map((n, i) => [i, n]), count: (bank) => [128, 128, 6, 64][bank], slotLabel: (_b, i) => n3(i), name: F.voiceName,
@@ -176,7 +183,7 @@ const pageObject = (name) => ({
       if (d[ASSIGN] >= PARTS) throw new Error('Select the part the board plays first (Part Assign).');
       d.set([33, bank, slot], PART + 1); if (ctx.data) ctx.data[KEY] = d;
       const h = held(ctx); h.element = null; toParts(d, ctx, [1, 2, 3]); h.g?.emit('object', KEY);
-      return choice(d, ctx);
+      return choice(d, ctx, host);
     },
     store: (bank, slot, ctx, d) => F.storeMessages(bank, slot, d.slice(0, VOICE_SIZE), { ...ctx, data: null }),
     note: () => 'Store keeps the page\'s voice in the board. A Custom memory keeps the whole VL element, an Internal one its number and controllers.',
@@ -202,28 +209,28 @@ function items(msgs) {
 }
 
 /** The definition of a unit with the board's page. The page shows while the box on the Connect page is ticked (def.wrapModule, registry.js). */
-export function withPlgVl(def, name) {
-  const parts = def.objects.find((o) => o.key === 'parts'), { recognise, libraryItems, gapAfter, isOwn } = def;
-  const send = parts.sendParam;
-  parts.sendParam = (p, v, d, ctx) => {
+export function withPlgVl(def, name, host = XG_HOST(name)) {
+  const board = host.fixed ? 'PLG150-VL' : 'PLG100-VL', parts = def.objects.find((o) => o.key === 'parts'), { recognise, libraryItems, gapAfter, isOwn } = def;
+  const send = parts?.sendParam;
+  if (parts) parts.sendParam = (p, v, d, ctx) => {
     const out = send(p, v, d, ctx), own = ctx?.data?.[KEY];
     if (own && own[ASSIGN] < PARTS && Math.floor(p.offset / HOST_PART) === own[ASSIGN]) fromParts(own, { data: { parts: d } });
     return out;
   };
   return Object.assign(def, {
-    coverage: `${def.coverage} Also edits a PLG100-VL plug-in board: part, voices, VL element, memories.`,
-    connectOptions: [...(def.connectOptions ?? []), { key: SETTING, label: 'A PLG100-VL board is fitted', default: false, help: `Adds the page PLG100-VL. The ${name} does not tell over MIDI which boards it has.` }],
+    coverage: `${def.coverage} Also edits a ${host.fixed ? 'PLG150-VL plug-in board, from its manual' : 'PLG100-VL or PLG150-VL plug-in board'}: part, voices, VL element, memories.`,
+    connectOptions: [...(def.connectOptions ?? []), { key: SETTING, label: `A ${host.fixed ? '' : 'PLG100-VL or '}PLG150-VL board is fitted`, default: false, help: `Adds the page ${board}. The ${name} does not tell over MIDI which boards it has.` }],
     recognise: (raw) => recognise(raw) || !!parseBoard(raw),
     isOwn: (raw) => isOwn(raw) || !!parseBoard(raw),
     gapAfter: (b, ctx) => {
-      watch(b, ctx);
+      watch(b, ctx, host);
       const rest = gapAfter?.(b, ctx) ?? 0;
       if (b[0] !== 0xf0 || b[1] !== F.YAMAHA) return rest;
       if (b[3] === F.MODEL && (b[2] & 0xf0) === 0) return Math.max(rest, wire(b) + 150); // an element or a memory
-      return b[3] === F.XG_MODEL && (b[2] & 0xf0) === 0x10 && b[4] === 8 && b[6] === 3 && b[5] === ctx?.data?.[KEY]?.[ASSIGN] ? Math.max(rest, wire(b) + 100) : rest; // it loads the voice
+      return (b[2] & 0xf0) === 0x10 && host.chooses(b, ctx?.data?.[KEY]?.[ASSIGN]) ? Math.max(rest, wire(b) + 100) : rest; // it loads the voice
     },
     libraryItems: (msgs) => { const own = msgs.filter(parseBoard); return [...libraryItems(msgs.filter((m) => !own.includes(m))), ...items(own)]; },
-    objects: [...def.objects, pageObject(name)],
+    objects: [...def.objects, pageObject(name, host, board)],
     wrapModule: (module) => ({
       ...module,
       async create(host) {
@@ -234,7 +241,7 @@ export function withPlgVl(def, name) {
           host.settings.on('device', () => { if (on() !== was) { was = on(); host.shell?.renderNav?.(); } }),
           g.on('object', (key) => { if (key === 'parts' && g.objectData[KEY]) fromParts(g.objectData[KEY], g.ctx); }),
         ];
-        Object.defineProperty(inst, 'pages', { get: () => (on() ? all : all.filter((p) => p.key !== KEY)), enumerable: true });
+        Object.defineProperty(inst, 'pages', { get: () => (on() ? all : all.filter((p) => p.key !== KEY)), enumerable: true, configurable: true });
         const destroy = inst.destroy;
         inst.destroy = () => { for (const f of off) f?.(); destroy(); };
         return inst;

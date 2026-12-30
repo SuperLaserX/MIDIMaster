@@ -13,6 +13,11 @@ import { muSimulator } from './yamaha-xg-mu-sim.js';
 import { muTranslator } from './yamaha-xg-mu-translate.js';
 import { xgBoard } from './yamaha-xg-boards.js';
 import { withPlgVl } from './yamaha-plg-vl.js';
+import { withPlgAn } from './yamaha-plg-an.js';
+import { withPlgDx } from './yamaha-plg-dx.js';
+import { withPlgDrums } from './yamaha-plg-drums.js';
+import { withPlgAp } from './yamaha-plg-ap.js';
+import { withPlgVh } from './yamaha-plg-vh.js';
 
 const NAME = 'SW1000XG', ID = 'yamaha-sw1000xg';
 const M = muTables({
@@ -155,5 +160,5 @@ const unit = xgBoard({
 });
 
 // it takes every device number, and its reply to an identity request does not come out of the driver's MIDI port as far as is known
-export default withPlgVl(Object.assign(unit.def, { deviceId: false, identity: false }), NAME);
+export default withPlgVh(withPlgAp(withPlgDrums(withPlgDx(withPlgAn(withPlgVl(Object.assign(unit.def, { deviceId: false, identity: false }), NAME), NAME), NAME), NAME), NAME), NAME, 32);
 export const _test = { X: unit.X, M, ...unit.test };

@@ -6,6 +6,12 @@ import { S90_OBJECTS } from './yamaha-motif-family.js';
 import { choice, DESTINATIONS as ES_DESTINATIONS } from './yamaha-motif-show.js';
 import { LABELS, changedLabels } from './yamaha-motif-labels.js';
 import { S90_FORMATS, COMMON, SOUND } from './yamaha-s90-common.js';
+import { withPlgVl } from './yamaha-plg-vl.js';
+import { withPlgAn } from './yamaha-plg-an.js';
+import { withPlgDx } from './yamaha-plg-dx.js';
+import { withPlgDrums } from './yamaha-plg-drums.js';
+import { withPlgAp } from './yamaha-plg-ap.js';
+import { motifHost } from './yamaha-plg-board.js';
 
 const hx = (n) => n.toString(16), each = (list, f) => Object.assign({}, ...list.map(f));
 // ------------------------------------------------------------------ value texts
@@ -52,11 +58,11 @@ const labels = {
 
 const PRESETS = [0, 1, 2].map((i) => ({ msb: 63, lsb: i, label: `Preset ${i + 1}`, object: 'voice', bank: i, key: 63 << 8 | (i + 1) }));
 // (key: a drum key counts the banks in another way: 0 GM, 1-3 the presets)
-export default motifDevice({
+const def = motifDevice({
   id: 'yamaha-s90', name: 'S90', model: [0x6b], objects: S90_OBJECTS, labels, modes: { voice: 0, drum: 0, performance: 1, mixing: 3, master: 4 }, keepEdits: true, offClears: true, oneMulti: true, mixMode: 'SeqPlay', knob: 'Slider', insertions: 0,
   map: { ...MAP, blocks: MAP.BLOCKS, formats: FORMATS, DESTINATIONS, SETTINGS: { rev: 10, cho: 10, insa: 10, insb: 16, var: 16 }, UNUSED: { 400600: [0xc, 0xf, 0x12], 430000: [4, 9], 490000: [5], 360000: [0x10] }, zoneKnobs: 4, widthType: 11, partsVolume: 0x42 },
   identity: [0xf0, 0x7e, 0x7f, 6, 2, 0x43, 0, 0x41, 0x4d, 4, 0, 0, 0, 0x7f, 0xf7],
-  coverage: 'Edits the S90 live: voices with all four elements, drum voices with their 73 keys, performances, Multis, masters and the system settings, all with their effects; reads and stores the user memories, reads the presets while they play. Checked with its own OS in an emulator, not on hardware.',
+  coverage: 'Edits the S90 live: voices with all four elements, drum voices with their 73 keys, performances, Multis, masters and the system settings, all with their effects; reads and stores the user memories, reads the presets while they play. Checked with its own OS in an emulator, not on hardware. For a PLG100-XG board: Show all engines, under the name of the unit.',
   banks: [
     { msb: 63, lsb: 8, label: 'User', object: 'voice', bank: 8 }, ...PRESETS, { msb: 0, lsb: 0, label: 'GM', object: 'voice', bank: 4, key: 63 << 8 },
     { msb: 63, lsb: 40, label: 'User drums', object: 'drum', bank: 0x28, count: 16 }, { msb: 63, lsb: 32, label: 'Preset drums', object: 'drum', bank: 0x20, count: 48 }, { msb: 127, lsb: 0, label: 'GM drums', object: 'drum', bank: 0x21, count: 1 },
@@ -76,3 +82,7 @@ export default motifDevice({
     { name: 'BasicRcvCh', value: 'the channel of this editor', where: 'UTILITY, F5 MIDI, SF1', when: 'for Play', need: 'Play in the voice and drum voice lists, and reading the presets.' },
   ],
 });
+
+// the plug-in boards it can carry by its manual (docs/devices/yamaha-s90.md)
+const host = motifHost(def, 'S90', 3, 'DEV NO.');
+export default withPlgAp(withPlgDrums(withPlgDx(withPlgAn(withPlgVl(def, 'S90', host), 'S90', host), 'S90', host), 'S90', host), 'S90', host);

@@ -5,16 +5,16 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { categoryFromName } from '../../core/mainlib/categories.js';
 import { tidy, clamp, hashBytes } from './translate-helpers.js';
 import { readValue } from './yamaha-motif-format.js';
-import { codesOf } from './yamaha-cp5-voices.js';
+import { codesOf, loadPreAmp } from './yamaha-cp5-voices.js';
 
 const FAMILY = 'yamaha-cp5', KEY = 'performance';
 const KIND = { Piano: 'ac-piano', 'Electric piano': 'el-piano', Keyboard: 'keyboards', Guitar: 'ac-guitar', Bass: 'bass', 'Pads and choirs': 'soft-pad', Strings: 'strings', Synth: 'hard-lead', Brass: 'ac-brass', Woodwind: 'sax' };
 
-export function cp5Translators({ F, id, effects, voices, list, blank }) {
-  const parts = F.KIND[KEY].blocks.filter((b) => b.base === '310000'), at = (i, off) => parts[i].at + off, catOf = new Map(list.flatMap(([c, names]) => names.map((n) => [n, c])));
-  const first = (d) => { const i = parts.findIndex((b) => d[b.at + 34]); return i < 0 ? null : voices.name(codesOf(F, d)[i]); };
+export function cp5Translators({ F, id, effects, voices, blank }) {
+  const parts = F.KIND[KEY].blocks.filter((b) => b.base === '310000'), at = (i, off) => parts[i].at + off;
+  const first = (d) => { const i = parts.findIndex((b) => d[b.at + 34]); return i < 0 ? null : codesOf(F, d)[i]; };
   return {
-    category: (d) => { const n = first(d); return n ? KIND[catOf.get(n)] ?? null : categoryFromName(F.nameOf(KEY)(d))?.id ?? null; },
+    category: (d) => KIND[voices.category(first(d))] ?? categoryFromName(F.nameOf(KEY)(d))?.id ?? null,
     toCommon(d) {
       const codes = codesOf(F, d), split = !!d[14], r = F.blockAt(KEY, '300100').at, type = effects.rev.types.get(readValue(d, r, 6))?.name;
       return {
@@ -32,8 +32,7 @@ export function cp5Translators({ F, id, effects, voices, list, blank }) {
         for (const k of Object.keys(x.blocks)) if (/^3[1236]/.test(k) && !F.KIND[KEY].blocks.some((b) => `${b.base}.${b.i}` === k)) lost.push(k);
         if (lost.some((k) => k[1] === '1')) r.dropped.push('Parts beyond the two of this unit');
         if (x.model !== id) { // the two units number their voices apart
-          const own = new Map(voices.options().map(([code]) => [voices.name(code), code]));
-          parts.forEach((b, i) => { const code = own.get(x.names?.[i]); if (code !== undefined) { d[b.at] = code >> 14; d[b.at + 1] = code >> 7 & 127; d[b.at + 2] = code & 127; } else if (d[b.at + 34]) r.approximated.push(`Voice of part ${i + 1}: choose it again (the two units have different lists)`); });
+          parts.forEach((b, i) => { const code = voices.code(x.names?.[i]); if (code !== undefined) { d[b.at] = code >> 14; d[b.at + 1] = code >> 7 & 127; d[b.at + 2] = code & 127; } else { d.fill(0, b.at, b.at + 3); loadPreAmp(d, F.blockAt(KEY, '320000', i).at, voices.name(0)); if (d[b.at + 34]) r.approximated.push(`Voice of part ${i + 1}: choose it again (the two units have different lists)`); } });
         }
         if (name) F.setName(KEY)(d, name);
         r.mapped.push('the whole performance');
