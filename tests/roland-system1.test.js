@@ -10,7 +10,9 @@ import { DeviceClient } from '../js/core/midi/device-client.js';
 import { generatorOf } from '../js/devices/generic/generator.js';
 import { deviceFamily } from '../js/devices/families.js';
 import { COMMON_MODEL } from '../js/core/mainlib/common.js';
-import { VALUES, WORDS, BLOCKS, PATCH_SIZE } from '../js/devices/defs/roland-system1-data.js';
+import { VALUES, WORDS, BLOCKS, PATCH_SIZE, rateText, timeText } from '../js/devices/defs/roland-system1-data.js';
+import { viewParams } from '../js/devices/defs/roland-system1-views.js';
+import { TABLES } from '../js/devices/defs/roland-system8-fw.js';
 import { readBackup, writeBackup, isBackup } from '../js/devices/defs/roland-system1-files.js';
 import jp08 from '../js/devices/defs/roland-jp08.js';
 import system1 from '../js/devices/defs/roland-system1.js';
@@ -131,6 +133,16 @@ test('SYSTEM-1: texts that depend on another value', () => {
   // the steps are those of the unit's own table (docs/devices/roland-system1.md, "Tempo sync")
   assert.deepEqual([0, 9, 10, 40, 50, 51, 92, 122, 133, 204, 215, 245, 255].map(text), ['2/1', '2/1', '1/1D', '1/2D', '1/2D', '1/1T', '1/4', '1/8', '1/16D', '1/32T', '1/64', '1/128', '1/128']);
   const time = P('delayTime').dynamic(at({ tempoSync: 1 })).format; for (const v of upTo(256)) assert.ok(time(v)); assert.equal(time(255), '1/1');
+});
+
+test('SYSTEM-1: with TEMPO SYNC on, rate and delay time are note lengths for every PLUG-OUT too', () => {
+  const own = system1.objects.find((o) => o.key === 'patch').params, find = (list, key) => list.find((p) => p.key === key), sync = find(own, 'tempoSync'), d = new Uint8Array(PATCH_SIZE);
+  for (const key of ['sh101', 'sh2', 'promars', 'system100', 'system8']) {
+    const view = viewParams(own, key), text = (k, v) => { const p = find(view, k), { format } = { ...p, ...p.dynamic(d) }; return format ? format(v) : v; };
+    d[sync.offset + sync.nibbles - 1] = 0; assert.notEqual(text('lfoRate', 92), '1/4', key); assert.notEqual(text('delayTime', 255), '1/1', key);
+    d[sync.offset + sync.nibbles - 1] = 1; assert.deepEqual([text('lfoRate', 0), text('lfoRate', 92), text('lfoRate', 255), text('delayTime', 0), text('delayTime', 255)], ['2/1', '1/4', '1/128', '1/32', '1/1'], key);
+  }
+  for (let v = 0; v < 256; v++) assert.deepEqual([rateText(v), timeText(v)], [TABLES.modulatorRate[v], TABLES.efxDelayTime[v]]); // (the texts of the SYSTEM-8's OS)
 });
 
 test('SYSTEM-1: backup files', async () => {

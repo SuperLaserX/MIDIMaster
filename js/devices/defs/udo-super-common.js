@@ -10,6 +10,8 @@ import { bandLimit, normalize } from '../../core/wavetable/dsp.js';
 import { fitTable } from '../../core/wavetable/hook.js';
 import { sineTable, withFrames } from '../../core/wavetable/table.js';
 import { tidy, hashBytes } from './translate-helpers.js';
+import { drivePage, driveFiles } from './udo-drive.js';
+import { demoDrive } from './udo-drive-demo.js';
 import { tables, TOP, MIDDLE, wide, nrpnMessages, WAVE, WAVE_TOP, readWave, writeWave } from './udo-super-data.js';
 
 const FAMILY = 'udo-super', range = (n) => Array.from({ length: n }, (_, i) => i), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), u8 = (d) => Uint8Array.from(d);
@@ -115,20 +117,20 @@ function translator(table, kind, id, name) {
 const OTHER = { mode2: (t, s) => (/^Normal/.test(t) ? 0 : /^Sync/.test(t) ? 2 : s.range2 === 'LFO' ? 1 : 0), lfo2trig: () => 2 };
 
 // ------------------------------------------------------------------ the page for waveform files
-const wavetables = (drive) => ({
-  page: 'Waveforms', frameLength: WAVE, frames: 1, depth: 16, names: { length: 40, chars: /[A-Za-z0-9_-]/ },
-  init: () => sineTable(WAVE, 'w1_sine'),
-  /** One cycle of 4096 samples, nothing above harmonic 512, at full level. */
-  fit: (t) => { const x = fitTable(t, { frameLength: WAVE, frames: { min: 1, max: 1 }, depth: 16, float: true }).table; return withFrames(x, normalize(x.frames.map((f) => bandLimit(f, WAVE_TOP, { dc: false })), { per: 'frame' })); },
-  note: 'Alternative waveforms for DDS 1: one cycle of 4096 samples, 16 bits.',
-  help: `Save as .ws6: the file gets nothing above harmonic 512 and full level, as UDO asks. Name it w1_name to w16_name, without spaces. Then switch the unit off, hold PATCH and switch it on: the drive ${drive} appears on the computer. Copy the file to its folder waveforms or alt_waveforms in place of the file with the same number.`,
-  files: [{ ext: '.ws6', label: 'UDO waveform', read: (buffer, name) => [{ name: String(name ?? '').replace(/\.[^.]+$/, ''), frameLength: WAVE, frames: [readWave(buffer)] }], write: (t) => writeWave(normalize([bandLimit(t.frames[0], WAVE_TOP, { dc: false })], { per: 'frame' })[0]) }],
+export const wavetables = (drive, { ext = '.ws6', size = WAVE, osc = 'DDS 1', hold = 'PATCH' } = {}) => ({
+  page: 'Waveforms', frameLength: size, frames: 1, depth: 16, names: { length: 40, chars: /[A-Za-z0-9_-]/ },
+  init: () => sineTable(size, 'w1_sine'),
+  /** One cycle, nothing above harmonic 512, at full level. */
+  fit: (t) => { const x = fitTable(t, { frameLength: size, frames: { min: 1, max: 1 }, depth: 16, float: true }).table; return withFrames(x, normalize(x.frames.map((f) => bandLimit(f, WAVE_TOP, { dc: false })), { per: 'frame' })); },
+  note: `Alternative waveforms for ${osc}: one cycle of ${size} samples, 16 bits.`,
+  help: `Save as ${ext}: the file gets nothing above harmonic 512 and full level, as UDO asks. Name it w1_name to w16_name, without spaces. Then switch the unit off, hold ${hold} and switch it on: the drive ${drive} appears on the computer. Copy the file to its folder waveforms or alt_waveforms in place of the file with the same number.`,
+  files: [{ ext, label: 'UDO waveform', read: (buffer, name) => [{ name: String(name ?? '').replace(/\.[^.]+$/, ''), frameLength: size, frames: [readWave(buffer, size)] }], write: (t) => writeWave(normalize([bandLimit(t.frames[0], WAVE_TOP, { dc: false })], { per: 'frame' })[0]) }],
 });
 
 // ------------------------------------------------------------------ the definition
 /** One unit. kind: 's6' (Super 6) or 'gem' (Super Gemini, Super 8); drive: the name of its drive. */
 export function makeUdo({ id, name, kind, drive }) {
-  const gem = kind === 'gem', T = tables(kind), patch = layoutOf(T.patch, 'patch'), perf = gem ? layoutOf(T.performance, 'performance') : null;
+  const gem = kind === 'gem', kinds = gem ? ['usg', 'xsg'] : ['s6'], T = tables(kind), patch = layoutOf(T.patch, 'patch'), perf = gem ? layoutOf(T.performance, 'performance') : null;
   const groups = (table) => [...new Set(table.rows.map((r) => r.group))].map((group) => ({ group })), all = (table, d, ch) => table.rows.flatMap((r) => messages(r, d, ch));
   const TR = translator(patch, kind, id, name);
   function sound(key, label, step) {
@@ -184,7 +186,8 @@ export function makeUdo({ id, name, kind, drive }) {
   }
   const can = ['cc', 'notes', 'pc', 'bend', 'touch'];
   return {
-    simulate, fromDocs: true, sysex: null, noSysex: true, identity: false, sds: false, deviceId: false, minGap: 1, objects, describe, isOwn: () => false, recognise: () => false, wavetables: wavetables(drive), deviceIds: id === 'udo-super-6' ? [id] : ['udo-super-gemini', 'udo-super-8'],
+    simulate, fromDocs: true, sysex: null, noSysex: true, identity: false, sds: false, deviceId: false, minGap: 1, objects, describe, isOwn: () => false, recognise: () => false, wavetables: wavetables(drive), files: driveFiles(kinds),
+    pages: [drivePage({ kinds, drive, unlock: 'To write files, switch the unit off, hold PATCH and switch it on. Then connect USB.', demoFiles: () => demoDrive(kinds, drive) })], deviceIds: id === 'udo-super-6' ? [id] : ['udo-super-gemini', 'udo-super-8'],
     link: () => ({ key: 'midi', label: 'USB or MIDI IN', short: 'MIDI', can, note: `The ${name} takes and sends its controls, notes and program changes. It has no messages to read or store a patch.` }), linkNeeds: { sysex: `System Exclusive, which the manual of the ${name} does not describe`, reply: `messages to read its memories, which the ${name} does not have` },
     unitSetup: [
       { name: 'MIDI CH', value: 'The channel chosen here', where: 'SHIFT, MIDI CH, then a button 1-8 or A-H', need: 'everything here.', required: true, ...(gem ? { more: 'This is the upper layer. The lower layer has the next channel, so do not use 16.' } : {}) },
@@ -192,7 +195,7 @@ export function makeUdo({ id, name, kind, drive }) {
       { name: 'TX/RX P', value: 'Button 2 lit', where: 'SHIFT, TX/RX P, then button 2', need: 'program changes.' },
       { name: 'One connection', value: 'USB or MIDI sockets', where: 'At the back', need: gem ? 'reliable messages. The two together are not supported.' : 'reliable messages. Do not send to both at the same time.' },
     ],
-    coverage: `Edits ${gem ? 'both layers' : 'the patch'} live: every panel control that has a MIDI message, sliders in 14 bits, both ways. ${gem ? 'Performance settings, program' : 'Program'} changes, tuning, pedals. Makes .ws6 waveform files. The unit has no messages to read or store patches. From UDO's manual, not checked on hardware.`,
+    coverage: `Edits ${gem ? 'both layers' : 'the patch'} live: every panel control that has a MIDI message, sliders in 14 bits, both ways. ${gem ? 'Performance settings, program' : 'Program'} changes, tuning, pedals. Reads the ${gem ? 'patch and performance' : 'patch'} files on its drive and writes them one at a time, with a copy first. Makes .ws6 waveform files. The unit has no messages to read or store patches. From UDO's manual, not checked on hardware.`,
     midiNotes: [
       'Sliders go as NRPN (CC 99 = 8, CC 98 = the control number, CC 6 and 38 = the value, 0 to 16383). Switches go as control changes.',
       ...(gem ? ['The upper layer is on the MIDI channel of the unit, the lower layer on the next one.'] : ['MPE: the unit then takes a channel for each note. Polyphonic expression is the source PED/CV of the modulation matrix.']),

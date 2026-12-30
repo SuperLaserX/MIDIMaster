@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { paramRange, readParam, writeParam } from '../../js/core/model/memmap.js';
+import { formatParam, paramRange, readParam, writeParam } from '../../js/core/model/memmap.js';
 
 const board = async (n) => { const tool = new URL(`../../tools/yamaha/arranger_${n}_emu.mjs`, import.meta.url); return existsSync(tool) ? import(tool) : null; }, SH3 = await board('sh3'), SH4 = await board('sh4');
 const list = (m) => (!m?.length ? [] : typeof m[0] === 'number' ? [m] : m), hex = (m) => Buffer.from(m).toString('hex'), own = (s) => Buffer.from(s.replace(/ /g, ''), 'hex');
@@ -12,7 +12,8 @@ const same = (a, b, what) => { const i = Array.from(a).findIndex((x, k) => x !==
 /** facts: { identity: its answer, blocks: how many insertion blocks, held: how many it answers for (the ones past blocks take no part), types: how many effect types the four kinds of blocks have together, harmonies: how many harmony types,
  *  unlike: { page: the labels that XG On leaves as the panel has them }, leds: the number of the lamp of Right 1, Right 2, Left (null: a part that is always on; no list: a unit without lamps, see at.parts),
  *  at: where the program keeps what the messages set: { organ, tempo (microseconds), chord, pitch, pitchPart, harmony, octave, parts: [addresses] (127 for a part that is on), section: the number of the section that plays, depths: { label: address } },
- *  organSwap: true for a program that keeps the attack mode before the response, eqTaken: true for one that takes its master EQ, kits: two kits whose notes start with other values, kitStays: true for one whose kits all start alike } */
+ *  organSwap: true for a program that keeps the attack mode before the response, eqTaken: true for one that takes its master EQ, kits: two kits whose notes start with other values, kitStays: true for one whose kits all start alike,
+ *  screen: the tables of its microphone page: { text: the routine (format, value) that writes a value, names: the names of the settings with their formats, harmony: the routine (MSB, LSB) that finds the settings of a harmony type, records: the settings of the effect types, list: [address, how many, size, place of the MSB] of the vocal effects, table: which record each has, effects: the same list of all the other effects; the records of its five uses follow it } } */
 export function arrangerTests(def, unit, facts) {
   const E = SH4?.UNITS[unit] ? SH4 : SH3, opt = { skip: E?.haveArranger(unit) ? false : 'the flash image is not here' }, X = def._test.X, name = def._test.name ?? unit;
   const obj = (k) => def.objects.find((o) => o.key === k), ctx = { deviceId: 0, channel: 0, names: {}, data: {} };
@@ -82,6 +83,68 @@ export function arrangerTests(def, unit, facts) {
   test(`${unit}: the harmony types are kept`, opt, () => {
     open(); const type = obj('mic').params.find((p) => p.kind === 'harmonyType'); assert.equal(type.options.length, facts.harmonies);
     for (const [v, label] of type.options) { u.talk([0xf0, 0x43, 0x10, 0x4c, 4, 0, 0, v >> 7, v & 127, 0xf7], 12); assert.deepEqual(ask([4, 0, 0]).slice(0, 2), [v >> 7, v & 127], label); }
+  });
+
+  // ---- the settings of the harmony and of the vocal effect: ranges as the program keeps them, names and texts as its screen has them
+  const words = { freq: 'frequency', fb: 'feedback', dump: 'damp', rev: 'reverb', diff: 'difference', harm: 'harmony', trans: 'transpose', tbl: 'table', sft: 'shift', form: 'formant', formantshift: 'formant shift', speaker: 'speaker type', spd: 'speed', sp: 'speaker', init: 'initial', inputlevel: 'input level', conect: 'connect', course: 'coarse', mod: 'modulation', rotr: 'rotor', rot: 'rotor', hrn: 'horn', wah: 'wah', osc: '', sus: 'sustain', 'dist+': 'dist', dyna: '', cmp: 'comp', of: '', time: '', control: '', 'depth(am)': 'depth(am)' };
+  const alike = { 'er/rev balance': 'er/reverb balance', 'speaker type type': 'speaker type', 'phase offset': 'phase shift offset' };
+  /** Short names of the screens that the words above do not cover: "the screen = the reference". */
+  const NAMES = new Set('output level1 = output level 1|output level2 = output level 2|feedback delay1 = feedback delay 1|feedback delay2 = feedback delay 2|cutoff offset = cutoff frequency offset|dist output = dist output level|lfo pitch depth = lfo pmod depth|lfo amp depth = lfo amod depth|wah cutoff freq = wah cutoff frequency offset|hpf cutoff = hpf cutoff frequency|lpf cutoff = lpf cutoff frequency|s-f time of r = slow-fast time of rotor|s-f time of h = slow-fast time of horn|low/high = low/high balance|vibrate speed = rotor speed|vibrate depth(am) = am depth|vibrate depth(pm) = pm depth|vibrate sw = rotor sw|fb delay1 = feedback delay 1|fb delay2 = feedback delay 2|delay ctl = delay ctrl|sp air = speaker air|master = master volume|edge(clip curve) = edge (clip curve)|eq low (dist) = dist eq low gain|eq mid (dist) = dist eq mid gain|dist eq low = dist eq low gain|dist eq mid = dist eq mid gain|ambiance = ambience'.split('|'));
+  const plain = (s) => { const t = s.toLowerCase().replace(/[.]/g, ' ').replace(/(harm(?:ony)?) ?([123])/g, '$1 $2').split(/ +/).filter(Boolean).map((w) => words[w] ?? w).filter(Boolean).join(' '); return alike[t] ?? t; };
+  const value = (s) => s.toLowerCase().replace(/[\s()]/g, '').replace(/oct\.$/, 'oct').replace(/cent$/, 'c').replace(/(\.\d*?)0+(?=[a-z]|$)/, '$1').replace(/\.(?=[a-z]|$)/, '').replace(/^\+0(?=\D|$)/, '0').replace('*', 'x').replace(/^([\d.]+)s$/, (m, a) => (a.length > 4 ? `${Math.round(a * 10000) / 10}ms` : m)).replace(/^\+(?=\d)/, '').replace('min', '-\u221edb').replace(/^32th/, '32nd').replace(/^invers$/, 'inverse');
+  const SHORT = { transis: 'transistor', vintage: 'vintagetube', megaphn: 'megaphone', pwrbass: 'powerbass', '4.5khz': '4.4khz', higain: 'hi-gain' }, seen = new Set(), unlike = new Set();
+  /** Settings of the harmony that the screen shows with a list of its own (place of the first text in facts.screen.lists), not with the text routine. */
+  const lists = new Map([['vhn1', 0], ['vhn9', 171], ['vhn11', 178], ['vhn12', 190], ['vhn17', 3], ['vhn18', 163], ['vhn19', 193]]);
+  /** One setting as the editor has it (s) against record i of the program's names: its name, and the text of every value. */
+  function asOnScreen(s, i, what) {
+    const S = facts.screen, r = paramRange(s), key = `${i}/${s.label}/${r.min}/${r.max}/${formatParam(s, r.min)}/${formatParam(s, r.max)}`; assert.ok(i > 0, `${what} ${s.label}`); if (seen.has(key)) return; seen.add(key);
+    const f = u.rd(S.names + 8 * i + 4, 1) & 255, name = u.text(u.rd(S.names + 8 * i, 4) >>> 0); if (plain(name) !== plain(s.label) && !NAMES.has(`${name} = ${s.label}`.toLowerCase())) unlike.add(`${name}, not ${s.label}`);
+    for (let v = r.min; v <= r.max; v += r.max > 999 ? 211 : 1) { const t = value(u.text(lists.has(s.key) ? u.rd(S.lists + 4 * (lists.get(s.key) + v), 4) >>> 0 : u.call(S.text, f, v))), e = value(formatParam(s, v)); if (t !== e && SHORT[t] !== e && `${t}ms` !== e) { unlike.add(`${what} ${s.label} ${v}: ${t}, not ${e}`); break; } }
+  }
+  function settings(send, rows, show, back, unitRow, what) {
+    let count = 0;
+    for (const p of rows) {
+      const s = show(p), i = unitRow(p); if (s.hidden) { continue; }
+      const r = paramRange(s); for (const v of [r.min, r.max]) { const d = back(); writeParam(d, s, v); send(obj('mic').sendParam(p, v, d, ctx), 6); assert.equal(readParam(back(), p), v, `${what} ${s.label}`); }
+      asOnScreen({ ...p, ...s }, i, what); count++;
+    }
+    return count;
+  }
+  if (facts.screen) test(`${unit}: the settings of every effect type have the names and texts of the program`, opt, () => {
+    open(); const S = facts.screen, o = obj('effects'), [at, n, size, msb] = S.effects, row = new Map(Array.from({ length: n }, (_, i) => [(u.rd(at + size * i + msb, 1) & 255) * 128 + (u.rd(at + size * i + msb + 1, 1) & 255), i])); let count = 0; seen.clear(); unlike.clear();
+    for (const [col, p] of o.params.filter((x) => x.kind === 'fxType' || x.kind === 'insType').slice(0, 4).entries()) for (const [v, label] of p.options) {
+      if (!v || v >> 7 === 64) continue;
+      const d = o.init(); writeParam(d, p, v); p.after(d, v); const rec = S.records + 156 * (u.rd(at + size * n + 10 * row.get(v) + 2 * col, 2) & 0xffff), of = (k) => ((u.rd(rec + 4 + 4 * k, 4) >>> 0) - S.names) / 8, shown = new Set();
+      assert.ok(row.has(v), label);
+      for (const q of o.params.filter((x) => x.section === p.section && x !== p && x.dynamic && /parameter \d+$/.test(x.label))) { const k = Number(/ (\d+)$/.exec(q.label)[1]) - 1, s = { ...q, ...q.dynamic(d) }; if (s.hidden || k > 15) continue; s.label = s.help && !/parameter/.test(s.help) && /parameter \d+$/.test(s.label) ? s.help : s.label; shown.add(k); if (!of(k) && s.label === 'Dry/Wet' && col < 2) continue; asOnScreen(s, of(k), `${p.section} ${label}`); count++; }
+      for (let k = 0; k < 16; k++) assert.ok(!of(k) || shown.has(k), `${p.section} ${label}: parameter ${k + 1} is not in the editor`);
+    }
+    assert.deepEqual([...unlike].slice(0, 60), []); assert.ok(count > 7000, String(count));
+  });
+  const micData = () => { const d = obj('mic').init(); for (const [a, n] of [[0, 13], [0x20, 6], [0x26, 32], [0x60, 24], [0x7a, 6]]) d.set(ask([4, 0, a]), 0x20 + a); return d; };
+  const late = { skip: opt.skip || (facts.screen ? false : 'not in this unit') };
+  if (facts.screen) test(`${unit}: the settings of the harmony types have the ranges, names and texts of the program`, late, () => {
+    const { send } = open(), S = facts.screen, o = obj('mic'), rows = o.params.filter((p) => /^vhn\d+$/.test(p.key)); let count = 0;
+    for (const [m, l] of [[12, 1], [12, 33], [89, 0], [90, 0], [91, 0], [92, 0], [64, 0]]) {
+      u.talk([0xf0, 0x43, 0x10, 0x4c, 4, 0, 0, m, l, 0xf7], 20); const own = u.call(S.harmony, 12, 1), d = micData(), show = (p) => ({ ...p, ...p.dynamic(d) });
+      count += settings(send, rows, show, micData, (p) => u.rd(own + 2 * Number(p.key.slice(3)), 2) & 0xffff, `${m}/${l}`);
+      const shown = new Set(rows.filter((p) => !show(p).hidden).map((p) => p.addr[2]));
+      for (let a = 2; a < 0x46; a++) { if (a === 12) a = 0x20; if (shown.has(a)) continue; for (const v of [0, 127]) u.talk([0xf0, 0x43, 0x10, 0x4c, 4, 0, a, v, 0xf7], 4); const x = micData()[0x20 + a]; u.talk([0xf0, 0x43, 0x10, 0x4c, 4, 0, a, 1, 0xf7], 4); if (m !== 64) assert.equal(micData()[0x20 + a], x, `${m}/${l}: ${a.toString(16)} has no setting`); }
+    }
+    assert.deepEqual([...unlike], []); assert.ok(count > 150, String(count));
+  });
+  if (facts.screen) test(`${unit}: the vocal effects are those of the program, with its settings and texts`, late, () => {
+    const { send } = open(), S = facts.screen, o = obj('mic'), type = o.params.find((p) => p.kind === 'vocalType'), rows = o.params.filter((p) => /^vhFxP\d+$/.test(p.key)), [at, n, size, msb] = S.list; let count = 0;
+    assert.deepEqual(type.options.slice(0, n).map(([v]) => v), Array.from({ length: n }, (_, i) => (u.rd(at + size * i + msb, 1) & 255) * 128 + (u.rd(at + size * i + msb + 1, 1) & 255)));
+    if (size > 40) assert.deepEqual(type.options.slice(0, n).map(([, t]) => t), Array.from({ length: n }, (_, i) => u.text(at + size * i)));
+    for (const [i, [v, label]] of type.options.entries()) {
+      const d = o.init(); writeParam(d, type, v); type.after(d, v); u.talk([0xf0, 0x43, 0x10, 0x4c, 4, 0, 0x60, v >> 7, v & 127, 0xf7], 20); const real = micData(), show = (p) => ({ ...p, ...p.dynamic(real) });
+      assert.equal(readParam(real, type), v, label); if (v) same(real.slice(0x80, 0xa0), Uint8Array.from([...d.slice(0x80, 0x94), ...real.slice(0x94, 0x9a), ...d.slice(0x9a, 0xa0)]), label);
+      const rec = S.records + 156 * (i < n ? u.rd(S.table + 2 * i, 2) & 0xffff : -1), unitRow = (p) => (i < n ? ((u.rd(rec + 4 * Number(p.key.slice(5)), 4) >>> 0) - S.names) / 8 : 0);
+      if (i >= n) continue;
+      count += settings(send, rows, show, micData, unitRow, label); assert.equal(rows.filter((p) => !show(p).hidden).length, rows.filter((p) => unitRow(p) > 0).length, label);
+    }
+    assert.deepEqual([...unlike], []); assert.ok(count > 200, String(count));
   });
 
   test(`${unit}: the program takes the messages of the pages Organ Flutes and Panel`, opt, () => {

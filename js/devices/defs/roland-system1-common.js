@@ -253,7 +253,7 @@ export function makeSystem1(which) {
 
   const def = {
     simulate, engines: findPlugout(id, UNIT),
-    coverage: 'Edits every value of a patch live. Reads and stores the 64 SYSTEM-1 and 64 PLUG-OUT patches with their names. Effects, tuning and panel settings. Four PLUG-OUTs (SH-101, SH-2, SYSTEM-100, PROMARS) with their own names. Not covered: the MIDI settings (no messages). Checked with its own OS 1.30 in an emulator, not on hardware and not with a real PLUG-OUT.',
+    coverage: 'Edits every value of a patch live. Reads and stores the 64 SYSTEM-1 and 64 PLUG-OUT patches with their names. Effects, tuning and panel settings. Five PLUG-OUTs (SH-101, SH-2, SYSTEM-100, PROMARS, SYSTEM-8) with their own names and texts. Not covered: the MIDI settings (no messages). Checked with its own OS 1.30 in an emulator, not on hardware and not with a real PLUG-OUT.',
     sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: DEV },
     deviceId: false, identity: { family: [0x7e, 2], model: [0, 0] }, // F0 7E 10 06 02 41 7E 02 00 00 ...
     deviceIds: compatibleIds(id),

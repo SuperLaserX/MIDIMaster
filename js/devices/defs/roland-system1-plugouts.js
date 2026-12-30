@@ -6,7 +6,7 @@
 import { engineFor } from '../engines.js';
 
 /** The PLUG-OUTs whose values have names here: key in js/devices/engines.js -> name. */
-export const VIEWS = { sh101: 'SH-101', sh2: 'SH-2', system100: 'SYSTEM-100', promars: 'PROMARS' };
+export const VIEWS = { sh101: 'SH-101', sh2: 'SH-2', system100: 'SYSTEM-100', promars: 'PROMARS', system8: 'SYSTEM-8' };
 const HEAD = [0xf0, 0x41, 0x10, 0x00, 0x00, 0x7e, 0x12];
 export const ASK_TYPE = Uint8Array.from([...HEAD, 0x70, 0x00, 0x02, 0x00, 0x00, 0x0e, 0xf7]);
 export const ASK_PLUGOUT = Uint8Array.from([...HEAD, 0x70, 0x00, 0x01, 0x00, 0x00, 0x0f, 0xf7]);
@@ -37,7 +37,7 @@ export function readRecord(d) {
   return empty ? { model, name: '', version: 0, empty } : { model, name: name.trim(), version: word(d, 12), empty };
 }
 export const findPlugout = (host, UNIT) => ({
-  note: 'A real PLUG-OUT in a unit was not seen by us: the answer was checked with the operating system in an emulator.',
+  note: 'Checked with the operating system and the PLUG-OUTs of Roland in an emulator, not on a unit.',
   find: async (g) => {
     const [type] = await ask(g, ASK_TYPE, 1);
     if (type > 1) return null; // not a SYSTEM-1 or SYSTEM-1m

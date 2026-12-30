@@ -1,6 +1,6 @@
 // The serial ports that the app's own pages may open (Web Serial: js/core/link/webserial.js): exactly these units, asked for by
 // our own origin, and no other port. Without Electron in it, so that tests/webserial.test.js can check the rules.
-export const SERIAL_UNITS = [{ vendorId: 0x16d0, productId: 0x0cb5 }, { vendorId: 0x16d0, productId: 0x0e6f }]; // Twisted Electrons hapiNES L, Deton8
+export const SERIAL_UNITS = [{ vendorId: 0x16d0, productId: 0x0cb5 }, { vendorId: 0x16d0, productId: 0x0e6f }, { vendorId: 0x0a67, productId: 0x5023 }, { vendorId: 0x0a67, productId: 0x5123 }]; // Twisted Electrons hapiNES L, Deton8; ASM Leviasynth Keyboard, Desktop
 
 /** The USB ids of a port as Electron gives it: numbers as text, or only inside the instance name of Windows. */
 export function serialIds(p) {

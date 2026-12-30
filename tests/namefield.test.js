@@ -113,7 +113,7 @@ testByDefs(import.meta.url, 'name fields: every editor that names its sounds has
         assert.equal(f.get(d1), name.replace(/\s+$/, ''), `${what}: get(set(name))`);
         // the whole length, of characters the device shows
         const pool = [...(typeof f.chars === 'string' ? f.chars : Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join(''))].filter((c) => c !== ' ' && nameCharOk(f, c));
-        const full = Array.from({ length: f.length }, (_, i) => pool[(i * 7) % pool.length]).join('');
+        const full = (f.fit ?? String)(Array.from({ length: f.length }, (_, i) => pool[(i * 7) % pool.length]).join('')); // (fit: a rule over the whole text)
         assert.equal(f.get(f.set(Uint8Array.from(d0), full)), full, `${what}: all ${f.length} characters kept`);
         assert.equal(cleanName(full + full, f), full, `${what}: at most ${f.length}`);
         // characters it cannot show are left out (always a check mark; and a printable one when the set is reduced)

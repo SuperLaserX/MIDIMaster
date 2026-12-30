@@ -91,6 +91,7 @@ const BY_SYNTHESIS = [
   [/^modal-electronics-008/, 'analog'],
   [/^modal-electronics-(cobalt|skulpt)/, 'va'],
   [/^asm-hydrasynth/, 'wave'], // wave morphing
+  [/^asm-leviasynth/, 'fm'], // eight operators, 144 algorithms
   [/^ensoniq-fizmo/, 'wave'], // transwaves
   [/^korg-(wavestation|wavestate|dw-?[68]000|ex-?8000)/, 'digital'], // wave sequencing and vector; DW: digital waves, analog filters
   [/^sequential-prophet-?vs/, 'digital'], // vector synthesis, analog filters
@@ -144,8 +145,9 @@ const BY_SYNTHESIS = [
   [/^twisted-electrons-ay3/, 'digital'], // two AY-3-8912 sound chips
   [/^twisted-electrons-hapines/, 'digital'], // the NES sound chip
   [/^twisted-electrons-acid8/, 'wave'], // 200-sample waves, an analogue filter
+  [/^sonicware-liven-xfm/, 'fm'],
   [/^sonicware-elz-?1/, 'digital'], // many digital methods: 8-bit waves, FM, granular, noise
-  [/^udo-super-/, 'digital'], // digital oscillators, analog filters
+  [/^udo-/, 'digital'], // digital oscillators, analog filters
   [/^twisted-electrons-therapsid/, 'digital'], // SID chips: digital oscillators, analog filter
   // analog
   [/^oberheim-ob12$/, 'va'],

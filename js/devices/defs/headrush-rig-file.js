@@ -84,23 +84,25 @@ export const slotChoices = (f) => [EMPTY, ...Object.keys(patchOf(f).children).fi
 /** Puts a module in a slot. A module is in the chain once: if it stands elsewhere, the two change places. */
 export function setSlot(f, i, name) {
   const c = patchOf(f).children.Chain.children, now = slotsOf(f), was = now[i], from = name === EMPTY ? -1 : now.indexOf(name); if (was === name || !c[slotKeys[i]]) return false;
-  c[slotKeys[i]] = { ...c[slotKeys[i]], string: name }; if (from >= 0) c[slotKeys[from]] = { ...c[slotKeys[from]], string: was }; f.changed = true; return true;
+  c[slotKeys[i]] = { ...c[slotKeys[i]], string: name }; if (from >= 0) c[slotKeys[from]] = { ...c[slotKeys[from]], string: was }; followChain(f, i, from); f.changed = true; return true;
 }
 /** The settings of a block file into a rig: over the module of its kind, or as a new module in the first empty slot. Answers what it did, or null. */
 export function putBlock(f, block) {
   const [name, node] = nodesOf(block)[0], p = patchOf(f), copy = JSON.parse(JSON.stringify(node)); if (FIXED.includes(name)) return null;
   if (p.children[name]) { p.children[name] = copy; f.changed = true; return { name, slot: slotsOf(f).indexOf(name), fresh: false }; }
   const slot = slotsOf(f).indexOf(EMPTY), key = slotKeys[slot]; if (slot < 0 || !p.children.Chain.children[key]) return null;
-  p.children[name] = copy; if (Array.isArray(p.childorder)) p.childorder.push(name); p.children.Chain.children[key] = { ...p.children.Chain.children[key], string: name }; f.changed = true; return { name, slot, fresh: true };
+  p.children[name] = copy; if (Array.isArray(p.childorder)) p.childorder.push(name); p.children.Chain.children[key] = { ...p.children.Chain.children[key], string: name }; followChain(f, slot, -1); f.changed = true; return { name, slot, fresh: true };
 }
 
 // ------------------------------------------------------------------ what the switches and pedals move
 export const ASSIGN = [['FootSwitch', 'Footswitch', 8, 'Operation'], ['RigEncoder', 'Knob', 3, 'Param'], ['Pedal1', 'Pedal A', 4, 'Param'], ['Pedal2', 'Pedal B', 4, 'Param']];
 const partOf = (f, part) => f.inner?.[part]?.data?.[part]?.children;
-/** The rows of one part: { i, module, target, min, max, mode }. */
+/** The mode of a footswitch: files of the newest programs have a list, older ones a mark. Then its colour and its own text, if the file has them. */
+const switchOf = (c, i) => ({ modes: c[`ModeNew${i}`] ? ['Toggle', 'Scene'] : ['Toggle', 'Hold'], mode: c[`ModeNew${i}`]?.string ?? (c[`Mode${i}`] ? (c[`Mode${i}`].state ? 'Hold' : 'Toggle') : undefined), colour: c[`MacroColour${i}`]?.string, text: c[`UserFootSwitchText${i}`]?.string });
+/** The rows of one part: { i, module, target, min, max }, for a footswitch also { modes, mode, colour, text }. */
 export function assignsOf(f, part) {
   const c = partOf(f, part), a = ASSIGN.find((x) => x[0] === part); if (!c) return [];
-  return Array.from({ length: a[2] }, (_, k) => k + 1).filter((i) => c[`Module${i}`] && c[a[3] + i]).map((i) => ({ i, module: c[`Module${i}`].string, target: c[a[3] + i].string, min: c[`Min${i}`]?.value, max: c[`Max${i}`]?.value, mode: c[`Mode${i}`]?.state }));
+  return Array.from({ length: a[2] }, (_, k) => k + 1).filter((i) => c[`Module${i}`] && c[a[3] + i]).map((i) => ({ i, module: c[`Module${i}`].string, target: c[a[3] + i].string, min: c[`Min${i}`]?.value, max: c[`Max${i}`]?.value, ...(part === 'FootSwitch' ? switchOf(c, i) : {}) }));
 }
 export const assignModules = (f, part) => [NONE, ...slotsOf(f).filter((k) => k !== EMPTY), ...(part === 'FootSwitch' ? [] : ['Mix', 'Input', 'Output'])];
 /** The names of what can be moved in a module, as the unit writes them. */
@@ -113,6 +115,46 @@ export function setAssign(f, part, i, what, v) {
   const c = partOf(f, part), name = ASSIGN.find((x) => x[0] === part)[3], key = what === 'module' ? `Module${i}` : what === 'target' ? name + i : `${what[0].toUpperCase()}${what.slice(1)}${i}`; if (!c?.[key] || valueOf(c[key]) === v) return false;
   const field = typeof v === 'string' ? 'string' : typeof v === 'number' ? 'value' : 'state'; c[key] = { ...c[key], [field]: v }; if (what === 'module') c[name + i] = { ...c[name + i], string: targetsOf(f, part, v)[0] ?? '' }; f.changed = true; return true;
 }
+/** The mode, the colour or the text of footswitch i. */
+export function setSwitch(f, i, what, v) {
+  const c = partOf(f, 'FootSwitch'), key = { mode: c?.[`ModeNew${i}`] ? 'ModeNew' : 'Mode', colour: 'MacroColour', text: 'UserFootSwitchText' }[what] + i, old = c?.[key]; if (!old) return false;
+  const next = key.startsWith('Mode') && old.string === undefined ? { ...old, state: v === 'Hold' } : { ...old, string: what === 'text' ? cleanName(v) : v }; if (valueOf(next) === valueOf(old)) return false; c[key] = next; f.changed = true; return true;
+}
+
+// ------------------------------------------------------------------ scenes: a footswitch that sets many modules at once
+export const ACTIONS = ['No change', 'On', 'Off'], NO_PRESET = 'No Preset', STATES = ['', 'State2'], SCENE_ROW = 36;
+const bytesOf = (cell) => { try { return Uint8Array.from(atob(cell?.state), (x) => x.charCodeAt(0)); } catch { return null; } };
+const sceneBytes = (f, i, state) => { const b = bytesOf(partOf(f, 'FootSwitch')?.[`${STATES[state]}Scene${i}`]); return b?.length && b.length % SCENE_ROW === 0 ? b : null; };
+const putScene = (f, i, state, b) => { const c = partOf(f, 'FootSwitch'), key = `${STATES[state]}Scene${i}`; c[key] = { ...c[key], state: btoa(String.fromCharCode(...b)) }; };
+const nameAt = (b, k) => { const x = b.subarray(k * SCENE_ROW + 4, (k + 1) * SCENE_ROW), n = x.indexOf(0); return String.fromCharCode(...(n < 0 ? x : x.subarray(0, n))); };
+const nameTo = (b, k, name) => { b.fill(0, k * SCENE_ROW + 4, (k + 1) * SCENE_ROW); [...name.slice(0, SCENE_ROW - 5)].forEach((x, j) => { b[k * SCENE_ROW + 4 + j] = x.charCodeAt(0); }); };
+const presetKey = (i, state, k) => `${STATES[state]}Scene${i}Slot${k + 1}Preset`;
+/** The rows of a scene, one for each slot with a module: { slot, module, action, preset }. null: the file has no such scene. */
+export function sceneOf(f, i, state = 0) {
+  const b = sceneBytes(f, i, state), c = partOf(f, 'FootSwitch'); if (!b) return null; const chain = slotsOf(f);
+  return Array.from({ length: b.length / SCENE_ROW }, (_, k) => k).filter((k) => chain[k] && chain[k] !== EMPTY).map((k) => { const same = nameAt(b, k) === chain[k]; return { slot: k, module: chain[k], action: same ? b[k * SCENE_ROW] : 0, preset: same ? c[presetKey(i, state, k)]?.string : c[presetKey(i, state, k)] ? NO_PRESET : undefined }; });
+}
+export function setScene(f, i, state, slot, what, v) {
+  const b = sceneBytes(f, i, state), row = sceneOf(f, i, state)?.find((x) => x.slot === slot), c = partOf(f, 'FootSwitch'), key = presetKey(i, state, slot); if (!row) return false; const val = what === 'action' ? v : cleanName(v) || NO_PRESET; if (row[what] === undefined || row[what] === val) return false;
+  if (nameAt(b, slot) !== row.module) { b[slot * SCENE_ROW] = 0; nameTo(b, slot, row.module); if (c[key]) c[key] = { ...c[key], string: NO_PRESET }; }
+  if (what === 'action') { if (!ACTIONS[val]) return false; b[slot * SCENE_ROW] = val; } else c[key] = { ...c[key], string: val }; putScene(f, i, state, b); f.changed = true; return true;
+}
+/** How many states a scene switch has: 1 or 2. null: the file does not say it. */
+export const statesOf = (f, i) => (sceneBytes(f, i, 1) ? partOf(f, 'FootSwitch')[`SceneNumberOfStates${i}`]?.value ?? null : null);
+export function setStates(f, i, n) { const c = partOf(f, 'FootSwitch'), key = `SceneNumberOfStates${i}`; if (![1, 2].includes(n) || statesOf(f, i) === null || c[key].value === n) return false; c[key] = { ...c[key], value: n }; if (n === 1 && c[`SceneState${i}`]) c[`SceneState${i}`] = { ...c[`SceneState${i}`], value: 0 }; f.changed = true; return true; }
+/** A slot of the chain has another module: the rows of all scenes go with their modules, and a module that is new there starts with no change. */
+function followChain(f, a, from) {
+  const c = partOf(f, 'FootSwitch'), chain = slotsOf(f); if (!c) return;
+  for (const state of [0, 1]) for (let i = 1; i <= 8; i++) {
+    const b = sceneBytes(f, i, state); if (!b || (a + 1) * SCENE_ROW > b.length) continue; const pa = presetKey(i, state, a);
+    if (from >= 0 && (from + 1) * SCENE_ROW <= b.length) { const x = b.slice(a * SCENE_ROW, (a + 1) * SCENE_ROW), pb = presetKey(i, state, from); b.copyWithin(a * SCENE_ROW, from * SCENE_ROW, (from + 1) * SCENE_ROW); b.set(x, from * SCENE_ROW); if (c[pa] && c[pb]) [c[pa], c[pb]] = [c[pb], c[pa]]; }
+    for (const k of from >= 0 ? [a, from] : [a]) if (nameAt(b, k) !== chain[k]) { b[k * SCENE_ROW] = 0; nameTo(b, k, chain[k]); const p = presetKey(i, state, k); if (c[p]) c[p] = { ...c[p], string: NO_PRESET }; }
+    putScene(f, i, state, b);
+  }
+}
+/** The author and the colour of a rig, beside its settings. */
+export const cardOf = (f) => ({ author: typeof f.doc.author === 'string' ? f.doc.author : undefined, color: typeof f.doc.color === 'number' ? f.doc.color : undefined });
+export function setCard(f, key, v) { const x = key === 'author' ? cleanName(v) : v; if (cardOf(f)[key] === undefined || f.doc[key] === x) return false; f.doc[key] = x; f.changed = true; return true; }
 export const flagOf = (f, part, key) => partOf(f, part)?.[key];
 export function setFlag(f, part, key, v) { const c = partOf(f, part); if (!c?.[key] || valueOf(c[key]) === v) return false; c[key] = typeof v === 'string' ? { ...c[key], string: v } : { ...c[key], state: v }; f.changed = true; return true; }
 
@@ -134,10 +176,18 @@ export function newNode(name) {
   if (b === 'Amp' || b === 'Cab') { for (const [key, , spec] of rows) if (!['TremSync', 'Tremolo', 'AmpCompGain'].includes(key)) c[`${key}2`] = start(spec); c.Doubling = { type: 1, state: false }; }
   return { childorder: Object.keys(c), children: c, type: 'Node' };
 }
+/** The settings of the footswitches that the newest programs have. */
+function newScenes(c, modules) {
+  const b = new Uint8Array(SLOTS * SCENE_ROW); for (let k = 0; k < SLOTS; k++) nameTo(b, k, modules[k] ?? EMPTY); const none = { type: 24, state: btoa(String.fromCharCode(...b)) };
+  for (let i = 1; i <= 8; i++) {
+    c[`ModeNew${i}`] = { type: 4, string: 'Toggle' }; c[`MacroColour${i}`] = { type: 4, string: 'Green' }; c[`UserFootSwitchText${i}`] = { type: 8, string: '' }; c[`SceneNumberOfStates${i}`] = { type: 10, value: 1 }; c[`SceneState${i}`] = { type: 10, value: 0 }; c[`State2MacroColour${i}`] = { type: 4, string: '' };
+    for (const state of [0, 1]) { c[`${STATES[state]}Scene${i}`] = { ...none }; for (let k = 0; k < SLOTS; k++) c[presetKey(i, state, k)] = { type: 8, string: NO_PRESET }; }
+  }
+}
 export function newRig(name, modules) {
-  const chain = newNode('Chain'), info = { version: '1.0.9' }, wrap = (part, c) => ({ data: { [part]: { childorder: Object.keys(c), children: c } }, info }), kids = { Chain: chain, Rig: newNode('Rig'), Input: newNode('Input'), Output: newNode('Output') };
+  const chain = newNode('Chain'), info = { version: '4.0.1' }, wrap = (part, c) => ({ data: { [part]: { childorder: Object.keys(c), children: c } }, info }), kids = { Chain: chain, Rig: newNode('Rig'), Input: newNode('Input'), Output: newNode('Output') };
   slotKeys.forEach((k, i) => { chain.children[k] = { type: 4, string: modules[i] ?? EMPTY }; chain.childorder.push(k); }); for (const m of modules) kids[m] = newNode(m); kids.Rig.children.PresetName.string = name;
   const inner = { data: { Patch: { childorder: Object.keys(kids), children: kids } }, info };
-  for (const [part, , n, target] of ASSIGN) { const c = {}; for (let i = 1; i <= n; i++) { c[`Module${i}`] = { type: 8, string: NONE }; c[target + i] = { type: 8, string: '' }; if (part === 'FootSwitch') c[`Mode${i}`] = { type: 1, state: false }; else if (part !== 'RigEncoder') { c[`Min${i}`] = { type: 0, value: 0 }; c[`Max${i}`] = { type: 0, value: 100 }; } } if (part === 'FootSwitch') c.AutoAssignments = { type: 1, state: true }; if (part === 'Pedal1') c.PedalMode = { type: 4, string: 'Classic' }; inner[part] = wrap(part, c); }
+  for (const [part, , n, target] of ASSIGN) { const c = {}; for (let i = 1; i <= n; i++) { c[`Module${i}`] = { type: 8, string: NONE }; c[target + i] = { type: 8, string: '' }; if (part === 'FootSwitch') c[`Mode${i}`] = { type: 1, state: false }; else if (part !== 'RigEncoder') { c[`Min${i}`] = { type: 0, value: 0 }; c[`Max${i}`] = { type: 0, value: 100 }; } } if (part === 'FootSwitch') { c.AutoAssignments = { type: 1, state: true }; newScenes(c, modules); } if (part === 'Pedal1') c.PedalMode = { type: 4, string: 'Classic' }; inner[part] = wrap(part, c); }
   return openFile(JSON.stringify({ id: '', author: '', color: 1, readonly: false, order: 0, content: JSON.stringify(inner), created_at: 0 }), `${name}.rig`);
 }

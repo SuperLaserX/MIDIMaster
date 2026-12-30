@@ -43,7 +43,25 @@ test('the chain: swap, clear, and a block file over a module or as a new one', (
 test('switches, knobs and pedals name what they move as the unit does', () => {
   const f = rig(); F.setAssign(f, 'Pedal1', 1, 'module', 'Amp'); assert.equal(F.assignsOf(f, 'Pedal1')[0].target, 'Inst Volume'); F.setAssign(f, 'Pedal1', 1, 'min', 20); F.setAssign(f, 'RigEncoder', 2, 'module', 'Output'); F.setAssign(f, 'RigEncoder', 2, 'target', 'Rig Volume');
   F.setAssign(f, 'FootSwitch', 3, 'module', 'Cab'); assert.deepEqual(F.targetsOf(f, 'FootSwitch', 'Cab'), ['On', 'Axis']); assert.deepEqual(F.targetsOf(f, 'RigEncoder', 'Mix').slice(0, 2), ['A Level', 'A Pan']); F.setFlag(f, 'Pedal1', 'PedalMode', 'Advanced');
-  const g = again(f); assert.deepEqual(F.assignsOf(g, 'Pedal1')[0], { i: 1, module: 'Amp', target: 'Inst Volume', min: 20, max: 100, mode: undefined }); assert.equal(F.assignsOf(g, 'FootSwitch')[2].target, 'On'); assert.equal(F.flagOf(g, 'Pedal1', 'PedalMode').string, 'Advanced'); F.setAssign(g, 'Pedal1', 1, 'module', 'Unassigned'); assert.equal(F.assignsOf(g, 'Pedal1')[0].target, '');
+  const g = again(f); assert.deepEqual(F.assignsOf(g, 'Pedal1')[0], { i: 1, module: 'Amp', target: 'Inst Volume', min: 20, max: 100 }); assert.equal(F.assignsOf(g, 'FootSwitch')[2].target, 'On'); assert.equal(F.flagOf(g, 'Pedal1', 'PedalMode').string, 'Advanced'); F.setAssign(g, 'Pedal1', 1, 'module', 'Unassigned'); assert.equal(F.assignsOf(g, 'Pedal1')[0].target, '');
+});
+
+test('footswitches: the mode of new and of old files, colour and text', () => {
+  const f = rig(), row = () => F.assignsOf(again(f), 'FootSwitch')[1]; assert.deepEqual(row().modes, ['Toggle', 'Scene']); assert.ok(F.setSwitch(f, 2, 'mode', 'Scene')); assert.equal(F.setSwitch(f, 2, 'mode', 'Scene'), false); F.setSwitch(f, 2, 'colour', 'Red'); F.setSwitch(f, 2, 'text', 'LEAD');
+  assert.deepEqual([row().mode, row().colour, row().text], ['Scene', 'Red', 'LEAD']); const c = f.inner.FootSwitch.data.FootSwitch.children; assert.equal(c.ModeNew2.type, 4);
+  for (const k of Object.keys(c)) if (/New|Scene|Colour|Text/.test(k)) delete c[k]; c.Mode2 = { type: 1, state: false }; assert.deepEqual(row().modes, ['Toggle', 'Hold']); F.setSwitch(f, 2, 'mode', 'Hold'); assert.deepEqual(c.Mode2, { type: 1, state: true }); assert.equal(row().mode, 'Hold'); assert.equal(F.sceneOf(f, 2), null); assert.equal(F.statesOf(f, 2), null); assert.equal(F.setSwitch(f, 2, 'text', 'A'), false);
+});
+
+test('scenes: 11 rows of 36 bytes, in both states, and they follow the chain', () => {
+  const f = rig(), raw = (k) => Buffer.from(f.inner.FootSwitch.data.FootSwitch.children[k].state, 'base64'); assert.equal(raw('Scene3').length, 396); assert.equal(F.sceneOf(f, 3).length, MODS.length); assert.ok(F.sceneOf(f, 3).every((x) => x.action === 0 && x.preset === 'No Preset'));
+  assert.ok(F.setScene(f, 3, 0, 1, 'action', 2)); assert.ok(F.setScene(f, 3, 0, 1, 'preset', 'CLEAN')); assert.ok(F.setScene(f, 3, 1, 4, 'action', 1)); assert.equal(raw('Scene3').readUInt32LE(36), 2); assert.equal(raw('Scene3').toString('latin1', 40, 44), 'Amp\0'); assert.equal(F.setScene(f, 3, 0, 9, 'action', 1), false); assert.equal(F.setScene(f, 3, 0, 1, 'action', 3), false);
+  F.setSlot(f, 0, 'Amp'); const s = F.sceneOf(again(f), 3); assert.deepEqual(s[0], { slot: 0, module: 'Amp', action: 2, preset: 'CLEAN' }); assert.deepEqual(s[1], { slot: 1, module: MODS[0], action: 0, preset: 'No Preset' }); assert.equal(F.sceneOf(f, 3, 1)[4].action, 1);
+  F.setSlot(f, 0, 'Empty Slot'); assert.equal(raw('Scene3').readUInt32LE(0), 0); assert.equal(raw('Scene3').toString('latin1', 4, 14), 'Empty Slot'); assert.equal(F.sceneOf(f, 3).length, MODS.length - 1); F.setScene(f, 3, 0, 1, 'preset', ''); assert.equal(F.sceneOf(f, 3)[0].preset, 'No Preset');
+  assert.equal(F.statesOf(f, 3), 1); assert.ok(F.setStates(f, 3, 2)); assert.equal(F.setStates(f, 3, 3), false); assert.equal(F.statesOf(again(f), 3), 2); f.inner.FootSwitch.data.FootSwitch.children.Scene3.state = 'AAAA'; assert.equal(F.sceneOf(f, 3), null);
+});
+
+test('the author and the colour of a rig', () => {
+  const f = rig(); assert.ok(F.setCard(f, 'author', 'Me')); assert.ok(F.setCard(f, 'color', 4)); assert.deepEqual(F.cardOf(again(f)), { author: 'Me', color: 4 }); assert.equal(F.setCard(f, 'color', 4), false); assert.equal(F.setCard(block('Amp'), 'author', 'Me'), false);
 });
 
 test('names and setlists', () => {
@@ -63,7 +81,7 @@ test('steps: whole numbers that show the value of the table', () => {
 test('the page: opens the demo rig, changes it, opens a file; the Looperboard has no rigs', async () => {
   assert.deepEqual(Object.keys(UNITS).filter((id) => !headrush(id).pages.some((p) => p.key === 'rigs')), ['looperboard']);
   const root = document.createElement('div'), v = rigPage(UNITS.mx5)(root, { demo: true }); byText(root, 'button', 'Tape Echo').click(); assert.ok(root.textContent.includes('Record Level')); byText(root, 'button', 'Amp').click(); assert.ok(root.textContent.includes('Inst Volume'));
-  assert.ok(root.textContent.includes('Keep the original file')); assert.ok(root.textContent.includes('Slot 11') && root.textContent.includes('Pedal B 4')); v.refresh(); v.destroy();
+  assert.ok(root.textContent.includes('keep the original file')); assert.ok(root.textContent.includes('Slot 11') && root.textContent.includes('Pedal B 4')); assert.ok(root.textContent.includes('Scenes') && root.textContent.includes('is in Toggle mode')); byText(root, 'button', 'Footswitch 5').click(); assert.ok(root.textContent.includes('Footswitch 5 is in Toggle mode')); v.refresh(); v.destroy();
   const r2 = document.createElement('div'), make = document.createElement; rigPage(UNITS.core)(r2, {}); assert.ok(!r2.textContent.includes('Slot 1')); const s = F.openFile(JSON.stringify({ rigs: ['a'], rig_names: ['One'] }), 'x.setlist');
   document.createElement = (t) => { const el = make.call(document, t); if (t === 'input') el.click = () => { el.files = [{ name: 'Live.setlist', text: async () => s.text }]; el.dispatchEvent(new Event('change')); document.createElement = make; }; return el; };
   byText(r2, 'button', 'Open files').click(); await settle(); await settle(); assert.ok(r2.textContent.includes('One'));

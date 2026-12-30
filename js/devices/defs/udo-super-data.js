@@ -1,4 +1,4 @@
-// UDO Super 6, Super Gemini and Super 8: the controls that the owner's manuals give (Super 6: version 4.0, 2022, pages 122-134;
+// UDO Super 6, Super Gemini and Super 8: the controls that the owner's manuals give (Super 6: version 1.4, 2024, pages 119-131;
 // Super Gemini / Super 8: version 1.0, 2024, pages 115-128), and the waveform files (.ws6). docs/devices/udo-super-6.md
 // A setting has one control change; a slider also has an NRPN with 14 bits: 1024 + the number of its control change.
 
@@ -62,7 +62,7 @@ const ROWS = [
   [81, 'sync', 'Clock sync', 'Arpeggiator and sequencer', OFF_ON, 'LFO 1 and the delay follow the tempo'],
   [3, 'tempo', 'Tempo', 'Arpeggiator and sequencer', 'slider', 'The manual gives no BPM for the values', { shared: true }], [84, 'extclock', 'External clock', 'Arpeggiator and sequencer', OFF_ON, 'The tempo comes from MIDI Clock', { shared: true }],
   [93, 'chorus', 'Chorus', 'Effects', '0 Off|32 Chorus I|64 Chorus II|96 Chorus I + II', 'The chorus comes before the delay'], [12, 'dtime', 'Delay time', 'Effects', 'slider', '1 ms to 1 s. With Clock sync it goes in parts of the beat'], [13, 'dfeed', 'Delay feedback', 'Effects', 'slider', 'How often the echo repeats'], [91, 'dlevel', 'Delay level', 'Effects', 'slider', 'Loudness of the echo'],
-  [69, 'dfreeze', 'Delay freeze', 'Effects', OFF_ON, 'Holds what is in the delay', { only: 'gem' }],
+  [69, 'dfreeze', 'Delay freeze', 'Effects', OFF_ON, 'Holds what is in the delay'],
 ];
 /** What a Super Gemini or Super 8 has once for both layers. */
 const PERFORMANCE = [
@@ -92,11 +92,11 @@ export const nrpnMessages = (ch, cc, v) => [[0xb0 | ch, 99, 8], [0xb0 | ch, 98, 
 
 // ------------------------------------------------------------------ waveform files: 4096 samples, 16 bits, signed, no header
 export const WAVE = 4096, WAVE_TOP = 512;
-/** A .ws6 file -> samples -1..1. The manuals do not say which byte comes first: the low one, as in a WAV file. */
-export function readWave(buffer) {
-  const b = new Uint8Array(buffer); if (b.length !== 2 * WAVE) throw new Error(`A waveform file has ${2 * WAVE} bytes, this one has ${b.length}.`);
-  const v = new DataView(b.buffer, b.byteOffset, b.length); return Float32Array.from({ length: WAVE }, (_, i) => v.getInt16(2 * i, true) / 32768);
+/** A .ws6 file (DMNO: .wd4, 2048 samples) -> samples -1..1. The low byte comes first, as in the waveforms inside UDO's patch files. */
+export function readWave(buffer, size = WAVE) {
+  const b = new Uint8Array(buffer); if (b.length !== 2 * size) throw new Error(`A waveform file has ${2 * size} bytes, this one has ${b.length}.`);
+  const v = new DataView(b.buffer, b.byteOffset, b.length); return Float32Array.from({ length: size }, (_, i) => v.getInt16(2 * i, true) / 32768);
 }
 export function writeWave(x) {
-  const b = new Uint8Array(2 * WAVE), v = new DataView(b.buffer); for (let i = 0; i < WAVE; i++) v.setInt16(2 * i, Math.max(-32768, Math.min(32767, Math.round(x[i] * 32767))), true); return b;
+  const b = new Uint8Array(2 * x.length), v = new DataView(b.buffer); for (let i = 0; i < x.length; i++) v.setInt16(2 * i, Math.max(-32768, Math.min(32767, Math.round(x[i] * 32767))), true); return b;
 }

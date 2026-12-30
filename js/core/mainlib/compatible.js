@@ -29,6 +29,7 @@ export const COMPATIBLE = [
   ['kurzweil-k2600', 'kurzweil-k2661'], // the K2661 holds all the K2600's factory objects: docs/devices/kurzweil-k2661.md
   ['akai-ax73', 'akai-vx90'],
   ['novation-ks4', 'novation-ks5', 'novation-ks-rack'],
+  ['asm-leviasynth-keyboard', 'asm-leviasynth-desktop'], // one sound format: docs/devices/asm-leviasynth.md
   ['yamaha-ys200', 'yamaha-tq5'],
   ['yamaha-vl1', 'yamaha-vl1m'], // the same voices: docs/devices/yamaha-vl7.md
   ['waldorf-microwave2', 'waldorf-microwavext'],

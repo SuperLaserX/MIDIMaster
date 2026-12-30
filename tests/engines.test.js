@@ -34,7 +34,7 @@ test('the table: every id is an editor, stands under one unit, and carries the n
     assert.equal(typeof def.engines?.find, 'function', host);
     for (const e of t.engines) {
       if (e.id) { assert.ok(getDevice(e.id)?.hasDef, e.id); assert.equal((await loadDef(e.id)).engines, def.engines, e.id); } else assert.ok(await def.variant({ engine: e.key }) !== def);
-      if (e.model !== undefined) assert.equal(S8[e.name].model, e.model, e.name);
+      if (e.model !== undefined) assert.equal(S8[e.name]?.model ?? 5, e.model, e.name);
     }
   }
   for (const d of DEVICES) if (d.host) { n++; assert.equal(d.host, hostOf(d.id)); assert.ok(engineOf(d.id)); }
@@ -130,8 +130,8 @@ test('SYSTEM-1: two fixed questions, each once; every answer', async () => {
   }
   const empty = await system1.engines.find(unit(0, [0, 0, 0, 0, 0, 0, 0, 0, ...Array(40).fill(15)]));
   assert.ok(empty.places[0].empty); assert.match(empty.text, /^No PLUG-OUT in the SYSTEM-1/); assert.deepEqual(labels(engineChoices('roland-system1', { found: empty, connected: true })), ['SYSTEM-1']);
-  const other = await system1.engines.find(unit(0, record(5, 0x121, 'SYSTEM-8')));
-  assert.match(other.text, /no words for the PLUG-OUT "SYSTEM-8"/); assert.equal(engineChoices('roland-system1', { found: other, connected: true }).list.length, 6);
+  const other = await system1.engines.find(unit(0, record(6, 0x108, 'JUPITER-8')));
+  assert.match(other.text, /no words for the PLUG-OUT "JUPITER-8"/); assert.equal(engineChoices('roland-system1', { found: other, connected: true }).list.length, 7);
   assert.equal(await system1.engines.find(unit(2, record(1, 1, 'SH-101'))), null, 'a SYSTEM-8 answers'); assert.equal(await system1.engines.find(unit(0, [...record(1, 1, 'SH-101').slice(0, 47), 16])), null, 'an odd record');
   await assert.rejects(system1.engines.find(asked(() => []))); await assert.rejects(system1.engines.find(unit(0, record(1, 1, 'SH-101').slice(1))), 'a short record');
   const bad = dt([0x71, 0, 2, 0], [0]); bad[12] ^= 1; assert.equal(answerTo(ASK_TYPE, bad, 1), null, 'checksum'); assert.equal(answerTo(ASK_PLUGOUT, dt([0x71, 0, 2, 0], [0]), 1), null, 'the answer to the other question');
@@ -156,9 +156,9 @@ test('SYSTEM-1: the page of a PLUG-OUT has the same data and sends the same byte
     assert.deepEqual([o.key, o.size, o.params.map((p) => p.key)], [old.key, old.size, old.params.map((p) => p.key)]);
     for (const k of ['fetch', 'receive', 'toSyx', 'fromSyx', 'init', 'toCommon', 'fromCommon', 'sendAll']) assert.equal(o[k], old[k], k);
     assert.equal(o.slots.store, old.slots.store); assert.equal(o.slots.recall, old.slots.recall); assert.deepEqual(o.slots.banks.map(([b]) => b), [8, 9, 10, 11, 12, 13, 14, 15]);
-    const rows = new Map(S8[e.name].rows.map((r) => [r[1], r]));
+    const rows = e.key === 'system8' ? null : new Map(S8[e.name].rows.map((r) => [r[1], r])); // the SYSTEM-8 has the ranges of its own editor
     o.params.forEach((p, i) => {
-      const q = old.params[i], [name, , , , low, high] = rows.get(p.address);
+      const q = old.params[i], [name, , , , low, high] = rows?.get(p.address) || [p.label, 0, 0, 0, p.min, p.max];
       assert.ok(p.label && p.group, p.key);
       for (const v of [p.min, p.max]) {
         const d = old.init(); writeParam(d, p, v); assert.equal(readParam(d, p), v, `${e.name} ${p.key}`);
@@ -170,6 +170,13 @@ test('SYSTEM-1: the page of a PLUG-OUT has the same data and sends the same byte
     const shown = o.params.filter((p) => !p.hidden), sections = new Set(o.sections.map((s) => s.key));
     assert.ok(shown.every((p) => sections.has(p.section) && o.layout.some((c) => c.group === p.group)), 'every value has its place');
     assert.equal(o.layout.length, new Set(o.layout.map((c) => c.group)).size);
+    // the engine's own texts; the values it reads nowhere are together, without texts
+    for (const p of shown.filter((x) => x.options && x.section !== 'rest')) { const vs = p.options.map(([v]) => v); assert.deepEqual([Math.min(...vs), Math.max(...vs), vs.length], [p.min, p.max, p.max - p.min + 1], `${e.name} ${p.key}`); assert.ok(p.options.every(([, t]) => t && t === t.trim()), p.key); }
+    const ext = shown.filter((p) => /^ext\d/.test(p.key)); assert.equal(ext.filter((p) => p.section !== 'rest').length, { system100: 23, system8: 40 }[e.key] || 0, `${e.name}: EXTEND values in use`);
+    assert.ok(shown.filter((p) => p.section === 'rest').every((p) => !p.options));
+    const trig = o.params.find((p) => p.key === 'lfoKey').options.map(([, t]) => t);
+    assert.deepEqual(trig, { sh101: ['GATE', 'LFO', 'G+TRIG'], sh2: ['GATE', 'LFO', 'G+TRIG', 'LFO+G'], system100: ['GATE', 'LFO', 'TRIG'], promars: ['OFF', 'ON'], system8: ['OFF', 'ON'] }[e.key]);
+    if (e.key === 'system8') { const d = old.init(), key = (k) => o.params.find((p) => p.label === k), texts = () => key('LFO WAVE').dynamic(d).options[0][1]; const one = texts(); writeParam(d, key('LFO VARIATION'), 1); assert.notEqual(texts(), one, 'the waves of the other variation'); }
   }
 });
 

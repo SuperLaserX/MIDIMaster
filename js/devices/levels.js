@@ -530,8 +530,8 @@ export const FULL = {
   'digitech-tsr24s': 'all 32 algorithms with every page and value text, controller links, quick keys, hold and ramp, user and factory programs, MIDI, foot switch, map and global CC settings; also for a TSR-24 with OS 2; live changes overwrite the selected user program after a backup; checked with its own OS (2.00, 2.02, 2.30) in an emulator, not on hardware',
   'digitech-tsr24': 'OS 1.22: all 21 algorithms with every page and value text, controller links, quick keys, user and factory programs, MIDI, foot switch, map and global CC settings; live changes overwrite the selected user program after a backup; checked with its own OS in an emulator, not on hardware',
   'digitech-tsr12': 'OS 1.52: all 32 algorithms with every page and value text, controller links, user and factory programs, MIDI, foot switch and map settings; live changes overwrite the selected user program after a backup; checked with its own OS in an emulator, not on hardware',
-  'roland-system1': 'all 112 values of a patch and the name, the 64 SYSTEM-1 and 64 PLUG-OUT patches, the panel and system settings that have an address, complete dump, backup files, translator: 1628 messages and 3269 values checked in an emulator of its OS 1.30, with the OS\'s own Backup and Restore, not on hardware; KEY TRANSPOSE; compared with Roland\'s Owner\'s Manual and controller chart; MIDI settings and sequencer steps have no address; 48 PLUG-OUT values are raw numbers; pauses chosen, not measured',
-  'roland-system1m': 'all 112 values of a patch and the name, the 64 SYSTEM-1 and 64 PLUG-OUT patches, the panel and system settings that have an address, complete dump, backup files, translator: 1628 messages and 3269 values checked in an emulator of its OS 1.30, with the OS\'s own Backup and Restore, not on hardware; MIDI settings and sequencer steps have no address; 48 PLUG-OUT values are raw numbers; pauses chosen, not measured; concluded from the OS image it shares with the SYSTEM-1; the patch cords are not in the patch data',
+  'roland-system1': 'all 112 values of a patch and the name, the 64 SYSTEM-1 and 64 PLUG-OUT patches, the panel and system settings that have an address, complete dump, backup files, translator: 1628 messages and 3269 values checked in an emulator of its OS 1.30, with the OS\'s own Backup and Restore, not on hardware; KEY TRANSPOSE; compared with Roland\'s Owner\'s Manual and controller chart; MIDI settings and sequencer steps have no address; five PLUG-OUTs with their own names and texts, checked with Roland\'s PLUG-OUT files in the emulator (LFO rate and delay time with TEMPO SYNC on show as note lengths; the texts are from the same engines in the SYSTEM-8); pauses chosen, not measured',
+  'roland-system1m': 'all 112 values of a patch and the name, the 64 SYSTEM-1 and 64 PLUG-OUT patches, the panel and system settings that have an address, complete dump, backup files, translator: 1628 messages and 3269 values checked in an emulator of its OS 1.30, with the OS\'s own Backup and Restore, not on hardware; MIDI settings and sequencer steps have no address; five PLUG-OUTs with their own names and texts, checked with Roland\'s PLUG-OUT files in the emulator (LFO rate and delay time with TEMPO SYNC on show as note lengths; the texts are from the same engines in the SYSTEM-8); pauses chosen, not measured; concluded from the OS image it shares with the SYSTEM-1; the patch cords are not in the patch data',
   'gem-wk2': 'everything the operating system takes by MIDI: the 16 tracks (sound, mixer, tuning, tone), reverb and effect, drum notes, styles and switches, master settings; checked with its operating system in an emulator, not on hardware; the unit stores nothing by MIDI (a limit of its OS), performances are stored on its panel; sound names are from the manual; styles, songs and samples are not edited',
   'gem-wk2000': 'everything the operating system takes by MIDI: the 16 tracks (sound, mixer, tuning, tone), reverb and effect, drum notes, styles and switches, master settings; checked with its operating system in an emulator, not on hardware; the unit stores nothing by MIDI (a limit of its OS), performances are stored on its panel; sound names are from the manual; styles, songs and samples are not edited',
   'gem-wk1': 'everything the operating system takes by MIDI: the 16 tracks (sound, mixer, tuning, tone), reverb and effect, drum notes, styles and switches, master settings; checked with its operating system in an emulator, not on hardware; the unit stores nothing by MIDI (a limit of its OS), performances are stored on its panel; sound names are from the manual; styles, songs and samples are not edited',
@@ -937,6 +937,15 @@ export const FULL = {
   'korg-kaoss-pad-kp3-plus': 'all eight program memories with their pad motions, every global setting with the assignments of External Control, all 150 programs and the four sample banks as WAV files, both ways; complete dump; checked with its own program 1.04 in an emulator, not on hardware',
   'tchelicon-perform-ve': 'three presets with six effects and the vocoder synth, and the setup; every value has a control or a reason in the document; LFO rates and times in seconds are calculated; checked with its own OS 1.1.01 in an emulator, not on hardware',
   'viscount-legend-70s': 'every setting of a program live, both ways; 256 or 384 programs, 360 songs, custom sounds, key tunings, FM voices, step sequences and all settings read, changed and stored; checked over USB with its own program 1.17 in an emulator, where the FM board was a stand-in and there was no sound processor; not on hardware',
+  'tchelicon-voicetone-harmony-gxt': 'every value of the 10 presets (both sides) and the setup that its program uses, live changes, stores and the choice of a preset; texts from its manual and from what the program does; checked with its own OS 1.2.01 in an emulator, not on hardware',
+  'tchelicon-voicetone-synth': 'every value of the 10 presets and the setup that its program uses, live changes, stores and program changes; no manual was at hand, so the texts say what the program does; checked with its own OS 1.2.01 in an emulator, not on hardware',
+  'yamaha-cvp-609': 'every setting that its MIDI messages reach, with the texts of its screen; its master EQ page, registrations, songs and styles are not reached by the messages that we know; checked with its own program 1.23 in an emulator, which makes no sound, not on hardware',
+  'yamaha-cvp-709': 'every setting that its MIDI messages reach, with the texts of its screen; its master EQ page, registrations, songs and styles are not reached by the messages that we know; checked with its own program 1.03 in an emulator, which makes no sound, not on hardware',
+  'yamaha-dtxpro': 'kits (14 pads, 33 zones with four layers, effects), trigger setup, click sets, settings and training live; kits, click sets and the user trigger setup stored on the unit; user waves (WAV) both ways, a kit with its waves, all kits or everything as files of the unit; a complete dump holds the settings, the setups in use, 200 user kits, 30 click sets and the 70 preset kits (read only), but not the user waves (these are in the file "Everything"); the unit loads trigger setups on its own page only; checked with its own program 2.10 in an emulator, not on hardware',
+  'clavia-nordc1': 'every value of all 126 programs, live, read and stored; checked with its own program 1.12 in an emulator (the sound processors were stand-ins), not on hardware',
+  'clavia-nordc2': 'every value of all 126 programs with names, live, read and stored; checked with its own program 2.00 in an emulator (the sound processors were stand-ins), not on hardware',
+  'tchelicon-voicetone-correct-xt': 'every setting that its program uses, live changes, the whole setup, filter reset and feedback search; it has no presets; texts from its manual and its program; checked with its own OS 1.2.01 in an emulator, not on hardware',
+  'roland-vt4': 'every value of its OS, live changes, scenes and the settings page; CUE MODE (F# on that page) opens or closes one level of the output section, its audible effect is not known; robot names have no MIDI access; checked with its own OS 1.03 in an emulator, not on hardware',
 };
 
 /** What each editor that is not full still lacks. */
@@ -1215,18 +1224,6 @@ export const MISSING = {
     'built from Lexicon\'s MIDI supplement and user guide, not on hardware',
     'the layout of its dumps is not published: they are kept and sent back whole',
     'user program names cannot be read, and the unit does not confirm a store',
-  ],
-  'udo-super-6': [
-    'every panel control with a MIDI message, from UDO\'s owner\'s manual alone, not on hardware',
-    'reading a patch, patch names, storing, layers and the modulation matrix assignments: the manual gives no messages',
-  ],
-  'udo-super-gemini': [
-    'every panel control with a MIDI message, from UDO\'s owner\'s manual alone, not on hardware',
-    'reading a patch, patch names, storing, layers and the modulation matrix assignments: the manual gives no messages',
-  ],
-  'udo-super-8': [
-    'every panel control with a MIDI message, from UDO\'s owner\'s manual alone, not on hardware',
-    'reading a patch, patch names, storing, layers and the modulation matrix assignments: the manual gives no messages',
   ],
   'roland-ae30': [
     'the scene, ZEN-Core tones, system and stored scenes come from Roland\'s MIDI documents only, not on hardware',
@@ -1721,20 +1718,10 @@ export const MISSING = {
     'from the manual and the public midi.guide list, not on hardware',
     'presets cannot be asked for; bank dumps are kept whole: no layout is published',
   ],
-  'yamaha-cvp-609': [
-    'checked with its own program 1.23 in an emulator, which makes no sound, not on hardware',
-    'harmony settings show as numbers and vocal effect types have no names yet',
-    'master EQ page, registrations, songs and styles are not reached by the messages that we know',
-  ],
-  'yamaha-cvp-709': [
-    'checked with its own program 1.03 in an emulator, which makes no sound, not on hardware',
-    'harmony settings show as numbers and vocal effect types have no names yet',
-    'master EQ page, registrations, songs and styles are not reached by the messages that we know',
-  ],
   'yamaha-cvp-705': [
     'from Yamaha\'s document, with what the CVP-709\'s program shows; its own program is not available here, and nothing was checked on hardware',
     'panel voices have no names here: their list is in another document',
-    'harmony parameters and vocal effect types show as numbers',
+    'the names of the harmony and vocal effect settings come from the CVP-709',
   ],
   'yamaha-cvp-701': [
     'from Yamaha\'s document, with what the CVP-709\'s program shows; its own program is not available here, and nothing was checked on hardware',
@@ -2291,32 +2278,32 @@ export const MISSING = {
   ],
   'headrush-pedalboard': [
     'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
-    'a page for its rig files: chain, modules and pedal assignments, from the program 2.7 of the MX5; no unit has loaded a changed file yet',
+    'a page for its rig files: chain, modules, footswitch modes and scenes; changed rigs taken by the parser of the MX5 program 2.7 in an emulator, not on hardware',
     'the unit has no message that reads or stores its settings; not checked on a unit',
   ],
   'headrush-gigboard': [
     'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
-    'a page for its rig files: chain, modules and pedal assignments, from the program 2.7 of the MX5; no unit has loaded a changed file yet',
+    'a page for its rig files: chain, modules, footswitch modes and scenes; changed rigs taken by the parser of the MX5 program 2.7 in an emulator, not on hardware',
     'the unit has no message that reads or stores its settings; not checked on a unit',
   ],
   'headrush-mx5': [
     'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
-    'a page for its rig files: chain, modules and pedal assignments, from the program 2.7 of the MX5; no unit has loaded a changed file yet',
+    'a page for its rig files: chain, modules, footswitch modes and scenes; changed rigs taken by the parser of the MX5 program 2.7 in an emulator, not on hardware',
     'the unit has no message that reads or stores its settings; not checked on a unit',
   ],
   'headrush-prime': [
     'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
-    'a page for its rig files: chain, modules and pedal assignments, from the program 2.7 of the MX5; no unit has loaded a changed file yet',
+    'a page for its rig files: chain, modules, footswitch modes and scenes; changed rigs taken by the parser of the MX5 program 2.7 in an emulator, not on hardware',
     'the unit has no message that reads or stores its settings; not checked on a unit',
   ],
   'headrush-core': [
     'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
-    'a page for its rig files: chain, modules and pedal assignments, from the program 2.7 of the MX5; no unit has loaded a changed file yet',
+    'a page for its rig files: chain, modules, footswitch modes and scenes; changed rigs taken by the parser of the MX5 program 2.7 in an emulator, not on hardware',
     'the unit has no message that reads or stores its settings; not checked on a unit',
   ],
   'headrush-flex-prime': [
     'a remote page from the user guide: the pedals, knobs and rig choice that the unit takes by MIDI',
-    'a page for its rig files: chain, modules and pedal assignments, from the program 2.7 of the MX5; no unit has loaded a changed file yet',
+    'a page for its rig files: chain, modules, footswitch modes and scenes; changed rigs taken by the parser of the MX5 program 2.7 in an emulator, not on hardware',
     'the unit has no message that reads or stores its settings; not checked on a unit',
   ],
   'headrush-looperboard': [
@@ -2519,10 +2506,14 @@ export const MISSING = {
     'system, effects, 16 parts and two drum setups of the board, with its 480 voices and 12 kits by name; send only, nothing is read back',
     'from the manual of the board, not checked with a board; the start values of the drum kits are those of the MU15 and MU90',
   ],
-  'roland-vt4': [
-    'CUE MODE: neither its texts nor Roland\'s documents say what it does',
-    'robot variation names: they have no MIDI access',
-    'a real unit: checked with its own OS 1.03 in an emulator, not on hardware',
+  'clavia-nordwave2': [
+    'every setting of a layer and of the program that has a control change, live, both ways; the unit has no messages to read or store sounds',
+    'numbers and texts checked with parts of its own program 1.24 in an emulator, not on hardware',
+  ],
+  'sonicware-smpltrek': [
+    'drum kit files with their sounds and the samples of its SD card, both ways; levels, effects and tracks live over MIDI, one way',
+    'songs and project settings are not covered',
+    'checked with its own system 3.2 in an emulator, not on hardware',
   ],
   'roland-jd08': [
     'built from Roland\'s manual and MIDI chart (the operating system is encrypted), not checked on a unit',
@@ -2697,6 +2688,78 @@ export const MISSING = {
     'the factory preset phrases (they are not in the update): they show by number',
     'a few bytes of a section, a part and a sample: kept, but their meaning is unknown',
   ],
+  'line6-dl4mkii': [
+    'every setting that it takes over MIDI, live: delay, reverb, looper buttons, presets by number; it cannot be read',
+    'the note values of the nine tap steps are not known: they show as Step 1 to Step 9',
+    'its controllers were checked with its own program 1.10 in an emulator, not on hardware',
+  ],
+  'boss-gt6b': [
+    'patches with their 12 effects, order, pedals and eight assigns, live; 80 user patches read, stored and named; auto slap phrases, scales, custom overdrives and wahs, program map and system settings',
+    '40 presets and the quick settings can be opened only; reading and storing need the Bulk Load page on the unit',
+    'built from the manuals, not checked on a unit',
+  ],
+  'roland-c280': [
+    'the eight drawknobs, ensemble tones, reverb, temperament and root note, baroque pitch and tuning, live both ways (the unit cannot be asked for its settings)',
+    'brilliance, transpose, bass coupler range and the registrations R1 and R2 have no messages',
+    'built from the manuals, not checked on a unit',
+  ],
+  'roland-at90sl': [
+    '16 GS parts, drum maps, reverb and chorus, 998 tones, and the voices, harmonic bars and settings of the keyboards, one way (the organ does not send them)',
+    'registrations, rhythms and songs have no messages',
+    'built from the manuals, not checked on a unit',
+  ],
+  'roland-kr17': [
+    '16 GS parts, drum maps, reverb, chorus, 54 insertion effects, organ footage and part effects, one way (the unit does not send them)',
+    'the piano\'s own keys, styles and songs have no messages',
+    'built from the manuals, not checked on a unit',
+  ],
+  'roland-kr1077': [
+    '16 GS parts, drum maps, reverb, chorus, 54 insertion effects, organ footage and part effects, one way (the unit does not send them)',
+    'the piano\'s own keys, styles and songs have no messages',
+    'built from the manuals, not checked on a unit',
+  ],
+  'roland-kr377': [
+    '16 GS parts, drum maps, reverb, chorus, 40 insertion effects, organ footage (KR-377) and part effects, one way (the unit does not send them)',
+    'the piano\'s own keys, styles and songs have no messages',
+    'built from the manuals, not checked on a unit',
+  ],
+  'asm-leviasynth-keyboard': [
+    'sounds with their sequences and Multis read, edited and stored over its USB serial link with a copy and a read back, 86 controllers live, complete dump, ASM\'s bank files',
+    'times and rates are shown as numbers, most Multi settings are only kept',
+    'built from ASM\'s manual 1.2.1 and SysEx Specification 1.2.0, not checked with its encrypted program or on hardware',
+  ],
+  'asm-leviasynth-desktop': [
+    'sounds with their sequences and Multis read, edited and stored over its USB serial link with a copy and a read back, 86 controllers live, complete dump, ASM\'s bank files',
+    'times and rates are shown as numbers, most Multi settings are only kept',
+    'built from ASM\'s manual 1.2.1 and SysEx Specification 1.2.0, not checked with its encrypted program or on hardware',
+  ],
+  'udo-dmno': [
+    'patch and performance files on its drive read, backed up and written one at a time with a copy and a read back; names and the modulation matrix edited; delay time and LFO 2 waveform live',
+    'every other setting of a file is only kept, as UDO has not published it',
+    'not checked with its encrypted program or on hardware',
+  ],
+  'udo-super-6': [
+    'every panel control with a MIDI message, with the delay freeze of the newer manual; patch files on the drive backed up and written one at a time with a copy and a read back; from UDO\'s owner\'s manual, not on hardware',
+    'reading a patch over MIDI, storing over MIDI, layers and the modulation matrix assignments: the manual gives no messages',
+  ],
+  'udo-super-gemini': [
+    'every panel control with a MIDI message; patch files on the drive backed up and written one at a time with a copy and a read back; from UDO\'s owner\'s manual, not on hardware',
+    'reading a patch over MIDI, storing over MIDI, layers and the modulation matrix assignments: the manual gives no messages',
+  ],
+  'udo-super-8': [
+    'every panel control with a MIDI message; patch files on the drive backed up and written one at a time with a copy and a read back; from UDO\'s owner\'s manual, not on hardware',
+    'reading a patch over MIDI, storing over MIDI, layers and the modulation matrix assignments: the manual gives no messages',
+  ],
+  'sonicware-liven-xfm': [
+    'sounds with every setting, sound banks, patterns with their main settings, and the controllers of tracks and effect',
+    'the steps of a pattern are kept but not shown; the unit sends only from its own panel',
+    'checked with its own system 3.0.46 in an emulator, not on hardware',
+  ],
+  'clavia-nordstage3': [
+    'every value of a program, read from and written to the unit\'s program files (.ns3f); 102 settings of a program live, both ways',
+    'not live: morphs, splits, zones, Master Clock, delay tempo and Extern; the unit cannot be read or stored over MIDI; songs and menus are not here',
+    'checked with the file routines of its own program 2.64 in an emulator, not on hardware',
+  ],
 };
 
 /**
@@ -2751,8 +2814,6 @@ export const FIRMWARE_NEEDED = {
   'korg-sv2': ['Firmware Encrypted', 'Built from Korg\'s MIDI document. Its own program is encrypted.'],
   'roland-fp30x': ['Firmware Encrypted', 'Built from Roland\'s MIDI document. Its own program is encrypted.'],
   'roland-fp90x': ['Firmware Encrypted', 'Built from Roland\'s MIDI document. Its own program is encrypted.'],
-  'udo-super-6': ['Firmware Encrypted', 'Built from UDO\'s owner\'s manual. Its own program is encrypted.'],
-  'udo-super-gemini': ['Firmware Encrypted', 'Built from UDO\'s owner\'s manual. Its own program is encrypted.'],
   'roland-ae30': ['Firmware Encrypted', 'Built from Roland\'s MIDI document. Its own program is encrypted.'],
   'roland-fp10': ['Firmware Encrypted', 'Built from Roland\'s MIDI document. Its own program is encrypted.'],
   'roland-tr-6s': ['Firmware Encrypted', 'Built from Roland\'s editor application and the readable factory memory in its update. Its own program is encrypted.'],
@@ -3011,6 +3072,12 @@ export const FIRMWARE_NEEDED = {
   'digitech-vocalist-ws-ex': ['Firmware Needed', 'Built from its main EPROM, whose program was run. The ROM inside its CPU is missing.'],
   'roland-mt120': ['Firmware Needed', 'Built from Roland\'s documents and its main ROM, whose program was run. The program of its sound source is missing.'],
   'roland-sd35': ['Firmware Needed', 'Built from Roland\'s documents and its main ROM, whose program was run. The program of its sound source is missing.'],
+  'asm-leviasynth-keyboard': ['Firmware Encrypted', 'Built from ASM\'s published SysEx Specification and manual. Its own program is encrypted.'],
+  'asm-leviasynth-desktop': ['Firmware Encrypted', 'Built from ASM\'s published SysEx Specification and manual. Its own program is encrypted.'],
+  'udo-dmno': ['Firmware Encrypted', 'Built from UDO\'s manual and its patch files. Its own program is encrypted.'],
+  'udo-super-6': ['Firmware Encrypted', 'Built from UDO\'s owner\'s manual and its own patch files. Its own program is encrypted.'],
+  'udo-super-gemini': ['Firmware Encrypted', 'Built from UDO\'s owner\'s manual and its own patch files. Its own program is encrypted.'],
+  'udo-super-8': ['Firmware Encrypted', 'Built from UDO\'s owner\'s manual and its own patch files. Its own program is encrypted.'],
 };
 /** The on-hold tag of a device ({ tag, line }), or null. */
 export const firmwareHold = (id) => (FIRMWARE_NEEDED[id] ? { tag: FIRMWARE_NEEDED[id][0], line: FIRMWARE_NEEDED[id][1] } : null);

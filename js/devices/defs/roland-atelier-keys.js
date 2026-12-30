@@ -4,6 +4,8 @@
 //
 //   atelierKeys({ name, small }) -> { page, is(raw): the message or null, describe(raw), fromMessages(messages) }
 //     small: the AT-300 / AT-100 / AT-75: no Manual Percussion, no Vintage Organ for the pedals, only its flute set, no vibrato switch
+//     lists, adapt, organ: for another generation (roland-at90sl.js): { voices, drums, perc } in place of the lists here; adapt(settings) -> settings;
+//       the name of the page's organ section
 import { dt1, parseDt1 } from '../../core/midi/roland.js';
 import { drawbar } from './roland-ckp.js';
 import { table, upTo, signed, wholeTranslator } from './roland-air-control.js';
@@ -15,7 +17,7 @@ const DEV = 0x10, LIST = { control: 'list' }, names = (...n) => ({ options: n.ma
 const onOff = { ...names('Off', 'On'), control: 'switch' };
 /** A voice is a number, a bank MSB and a bank LSB; one of the banks is always 0. Kept as number * 128 + bank. */
 const pick = (n, bank) => n * 128 + bank;
-const voiceList = { options: Object.entries(VOICES).flatMap(([kind, list]) => list.map(([label, n, msb]) => [pick(n, msb), `${kind}: ${label}`])) };
+const voicesOf = (kinds) => ({ options: Object.entries(kinds).flatMap(([kind, list]) => list.map(([label, n, msb]) => [pick(n, msb), `${kind}: ${label}`])) });
 const sets = (list) => ({ options: list.map(([label, n, lsb]) => [pick(n, lsb), label]) });
 const msbVoice = (v) => [v >> 7, v & 127, 0], lsbSet = (v) => [v >> 7, 0, v & 127];
 
@@ -32,7 +34,8 @@ const FEET = ["16'", "5 1/3'", "8'", "4'", "2 2/3'", "2'", "1 3/5'", "1 1/3'", "
 /** The registration a player knows as the first one of a jazz organ; ours, not the maker's. */
 const START = [8, 8, 8, 0, 0, 0, 0, 0, 0];
 
-export function atelierKeys({ name: NAME, small = false }) {
+export function atelierKeys({ name: NAME, small = false, lists = { voices: VOICES, drums: DRUM_SETS, perc: PERC_SETS }, adapt = (settings) => settings, organ = 'Vintage Organ' }) {
+  const voiceList = voicesOf(lists.voices);
   // Fields: [key, label, group, max | {options}, first value, help, { at: [address], wire, ... }]
   const F = [], add = (section) => (key, label, group, what, first, help, at, more = {}) => F.push([key, label, group, what, first, help, { at, section, ...more }]);
   const shift = { min: -24, format: signed, wire: (v) => [v + 64] };
@@ -94,8 +97,8 @@ export function atelierKeys({ name: NAME, small = false }) {
     S(`${key}Volume`, 'Volume', group, 127, 100, '', [1, aa, 4]);
     S(`${key}Reverb`, 'Reverb depth', group, 127, 40, '', [1, aa, 5]);
   };
-  drums('drum', 'Manual Drum', 0x41, DRUM_SETS);
-  if (!small) drums('perc', 'Manual Percussion', 0x51, PERC_SETS);
+  drums('drum', 'Manual Drum', 0x41, lists.drums);
+  if (!small) drums('perc', 'Manual Percussion', 0x51, lists.perc);
 
   const O = add('organ'), ORGAN = 'Vintage Organ';
   O('vMute', 'Vintage Organ', ORGAN, onOff, 0, 'For all keyboards together', [2, 0, 0], { wire: (v) => [v ? 0 : 127], format: (v) => (v ? 'On' : 'Off') });
@@ -150,7 +153,7 @@ export function atelierKeys({ name: NAME, small = false }) {
   P('bendRange', 'Bend range', C, 12, 2, 'In semitones', [0, 0, 0x54]);
   P('beam', 'D Beam', C, names(...DBEAM), 0, '', [0, 0, 0x3e], LIST);
 
-  const T = table(F), byAt = new Map(T.params.map((p) => [`${p.at}`, p])), one = (at, data) => dt1(KEYS_MODEL, DEV, at, data);
+  const T = table(adapt(F)), byAt = new Map(T.params.map((p) => [`${p.at}`, p])), one = (at, data) => dt1(KEYS_MODEL, DEV, at, data);
   /** The messages of one setting. */
   function messages(p, d) {
     const v = readParam(d, p);
@@ -180,7 +183,7 @@ export function atelierKeys({ name: NAME, small = false }) {
     if (l === 1 && x.data.length >= 3) { const p = byAt.get(`${x.addr}`), v = p && pick(a, p.wire === lsbSet ? x.data[2] : x.data[1]); if (p?.options.some(([o]) => o === v)) set(p, v); return hit; }
     const p = byAt.get(`${x.addr}`);
     if (!p) return hit;
-    const v = p.key === 'vMute' ? (a ? 0 : 1) : p.min < 0 ? a - 64 : a;
+    const v = p.key.startsWith('vMute') ? (a ? 0 : 1) : p.min < 0 ? a - 64 : a;
     if (v >= p.min && v <= p.max) set(p, v);
     return hit;
   }
@@ -194,7 +197,7 @@ export function atelierKeys({ name: NAME, small = false }) {
   const page = {
     key: 'keys', page: 'Keyboards', icon: '▤', label: 'Keyboards', size: T.size, params: T.params, init: () => T.init(), cols: 3, generator: false, name: () => '',
     layout: [...new Set(T.params.map((p) => p.group))].map((group) => ({ group, ...(/harmonic bars/.test(group) ? { wide: true } : {}) })),
-    sections: [['upper', 'Upper'], ['lower', 'Lower'], ['pedal', 'Pedal'], ['solo', small ? 'Solo, drums' : 'Solo, percussion'], ['organ', 'Vintage Organ'], ['effects', 'Effects'], ['play', 'Performance']].map(([key, label]) => ({ key, label })),
+    sections: [['upper', 'Upper'], ['lower', 'Lower'], ['pedal', 'Pedal'], ['solo', small ? 'Solo, drums' : 'Solo, percussion'], ['organ', organ], ['effects', 'Effects'], ['play', 'Performance']].map(([key, label]) => ({ key, label })),
     note: `The organ's own voices. Set MIDI IN Mode to MODE 2 for this page. Send only: the ${NAME} cannot send these settings, so this page does not show what the organ has.`,
     sendParam: (p, _v, d) => messages(p, d),
     sendAll: { label: `Send to ${NAME}`, title: `Every setting of this page. A registration on the ${NAME} brings its own back`, memory: false, build: all },

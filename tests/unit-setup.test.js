@@ -9,7 +9,9 @@ import { installFakeDom } from './helpers/fakedom.js';
 // Editors that need nothing set on the unit (or whose settings the editor makes itself over MIDI). A new editor either
 // has a def.unitSetup or is added here after checking its device notes and firmware menus.
 const NONE = new Set([
+  'yamaha-dtxpro', // answers every device number; no switch for SysEx
   'yamaha-dtx502', // takes every device number; no switch for SysEx; every setting is on the Settings page
+  'roland-kr1077', 'roland-kr377', // only their MIDI document is here: it names no setting of the panel
   'roland-vp550', // fixed channels; its manual has three settings, none for MIDI
   'novation-bassstation', // no manual and no program of the keyboard here: its settings are not known
   'korg-sv1', // it takes SysEx whatever its MIDI channel; no setting for it

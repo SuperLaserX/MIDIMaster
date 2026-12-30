@@ -19,7 +19,7 @@
 // This file imports nothing: the start page reads it before the large files.
 
 const roland8 = (key, label, model) => ({ key, label, model, name: label, id: `roland-system8-${key}` });
-const roland1 = [['sh101', 'SH-101', 1], ['sh2', 'SH-2', 2], ['system100', 'SYSTEM-100', 3], ['promars', 'PROMARS', 4]].map(([key, label, model]) => ({ key, label, model, name: label }));
+const roland1 = [['sh101', 'SH-101', 1], ['sh2', 'SH-2', 2], ['system100', 'SYSTEM-100', 3], ['promars', 'PROMARS', 4], ['system8', 'SYSTEM-8', 5]].map(([key, label, model]) => ({ key, label, model, name: label }));
 const cards = [{ key: 'vc1', label: 'VC-1 (D-50)', id: 'roland-vsynth-xt-vc1' }, { key: 'vc2', label: 'VC-2 (Vocal Designer)', id: 'roland-vsynth-xt-vc2' }];
 /** Yamaha's plug-in board PLG100-XG: a whole tone generator with 16 parts. The other boards are pages of the unit's own editor. */
 const plgXg = (note, ownPort) => [{ key: 'plgxg', label: 'PLG100-XG', id: 'yamaha-plg100xg', note: `Made from the board's manual, not checked with the board. ${note}`, ...(ownPort ? { ownPort } : {}) }];

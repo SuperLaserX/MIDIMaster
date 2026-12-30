@@ -34,8 +34,8 @@ const rename = setName;
  *  goes on), so each follows in a message of its own. presets, steps, packets (messages for a step), version and setupVersion: what differs from unit to unit.
  *  sides: {side, per, alone}: the unit has presets A and B; side: the setting that chooses, per: how many presets a side has, alone: the value that a whole edit buffer does not set. It then takes no program change: the two settings choose.
  *  programs: the first program change that chooses a preset, 0 to 127, on a unit without banks.
- *  chars: the characters of a name. fresh: values of a new preset that the unit works out from others. ids: the settings with the SysEx ID and the preset in use. demo: {presets: [name, values][], tags} of our own for the demo. A parameter is known by its role, the number it has in the VoiceLive 2; from 2000 only the Rack has it. In the Play family a role is a name. */
-export function makeUnit({ name: UNIT, model: MODEL, own: ALONE = [], PRESET, SETUP, TEXTS, presets: PLACES = PRESETS, steps: MOST = STEPS, packets, version: VERSION = 240, setupVersion: SETUP_VERSION = VERSION, ids = { own: ID_OF_UNIT, now: 952 }, sides = null, programs = null, chars = CHARS, fresh = {}, demo = null }) {
+ *  chars: the characters of a name. plain: a small pedal: one step, messages 45, 15, 20, 21, 13 and 22 only, a device ID of 0 and no other, and a setting that chooses the preset. presets 0: the unit has only a setup. nameless: its edit buffer has no right name. fresh: values of a new preset that the unit works out from others. ids: the settings with the SysEx ID and the preset in use. demo: {presets: [name, values][], tags} of our own for the demo. A parameter is known by its role, the number it has in the VoiceLive 2; from 2000 only the Rack has it. In the Play family a role is a name. */
+export function makeUnit({ name: UNIT, model: MODEL, own: ALONE = [], PRESET, SETUP, TEXTS, presets: PLACES = PRESETS, steps: MOST = STEPS, packets, version: VERSION = 240, setupVersion: SETUP_VERSION = VERSION, ids = { own: ID_OF_UNIT, now: 952 }, sides = null, programs = null, chars = CHARS, fresh = {}, demo = null, plain = false, nameless = false }) {
   const setName = (d, t) => rename(d, t, chars);
   const VALUES = PRESET.length, SETTINGS = SETUP.length, STEP = 4 * VALUES, SIZE = AT.values + MOST * STEP, SETUP_SIZE = 4 * SETTINGS, PACKETS = packets ?? Math.ceil(VALUES / PER), SETUP_PACKETS = Math.ceil(SETTINGS / PER);
   const roles = (rows) => new Map(rows.map(([id, , , , , role], i) => [role ?? id, i])), places = roles(PRESET), setupPlaces = roles(SETUP); if (places.has(831)) { places.set(954, places.get(954) ?? places.get(831)); places.delete(831); }
@@ -46,7 +46,7 @@ export function makeUnit({ name: UNIT, model: MODEL, own: ALONE = [], PRESET, SE
   const val = (d, i) => valAt(d, shownOf(d), i), setVal = (d, i, v) => putAt(d, shownOf(d), i, v), get = (d, role) => val(d, at(role)), put = (d, role, v) => setVal(d, at(role), v);
   const setupVal = (d, i) => get4(d, 4 * i), setSetup = (d, i, v) => put4(d, 4 * i, v), own = atSetup(ids.own), idOfSetup = (d) => (own === undefined ? 0 : setupVal(d, own) % ANY);
   /** The number of the preset in use, from one or two settings; read(place) gives a setting. The settings for a preset: [place, value][]. */
-  const nowOf = (read) => read(atSetup(ids.now)) + (sides ? sides.per * read(atSetup(sides.side)) : 0), nowParts = (n) => (sides ? [[atSetup(ids.now), (n - 1) % sides.per + 1], [atSetup(sides.side), Math.floor((n - 1) / sides.per)]] : [[atSetup(ids.now), n]]);
+  const nowOf = (read) => !PLACES ? 0 : read(atSetup(ids.now)) + (sides ? sides.per * read(atSetup(sides.side)) : 0), nowParts = (n) => (!PLACES ? [] : sides ? [[atSetup(ids.now), (n - 1) % sides.per + 1], [atSetup(sides.side), Math.floor((n - 1) / sides.per)]] : [[atSetup(ids.now), n]]);
   const lists = new Map();
   function textsOf(row) {
     const [, lo, hi, , t] = row; if (typeof t === 'string' && t !== '#freq' && t !== '#hz') return null; const key = `${t}:${lo}:${hi}`; if (lists.has(key)) return lists.get(key);
@@ -78,7 +78,7 @@ export function makeUnit({ name: UNIT, model: MODEL, own: ALONE = [], PRESET, SE
   const two = (n) => [n >> 7 & 127, n & 127], four = (v) => [v >> 21 & 127, v >> 14 & 127, v >> 7 & 127, v & 127], un2 = (b, o) => b[o] << 7 | b[o + 1], un4 = (b, o) => (b[o] << 25 | b[o + 1] << 18 | b[o + 2] << 11 | b[o + 3] << 4) >> 4;
   const sum = (l) => l.reduce((a, v) => (a + v) & 127, 0);
   const msg = (id, ...body) => Uint8Array.from([0xf0, 0, 1, 0x38, id & 127, MODEL, ...body, 0xf7]);
-  const ask = { preset: (id, n) => msg(id, 0x45, ...two(n)), head: (id, n) => msg(id, 0x46, ...two(n)), setup: (id) => msg(id, 0x15, 0), value: (id, n) => msg(id, 0x47, ...two(n)) };
+  const ask = { preset: (id, n) => msg(id, 0x45, ...two(n)), head: (id, n) => msg(id, plain ? 0x45 : 0x46, ...two(n)), setup: (id) => msg(id, 0x15, 0), value: (id, n) => msg(id, 0x47, ...two(n)) };
   const valueMessage = (id, n, v) => msg(id, 0x22, ...two(n), ...four(v)), doneMessage = (id, code, n = 0) => msg(id, 0x34, code, ...two(n));
   const headMessage = (id, n, d) => msg(id, 0x20, ...two(n), ...two(VERSION), ...d.subarray(0, NAME), ...four(tagsOf(d)), countOf(d));
   /** A whole preset: its header, then its messages for each step. Number 0 is the edit buffer; it takes one step, the one that is shown. */
@@ -86,13 +86,13 @@ export function makeUnit({ name: UNIT, model: MODEL, own: ALONE = [], PRESET, SE
     const d = n ? d0 : oneStep(d0), out = [headMessage(id, n, d)];
     range(countOf(d) * PACKETS).forEach((k) => { const s = Math.floor(k / PACKETS), body = range(PER).flatMap((q) => { const i = PER * (k % PACKETS) + q; return four(i < VALUES ? valAt(d, s, i) : 0); }); out.push(msg(id, 0x21, k, ...body, sum(body))); }); return out;
   }
-  /** The shown step into the edit buffer, all of it. */
-  const editMessages = (id, d) => { const l = [...presetMessages(id, 0, d), ...ALONE.map((role) => valueMessage(id, PRESET[at(role)][0], get(d, role)))]; return sides ? [msg(id, MODE, 1), ...l, valueMessage(id, PRESET[at(sides.alone)][0], get(d, sides.alone)), msg(id, MODE, 0)] : l; };
+  /** The shown step into the edit buffer, all of it. A small pedal stores what comes for place 0 in the preset in use, so it gets each value by itself. */
+  const editMessages = (id, d) => { if (plain) return PRESET.map(([n], i) => valueMessage(id, n, val(d, i))); const l = [...presetMessages(id, 0, d), ...ALONE.map((role) => valueMessage(id, PRESET[at(role)][0], get(d, role)))]; return sides ? [msg(id, MODE, 1), ...l, valueMessage(id, PRESET[at(sides.alone)][0], get(d, sides.alone)), msg(id, MODE, 0)] : l; };
   const setupMessages = (id, d) => range(SETUP_PACKETS).map((k) => { const body = range(PER).flatMap((q) => { const i = PER * k + q; return four(i < SETTINGS ? setupVal(d, i) : 0); }); return msg(id, 0x13, ...two(SETUP_VERSION), k, ...body, sum(body)); });
   const isOurs = (b) => b?.[0] === 0xf0 && b[1] === 0 && b[2] === 1 && b[3] === 0x38 && b[5] === MODEL && b.at(-1) === 0xf7;
   /** A unit with sides A and B takes a whole edit buffer only while its editor mode is on: 53 with 1 or 0. Without it number 0 is refused in silence. */
   const MODE = 0x53;
-  const ASKS = { 0x45: 'preset', 0x46: 'head', 0x47: 'value', 0x15: 'setup' };
+  const ASKS = { 0x45: 'preset', 0x15: 'setup', ...(plain ? {} : { 0x46: 'head', 0x47: 'value' }) };
   /** One message. A preset and the setup are several: join() puts them together. */
   function parse(b0) {
     const b = b0 && Uint8Array.from(b0); if (!isOurs(b) || b.subarray(1, -1).some((v) => v > 127)) return null; const id = b[4], op = b[6], n = b.length, broken = { what: 'broken', id, op };
@@ -127,21 +127,21 @@ export function makeUnit({ name: UNIT, model: MODEL, own: ALONE = [], PRESET, SE
     return {
       state: st, load,
       handle(b) {
-        const s = b[0] & 0xf0; if (b[0] === 0xf0 && b[1] === 0x7e && b[3] === 6 && b[4] === 1) return [Uint8Array.from([0xf0, 0x7e, 0, 6, 2, 0, 1, 0x38, MODEL, 0, 0xf7])];
+        const s = b[0] & 0xf0; if (plain && (s === 0xb0 || (s === 0xc0 && programs === null))) return []; if (b[0] === 0xf0 && b[1] === 0x7e && b[3] === 6 && b[4] === 1) return [Uint8Array.from([0xf0, 0x7e, 0, 6, 2, 0, 1, 0x38, MODEL, 0, 0xf7])];
         if (s === 0xb0 && b[1] === 32) { bank = b[2]; return []; } if (s === 0xc0) { load(programs === null ? bank * 128 + b[1] + 1 : b[1] - programs + 1); return []; }
-        const m = b[0] === 0xf0 ? parse(b) : null; if (!m || (m.id !== st.id && m.id !== ANY && (own === undefined || setupVal(st.setup, own) !== ANY))) return [];
+        const m = b[0] === 0xf0 ? parse(b) : null; if (!m || (m.id !== st.id && (plain || m.id !== ANY) && (own === undefined || setupVal(st.setup, own) !== ANY))) return [];
         if (m.what === 'ask') {
           if (m.of === 'setup') return setupMessages(st.id, st.setup); if (m.of === 'value') { const i = numbers.get(m.n), q = setNumbers.get(m.n); return i !== undefined ? [valueMessage(st.id, m.n, val(st.edit, i))] : q !== undefined ? [valueMessage(st.id, m.n, setupVal(st.setup, q))] : []; }
-          const d = m.n ? st.presets[m.n - 1] : st.edit; return !d ? done(2, m.n) : m.of === 'head' ? [headMessage(st.id, m.n, d)] : presetMessages(st.id, m.n, d);
+          const d = !PLACES ? null : m.n ? st.presets[m.n - 1] : st.edit; return !d ? done(2, m.n) : m.of === 'head' ? [headMessage(st.id, m.n, d)] : presetMessages(st.id, m.n, d);
         }
-        if (m.what === 'value') { const i = numbers.get(m.n), q = setNumbers.get(m.n); if (i !== undefined) setVal(st.edit, i, clampTo(m.v, PRESET[i][1], PRESET[i][2])); else if (q !== undefined) { setSetup(st.setup, q, m.v); st.setup = cleanSetup(st.setup); if (sides && nowParts(1).some(([k]) => k === q)) load(nowOf((k) => setupVal(st.setup, k))); } return []; }
+        if (m.what === 'value') { const i = numbers.get(m.n), q = setNumbers.get(m.n); if (i !== undefined) setVal(st.edit, i, clampTo(m.v, PRESET[i][1], PRESET[i][2])); else if (q !== undefined) { setSetup(st.setup, q, m.v); st.setup = cleanSetup(st.setup); if ((sides || plain) && nowParts(1).some(([k]) => k === q)) load(nowOf((k) => setupVal(st.setup, k))); } return []; }
         if (m.what === 'mode') { st.mode = m.on; return []; }
-        if (m.what === 'broken') { bad = 5; return m.op === 0x21 || m.op === 0x13 ? done(5) : []; } if (m.what === 'head') { bad = m.n > PLACES ? 2 : (m.n === 0 && m.count !== 1) || m.count < 1 || m.count > MOST ? 6 : null; if (bad) { j = joiner(); return done(bad, m.n); } }
+        if (m.what === 'broken') { bad = 5; return m.op === 0x21 || m.op === 0x13 ? done(5) : []; } if (m.what === 'head') { bad = m.n > PLACES || !PLACES ? 2 : (m.n === 0 && m.count !== 1) || m.count < 1 || m.count > MOST ? 6 : null; if (bad) { j = joiner(); return done(bad, m.n); } }
         const r = j(m); if (!r) return []; if (r.what === 'setup') { st.setup = cleanSetup(r.data); const out = done(1); st.id = idOfSetup(st.setup); return out; }
-        if (r.n) { st.presets[r.n - 1] = r.data; if (r.n === st.now) sync(); } else if (!sides || st.mode) { const play = get(st.edit, 105); st.edit.set(r.data.subarray(AT.values), AT.values); if (ALONE.length) { put(st.edit, 105, play); put(st.edit, 895, 1); } } return done(1, r.n);
+        if (r.n) { st.presets[r.n - 1] = r.data; if (r.n === st.now) sync(); } else if (plain) { st.presets[st.now - 1] = r.data; sync(); } else if (!sides || st.mode) { const play = get(st.edit, 105); st.edit.set(r.data.subarray(AT.values), AT.values); if (ALONE.length) { put(st.edit, 105, play); put(st.edit, 895, 1); } } return done(1, r.n);
       },
     };
   }
-  return { UNIT, MODEL, chars, setName, PRESETS: PLACES, STEPS: MOST, IDS: ids, sides, PROGRAMS: programs, nowOf, nowParts, PRESET, SETUP, VALUES, SETTINGS, STEP, SIZE, SETUP_SIZE, PACKETS, SETUP_PACKETS, places, setupPlaces, at, atSetup, stepAt, valAt, putAt, val, setVal, get, put, setupVal, setSetup, textsOf, textFor, clean, initPreset, initSetup, cleanSetup, oneStep, mergeStep, setCount, msg, ask, valueMessage, doneMessage, headMessage, presetMessages, editMessages, setupMessages, isOurs, parse, joiner, join, demoPreset, simulate };
+  return { UNIT, MODEL, plain, nameless, chars, setName, PRESETS: PLACES, STEPS: MOST, IDS: ids, sides, PROGRAMS: programs, nowOf, nowParts, PRESET, SETUP, VALUES, SETTINGS, STEP, SIZE, SETUP_SIZE, PACKETS, SETUP_PACKETS, places, setupPlaces, at, atSetup, stepAt, valAt, putAt, val, setVal, get, put, setupVal, setSetup, textsOf, textFor, clean, initPreset, initSetup, cleanSetup, oneStep, mergeStep, setCount, msg, ask, valueMessage, doneMessage, headMessage, presetMessages, editMessages, setupMessages, isOurs, parse, joiner, join, demoPreset, simulate };
 }
 export const IDENTITY = [0xf0, 0x7e, 0x7f, 6, 1, 0xf7];

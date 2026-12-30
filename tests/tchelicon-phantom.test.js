@@ -1,7 +1,7 @@
 // Phantom power of the TC-Helicon units changes only from its own control, with a question when it goes on.
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { phantomGuard } from '../js/devices/defs/tchelicon-phantom.js';
-const UNITS = { 'voicelive2': 1, 'voicelive-rack': 1, 'voicelive-touch': 1, 'voicelive-touch2': 1, 'voicelive-play': 1, 'voicelive-play-gtx': 1, 'play-acoustic': 1, 'play-electric': 1, 'perform-v': 1, 'perform-vg': 1, 'perform-ve': 1, 'perform-vk': 1, voicelive3: 1, 'voicetone-create-xt': 1, singthing: 1 };
+const UNITS = { 'voicelive2': 1, 'voicelive-rack': 1, 'voicelive-touch': 1, 'voicelive-touch2': 1, 'voicelive-play': 1, 'voicelive-play-gtx': 1, 'play-acoustic': 1, 'play-electric': 1, 'perform-v': 1, 'perform-vg': 1, 'perform-ve': 1, 'perform-vk': 1, voicelive3: 1, 'voicetone-create-xt': 1, 'voicetone-correct-xt': 1, 'voicetone-harmony-gxt': 1, 'voicetone-synth': 1, singthing: 1 };
 const isIt = (p) => p.label === 'Phantom power' || p.options?.some(([, t]) => /^CONDENSER( MIC)?$/.test(t)), ctx = { deviceId: 0, channel: 0 }, turn = () => new Promise((r) => { setTimeout(r); });
 
 for (const [n, on] of Object.entries(UNITS)) test(`${n}: undo, whole setups and files`, async () => {

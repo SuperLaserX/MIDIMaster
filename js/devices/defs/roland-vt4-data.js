@@ -102,6 +102,6 @@ export const SYSTEM = [
   [9, 1, 'routing', 'PITCH & FORMANT ROUTING', 'Voice', { options: OFF_ON }, 0, 'ON: pitch and formants are always converted. OFF: not always.'],
   [5, 1, 'monitor', 'MONITOR MODE', 'Output', { options: OFF_ON }, 0, 'ON: the VOLUME knob changes only the PHONES jack. The LINE OUT level is fixed.'],
   [7, 1, 'usbMix', 'USB MIXING', 'Output', 20, 20, 'Balance of the USB sound and the microphone. The manual calls it Playback level.'],
-  [10, 1, 'mute', 'MUTE MODE', 'Output', { options: OFF_ON }, 0, 'What the BYPASS button does. OFF: it turns the effects off. ON: it mutes the sound.'], [11, 1, 'cue', 'CUE MODE', 'Output', { options: OFF_ON }, 0, 'Roland does not describe this setting.'],
+  [10, 1, 'mute', 'MUTE MODE', 'Output', { options: OFF_ON }, 0, 'What the BYPASS button does. OFF: it turns the effects off. ON: it mutes the sound.'], [11, 1, 'cue', 'CUE MODE', 'Output', { options: OFF_ON }, 0, 'ON: opens one more level in the output section. Roland does not describe it, and what you hear from it is not known. On the unit: power on with ROBOT held, KEY at F#.'],
 ];
 export const SYSTEM_SIZE = 16;

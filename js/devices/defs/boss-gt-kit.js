@@ -4,7 +4,7 @@
 
 import { rq1, dt1, parseDt1, intToAddr, addrToInt } from '../../core/midi/roland.js';
 import { blockChain } from './fx-blocks.js';
-import { range, TOP, UNIT, PHRASE_SIZE, PHRASE_PARAMS, PHRASE_SECTIONS, NOTES, END, initPhrase, fitPhrase } from './boss-gt-kit-params.js';
+import { range, TOP, UNIT, PHRASES_OF_NOTES } from './boss-gt-kit-params.js';
 import { NAME_CHARS, readName, writeName } from './boss-gt-kit-translate.js';
 
 const U8 = (m) => Uint8Array.from(m), dev = (ctx) => ctx?.deviceId ?? 0;
@@ -14,13 +14,14 @@ const same = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => 
  * model: { name, P, QK, SY, T (translator), PRESETS, patchLabel, users, load (name of the bulk page that it answers and stores on; without
  *   it: on every page, where only the live address gives and takes the patch being played), where (the way to it),
  *   tops: { user, preset, temp, live, quick: [user, presets, user names, preset names] } (top address bytes),
- *   phrases: address of the first auto riff phrase, quickUsers (0: the unit has presets only), quickNames: names of those presets by
+ *   PRESETS: null for a name that is not known (it is read then), phrases: address of the first phrase, phraseShape: what a phrase is
+ *   (default the auto riff's, PHRASES_OF_NOTES in boss-gt-kit-params.js), quickUsers (0: the unit has presets only), quickNames: names of those presets by
  *   kind (else they are read), identity: { family, model } of its identity reply (without it: it sends none), pause: [ms after a custom type,
- *   after another system message, after the name, the last block of a patch being played] without a bulk page, demo: [[name, (put, on) => ...]], more: rest of the def }
+ *   after another system message, after the name, the last block of a patch being played] without a bulk page, demo: [[name, (put, on) => ...]], instrument: what is plugged in, more: rest of the def }
  */
 export function gtEditor(model) {
-  const { name: UNITNAME, P, QK, SY, T, PRESETS, patchLabel, users, load, where, tops, phrases, quickUsers, quickNames, identity, pause = [450, 0, 0], demo } = model, { MODEL, SIZE, BLOCKS } = P, { QUICK, QUICK_SIZE, QUICK_NAME, QUICK_CHARS } = QK;
-  const presets = PRESETS.length, COUNT = [users, presets], LIVE = tops.live * TOP, TEMP = tops.temp * TOP, KINDS = QUICK.length, usersOf = (q) => q.users ?? quickUsers, ofUser = QUICK.some((q) => usersOf(q)), PHRASES = phrases ? 10 : 0;
+  const { name: UNITNAME, P, QK, SY, T, PRESETS, patchLabel, users, load, where, tops, phrases, quickUsers, quickNames, identity, pause = [450, 0, 0], demo, phraseShape = PHRASES_OF_NOTES, instrument = 'guitar' } = model, { MODEL, SIZE, BLOCKS } = P, { QUICK, QUICK_SIZE, QUICK_NAME, QUICK_CHARS } = QK;
+  const presets = PRESETS.length, COUNT = [users, presets], LIVE = tops.live * TOP, TEMP = tops.temp * TOP, KINDS = QUICK.length, usersOf = (q) => q.users ?? quickUsers, ofUser = QUICK.some((q) => usersOf(q)), PHRASES = phrases ? 10 : 0, KNOWN = PRESETS[0] != null, { size: PHRASE_SIZE, init: initPhrase, fit: fitPhrase } = phraseShape;
   const memory = (bank, i) => (bank ? tops.preset : tops.user) * TOP + i * UNIT;
   const ask = (ctx, addr, size) => rq1(MODEL, dev(ctx), intToAddr(addr), size), say = (ctx, addr, data) => dt1(MODEL, dev(ctx), intToAddr(addr), Array.from(data));
   const { nameOf, setName } = T, quickName = (x) => readName(x, QUICK_NAME, QUICK_CHARS), setQuickName = (x, t) => writeName(x, t, QUICK_NAME, QUICK_CHARS);
@@ -129,13 +130,12 @@ export function gtEditor(model) {
     make(put, (...keys) => keys.forEach((k) => put(`${k}_on`, 1))); return setName(d, `${title}${i < demo.length ? '' : ` ${i + 1}`}`);
   }
   const demoQuick = (bank, i) => setQuickName(QK.initQuick(bank % KINDS), bank < KINDS ? `MY ${i + 1}` : `PRESET ${i + 1}`);
-  const demoPhrase = (i) => { const d = initPhrase(); for (let n = 0; n < 12; n++) [0, 4, 7, 12].forEach((x, s) => { d[16 * n + s] = 24 + (i % 2 ? [0, 3, 7, 10][s] : x); }); return d; };
 
   // ------------------------------------------------------------------ demo unit: answers and refuses as the OS does
   function simulate({ bulkLoad = true } = {}) {
-    const ctx = { deviceId: 0 }, st = { user: range(users).map(demoPatch), temp: demoPatch(0), system: SY.initSystem(), quick: new Map(), phrases: range(PHRASES).map(demoPhrase), bulkLoad };
+    const ctx = { deviceId: 0 }, st = { user: range(users).map(demoPatch), temp: demoPatch(0), system: SY.initSystem(), quick: new Map(), phrases: range(PHRASES).map(phraseShape.demo), bulkLoad };
     QUICK.forEach((q, k) => { for (let i = 0; i < usersOf(q); i++) st.quick.set(`q${k}:${i}`, demoQuick(k, i)); for (let i = 0; i < q.presets; i++) st.quick.set(`q${k + KINDS}:${i}`, demoQuick(k + KINDS, i)); });
-    const patchAt = (bank, i) => (bank ? setName(demoPatch(i), PRESETS[i]) : st.user[i]);
+    const patchAt = (bank, i) => (bank ? setName(demoPatch(i), PRESETS[i] ?? `PRESET ${i + 1}`) : st.user[i]);
     function answer(a) {
       const top = Math.floor(a / TOP), s = tops.quick.indexOf(top);
       if (PHRASES && a >= phrases && a < phrases + 256 * PHRASES) return st.phrases.map((x, i) => phraseMessage(x, ctx, i));
@@ -167,7 +167,7 @@ export function gtEditor(model) {
   const quickStep = (set) => ({ label: `Quick settings, ${set ? 'presets' : 'user'}`, entry: `Quick settings, ${set ? 'presets' : 'user'}`, ...(set ? { group: 'Presets', optional: true } : {}), bytes: (ctx) => quickRequests(ctx, set), accept: (raw) => { const at = own(raw)?.at; return !!at && (inSet(set, false)(at) || inSet(set, true)(at)); }, expect: (got) => QUICK.every((q) => range(set ? q.presets : usersOf(q)).every((i) => gather(got, 'quick', QUICK_SIZE, `q${q.kind + KINDS * set}:${i}`))), ...wait, seconds: set ? 5 : 1.5, timeout: 9000 });
   const FULL = [
     { label: 'System settings', entry: 'System settings', bytes: systemRequests, accept: (raw) => own(raw)?.at?.kind === 'system', expect: complete('system', SY.SYSTEM_SIZE), ...wait, seconds: 1.5 },
-    ...(PHRASES ? [{ label: 'Auto riff phrases', entry: 'Auto riff phrases', bytes: phraseRequest, accept: (raw) => own(raw)?.at?.kind === 'phrase', expect: (got) => range(PHRASES).every((i) => gather(got, 'phrase', PHRASE_SIZE, `p${i}`)), ...wait, seconds: 1 }] : []),
+    ...(PHRASES ? [{ label: `${phraseShape.label}s`, entry: `${phraseShape.label}s`, bytes: phraseRequest, accept: (raw) => own(raw)?.at?.kind === 'phrase', expect: (got) => range(PHRASES).every((i) => gather(got, 'phrase', PHRASE_SIZE, `p${i}`)), ...wait, seconds: 1 }] : []),
     ...(ofUser ? [quickStep(0)] : []), ...range(users).map(patchStep(0)), quickStep(1), ...range(presets).map(patchStep(1)),
   ];
   const at0 = 3 + MODEL.length, isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x41 && MODEL.every((b, i) => raw[3 + i] === b) && (raw[at0] === 0x11 || raw[at0] === 0x12);
@@ -194,22 +194,22 @@ export function gtEditor(model) {
   }
 
   // ------------------------------------------------------------------ objects
-  const bands = (k) => ({ range: 20, bands: [{ type: 'lowshelf', freq: 100, gain: `${k}_low_eq`, label: 'Low' }, ...[['lo_mid', 'Lo-Mid'], ['hi_mid', 'Hi-Mid']].map(([x, label]) => ({ type: 'peak', freq: `${k}_${x}_f`, q: `${k}_${x}_q`, gain: `${k}_${x}_eq`, label })), { type: 'highshelf', freq: 10000, gain: `${k}_high_eq`, label: 'High' }] });
+  const bands = (k) => (P.byKey.has(`${k}_low_freq`) ? { range: 20, bands: [['low', 'Low'], ['mid', 'Mid'], ['hi', 'High']].map(([x, label]) => ({ type: 'peak', freq: `${k}_${x}_freq`, q: `${k}_${x}_q`, gain: `${k}_${x}_gain`, label })) } : { range: 20, bands: [{ type: 'lowshelf', freq: 100, gain: `${k}_low_eq`, label: 'Low' }, ...[['lo_mid', 'Lo-Mid'], ['hi_mid', 'Hi-Mid']].map(([x, label]) => ({ type: 'peak', freq: `${k}_${x}_f`, q: `${k}_${x}_q`, gain: `${k}_${x}_eq`, label })), { type: 'highshelf', freq: 10000, gain: `${k}_high_eq`, label: 'High' }] });
   const eqCard = P.EFFECTS.find((e) => e.tag === 'EQ')?.label, ASK = (what) => `Write ${what}?${load ? ` ${HINT} EXIT leaves it afterwards.` : ''}`;
   const patch = {
     key: 'patch', page: 'Patch', icon: '◆', label: 'Patch', size: SIZE, autoLoad: true, cols: 3, generator: true, patchKinds: ['effect'],
     init: () => P.blank(), params: P.PARAMS, sections: P.SECTIONS, name: (d) => nameOf(d), setName: (d, t) => setName(d, t), nameField, category: () => 'none', toCommon: T.toCommon, fromCommon: T.fromCommon, fetch: async (api) => P.fit(await fetchTemp(api)),
     note: 'Changes are heard at once. Store keeps them: they are lost when another patch is selected.',
     groupInfo: {
-      'Effect Chain': { note: 'The guitar goes through the effects in this order.', draw: drawChain, wide: true }, ...(eqCard ? { [eqCard]: { eq: bands('eq') } } : {}),
+      'Effect Chain': { note: `The ${instrument} goes through the effects in this order.`, draw: drawChain, wide: true }, ...(eqCard ? { [eqCard]: { eq: bands('eq') } } : {}),
       ...Object.fromEntries(P.CONTROLS.filter((c) => c.assign).map((_, n) => [`ASSIGN ${n + 1}`, { note: 'A pedal or MIDI controller moves one setting between Min and Max.' }])),
     },
     sendAll: { label: 'Send', title: 'Play this on the unit, without storing it', build: playMessages },
     toSyx: (d, ctx) => (load ? patchMessages(d, ctx, TEMP) : playMessages(d, ctx)).flat(), fromSyx: (msgs) => { const d = gather(msgs, 'patch', SIZE); return d && P.fit(d); },
     slots: {
-      label: 'Patches', banks: [[0, `User ${span(0)}`], [1, `Presets ${span(1)}`]], count: (bank) => COUNT[bank], slotLabel: (bank, i) => patchLabel(i + users * bank), name: (d) => nameOf(d), writable: (bank) => bank === 0, names: (bank) => (bank ? PRESETS : null),
+      label: 'Patches', banks: [[0, `User ${span(0)}`], [1, `Presets ${span(1)}`]], count: (bank) => COUNT[bank], slotLabel: (bank, i) => patchLabel(i + users * bank), name: (d) => nameOf(d), writable: (bank) => bank === 0, names: (bank) => (bank && KNOWN ? PRESETS : null),
       note: (bank) => `Edit opens a ${bank ? 'preset' : 'patch'} here and plays it.${MUST}`,
-      fetch: open, play: async (api, bank, i) => { await open(api, bank, i); }, fetchName: async (api, bank, i) => (bank ? PRESETS[i] : nameOf(await fetchMemory(api, 0, i))),
+      fetch: open, play: async (api, bank, i) => { await open(api, bank, i); }, fetchName: async (api, bank, i) => (bank && KNOWN ? PRESETS[i] : nameOf(await fetchMemory(api, bank, i))),
       store: (bank, i, ctx, d) => patchMessages(P.fit(d), ctx, memory(0, i)),
       storeQuestion: (bank, i, ctx, d) => { const now = ctx?.names?.patch?.get?.(`${bank}:${i}`); return ASK(`"${nameOf(d)}" into user patch ${patchLabel(i)}${now ? `, which holds "${now}"` : ', replacing what it holds'}`); },
       stored: (api, bank, i, d) => check(api, () => fetchMemory(api, 0, i), P.fit(d)),
@@ -222,7 +222,7 @@ export function gtEditor(model) {
     actions: [
       { label: 'Use in the patch', title: 'Puts this setting into the patch in the editor and into the patch being played', run: async (api) => {
         const x = QK.fitQuick(api.data), d = api.ctx.data?.patch; if (!d) throw new Error('Open the Patch page first.');
-        const to = QK.placeOf(x); QK.layQuick(x, d, to); const b = BLOCKS.findLast((y) => y.offset <= to.first); await sendAll(api, [P.change(api.ctx, d, b.offset, b.size), ...(b.index > P.spec.name ? P.effectMessages(api.ctx, d) : [])]);
+        const to = QK.placeOf(x); QK.layQuick(x, d, to); const b = BLOCKS.findLast((y) => y.offset <= to.first); await sendAll(api, [...P.changes(api.ctx, d, b.offset, b.size), ...(b.index > P.spec.name ? P.effectMessages(api.ctx, d) : [])]);
         api.toast?.(`${quickName(x)} is in the patch${QUICK[x[0]].places.length > 1 ? `, ${to.label}` : ''}`, 'good');
       } },
       ...(ofUser ? [{ label: 'Take from the patch', title: 'Fills this setting with what the patch in the editor has', run: async (api) => { const d = api.ctx.data?.patch; if (!d) throw new Error('Open the Patch page first.'); api.setData(QK.takeQuick(d, api.data[0], Uint8Array.from(api.data), QK.placeOf(api.data))); } }] : []),
@@ -238,9 +238,9 @@ export function gtEditor(model) {
     },
   };
   const phrase = {
-    key: 'phrase', mainlib: false, page: 'Phrases', icon: '♫', label: 'Auto riff phrase', size: PHRASE_SIZE, notLive: true, init: initPhrase, params: PHRASE_PARAMS, sections: PHRASE_SECTIONS,
-    note: 'The phrases User1 to User10 of the auto riff. Open one below, then Store it.',
-    groupInfo: Object.fromEntries(NOTES.map((t, n) => [`Playing ${t}`, { wide: true, steps: { lanes: { '': 'Semitones' }, zero: { '': 24 }, short: { '': [...range(49, -24).map((v) => (v > 0 ? `+${v}` : String(v))), 'Pause', 'End'] }, end: (d) => { const i = d.slice(16 * n, 16 * n + 16).indexOf(END); return i < 0 ? 16 : i + 1; } }, note: `The notes heard when ${t} is played, and how many semitones they are from it. Pause is silent; End ends the phrase.` }])),
+    key: 'phrase', mainlib: false, page: 'Phrases', icon: '♫', label: phraseShape.label, size: PHRASE_SIZE, notLive: true, init: initPhrase, params: phraseShape.params, sections: phraseShape.sections,
+    note: phraseShape.note,
+    groupInfo: phraseShape.groupInfo,
     toSyx: (d, ctx) => phraseMessage(fitPhrase(d), ctx, 0), fromSyx: (msgs) => { const d = gather(msgs, 'phrase', PHRASE_SIZE); return d && fitPhrase(d); },
     slots: {
       label: 'Phrases', banks: [[0, 'User1 to User10']], count: () => PHRASES, slotLabel: (bank, i) => `User${i + 1}`, scannable: () => false, writable: () => true, note: MUST.trim(), fetch: (api, bank, i) => fetchPhrase(api, bank, i),

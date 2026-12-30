@@ -13,6 +13,7 @@ import * as core from './yamaha-xg-core.js';
 import * as FX_FIRST from './yamaha-cvp-fx-data.js';
 import * as V from './yamaha-cvp-voices-data.js';
 import { DRUM_NOTES as XG_NOTES, KIT_ROWS, KIT_SETUPS, LIST, TEXTS } from './yamaha-mu50-data.js';
+import { HARMONY_NAMES, HARMONY_TEXTS, VOCAL_FX, VOCAL_SPECS, VOCAL_START } from './yamaha-cvp-vocal-data.js';
 
 const { PART_SIZE, signed, noteText, xgCore, xgSet, xgRequest } = core;
 const range = (n) => Array.from({ length: n }, (_, i) => i), n3 = (v) => String(v).padStart(3, '0');
@@ -144,7 +145,8 @@ export function arrangerTables(model) {
 
   // ---------------------------------------------------------------- the core with these units' differences
   const channelText = (c) => (c > 15 ? 'Off' : String(c + 1)), CHANNELS = [...range(16).map((c) => [c, channelText(c)]), [127, 'Off']];
-  const MIC = micParams({ harmony, channels: CHANNELS, late, variationName, harmonies: FX.HARMONY, noHarmony: model.noHarmony }), micSize = late ? LATE_MIC_SIZE : MIC_SIZE;
+  const VOCAL = late ? typeList({ FX_SPECS: VOCAL_SPECS, FX_START: VOCAL_START }, [VOCAL_FX, model.vocalMore].filter(Boolean).join('|'), 'vocal') : [], vocal = { types: VOCAL, typeOf: (d) => VOCAL.find((t) => t[0] === d[0x80] && t[1] === d[0x81]), spec: (t, k) => fxParam('vocal', t, k) };
+  const MIC = micParams({ harmony, channels: CHANNELS, late, variationName, harmonies: FX.HARMONY, noHarmony: model.noHarmony, vocal }), micSize = late ? LATE_MIC_SIZE : MIC_SIZE;
   const CORE = xgCore({
     data: { EFFECTS, TEXTS, LIST, VOICES: [], BANKS: {}, SFX_VOICES: '', DRUM_KITS: { 0: 'Standard Kit' }, SFX_KITS: {}, DRUM_NOTES: '', KIT_NOTES: {}, KIT_ROWS, KIT_SETUPS }, parts: 16, parse: parseXg, fxParam,
     channelText, channels: CHANNELS, channelHelp: 'The MIDI channel the part receives.', noteText,
@@ -256,6 +258,7 @@ export function arrangerTables(model) {
     if (p.kind === 'insType') return [xgSet(ctx, p.addr, [d[p.offset], d[p.offset + 1]]), ask(3, p.ins, 0), ask(3, p.ins, 0x20), ...(wideType(insType(p.ins, d)) ? [ask(3, p.ins, 0x30)] : [])];
     if (p.kind === 'eqType') return [xgSet(ctx, p.addr, [d[p.offset]]), ask(2, 0x40, 0)];
     if (p.kind === 'harmonyType') return [xgSet(ctx, p.addr, [d[p.offset], d[p.offset + 1]]), ask(4, 0, 0), ask(4, 0, 0x20), ...(late ? [ask(4, 0, 0x26)] : [])];
+    if (p.kind === 'vocalType') return [xgSet(ctx, p.addr, [d[p.offset], d[p.offset + 1]]), ask(4, 0, 0x60), ask(4, 0, 0x7a)];
     const both = /^insert\dW\d+$/.test(p.key) && v < 128 && oddWide(insType(p.addr[1], d)), one = CORE.sendParam(p, v, d, ctx);
     return both ? [one, xgSet(ctx, [3, p.addr[1], 2 + (p.addr[2] - 0x30) / 2], [v])] : one;
   }
@@ -294,11 +297,12 @@ export function arrangerTables(model) {
 export const HARMONY = [[89 * 128, 'Vocoder'], [90 * 128, 'Chordal'], [91 * 128, 'Detune'], [92 * 128, 'Chromatic'], [0, 'Thru']];
 /** The harmony types of the CVP-609 and the CVP-709, in the order and with the names of the unit. */
 const LATE_HARMONY = '12/0:StandardDuet|12/1:StandardTrio|12/2:StandardQuartet|12/33:StudioVocals|12/3:JazzyQuartet|12/4:SchlagerTrio|12/5:Destiny\'sPop|12/34:VocalDoubler|12/6:VocoderVH|12/7:VocoderMONO|12/35:Rock&Roll|12/36:TempoCross|12/37:HeavyVoice|12/38:TelephoneChoir|12/39:LikeThe80s|12/40:Gramophone|12/41:PokerPhaser|12/8:DetuneVoice|12/9:PerfectFourth|12/10:SingCMajorScale|12/11:BalladChoir|12/12:ChurchChoir|12/13:GregorianChoir|12/14:GospelChoir|12/42:CosmicChoir|12/15:AlpenGirls|12/16:CountryRock|12/17:R&BDiva|12/18:ClosedPopChicks|12/43:QueenOfPop|12/19:Bob->Mary|12/20:Mary->Bob|12/44:FlangingVocals|12/21:JazzySisters|12/22:QuartetOnStage|12/45:DelayedHarmony|12/23:KidsChoir|12/46:ChorusChoir|12/47:BohemianVocode|12/48:RobotVoice|90/0:ChordalXG|91/0:DetuneXG|92/0:ChromaticXG|89/0:VocoderXG|64/0:Thru';
-/** The ranges of the parameters 1-48 of a harmony type 12, as the programs of the CVP-609 and the CVP-709 keep them, the same for every type; null: the program keeps only 0. */
+/** The ranges of the 48 settings of the harmony (04 00 02-0B, 20-45), as the programs of the CVP-609 and the CVP-709 keep them; null: the program keeps only 0. */
 const LATE_RANGE = [[0, 2], ...Array(7).fill(null), [0, 6], null, [0, 11], [0, 2], null, ...Array(3).fill([43, 85]), [0, 40], [0, 7], [0, 3], [0, 3], ...Array(4).fill([2, 126]), ...Array(4).fill([14, 114]), [61, 67], ...Array(3).fill([28, 100]),
   ...Array(4).fill([0, 127]), ...Array(4).fill([1, 127]), [0, 15], [0, 15], [0, 18], [0, 1], ...Array(4).fill([0, 127])];
 const LATE_MIC_SIZE = 0xa0, LATE_BLOCKS = [[0, 13], [0x14, 1], [0x16, 2], [0x18, 4], [0x20, 6], [0x26, 0x20], [0x60, 0x18], [0x7a, 6]];
-const xgHarmony = (d) => d[0x20] >= 89 && d[0x20] <= 92, ownHarmony = (d) => d[0x20] === 12;
+/** The settings (1-48) that a harmony type uses, and the highest table: the unit's own types (12), then the four XG types, which use the same settings here. */
+const LATE_USES = { 12: range(48).map((i) => i + 1), 89: [18, 19, 20, ...range(9).map((i) => 21 + i), ...range(16).map((i) => 33 + i)], 90: [17, ...range(30).map((i) => 19 + i)], 91: range(30).map((i) => 19 + i), 92: range(30).map((i) => 19 + i) };
 const DRUM_MORE = [
   [20, 'EQ Low Freq', freq('low')], [16, 'EQ Low Gain', { format: dB }], [21, 'EQ High Freq', freq('high')], [17, 'EQ High Gain', { format: dB }],
 ];
@@ -306,10 +310,26 @@ function micInit(late) {
   const d = new Uint8Array(late ? LATE_MIC_SIZE : MIC_SIZE);
   d.set([127], 4); d.set([100], 0x0b); d.set([64], 0x0e); d.set([127, 0, 40, 0], 0x11);
   d.set([90, 0, 0, 0, 0, 64, 0, 0, 0, 64, 64, 64, 127, 64, 64, 64, 64, 64], 0x20); d.set([127, 127], 0x34);
-  if (late) { d.fill(0, 0x20, 0x34); d[0x20] = 12; d[0x21] = 1; d[0x2c] = 64; d.set([127, 0, 127, 127, 125, 125, 24, 24], 0x34); d.set([0, 0, 0, 0x42, 0x47, 0x49], 0x40); d[0x80] = 0x15; d[0x97] = 64; LATE_RANGE.forEach((r, i) => { if (i > 15 && r?.[0]) d[0x36 + i] = 64; }); }
+  if (late) { d.fill(0, 0x20, 0x34); d[0x20] = 12; d[0x21] = 1; d[0x2c] = 64; d.set([127, 0, 127, 127, 125, 125, 24, 24], 0x34); d.set([0, 0, 0, 0x42, 0x47, 0x49], 0x40); d.set([21, 0, 0, 11, 0, 50, 0, 10, 0, 78, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 64], 0x80); d.set([0, 0, 28, 64, 46, 64], 0x9a); LATE_RANGE.forEach((r, i) => { if (i > 15 && r?.[0]) d[0x36 + i] = 64; }); }
   return d;
 }
-function micParams({ harmony, channels, late, variationName, harmonies, noHarmony = [] }) {
+/** The vocal effect of the microphone (04 00 60-77, 7A-7F): a type of its own list and up to 16 settings, the first ten with two bytes. vocal: { types, typeOf, spec }. */
+function vocalParams({ types, typeOf, spec }) {
+  const group = 'Vocal effect', o = 0x80, at = (k) => (k < 10 ? 2 + 2 * k : 0x10 + k), options = types.map((t) => [t[0] * 128 + t[1], t[2]]), get = (d) => d[o] * 128 + d[o + 1];
+  return [
+    { key: 'vhFx', label: 'Vocal Effect', offset: o + 0x16, min: 0, max: 127, options: [[0, 'Off'], [127, 'On']], control: 'switch', group, addr: [4, 0, 0x76], get: (d) => (d[o + 0x16] ? 127 : 0) },
+    { key: 'vhFxType', label: 'Vocal Effect Type', offset: o, size: 2, min: 0, max: 0x3fff, control: 'list', options, group, addr: [4, 0, 0x60], kind: 'vocalType', relayout: true, get, set: (d, v) => { d[o] = v >> 7; d[o + 1] = v & 127; },
+      after: (d, v) => { const t = types.find((x) => x[0] * 128 + x[1] === v); if (t) t[6].forEach((x, k) => (k < 10 ? d.set([x >> 7, x & 127], o + at(k)) : d.set([x], o + at(k)))); },
+      dynamic: (d) => (options.some(([v]) => v === get(d)) ? {} : { options: [...options, [get(d), `Type ${d[o]}/${d[o + 1]}`]] }) },
+    { key: 'vh77', label: 'Vocal Effect Output Level', offset: o + 0x17, min: 0, max: 127, group, addr: [4, 0, 0x77] },
+    ...range(16).map((k) => {
+      const a = o + at(k), wide = k < 10;
+      return { key: `vhFxP${k + 1}`, label: `Vocal effect parameter ${k + 1}`, offset: a, size: wide ? 2 : 1, min: 0, max: wide ? 0x3fff : 127, group, addr: [4, 0, 0x60 + at(k)],
+        ...(wide ? { get: (d) => d[a] * 128 + d[a + 1], set: (d, v) => { d[a] = v >> 7; d[a + 1] = v & 127; } } : {}), dynamic: (d) => { const s = spec(typeOf(d), k); if (!s) return { hidden: true }; const { panel, ...rest } = s; return rest; } };
+    }),
+  ];
+}
+function micParams({ harmony, channels, late, variationName, harmonies, vocal, noHarmony = [] }) {
   const ad = [
     [0x04, 'Channel', { options: channels, control: 'list', help: 'The MIDI channel whose controllers work on the microphone.' }], [0x0b, 'Volume', {}], [0x0e, 'Pan', { min: 1, format: core.panText }], [0x11, 'Dry Level', {}], [0x13, 'Reverb Send', {}], [0x12, 'Chorus Send', {}], [0x14, 'Variation Send', { help: `To ${variationName}, while that is in System mode.` }],
   ].map(([a, label, extra]) => ({ key: `ad${a.toString(16)}`, label, offset: a, min: 0, max: 127, group: 'Microphone', addr: [0x10, 0, a], ...extra }));
@@ -324,17 +344,18 @@ function micParams({ harmony, channels, late, variationName, harmonies, noHarmon
     [0x0b, 'Lead/Harmony Balance', { min: 1, format: (v) => (v === 64 ? 'L=H' : v < 64 ? `L${64 - v}>H` : `L<H${v - 64}`) }], [0x20, 'Vibrato Depth', { format: (v) => `${Math.round((v * 100) / 127)} cent` }], [0x21, 'Vibrato Rate', { format: (v) => `${(v / 10).toFixed(1)} Hz` }], [0x22, 'Vibrato Delay', { format: (v) => `${(v / 50).toFixed(2)} s` }],
     [0x14, 'Harmony Channel', { options: channels, control: 'list', help: 'The MIDI channel whose notes make the harmony.' }], [0x15, 'Melody Channel', { options: channels, control: 'list', help: 'The MIDI channel that has the melody.' }],
   ].map(([a, label, extra]) => ({ key: `vh${a.toString(16).padStart(2, '0')}`, label, offset: 0x20 + a, min: 0, max: 127, group: 'Vocal harmony', addr: [4, 0, a], ...extra }));
-  const typed = late ? vh.filter((p) => p.addr[2] !== 0x15).map((p) => (p.addr[2] === 0x14 ? p : { ...p, group: 'Harmony (XG types)', dynamic: (d) => (xgHarmony(d) ? {} : { hidden: true }) })) : vh, named = harmonies ?? (late ? LATE_HARMONY : null), types = named ? named.split('|').map((x) => { const i = x.indexOf(':'), [m, l] = x.slice(0, i).split('/').map(Number); return [m * 128 + l, x.slice(i + 1)]; }) : HARMONY;
-  const numbered = !late ? [] : range(48).filter((i) => LATE_RANGE[i] && !noHarmony.includes(i + 1)).map((i) => {
-    const a = i < 10 ? 2 + i : 0x16 + i, [min, max] = LATE_RANGE[i];
-    return { key: `vhn${i + 1}`, label: `Parameter ${i + 1}`, offset: 0x20 + a, min, max, control: 'number', group: 'Vocal harmony by number', addr: [4, 0, a], help: 'The MIDI Reference gives this parameter a number only.', dynamic: (d) => (ownHarmony(d) ? {} : { hidden: true }) };
+  const typed = late ? vh.filter((p) => p.addr[2] === 0x14) : vh, named = harmonies ?? (late ? LATE_HARMONY : null), types = named ? named.split('|').map((x) => { const i = x.indexOf(':'), [m, l] = x.slice(0, i).split('/').map(Number); return [m * 128 + l, x.slice(i + 1)]; }) : HARMONY;
+  const names = HARMONY_NAMES.split('|'), numbered = !late ? [] : range(48).filter((i) => LATE_RANGE[i] && !noHarmony.includes(i + 1)).map((i) => {
+    const a = i < 10 ? 2 + i : 0x16 + i, [min, max] = LATE_RANGE[i], texts = HARMONY_TEXTS[i + 1]?.split('|').map((x, k) => [min + k, x]);
+    return { key: `vhn${i + 1}`, label: names[i], offset: 0x20 + a, min, max, ...(texts ? { options: texts } : { control: 'number', help: min > 0 && min + max === 128 ? 'The unit has a plain number for it; 64 is the middle.' : 'The unit has a plain number for it.' }), group: 'Harmony settings', addr: [4, 0, a],
+      dynamic: (d) => (!LATE_USES[d[0x20]]?.includes(i + 1) ? { hidden: true } : i === 16 && d[0x20] === 90 ? { max: 38, options: texts.slice(0, 39) } : {}) };
   });
   const levels = !late ? [] : [
-    [0x16, 'Lead Output Level'], [0x17, 'Harmony Output Level'], [0x18, 'Lead Effect Dry Level'], [0x19, 'Harmony Effect Dry Level'], [0x1a, 'Lead Effect Send Level'], [0x1b, 'Harmony Effect Send Level'], [0x77, 'Vocal Effect Output Level'],
+    [0x16, 'Lead Output Level'], [0x17, 'Harmony Output Level'], [0x18, 'Lead Effect Dry Level'], [0x19, 'Harmony Effect Dry Level'], [0x1a, 'Lead Effect Send Level'], [0x1b, 'Harmony Effect Send Level'], 
   ].map(([a, label]) => ({ key: `vh${a.toString(16)}`, label, offset: 0x20 + a, min: 0, max: 127, group: 'Vocal levels', addr: [4, 0, a] }));
-  if (late) levels.unshift({ key: 'vhFx', label: 'Vocal Effect', offset: 0x20 + 0x76, min: 0, max: 127, options: [[0, 'Off'], [127, 'On']], control: 'switch', group: 'Vocal levels', addr: [4, 0, 0x76], get: (d) => (d[0x96] ? 127 : 0) });
+  const effect = !late ? [] : vocalParams(vocal);
   return [
     ...ad, { key: 'vhType', label: 'Harmony Type', offset: 0x20, size: 2, min: 0, max: 0x3fff, options: types, group: 'Vocal harmony', addr: [4, 0, 0], kind: 'harmonyType', ...(late ? { relayout: true } : {}), get: (d) => (named ? d[0x20] * 128 + d[0x21] : type(d)), set: (d, v) => { d[0x20] = v >> 7; d[0x21] = v & 127; } },
-    { key: 'vhOn', label: 'Vocal Harmony', offset: 0x2c, min: 0, max: 127, options: [[64, 'On'], [127, 'Off']], group: 'Vocal harmony', addr: [4, 0, 12], get: (d) => (d[0x2c] === 64 ? 64 : 127), help: 'On: it works on the microphone.' }, ...typed, ...levels, ...numbered,
+    { key: 'vhOn', label: 'Vocal Harmony', offset: 0x2c, min: 0, max: 127, options: [[64, 'On'], [127, 'Off']], group: 'Vocal harmony', addr: [4, 0, 12], get: (d) => (d[0x2c] === 64 ? 64 : 127), help: 'On: it works on the microphone.' }, ...typed, ...levels, ...numbered, ...effect,
   ];
 }

@@ -6,13 +6,15 @@ import * as performV from '../js/devices/defs/tchelicon-perform-v.js';
 import * as performVk from '../js/devices/defs/tchelicon-perform-vk.js';
 import * as performVe from '../js/devices/defs/tchelicon-perform-ve.js';
 import * as createXt from '../js/devices/defs/tchelicon-voicetone-create-xt.js';
+import * as harmonyGxt from '../js/devices/defs/tchelicon-voicetone-harmony-gxt.js';
+import * as synth from '../js/devices/defs/tchelicon-voicetone-synth.js';
 import * as acoustic from '../js/devices/defs/tchelicon-play-acoustic.js';
 import * as X from '../js/devices/defs/tchelicon-vl2-common.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 
 const { range } = X, at = (u, d, k) => u.textFor(u.PRESET[u.at(k)], u.get(d, k)).trim(), same = (a, b, t) => assert.deepEqual(Array.from(a), Array.from(b), t), ends = (p) => (p.options ? p.options.map((o) => o[0]) : [p.min, p.max]);
 
-for (const { def, M } of [performV, performVk, performVe, createXt]) {
+for (const { def, M } of [performV, performVk, performVe, createXt, harmonyGxt, synth]) {
   const { u, P: C } = M, T = (t) => `${u.UNIT}: ${t}`, open = () => { const sim = def.simulate(); Object.assign(M.unit, { dumpAt: -1e9, setupAt: -1e9, sentAt: 0, own: null, undo: [], now: 0 }); return { sim, ctx: { channel: 0, deviceId: 0, names: {}, loaded: new Set() }, put: (l) => l.flatMap((m) => sim.handle(Uint8Array.from(m))) }; };
 
   test(T('the messages, both ways, and what is never sent'), () => {
@@ -38,6 +40,19 @@ for (const { def, M } of [performV, performVk, performVe, createXt]) {
     for (const n of range(6)) { const d = u.demoPreset(n), c = C.toCommon(d); same(C.fromCommon(c).data, u.clean(d)); const q = acoustic.M.P.fromCommon(c).data; for (const k of ['harm.level', 'rev.level', 'tempo'].filter((k) => u.at(k) !== undefined)) assert.equal(at(acoustic.M.u, q, k), at(u, d, k), k); }
   });
 }
+
+for (const { def, M } of [harmonyGxt, synth]) test(`${M.UNIT}: only its own messages, no other device ID, and no value past its lists`, () => {
+  const { u } = M, sim = def.simulate(), say = (m) => sim.handle(Uint8Array.from(m)); assert.equal(say(u.ask.preset(0, 1)).length, 2); assert.equal(say(u.ask.preset(0x7f, 1)).length, 0);
+  for (const op of [0x46, 0x47]) assert.match(def.skipOnSend(u.msg(0, op, 0, 1)), /unknown/); assert.match(def.skipOnSend(u.valueMessage(0, 1, 99)), /does not know/); assert.equal(def.skipOnSend(u.valueMessage(0, 1, 13)), null);
+  const [, part] = u.presetMessages(0, 2, u.initPreset()), wrong = Uint8Array.from(part); wrong[8 + 7] = 99; wrong[108] = (wrong[108] + 99 - part[8 + 7]) & 127; assert.match(def.skipOnSend(wrong), /does not know/);
+  const heard = u.editMessages(0, u.demoPreset(4)), was = Uint8Array.from(sim.state.presets[0]); assert.ok(heard.every((m) => u.parse(m).what === 'value')); heard.forEach(say); same(sim.state.presets[0], was); assert.equal(u.val(sim.state.edit, 2), u.val(u.demoPreset(4), 2)); assert.match(def.skipOnSend(u.presetMessages(0, 0, u.initPreset())[0]), /preset in use/);
+  M.change({ deviceId: 0 }, 3).forEach(say); assert.equal(sim.state.now, 4); say([0xc0, 6]); assert.equal(sim.state.now, u === synth.unit ? 7 : 4); for (const m of def.midiNotes) assert.doesNotMatch(m, /\b4[67]\b/);
+});
+
+test('VoiceTone Harmony-G XT: parts of a value, and an effect from elsewhere goes to side A', () => {
+  const { M } = harmonyGxt, { u, P: C } = M, d = u.initPreset('X'), set = (k, v) => C.byRole.get(k).set(d, v); set('p.a.double.on', 1); set('p.a.double.style', 2); set('p.a.double.detune', 1); assert.equal(u.get(d, 'a.double'), 11); set('p.b.key.root', 11); set('p.b.key.scale', 5); assert.equal(u.get(d, 'b.key'), 71); set('p.b.key.root', 0); assert.equal(u.get(d, 'b.key'), 5);
+  const q = C.fromCommon({ name: 'Hall', effects: { reverb: { time: 2.5, level: 1 } } }, d).data; assert.equal(u.get(q, 'a.fx'), 1); assert.equal(u.get(q, 'b.key'), 5);
+});
 
 test('Perform-V: each effect has a bit for Hit off and one for Hit on, and a sound from elsewhere is heard', () => {
   const { M } = performV, { u, P: C } = M, d = u.initPreset('New'), get = (q, r) => u.get(q, r); assert.deepEqual([get(d, 'hit.on'), get(d, 'hit.has')], [0, 0]);

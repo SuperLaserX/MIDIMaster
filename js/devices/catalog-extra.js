@@ -286,6 +286,10 @@ export const CATALOG_EXTRA = [
     id: 'yamaha-mx49', maker: 'Yamaha', model: 'MX49', type: 'syn', midi: 'Y', sysex: '43',
     cpu: ['SH-2A'], archives: ['Yamaha/MX49/mx_v101.zip'], evidence: { added: 'by hand, 2026-12-26' }, strings: [],
   },
+  // the DTX-PRO and DTX-PROX (docs/devices/yamaha-dtxpro.md)
+  { id: 'yamaha-dtxpro', maker: 'Yamaha', model: 'DTX-PRO', type: 'drm', midi: 'Y', sysex: '43', cpu: ['ARM Cortex-A'], archives: ['Yamaha/DTX-PRO/DTX-PRO_updater_v2.10.zip'], evidence: { added: 'by hand, 2026-12-30' }, strings: [] },
+  // the GT-6B, from its documents (docs/devices/boss-gt6b.md)
+  { id: 'boss-gt6b', maker: 'Boss', model: 'GT-6B', type: 'gtr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30' }, strings: [] },
   // the DTX502 (docs/devices/yamaha-dtx502.md)
   {
     id: 'yamaha-dtx502', maker: 'Yamaha', model: 'DTX502', type: 'drm', midi: 'Y', sysex: '43',
@@ -1043,6 +1047,11 @@ export const CATALOG_EXTRA = [
   { id: 'soundart-chameleon', maker: 'Soundart', model: 'Chameleon', type: 'syn', midi: 'Y', sysex: '', cpu: [], archives: ['Soundart/Chameleon/Australis_v1.21.zip'], evidence: { added: 'by hand, 2026-12-30; from the manuals' }, strings: [] },
   // Built from the maker's own protocol files and checked with its presets (docs/devices/haken-continuum.md).
   { id: 'haken-continuum', maker: 'Haken Audio', model: 'Continuum (EaganMatrix)', type: 'syn', midi: 'Y', sysex: '', cpu: [], archives: ['Haken Audio/Continuum/'], evidence: { added: 'by hand, 2026-12-30; from HakenMidi.h' }, strings: [] },
+  // The DMNO: owner's manual and the files of its drive; its program is encrypted (docs/devices/udo-dmno.md).
+  {
+    id: 'udo-dmno', maker: 'UDO', model: 'DMNO', type: 'syn', midi: 'Y', sysex: '',
+    cpu: [], archives: ['UDO/'], evidence: { added: 'by hand, 2026-12-30; firmware 1.72' }, strings: [],
+  },
   // UDO's three: owner's manuals only, their programs are encrypted and stay closed (docs/devices/udo-super-6.md).
   {
     id: 'udo-super-6', maker: 'UDO', model: 'Super 6', type: 'syn', midi: 'Y', sysex: '',
@@ -1894,6 +1903,15 @@ export const CATALOG_EXTRA = [
     id: 'roland-d05', maker: 'Roland', model: 'D-05', type: 'syn', midi: 'Y', sysex: '41',
     cpu: [], archives: ['Roland/D-05 update 1.07'], evidence: { added: 'by hand, 2026-12-22' }, strings: [],
   },
+  // The Leviasynths, from ASM's manual 1.2.1 and SysEx Specification 1.2.0; the program is encrypted (docs/devices/asm-leviasynth.md).
+  {
+    id: 'asm-leviasynth-keyboard', maker: 'ASM', model: 'Leviasynth Keyboard', type: 'syn', midi: 'Y', sysex: '00 20 2B',
+    cpu: [], archives: ['ASM/'], evidence: { added: 'by hand, 2026-12-30; OS 1.2.1' }, strings: [],
+  },
+  {
+    id: 'asm-leviasynth-desktop', maker: 'ASM', model: 'Leviasynth Desktop', type: 'syn', midi: 'Y', sysex: '00 20 2B',
+    cpu: [], archives: ['ASM/'], evidence: { added: 'by hand, 2026-12-30; OS 1.2.1' }, strings: [],
+  },
   // The Hydrasynths: one patch format, four plain OS images (docs/devices/asm-hydrasynth.md).
   {
     id: 'asm-hydrasynth-explorer', maker: 'ASM', model: 'Hydrasynth Explorer', type: 'syn', midi: 'Y', sysex: '00 20 2B',
@@ -1930,6 +1948,13 @@ export const CATALOG_EXTRA = [
     id: 'clavia-nordwave', maker: 'Clavia', model: 'Nord Wave', type: 'syn', midi: 'Y', sysex: '33',
     cpu: ['MCF5407'], archives: ['Clavia/Nord Wave/'], evidence: { added: 'by hand, 2026-12-23; from the OS 2.14 update' }, strings: [],
   },
+  // The Nord Stage 3: control changes and program files (docs/devices/clavia-nordstage3.md).
+  { id: 'clavia-nordstage3', maker: 'Clavia', model: 'Nord Stage 3', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Nord Stage 3/'], evidence: { added: 'by hand, 2026-12-30; from the OS 2.64 update' }, strings: [] },
+  // The Nord Wave 2: control changes only (docs/devices/clavia-nordwave2.md).
+  { id: 'clavia-nordwave2', maker: 'Clavia', model: 'Nord Wave 2', type: 'syn', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Nord Wave 2/'], evidence: { added: 'by hand, 2026-12-30; from the OS 1.24 update' }, strings: [] },
+  // The Nord C1 and C2 organs (docs/devices/clavia-nordc.md).
+  { id: 'clavia-nordc1', maker: 'Clavia', model: 'Nord C1', type: 'pno', midi: 'Y', sysex: '33', cpu: ['MCF5407'], archives: ['Clavia/Nord C1 OS v1.12 Update.zip'], evidence: { added: 'by hand, 2026-12-30; from the OS 1.12 update' }, strings: [] },
+  { id: 'clavia-nordc2', maker: 'Clavia', model: 'Nord C2', type: 'pno', midi: 'Y', sysex: '33', cpu: ['MCF5407'], archives: ['Clavia/Nord C2 OS v2.00 Update.zip'], evidence: { added: 'by hand, 2026-12-30; from the OS 2.00 update' }, strings: [] },
   // The Nord Electro 3 and 3 HP: one program format, the HP has more in it (docs/devices/clavia-nordelectro3.md).
   {
     id: 'clavia-nordelectro3', maker: 'Clavia', model: 'Nord Electro 3', type: 'pno', midi: 'Y', sysex: '33',
@@ -1967,6 +1992,16 @@ export const CATALOG_EXTRA = [
   {
     id: 'teenage-engineering-op-1-field', maker: 'Teenage Engineering', model: 'OP-1 field', type: 'syn', midi: 'Y', sysex: '',
     cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-28; from documents' }, strings: [],
+  },
+  // Sounds, sound banks and patterns by SysEx, controllers both ways (docs/devices/sonicware-liven-xfm.md).
+  {
+    id: 'sonicware-liven-xfm', maker: 'Sonicware', model: 'Liven XFM', type: 'syn', midi: 'Y', sysex: '00 48 04',
+    cpu: ['TI C674x'], archives: ['Sonicware/Liven XFM/LIVEN_XFM_SYSTEM_3_0_46.syx'], evidence: { added: 'by hand, 2026-12-30; system 3.0.46' }, strings: [],
+  },
+  // Drum kits and WAV files on its SD card, controllers over MIDI (docs/devices/sonicware-smpltrek.md).
+  {
+    id: 'sonicware-smpltrek', maker: 'Sonicware', model: 'SmplTrek', type: 'smp', midi: 'Y', sysex: '',
+    cpu: ['TI C674x'], archives: ['Sonicware/SmplTrek/SmplTrek v3.2.174.zip'], evidence: { added: 'by hand, 2026-12-30; system 3.2' }, strings: [],
   },
   // Memory and pattern files, read from the data of its own system (docs/devices/sonicware-elz-1.md).
   {
@@ -2259,6 +2294,14 @@ export const CATALOG_EXTRA = [
     id: 'roland-at900', maker: 'Roland', model: 'Atelier AT-900 / AT-800', type: 'pno', midi: 'Y', sysex: '41',
     cpu: ['SH-4', 'SH-2A'], archives: ['Roland/AT_800_900_900C_V1.22.zip'], evidence: { added: 'by hand, 2026-12-25; from its update' }, strings: [],
   },
+  // Classic organ, from its documents (docs/devices/roland-c280.md)
+  { id: 'roland-c280', maker: 'Roland', model: 'C-280', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30' }, strings: [] },
+  // GS sound sources of digital pianos, send only, from their documents (docs/devices/roland-kr17.md)
+  { id: 'roland-kr17', maker: 'Roland', model: 'KR-17 / KR-15', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30' }, strings: [] },
+  { id: 'roland-kr1077', maker: 'Roland', model: 'KR-1077 / KR-977 / KR-577', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30' }, strings: [] },
+  { id: 'roland-kr377', maker: 'Roland', model: 'KR-377 / KR-277 / HP-557R', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30' }, strings: [] },
+  // Two sound sources, send only, from their documents (docs/devices/roland-at90sl.md)
+  { id: 'roland-at90sl', maker: 'Roland', model: 'Atelier AT-90SL / 80SL / 60SL', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30' }, strings: [] },
   // Digital piano: its own settings and songs both ways, and a GS sound source (docs/devices/roland-fp30.md).
   {
     id: 'roland-fp30', maker: 'Roland', model: 'FP-30', type: 'pno', midi: 'Y', sysex: '41',
@@ -3028,6 +3071,18 @@ export const CATALOG_EXTRA = [
     cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-voicetone-create-xt.md' }, strings: [],
   },
   {
+    id: 'tchelicon-voicetone-correct-xt', maker: 'TC-Helicon', model: 'VoiceTone Correct XT', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-voicetone-correct-xt.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-voicetone-harmony-gxt', maker: 'TC-Helicon', model: 'VoiceTone Harmony-G XT', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-voicetone-harmony-gxt.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-voicetone-synth', maker: 'TC-Helicon', model: 'VoiceTone Synth', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-voicetone-synth.md' }, strings: [],
+  },
+  {
     id: 'tchelicon-perform-vg', maker: 'TC-Helicon', model: 'Perform-VG', type: 'voc', midi: 'Y', sysex: '00 01 38',
     cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-perform-vg.md' }, strings: [],
   },
@@ -3387,6 +3442,8 @@ export const CATALOG_EXTRA = [
     id: 'line6-m13', maker: 'Line 6', model: 'M13', type: 'gtr', midi: 'Y', sysex: '00 01 0C', // docs/devices/line6-m13.md
     cpu: ['ARM7'], archives: ['M13_BFlash_2_04_00.syx'], evidence: {}, strings: [],
   },
+  // docs/devices/line6-dl4mkii.md
+  { id: 'line6-dl4mkii', maker: 'Line 6', model: 'DL4 MkII', type: 'fx', midi: 'Y', sysex: '00 01 0C 25', cpu: ['i.MX RT'], archives: ['Line 6/DL4_MKII_v1.10.0-rc2_0x9f13feb.dl4'], evidence: { added: 'by hand, 2026-12-30; from the 1.10 update' }, strings: [] },
   {
     id: 'line6-dt25', maker: 'Line 6', model: 'DT25', type: 'gtr', midi: 'Y', sysex: '', // docs/devices/line6-dt25.md
     cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],

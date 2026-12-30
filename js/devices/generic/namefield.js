@@ -9,6 +9,8 @@
 //     send(data, ctx, before) -> messages   what tells the device (e.g. one parameter change per character);
 //                                  left out on a notLive object, or when the name travels only with the whole object
 //     chars: 'ABC...' | allow(code) -> bool   the characters the device can show (default: printable ASCII 32-126)
+//     fit(text) -> text            (opt-in) a rule over the whole text, e.g. four places with dots between them; it runs
+//                                  as the name is typed, so it must keep a part of a name (a space at the end)
 //     upper: true                  a device without lower case: typed letters become capitals
 //     keys: [...] | group: '...'   the per-character parameters the box replaces in the cards
 //     help                         the rule in words, for the tooltip
@@ -79,7 +81,8 @@ export function nameCharOk(field, ch) {
 export function cleanName(text, field) {
   let s = String(text ?? '');
   if (field.upper) s = s.toUpperCase();
-  return [...s].filter((ch) => nameCharOk(field, ch)).slice(0, field.length).join('');
+  s = [...s].filter((ch) => nameCharOk(field, ch)).join('');
+  return (field.fit ? field.fit(s) : s).slice(0, field.length);
 }
 
 /** The tooltip of the box: the length and the character rule. */

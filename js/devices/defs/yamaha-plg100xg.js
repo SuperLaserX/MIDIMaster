@@ -42,7 +42,7 @@ const unit = xgBoard({
     { name: 'MIDI port of the board', value: '2 or 3, and that port selected here', where: 'S90, Motif line: UTILITY, PLUG, MIDI', need: 'everything these pages do.', required: true, more: 'Over USB: a MIDI cable carries one port only. The CS6x, CS6R and S80 have one port, which the board shares.' },
     { name: 'Device number of the board', value: 'all, or 1 with SysEx device ID 0 here', where: 'S90, Motif line: UTILITY, PLUG, MIDI', need: 'every change from the pages.', required: true },
     { name: 'Receive GM/XG', value: 'on', where: 'S90, Motif line: UTILITY, PLUG, MIDI. CS6x, CS6R, S80: UTILITY, MIDI GM/XG Receive', need: 'Start values and Send everything.', required: true },
-    { name: 'Mode', value: 'Multi, Song or Pattern; Performance on the CS6x, CS6R and S80', need: 'hearing the board.', required: true, more: 'The Voice mode does not play this board. The unit\'s insertion and system effects do not reach its parts.' },
+    { name: 'Mode', value: 'Multi, Song or Pattern', need: 'hearing the board.', required: true, more: 'On the CS6x, CS6R and S80: Performance. The Voice mode does not play this board. The effects of the unit do not reach its parts.' },
   ],
 });
 // nothing it takes is kept at power off

@@ -208,7 +208,7 @@ test('SYSTEM-1: the two questions about the PLUG-OUT are answered and change not
   const quiet = async (m) => { await call(m); const r = await call(m); assert.deepEqual([r.changed, r.saves, r.notes, r.out.length], [0, [], [], 1]); }; // twice: the first fills the message memory
   for (const m of [ASK_TYPE, ASK_PLUGOUT]) await quiet(m);
   assert.equal((await def.engines.find(g)).places[0].empty, true);
-  for (const [key, name, id] of [['sh101', 'SH-101', 1], ['sh2', 'SH-2', 2], ['system100', 'SYSTEM-100', 3], ['promars', 'PROMARS', 4], [undefined, 'SYSTEM-8', 5], [undefined, 'SH-101', 2]]) {
+  for (const [key, name, id] of [['sh101', 'SH-101', 1], ['sh2', 'SH-2', 2], ['system100', 'SYSTEM-100', 3], ['promars', 'PROMARS', 4], ['system8', 'SYSTEM-8', 5], [undefined, 'JUPITER-8', 6], [undefined, 'SH-101', 2]]) {
     await u.call({ plugout: [name, id, 0x107] });
     for (const m of [ASK_TYPE, ASK_PLUGOUT]) await quiet(m);
     const [p] = (await def.engines.find(g)).places;
