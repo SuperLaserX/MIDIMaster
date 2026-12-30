@@ -7,13 +7,14 @@ import air from '../js/devices/defs/jomox-airbase99.js';
 import * as P from '../js/devices/defs/jomox-jazbase-params.js';
 import * as A from '../js/devices/defs/jomox-airbase99-params.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const { kit, stateOf } = _test;
 const newCtx = (o = {}) => ({ channel: 0, data: {}, names: {}, ...o });
 const memory = () => def.simulate().state.mem.slice();
 const withMemory = () => { const ctx = newCtx(); _test.take(stateOf(ctx), P.dumpOf(ctx, memory())); return ctx; };
 const key = (k) => kit.params.find((p) => p.key === k);
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 5; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 
 test('every byte of a kit has its parameter and its place on a page', () => {
   assert.equal(P.SIZE, 87); assert.equal(kit.params.length, air.objects[0].params.length + 5);

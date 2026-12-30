@@ -9,11 +9,12 @@ import * as Q from '../js/devices/defs/gem-equinox-params.js';
 import def, { performanceMessages } from '../js/devices/defs/gem-equinox.js';
 import { FX_PARAMS, FX_TYPES, SCALES, SOUND_NAMES, PROEFX, REVERBS } from '../js/devices/defs/gem-equinox-data.js';
 import { writeParam, paramRange } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const emu = await import('../tools/gem/mios_board.mjs').catch(() => null);
 const skip = !emu?.present();
 const TABLES = 0x1404df6, USER = 4394, FACTORY = 298; // the RAM disk's table of objects and where the two kinds of sound start in it
-let seed = 11; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 11; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const pick = (lo, hi) => lo + rnd(hi - lo + 1);
 
 let unit = null, RAM = 0; // RAM = memory the unit gave us for the calls

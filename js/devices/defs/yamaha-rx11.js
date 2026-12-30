@@ -20,7 +20,7 @@ const u = {
   name: NAME, id: 'yamaha-rx11', F, def: () => def, songText: (i) => String(i),
   notes: (ctx) => Array.from(setupIn(ctx).slice(0x10, 0x20)),
   windows: { chain: { at: F.CHAIN_AT, size: F.STEPS, label: () => 'Song chain' } },
-  wake: (ctx) => [AVAILABLE(ctx)],
+  wake: (ctx) => [AVAILABLE(ctx)], asks: true,
   marks: [[200, 'Repeat'], [201, 'Tempo change']],
   step: (r) => (r.pattern !== undefined ? { pattern: r.pattern, a: 1, b: 1 } : r.tempo !== undefined ? { pattern: 201, a: r.tempo, b: 1 } : { pattern: 200, a: r.times, b: r.to }),
   row: (x) => (x.pattern === 201 ? { tempo: Math.max(-63, Math.min(63, x.a ?? 0)) } : { to: Math.max(1, x.b ?? 1), times: Math.max(1, x.a ?? 1) }),

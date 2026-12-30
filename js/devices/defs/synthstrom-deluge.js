@@ -261,6 +261,7 @@ const own = (raw) => raw?.[0] === 0xf0 && raw[1] === 0 && raw[2] === 0x21 && raw
 const usb = /deluge/i;
 
 export default {
+  credits: { text: 'Synthstrom Audible and the Deluge community published the source of this firmware. We used it for reference and checking only; no code was copied. Thanks to all of them.', link: 'DelugeFirmware', href: 'https://github.com/SynthstromAudible/DelugeFirmware' },
   coverage: 'Opens, edits and saves the Deluge\'s synths (every setting, modulation cables, gold knobs, DX7 voices, sample ranges), kits with their rows, and songs: tempo, scale, effects, reverb, the notes of every clip with probability, iterance and fill, automation of every setting (clips, kit rows, single notes, song), audio clips and the arranger. The card can stay in the unit: files go over USB or MIDI. 81 live controllers through MIDI-Follow, samples both ways. New tracks and new clips with notes are made on the Deluge. Written for the community firmware c1.3.0. Checked with its program in an emulator, not on hardware.',
   deviceId: false, identity: (raw) => raw[5] === 0 && raw[6] === 0x21 && raw[7] === 0x7b, sds: false,
   ports: { input: usb, output: usb },

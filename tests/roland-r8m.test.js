@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import * as D from '../js/devices/defs/roland-r8m-data.js';
 import def from '../js/devices/defs/roland-r8m.js';
 import { readParam, writeShown, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const { upTo } = D;
 const list = (out) => (!out || !out.length ? [] : Array.isArray(out[0]) || out[0] instanceof Uint8Array ? out : [out]);
@@ -13,7 +14,7 @@ const byKey = (o, k) => o.params.find((p) => p.key === k);
 const hx = (a) => Array.from(a, (v) => v.toString(16).padStart(2, '0')).join(' ');
 const view = (p, d, ctx) => (p.dynamic ? { ...p, ...p.dynamic(d, ctx) } : p);
 const values = (p) => { const { min, max } = paramRange(p); return p.options ? p.options.map(([v]) => v) : Array.from({ length: max - min + 1 }, (_, i) => min + i); };
-let seed = 3; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 3; const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 function randomData(k) {
   const o = obj(k), d = D.init(k);
   for (const p of o.params) { if (p.readOnly) continue; const v = values(view(p, d, {})); writeShown(d, p, v[rnd(v.length)], {}); }

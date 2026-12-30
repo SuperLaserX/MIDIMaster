@@ -13,6 +13,7 @@ import { openFiles } from '../js/core/sample/keep.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { writeWav } from '../js/core/wav.js';
 import { bench, demoUnit, u8 } from './helpers/roland-dj70-bench.js';
+import { step } from './helpers/random.js';
 
 const eq = (a, b, m) => assert.ok(a.length === b.length && a.every((v, i) => v === b[i]), m || 'bytes differ');
 const wav = (name, n, loop = null, rate = 30000, f = (i) => Math.round(9000 * Math.sin(i / 9)) & ~15) => ({ name, bytes: new Uint8Array(writeWav([Int16Array.from({ length: n }, (_, i) => f(i))], rate, loop)) });
@@ -85,7 +86,7 @@ test('S-550: samples to WAV and back over MIDI', async () => {
   });
 });
 
-const words = (n, seed) => { let r = seed; return Uint16Array.from({ length: n }, () => { r = (r * 1103515245 + 12345) & 0x7fffffff; return (r >> 12) & 0xfff; }); };
+const words = (n, seed) => { let r = seed; return Uint16Array.from({ length: n }, () => { r = step(r); return (r >> 12) & 0xfff; }); };
 /** A disk with every byte set, sub tones and a tone at the end of bank B. */
 function fullDisk() {
   const b = K.blank('TEST DISK   LINE TWO'); for (let i = 0; i < 0xfa00; i++) b[0x200 + i] = (i * 7) & 255; const put = (i, o) => { const d = D.toneFor(`T${i}`, i, o); K.putTone(b, i, d); K.putWords(b, o.bank, o.top, words(D.wordsOf(d), i + 1)); return d; };

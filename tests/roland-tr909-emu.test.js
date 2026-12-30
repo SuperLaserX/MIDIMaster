@@ -11,7 +11,7 @@ const { bench: open, boardPort, simPort, dumpOver } = await import('./helpers/ro
 const def = (await import('../js/devices/defs/roland-tr909.js')).default, T = def._test, { groove } = T;
 const { SHUFFLES, FLAM_TIMES } = await import('../js/devices/defs/roland-tr909-details.js');
 const u8 = (x) => Uint8Array.from(x), upTo = M.upTo;
-let seed = Number(process.env.SEED ?? 5); const rnd = (n) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 12) % n;
+let seed = Number(process.env.SEED ?? 5); const rnd = (n) => ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) >> 12) % n;
 
 /** A pattern of our own: random hits the panel could make. */
 function somePattern(p = {}) {
@@ -89,6 +89,23 @@ for (const version of ['v4', 'v1']) {
     // it drops them on the way back only, or loses just the one before the write
     x.state.cable = null; x.state.tamper = (m) => (m[0] === 0xf3 ? null : m); assert.deepEqual(await T.sendChanges(x.api), []); x.state.tamper = null;
     let n = 0; M.keep(x.st, 'patterns', 60, somePattern()); x.state.cable = (m) => (m[0] === 0xf3 && ++n === 3 ? null : m); await assert.rejects(T.sendChanges(x.api), /Song Select/); assert.equal(n, 3);
+  });
+
+  test(`${name}: running with external instruments, it refuses every time, with its notes inside the refusal`, opt, async () => {
+    let mixed = 0;
+    for (const ext of [1, 3, 16]) for (const keys of [[], [['pattern1']], [['shift', 'pattern2']]]) {
+      const m = M.emptyMemory(); m.patterns[0] = M.encodePattern({ last: 16, scale: 1, chain: false, flam: 0, shuffle: 0, steps: upTo(16).map(() => ({ accent: false, extAccent: false, hits: [], ext: upTo(ext) })) });
+      m.tracks[0] = u8([84, ...upTo(200).map(() => M.barOf(0))]);
+      const b = unit(m); for (const k of keys) b.press(...k); b.press('start').run(100); const p = boardPort(b);
+      for (let i = 0; i < 40; i++) {
+        p.run(61.3 + (i % 7) * 3.1); p.wire(M.word(i & 1 ? M.OP.rqf : M.OP.wsf)); assert.ok(b.running);
+        const got = p.run(140).filter((r) => r[0] === 0xf0); assert.deepEqual(got.map((r) => M.kindOf(r)), ['rjc'], `${ext} ${keys} ${i}`); if (got[0].length > 4) mixed++;
+      }
+      // the editor says so; when the MIDI interface drops such a message, it names both reasons
+      const x = bench(b); await assert.rejects(T.readMemory(x.api), /refused.*STOP\/CONT/);
+      x.state.tamper = (r) => (r[0] === 0xf0 ? null : r); await assert.rejects(T.readMemory(x.api), /did not answer\. Stop it \(STOP\/CONT\) and check both MIDI cables\.$/);
+    }
+    assert.ok(mixed > 10, `${mixed} with notes inside`);
   });
 
   test(`${name}: it plays what the pages show: voices, levels, flams, scale, shuffle, chains, external instruments`, opt, () => {

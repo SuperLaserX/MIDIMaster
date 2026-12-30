@@ -72,9 +72,10 @@ export function wavetablePage(root, g, params, def) {
   // ------------------------------------------------------------------ the device
   const slots = () => { try { return slotsOf(hook, g); } catch { return []; } };
   async function busy(text, fn) { g.setBusy?.(1, text); try { return await fn(); } catch (err) { g.error?.(err, text); return null; } finally { g.setBusy?.(0); } }
+  const words = hook.labels || {}; // (hook.js: other words where the buttons do not reach the unit itself)
   async function readSlot() {
     if (!hook.read) return;
-    const r = await busy('Reading the wavetable', () => hook.read(g, S.slot));
+    const r = await busy(words.read?.text ?? 'Reading the wavetable', () => hook.read(g, S.slot));
     if (!r) return;
     const t = Array.isArray(r) ? r[0] : r;
     change(t, `Read ${t.name || 'the wavetable'}`);
@@ -87,10 +88,10 @@ export function wavetablePage(root, g, params, def) {
     if (slot?.readOnly) { toast(`${slot.label} cannot be written`, 'warn', 3000); return; }
     const { table, notes } = fitTable(T(), hook);
     const where = slot ? slot.label : 'the device';
-    const msg = `Write "${table.name}" (${table.frames.length} frame${table.frames.length > 1 ? 's' : ''}) to ${where}? It replaces what is there.${notes.length ? ` Fitted to the device: ${notes.join('; ')}.` : ''}`;
-    if (!(await confirmDialog('Send the wavetable', msg, 'Send', true))) return;
-    const ok = await busy('Sending the wavetable', async () => { await hook.send(g, table, S.slot); return true; });
-    if (ok) { S.dirty = false; toast(`Sent to ${where}`, 'good', 2000); render(); }
+    const msg = words.send?.ask?.(table, S.slot, g) ?? `Write "${table.name}" (${table.frames.length} frame${table.frames.length > 1 ? 's' : ''}) to ${where}? It replaces what is there.${notes.length ? ` Fitted to the device: ${notes.join('; ')}.` : ''}`;
+    if (!(await confirmDialog(words.send?.text ?? 'Send the wavetable', msg, words.send ? 'OK' : 'Send', true))) return;
+    const ok = await busy(words.send?.text ?? 'Sending the wavetable', async () => { await hook.send(g, table, S.slot); return true; });
+    if (ok) { S.dirty = false; toast(words.send?.done ?? `Sent to ${where}`, 'good', 2000); render(); }
   }
 
   // ------------------------------------------------------------------ files
@@ -520,13 +521,13 @@ export function wavetablePage(root, g, params, def) {
   function header() {
     const ss = slots();
     if (ss.length && !ss.some((s) => s.id === S.slot)) S.slot = ss.find((s) => !s.readOnly)?.id ?? ss[0].id;
-    const slotSel = ss.length ? h('select', { title: 'The slot on the unit', onchange: (e) => { const s = ss[e.target.selectedIndex]; S.slot = s.id; } },
+    const slotSel = ss.length ? h('select', { title: words.slot ?? 'The slot on the unit', onchange: (e) => { const s = ss[e.target.selectedIndex]; S.slot = s.id; } },
       ss.map((s) => h('option', { selected: s.id === S.slot }, `${s.label}${s.name ? ` ${s.name}` : ''}${s.readOnly ? ' (read only)' : ''}`))) : null;
     const can = (x) => (x?.needs ? g.can?.(x.needs) !== false : true);
     return h('div.row.obj-head', h('h1', hook.page), h('div.obj-actions',
       slotSel ? h('label.row.target', h('span.muted', 'Slot'), slotSel) : null,
-      hook.read ? h('button.btn', { onclick: readSlot, disabled: !can(hook), title: 'Read the wavetable of the slot from the unit' }, icon('download'), 'Get from device') : null,
-      hook.send ? h('button.btn.primary', { onclick: sendSlot, disabled: !can(hook), title: 'Send this table to the slot (fitted to the unit)' }, icon('paper-plane'), 'Send to device') : null,
+      hook.read ? h('button.btn', { onclick: readSlot, disabled: !can(hook), title: words.read?.title ?? 'Read the wavetable of the slot from the unit' }, icon('download'), words.read?.text ?? 'Get from device') : null,
+      hook.send ? h('button.btn.primary', { onclick: sendSlot, disabled: !can(hook), title: words.send?.title ?? 'Send this table to the slot (fitted to the unit)' }, icon('paper-plane'), words.send?.text ?? 'Send to device') : null,
       h('button.btn', { onclick: openFile, title: `WAV, AIFF or raw sound${devExts().length ? `, or ${devExts().join(' / ')}` : ''}` }, icon('folder-open'), 'Open...'),
       h('button.btn', { onclick: saveFile, title: 'Save this table as a file' }, icon('floppy-disk'), 'Save...')));
   }

@@ -17,6 +17,7 @@ import { SOUNDS, RESET_HEAD } from './alesis-sr16-data.js';
 import * as M from './alesis-sr16-memory.js';
 import * as S from './alesis-sr16-model.js';
 import { withFirmware } from './firmware-presets.js';
+import { memoryReads } from '../generic/groove/keep.js';
 
 const { msg, pp2, stateOf } = S;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -299,11 +300,13 @@ async function prepare(api, pattern, { current } = {}) {
 // the pickers' names: slotLabel gets no api, so the pages' last opened device gives them (one is open at a time)
 let shown = null;
 const openState = (api) => (shown = stateOf(api.g));
+/** The Pattern and Song pages read the memory by themselves, once. */
+const WHOLE = { read: readMemory, unread: (api) => !stateOf(api.g).copy };
 const groove = {
   pages: ['pattern', 'song'], ppq: M.TICKS,
   parts: [{ key: 'M', label: 'Main', kind: 'drum' }, { key: 'F', label: 'Fill', kind: 'drum' }],
   kits,
-  patterns: {
+  patterns: memoryReads({
     label: 'Pattern', banks: [['U', 'User'], ['P', 'Preset']], count: 100,
     slotLabel: (b, i) => `${S.patternLabel(i)} ${S.patternName(b === 'P' ? S.presetPattern(i) : shown ? S.patternAt(shown, i) : null)}`,
     empty: () => S.patternModel(null, stateOf({})),
@@ -326,8 +329,8 @@ const groove = {
     limits: { grid: 1, length: M.MAX_BEATS * M.TICKS, velocity: [1, 127] },
     getTitle: (b) => (b === 'P' ? 'Show the preset again' : 'Read the SR-16\'s memory again; this pattern as it is there'),
     note: (b) => (b === 'P' ? 'The 100 preset patterns (read only). Pattern list copies one to a user pattern.' : 'A pattern has a main part and a fill, equally long. The fill\'s hits on its first tick play after it, on the next downbeat (the presets have a crash there). Hits have eight loudnesses. Name and drum set: Pattern list page.'),
-  },
-  songs: {
+  }, WHOLE),
+  songs: memoryReads({
     label: 'Song', count: 100, slotLabel: (i) => `${pp2(i)} ${S.songName(shown ? S.songAt(shown, i) : null)}`,
     read: async (api, i) => { const st = await readMemory(api); st.songs.delete(i); return S.songModel(S.songAt(st, i), i); },
     open: (api, i) => S.songModel(S.songAt(openState(api), i), i),
@@ -341,7 +344,7 @@ const groove = {
     tempo: (_api, _i, s) => s.tempo,
     setTempo: (api, i, bpm) => { const st = stateOf(api.g), s = S.songModel(S.songAt(st, i), i); S.keep(st, 'songs', i, S.songBytes({ ...s, tempo: bpm })); },
     note: 'A song plays its steps in order, at its own tempo. A step plays a pattern\'s main part, and its fill from the beat given to the pattern\'s end. Name: Pattern list page.',
-  },
+  }, WHOLE),
   transport: {
     tempo: { min: 20, max: 255, step: 1 },
     ready: (api) => { const st = stateOf(api.g); if (st.previewing) return false; st.playing = true; return true; },

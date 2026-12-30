@@ -6,6 +6,7 @@ import def from '../js/devices/defs/roland-rd700.js';
 import { connect, tools } from './helpers/roland-ckp.js';
 import vr760 from '../js/devices/defs/roland-vr760.js';
 import junod from '../js/devices/defs/roland-junod.js';
+import { step } from './helpers/random.js';
 
 const T = def._test, { ctx, obj, split, parse, hex, par, shown, fits, everyByte, ownPlaces } = tools(def), S = obj('setup'), Y = obj('system'), P = T.PLACE;
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -51,7 +52,7 @@ test('nothing goes outside the setup that plays and the system blocks', () => {
 });
 
 test('stored form: random valid setups go there and back in 981 fields', () => {
-  let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  let seed = 5; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
   assert.equal(T.LAY.length, 981);
   for (let k = 0; k < 20; k++) {
     const d = S.init();

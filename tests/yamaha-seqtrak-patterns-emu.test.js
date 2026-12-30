@@ -55,6 +55,11 @@ test('SEQTRAK: whole projects and recordings with the operating system', { skip 
     assert.equal(await ask([0x30, 0x52, 0x29]), 0x7d); assert.equal(await ask([0x30, 0x40, 0x68]), 4);
     for (const m of [...GROOVE.live.mute('t2', false, ctx), ...GROOVE.live.solo(null, ctx)]) await u.send([m], { ticks: 5 });
     assert.equal(await ask([0x30, 0x52, 0x29]), 0); assert.equal(await ask([0x30, 0x40, 0x68]), 0);
+    // the pattern chosen on the page: every track takes it, 4 to 6 too
+    for (const n of [1, 5, 0]) {
+      const out = []; await GROOVE.patterns.play({ g: { client: { request: async (m) => ({ raw: (await u.send([Array.from(m)], { ticks: 5, any: true })).find((r) => C.parse(r)?.at?.join() === '1,16,21') }) } }, ctx, send: (m) => out.push(...m) }, await ask([1, 0x10, 0x15]), n);
+      assert.ok(out.length >= 11); for (const m of out) await u.send([m], { ticks: 2 }); assert.deepEqual([await ask([0x30, 0x50, 0x0f]), await ask([0x30, 0x5a, 0x0f])], [n, n]);
+    }
   });
 
   await t.test('a read that stops leaves the unit ready', async () => {

@@ -12,9 +12,10 @@ import station from '../js/devices/defs/novation-drumstation.js';
 import { formatParam, readParam, writeParam } from '../js/core/model/memmap.js';
 import { findStepLanes } from '../js/devices/generic/step-lanes.js';
 import { generatorOf } from '../js/devices/generic/generator.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const BOTH = [[maus, TM, D.MODELS.maus], [lite, TL, D.MODELS.lite]], u8 = (m) => Uint8Array.from(m), hex = (b) => Buffer.from(b).toString('hex');
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 5; const rnd = (n) => { seed = nextSeed(seed); return Math.floor((seed / 0x80000000) * n); };
 const any = (o) => { const d = o.init(); for (const p of o.params) writeParam(d, p, p.options ? p.options[rnd(p.options.length)][0] : p.min + rnd(p.max - p.min + 1)); return d; };
 function open(def, T, more = {}) {
   const sim = def.simulate(more), sent = [], said = [], hear = [], data = {}, loaded = new Set(), events = [];

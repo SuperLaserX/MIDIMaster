@@ -112,6 +112,7 @@ export default {
     { name: 'OP-1', value: 'Stand-alone mode', where: 'Shift + COM, then T1', need: 'playing it from here over USB.' },
     { name: 'MIDI channel', value: 'The channel chosen here', where: 'Shift + the blue encoder, in OP-1 mode', need: 'playing it from here.', more: 'It is 1 from the factory.' },
   ],
+  credits: [{ text: 'teoperator and libop1, two open source projects, describe parts of the OP-1\'s files. We used them for reference only; no code was copied. Thanks to their authors.', link: 'teoperator', href: 'https://github.com/schollz/teoperator' }, { text: 'The other project:', link: 'libop1', href: 'https://github.com/padenot/libop1' }],
   coverage: 'Opens, edits and saves the synth patches and drum kits of the OP-1 as files: every number in them, start, end, pitch, level, play mode and direction of the 24 keys, samples as WAV both ways. No live page: the maker publishes no controllers for the OP-1. The file format is not official: it was read from other people\'s published files, and no OP-1 has loaded a file saved here.',
   midiNotes: ['The OP-1 is a MIDI device over USB. It takes and sends notes on one channel, 1 from the factory.', 'The maker\'s guide gives no controller numbers. Those of the OP-1 field are for the OP-1 field only.'],
 };

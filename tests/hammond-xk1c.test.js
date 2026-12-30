@@ -3,9 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import def from '../js/devices/defs/hammond-xk1c.js';
-import * as M from '../js/devices/defs/hammond-xk1c-memory.js';
-import * as P from '../js/devices/defs/hammond-xk1c-params.js';
-import * as T from '../js/devices/defs/hammond-xk1c-translate.js';
+import { M } from '../js/devices/defs/hammond-xk1c-memory.js';
+import { P } from '../js/devices/defs/hammond-xk1c-params.js';
+import { T } from '../js/devices/defs/hammond-xk1c-translate.js';
 import { stateOf, same } from '../js/devices/defs/hammond-packets.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { stepComplete } from '../js/devices/generic/fulldump.js';
@@ -23,7 +23,7 @@ function device({ confirm = () => true, change = (r) => r } = {}) {
   g.transport = { sim, on: (_e, cb) => { subs.add(cb); return () => subs.delete(cb); } };
   g.transport.on('sysex', (raw) => { const a = def.answer(raw, g.ctx); if (a) out(a); }); // as module.js
   const api = { g, ctx: g.ctx, confirm: async (...a) => { asked.push(a); return confirm(...a); }, toast: (t) => said.push(t), refresh() {}, send: (o) => { const l = !o ? [] : Array.isArray(o) ? o : [o]; l.forEach(out); } };
-  return { sim, g, api, sent, said, asked, st: stateOf(g), live: { patch: () => M.nowPatch(sim.state.now), cabinet: () => M.nowCabinet(sim.state.now), wheels: () => M.nowWheels(sim.state.now, 0), pipes: () => M.nowPipes(sim.state.now), settings: () => sim.state.settings } };
+  return { sim, g, api, sent, said, asked, st: stateOf(g), live: { patch: () => M.nowPatch(sim.state.now), cabinet: () => M.nowCabinet(sim.state.now), wheels: () => M.nowWheels(sim.state.now, 0), pipes: () => M.cut(sim.state.now, M.NOW.pipes, obj('pipes').size), settings: () => sim.state.settings } };
 }
 const page = (x, key) => Object.defineProperties({ ...x.api }, { data: { get: () => x.g.objectData[key] } });
 const valuesOf = (p, d) => { const q = p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p; if (q.options) return q.options.map(([v]) => v); const r = paramRange(q, d); return [r.min, r.max]; };

@@ -16,6 +16,7 @@ import * as V from './yamaha-dsr1000-voice.js';
 import * as S from './yamaha-dsr1000-memory.js';
 import * as Q from './yamaha-dsr1000-sequence.js';
 import { PRESETS, RHYTHMS } from './yamaha-dsr1000-data.js';
+import { keepOf, keepReads } from '../generic/groove/keep.js';
 
 const { seq, two, KINDS } = M, { stateOf } = S, { fw } = V;
 const NAME = 'DSR-1000', ID = 'yamaha-dsr1000', FAMILY = 'yamaha-dsr1000';
@@ -60,8 +61,17 @@ function hear(api, what, first = 120000) {
     if (tr.sim?.panel && typeof tr._reply === 'function') tr.sim.panel(what).forEach((m) => tr._reply(m, 250)); // demo mode: as if the keys were pressed
   });
 }
+/** The copy of the memory stays when the device is opened again (groove/keep.js): the unit sends it from its panel only. */
+function mem(g) {
+  const st = stateOf(g), K = keepOf(g), was = K.data.memory;
+  if (was === st) return st;
+  if (was) { if (!st.at) Object.assign(st, { voice: was.voice, pattern: was.pattern, sequence: was.sequence, at: was.at, old: true }); }
+  else if (st.bound) Object.assign(st, { voice: new Map(), pattern: new Map(), sequence: null, at: 0 }); // (another connection)
+  st.bound = true; K.data.memory = st;
+  return st;
+}
 const have = (st, kind) => (kind === 'sequence' ? !!st.sequence : st[kind].size === KINDS[kind].count);
-const need = async (api, kind) => { const st = stateOf(api.g); return have(st, kind) ? st : listen(api, kind === 'voice' ? 'voices' : 'all'); };
+const need = async (api, kind) => { const st = mem(api.g); return have(st, kind) ? st : listen(api, kind === 'voice' ? 'voices' : 'all'); };
 /** A stored item is in the editor's copy too; the message for the unit. */
 const put = (st, kind, i, d) => { const b = Uint8Array.from(d); if (kind === 'sequence') st.sequence = b; else st[kind].set(i, b); return M.message(kind, i, b); };
 const readAction = (kind, label) => ({
@@ -292,10 +302,12 @@ const kits = (key) => (key === 'c'
   : { key: 'r', label: 'Rhythm', map: M.SOUNDS.map(([label, note]) => ({ note, sound: label, pad: '', label })), note: 'A pattern plays six of these sounds, each hit soft, normal or accented.' });
 const groove = {
   pages: ['pattern'], ppq: S.PPQ, parts: S.PARTS, kits, kitsLocal: true,
-  patterns: {
+  patterns: keepReads({
     label: 'Pattern', banks: [['u', 'Bank B (user)']], count: M.PATTERNS, slotLabel: (_b, i) => `B${i + 1}`,
     note: `Steps are 1/32, or 1/16 triplets in 12/8 and 9/8. The time, the sounds and the voices of chord and bass are on the Pattern settings page. Get waits until the ${NAME} sends its memory once: ${dumpSteps('all')}. Send replaces the pattern.`,
-    read: async (api, _b, i) => S.toGroove((await need(api, 'pattern')).pattern.get(i)),
+    read: async (api, _b, i) => { mem(api.g); return S.toGroove((await listen(api, 'all')).pattern.get(i)); },
+    open: (api, _b, i) => { const st = mem(api.g); return have(st, 'pattern') ? S.toGroove(st.pattern.get(i)) : null; },
+    age: (api) => { const st = mem(api.g); return have(st, 'pattern') && st.at ? { text: `Read ${clock(st.at)}${st.old ? ', may be out of date' : ''}`, title: `To read again: Get, then ${dumpSteps('all')}` } : null; },
     write: async (api, _b, i, p) => {
       const st = stateOf(api.g), { bytes, lines } = S.fromGroove(p);
       api.send([put(st, 'pattern', i, bytes)]);
@@ -308,7 +320,7 @@ const groove = {
     lengths: [[1, '1 bar'], [2, '2 bars']],
     limits: { grid: 1, length: 2 * 4 * S.PPQ, velocity: [1, 127], range: [S.BASS0, S.BASS0 + 30] },
     toSyx: (p, _b, i) => M.message('pattern', i, S.fromGroove(p).bytes),
-  },
+  }, { key: () => null, why: `Select Get, then on the ${NAME} ${dumpSteps('all')}` }),
   audition: (part, note, vel) => (part.kind === 'drum' && part.key === 'r' ? [[0x9e, note, vel], [0x8e, note, 0]] : []),
   transport: {
     tempo: { min: 40, max: 280, step: 1 }, start: () => [[0xfa]], stop: () => [[0xfc]], clock: 'send',

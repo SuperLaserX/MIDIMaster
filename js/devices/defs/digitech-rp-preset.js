@@ -1,10 +1,11 @@
 // DigiTech RP family (RP150, RP155, RP250, RP255, RP355, RP500, RP1000): a preset as the editor keeps it, its controls, its texts and the translator.
+// The GNX4 and GNX3000 use it too, with blocks, ranges and a translator of their own: digitech-gnx-usb.js.
 // Built from documents, not checked on a unit: docs/devices/digitech-rp500.md and digitech-rp-family.md. What each unit has: digitech-rp-models.js.
 // The unit sends a preset as a list of (setting number, block, value). Here: 16 bytes for the name, a fixed row for each setting that the editor knows, then the settings it does not know, unchanged.
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { hashBytes, tidy } from './translate-helpers.js';
 
-const NAME_ROOM = 16, ROW = 5, OTHERS = 80;
+const NAME_ROOM = 16, ROW = 5;
 const range = (n, from = 0) => Array.from({ length: n }, (_, i) => from + i), clampTo = (v, a, b) => Math.max(a, Math.min(b, Math.round(v))), num = (v) => typeof v === 'number' && Number.isFinite(v), opts = (l) => l.map((t, i) => [i, t]);
 
 // ------------------------------------------------------------------ ranges
@@ -22,10 +23,12 @@ export const RANGES = {
   semi: say(0, 48, (v) => v - 24, (x) => `${signed(x)} semitone${Math.abs(x) === 1 ? '' : 's'}`), cents: say(0, 48, (v) => v - 24, (x) => `${signed(x)} cent${Math.abs(x) === 1 ? '' : 's'}`), eq: say(0, 24, (v) => v - 12, (x) => `${signed(x)} dB`), lfo: say(0, 185, lfoHz, (x) => `${x < 1 ? x.toFixed(2) : x.toFixed(1)} Hz`),
   ...Object.fromEntries([['t5000', 5000, 0], ['t4990', 4990, 0], ['t4650', 4650, 0], ['echo', 760, 110], ['dm', 286, 24]].map(([k, max, from]) => [k, { min: 0, max, format: (v) => `${v + from} ms`, parse: (t) => { const v = Number.parseFloat(t); return Number.isFinite(v) ? clampTo((/\ds|\d s/.test(t) ? 1000 * v : v) - from, 0, max) : null; } }])),
   time: { min: 0, max: 139, format: (v) => (v < 99 ? `${10 * (v + 1)} ms` : `${((v - 89) / 10).toFixed(1)} s`), parse: (t) => { const v = Number.parseFloat(t); return Number.isFinite(v) ? timeFrom(/\d\s*s/i.test(t) ? 1000 * v : v) : null; } },
-  mid: plainHz(300, 4700), treble: plainHz(500, 7500), peak: { options: opts(['High peak', 'Low peak']) },
+  attack: { options: opts(['Fast', 'Medium', 'Slow']) }, ratio: { options: opts(['1.2:1', '1.5:1', '1.8:1', '2:1', '2.5:1', '3:1', '4:1', '5:1', '8:1', '10:1', '20:1', 'Infinite']) }, n9: { min: 0, max: 9 }, n20: { min: 0, max: 20 }, n100: { min: 0, max: 100 }, c50: say(0, 49, (v) => v + 1, String), warp: say(0, 98, (v) => v + 1, String), pre: say(0, 19, (v) => v + 1, (x) => `${x} ms`),
+  semiFx: say(0, 36, (v) => v - 12, (x) => `${signed(x)} semitone${Math.abs(x) === 1 ? '' : 's'}`), cents2: say(0, 24, (v) => 2 * v - 24, (x) => `${signed(x)} cents`), tune: say(0, 48, (v) => (v - 24) / 2, (x) => `${x > 0 ? '+' : ''}${x.toFixed(1)} semitones`), t2000: { min: 0, max: 2000, format: (v) => `${v} ms`, parse: (t) => { const v = Number.parseFloat(t); return Number.isFinite(v) ? clampTo(/\ds|\d s/.test(t) ? 1000 * v : v, 0, 2000) : null; } },
+  cross: { min: 0, max: 130, format: (v) => `${200 + 10 * v} Hz`, parse: (t) => { const v = Number.parseFloat(t); return Number.isFinite(v) ? clampTo(((/k/i.test(t) ? 1000 * v : v) - 200) / 10, 0, 130) : null; } }, bass: plainHz(50, 250), mid: plainHz(300, 4700), treble: plainHz(500, 7500), peak: { options: opts(['High peak', 'Low peak']) },
   lowHz: { options: hz('60 63 67 71 75 80 85 90 95 100 106 112 118 125 132 140 150 160 170 180 190 200 212 224 236 250 265 280 300 315 335 355 375 400 425 450 475 500'), control: 'list' }, midHz: { options: hz('300 315 335 355 375 400 425 450 475 500 530 560 600 630 670 710 750 800 850 900 950 1k 1.06k 1.12k 1.18k 1.25k 1.32k 1.4k 1.5k 1.6k 1.7k 1.8k 1.9k 2k 2.12k 2.24k 2.36k 2.5k 2.65k 2.8k 3k 3.15k 3.35k 3.55k 3.75k 4k'), control: 'list' }, highHz: { options: hz('2k 2.12k 2.24k 2.36k 2.5k 2.65k 2.8k 3k 3.15k 3.35k 3.55k 3.75k 4k 4.25k 4.5k 4.75k 5k 5.3k 5.6k 6k 6.3k 6.7k 7.1k 7.5k 8k'), control: 'list' },
 };
-const DEFAULT = { n: 50, n49: 25, wah: 0, tone: 40, eq: 12, bal: 99, semi: 24, cents: 34, t5000: 400, t4990: 400, t4650: 400, echo: 290, dm: 276, rep: 30, lowHz: 13, midHz: 14, highHz: 12, width: 1, shift: 8, lfo: 95, on: 0, time: 39, mid: 700, treble: 3500 };
+const DEFAULT = { n: 50, n49: 25, wah: 0, tone: 40, eq: 12, bal: 99, semi: 24, cents: 34, t5000: 400, t4990: 400, t4650: 400, echo: 290, dm: 276, rep: 30, lowHz: 13, midHz: 14, highHz: 12, width: 1, shift: 8, lfo: 95, on: 0, time: 39, mid: 700, treble: 3500, attack: 0, ratio: 5, n9: 0, n20: 5, n100: 99, c50: 24, warp: 49, pre: 9, semiFx: 12, cents2: 17, tune: 24, t2000: 400, cross: 60, bass: 50 };
 
 // ------------------------------------------------------------------ the settings
 const HELP = {
@@ -39,9 +42,9 @@ const HELP = {
 
 /** M: a unit of digitech-rp-models.js. */
 export function makePreset(M) {
-  const FAMILY = `digitech-${M.model.toLowerCase()}`, NAME = M.nameLength, K = M.kinds;
+  const FAMILY = `digitech-${M.model.toLowerCase()}`, NAME = M.nameLength, OTHERS = M.others ?? 80, K = M.kinds ?? {};
   const two = !!M.twoAmps, amp = (key, label, at, cab) => ({ key, label, at, on: K.eqTypes ? 265 : null, type: 2496, kinds: K.amp, start: 311, cab, typeHelp: 'The unit chooses the cabinet that belongs to it' }), eqBlock = (key, label, at) => ({ key, label, at, on: 3212, type: 3202, kinds: K.eqTypes, start: 1472, typeHelp: 'Each curve starts from its own frequencies', help: { Bass: 'Boost or cut', Mid: 'Boost or cut', Treble: 'Boost or cut', Presence: 'Boost or cut of the highest frequencies', 'Mid frequency': 'Where the mid control works', 'Treble frequency': 'Where the treble control works' } });
-  const BLOCKS = [
+  const BLOCKS = M.blocks ?? [
     K.pickup && { key: 'pickup', label: 'Pickup', at: 2, on: 65, type: 64, kinds: K.pickup, start: 65, typeHelp: 'Makes one kind of pickup sound like the other' },
     { key: 'wah', label: 'Wah', at: 3, on: 129, type: 128, kinds: K.wah, start: 132, typeHelp: 'Based on a Cry Baby, a DigiTech full range wah, or a Clyde McCoy' },
     { key: 'comp', label: 'Compressor', at: 4, on: 193, type: 207, kinds: K.comp, start: 195, typeHelp: 'Keeps the level even, notes last longer' },
@@ -57,10 +60,11 @@ export function makePreset(M) {
   const rows = new Map(), row = (id, at, more) => { const k = `${id}@${at}`, r = rows.get(k) ?? { id, at, key: k, kinds: new Map(), ...more }; rows.set(k, r); return r; };
   for (const b of BLOCKS) {
     if (b.on) row(b.on, b.at, { group: b.label, label: 'On', range: 'on', help: `Switches the ${b.label.toLowerCase()} on` });
-    row(b.type, b.at, { group: b.label, label: 'Type', type: b, start: b.start, range: null, help: b.typeHelp });
+    if (b.type) row(b.type, b.at, { group: b.label, label: 'Type', type: b, start: b.start, range: null, help: b.typeHelp });
     for (const [n, , list] of b.kinds) for (const [id, label, r] of list) row(id, b.at, { group: b.label, block: b, range: r, help: b.help?.[label] }).kinds.set(n, label);
     if (b.cab) row(CAB, b.cab, { group: b.label, label: 'Cabinet', list: K.cab.map(([v, t]) => [v, t]), start: 576, help: 'The speakers. A new amp chooses its own' });
   }
+  for (const [id, at, x] of M.rows ?? []) row(id, at, x);
   if (two) row(CHANNEL, 7, { group: 'Amp channel', label: 'Plays', list: [[0, 'Amp A'], [1, 'Amp B']], start: 0, help: 'The amp that you hear. The footswitch Amp A/B changes it too' });
   if (M.ampLoop) row(3649, 33, { group: 'Amp loop', label: 'On', range: 'on', help: 'An amp or preamp in the loop plays in place of the amp of the unit' });
   if (M.multiplier) row(1904, 15, { group: 'Delay', label: 'Tap multiplier', list: [[2176, 'Half note'], [2177, 'Quarter note'], [2178, 'Dotted eighth'], [2179, 'Eighth note'], [2180, 'Quarter triplet']], start: 2177, help: 'The note that the tap switch sets' });
@@ -71,7 +75,7 @@ export function makePreset(M) {
   if (M.lfos) for (const [at, n] of [[22, 1], [23, 2]]) { const seen = M.lfos === 'seen'; const group = `LFO ${n}`; row(8258, at, { group, label: 'Moves', assign: true, seen, help: 'What this LFO moves by itself' }); row(8259, at, { group, label: 'Lowest', limit: at, seen, help: 'Lowest value it reaches' }); row(8260, at, { group, label: 'Highest', limit: at, seen, start: 99, help: 'Highest value it reaches' }); row(8263, at, { group, label: 'Waveform', range: 'wave', seen, help: 'The shape of the movement' }); row(8262, at, { group, label: 'Speed', range: 'lfo', seen, help: 'How fast it moves' }); }
   row(2626, 13, { group: 'Volume', label: 'Before the effects', range: 'n', seen: !M.volumes, start: 99, help: 'Volume before chorus, delay and reverb: the repeats ring out' }); row(2626, 17, { group: 'Volume', label: 'After the effects', range: 'n', seen: !M.volumes, start: 99, help: 'Volume after the reverb' }); row(2626, 18, { group: 'Volume', label: 'Preset level', range: 'n', seen: !M.volumes, start: 80, help: 'Level of this preset' });
   const LIST = [...rows.values()].sort((a, b) => a.at - b.at || a.id - b.id); LIST.forEach((r, i) => { r.i = i; r.start ??= r.assign ? 0 : r.range ? DEFAULT[r.range] ?? 0 : 0; });
-  const OTHER_AT = NAME_ROOM + LIST.length * ROW; const SIZE = OTHER_AT + 1 + 7 * OTHERS;
+  const OTHER_AT = NAME_ROOM + LIST.length * ROW; const MORE_AT = OTHER_AT + 1 + 7 * OTHERS, SIZE = MORE_AT + (M.room ?? 0);
 
   // ------------------------------------------------------------------ reading and writing the rows
   const place = (r) => NAME_ROOM + r.i * ROW, u32 = (d, o) => ((d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3]) >>> 0, put32 = (d, o, v) => { d[o] = v >>> 24; d[o + 1] = v >>> 16; d[o + 2] = v >>> 8; d[o + 3] = v; };
@@ -89,11 +93,11 @@ export function makePreset(M) {
   const setName = (d, t) => { d.fill(0, 0, NAME_ROOM); [...String(t ?? '')].filter((c) => c >= ' ' && c <= '~').slice(0, NAME_ROOM).forEach((c, i) => { d[i] = c.charCodeAt(0); }); return d; };
   function presetFrom(name, list) { const d = setName(new Uint8Array(SIZE), name); for (const [id, at, v] of [...list].sort((a, b) => a[1] - b[1] || a[0] - b[0])) putAny(d, id, at, v); return d; }
 
-  const typeRow = (b) => rowOf(b.type, b.at), typeOf = (d, b) => valueOf(d, typeRow(b)), kindOf = (b, n) => b.kinds.find((k) => k[0] === n);
+  const typeRow = (b) => rowOf(b.type, b.at), typeOf = (d, b) => (b.type ? valueOf(d, typeRow(b)) : b.kinds[0][0]), kindOf = (b, n) => b.kinds.find((k) => k[0] === n);
   const blockOf = (key) => BLOCKS.find((b) => b.key === key), isOn = (d, b) => (b.on ? valueOf(d, rowOf(b.on, b.at)) === 1 : true), kindName = (d, b) => kindOf(b, typeOf(d, b))?.[1] ?? `Type ${typeOf(d, b)}`;
   /** A new type: values of the old one go, those of the new one start at the editor's own values. The unit loads its own values; the page reads them then. */
   function setType(d, b, n) {
-    const now = kindOf(b, n)?.[2].map(([id]) => id) ?? []; setValue(d, typeRow(b), n);
+    const now = kindOf(b, n)?.[2].map(([id]) => id) ?? []; if (b.type) setValue(d, typeRow(b), n);
     for (const r of LIST) if (r.block === b) { if (!now.includes(r.id)) clear(d, r); else if (!has(d, r)) setValue(d, r, r.start); } return d;
   }
   const inUse = (d, r) => (r.block ? r.kinds.has(typeOf(d, r.block)) : !r.seen || has(d, r));
@@ -110,9 +114,9 @@ export function makePreset(M) {
   const limitRange = (d, at) => { const v = valueOf(d, at === 19 ? EXP : rowOf(8258, at)), r = v ? rowOf(v % 65536, Math.floor(v / 65536)) : null; const x = RANGES[r?.range ?? 'n']; return x.options ? { options: x.options, min: 0, max: x.options.length - 1 } : { ...x }; };
 
   const listOf = (r) => (r.type ? r.type.kinds.map(([v, t]) => [v, t]) : r.list), withNow = (list, v) => (list.some(([x]) => x === v) ? list : [...list, [v, `Unknown (${v})`]]);
-  const GROUPS = ['Pickup', 'Wah', 'Compressor', 'Distortion', 'Amp', 'Amp channel', 'Amp A', 'Equalizer A', 'Amp B', 'Equalizer B', 'Amp loop', 'Equalizer', 'Noise gate', 'Chorus / FX', 'Delay', 'Reverb', 'Volume', 'Expression pedal', 'LFO 1', 'LFO 2'].filter((g) => LIST.some((r) => r.group === g));
+  const GROUPS = (M.groups ?? ['Pickup', 'Wah', 'Compressor', 'Distortion', 'Amp', 'Amp channel', 'Amp A', 'Equalizer A', 'Amp B', 'Equalizer B', 'Amp loop', 'Equalizer', 'Noise gate', 'Chorus / FX', 'Delay', 'Reverb', 'Volume', 'Expression pedal', 'LFO 1', 'LFO 2']).filter((g) => LIST.some((r) => r.group === g));
   /** On the page: type, switch, times, the other settings as the manual has them, the level last. */
-  const rank = (r) => { const t = r.block ? [...r.kinds.values()][0] : r.label; return r.type ? 0 : t === 'On' ? 1 : !r.block ? (r.id === 770 ? 5 : r.id === 1904 ? 2.5 : 3) : ['Time', 'Repeat rate'].includes(t) ? 2 : ['Level', 'Volume', 'Output', 'Loud', 'Heave', 'Dry level'].includes(t) ? 4 : 3; };
+  const rank = (r) => { const t = r.block ? [...r.kinds.values()][0] : r.label; return r.type ? 0 : t === 'On' ? 1 : !r.block ? (r.id === 770 ? 5 : r.id === 1904 ? 2.5 : 3) : ['Time', 'Repeat rate'].includes(t) ? 2 : ['Level', 'Volume', 'Output', 'Loud', 'Heave', 'Dry level', ...(M.blocks ? ['Mix'] : [])].includes(t) ? 4 : 3; };
   const params = [...rows.values()].map((r, i) => [r, i]).sort(([a, i], [b, j]) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || rank(a) - rank(b) || i - j).map(([r]) => {
     const get = (d) => valueOf(d, r), first = r.block ? [...r.kinds.values()][0] : r.label, p = { key: `${r.group.toLowerCase().replace(/[^a-z0-9]+/g, '')}.${r.id}.${r.at}`, label: first, group: r.group, offset: place(r), get, set: (d, v) => { setValue(d, r, v); }, help: r.help ?? HELP[first] ?? first, row: r };
     if (r.type) return { ...p, control: 'list', options: listOf(r), set: (d, v) => { if (v !== get(d) || !has(d, r)) setType(d, r.type, v); }, dynamic: (d) => ({ options: withNow(listOf(r), get(d)) }) };
@@ -185,5 +189,5 @@ export function makePreset(M) {
     const rev = live(fx.reverb); done.add('reverb'); if (rev) { const t = String(rev.type ?? ''), same = exact('reverb', t); use('reverb', same ?? (/spring|twin/i.test(t) ? 1146 : /plate/i.test(t) ? 1151 : /room/i.test(t) ? 1148 : /ambien/i.test(t) ? 1150 : /studio/i.test(t) ? 1149 : 1147)); put('reverb', ['Decay'], num(rev.seconds) ? rev.seconds / 8 : rev.time); put('reverb', ['Level'], rev.level); told(same !== undefined, 'Reverb'); }
     for (const k of Object.keys(fx)) if (fx[k] && !done.has(k)) r.dropped.push(`Effect ${fx[k].type || k}`); return { data: d, report: tidy(r) };
   }
-  return { RANGES, FAMILY, NAME, BLOCKS, CAB, CHANNEL, EXP, GROUPS, HEEL, LIST, SIZE, TOE, blockOf, by, clear, fromCommon, inUse, init, isOn, kindName, labelOf, nameOf, others, params, presetFrom, putAny, rowOf, session, setName, setType, setValue, settingsOf, toCommon, two, valueOf };
+  return { RANGES, FAMILY, MORE_AT, NAME, BLOCKS, kindOf, typeOf, CAB, CHANNEL, EXP, GROUPS, HEEL, LIST, SIZE, TOE, blockOf, by, clear, fromCommon, inUse, init, isOn, kindName, labelOf, nameOf, others, params, presetFrom, putAny, rowOf, session, setName, setType, setValue, settingsOf, toCommon, two, valueOf };
 }

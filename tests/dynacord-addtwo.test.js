@@ -7,9 +7,10 @@ import addOne from '../js/devices/defs/dynacord-addone.js';
 import * as M from '../js/devices/defs/dynacord-addtwo-data.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { generatorOf } from '../js/devices/generic/generator.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const [mix, global, chain, sample] = def.objects, P = (k) => M.PARAMS.find((p) => p.key === k);
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 5; const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 function anyMix(name) {
   const d = M.emptyMix(name);
   for (const p of M.PARAMS) { const { min, max } = paramRange(p); writeParam(d, p, p.options ? p.options[rnd(p.options.length)][0] : min + rnd(max - min + 1)); }

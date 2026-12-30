@@ -42,6 +42,12 @@ test('Bit messages: one whole program, low nibble first, on the unit\'s own chan
   assert.match(def01.sendQuestion([m], {}), /program 75 .*cannot be read back/); assert.match(def99.describe(m), /Bit 99 program 75: .*channel 3/);
   assert.equal(def99.libraryItems([m, combo.toSyx(combo.init(), {})]).map((x) => x.object).join(), 'program,combo');
   assert.equal(def99.skipOnSend([0xf0, 0x25, 0x20, 8, 1, 0xf7]), 'not a whole program');
+  // the Bit One's upper program: any number past its 63 programs, not only the first, from a file and from the Console
+  for (const d of [def99, def01]) {
+    for (const bad of [[63], [5, 0x7f], [5, 6, 7, 99, 1]]) { const m = [0xf0, 0x25, 3, ...bad, 0xf7]; assert.match(d.skipOnSend(m), /Bit One/); assert.match(d.neverSend(m), /Bit One/); }
+    for (const fine of [[5], [62], [5, 6]]) { const m = [0xf0, 0x25, 3, ...fine, 0xf7]; assert.equal(d.skipOnSend(m), null); assert.equal(d.neverSend(m), null); }
+    assert.equal(d.neverSend([0xc0, 99]), null);
+  }
 });
 
 test('Bit 99: reads, stores with a check, dumps by bank; Hear edits puts program 75 back', async () => {

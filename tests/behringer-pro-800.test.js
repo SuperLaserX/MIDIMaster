@@ -5,10 +5,11 @@ import fs from 'node:fs';
 import def, { read, pack, unpack, modern, initPatch, PARAMS, PSIZE } from '../js/devices/defs/behringer-pro-800.js';
 import gligli, { initPreset } from '../js/devices/defs/sequential-prophet-600-gligli.js';
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const { M, controllers, low, everything } = def._test, ctx = { channel: 0, settings: {} }, [patch, system] = def.objects;
 let seed = 9;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const random = () => { const d = initPatch(); for (const p of PARAMS) { const r = paramRange(p); writeParam(d, p, p.options ? p.options[rnd(p.options.length)][0] : r.min + rnd(r.max - r.min + 1)); } return d; };
 
 test('every byte of a patch once, all laid out', () => {

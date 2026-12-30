@@ -19,6 +19,7 @@ import { withPanel } from './zencore-panel.js';
 import * as C from './roland-mv1-clip.js';
 import * as SG from './roland-mv1-song.js';
 import { looperClip, typeOf, sampleName, LOOPER } from './roland-mv1-looper.js';
+import { keepOf, keepReads } from '../generic/groove/keep.js';
 import { SYSTEM, TRACK, trackParams, SYSTEM_START } from './roland-mv1-system.js';
 
 const MODEL = [0, 0, 0, 0x6f];
@@ -65,8 +66,11 @@ function soundObject(kind, first, spec) {
   const slot = V.slot(kind, address);
   const banks = [[0, kind === 'tone' ? 'User tones' : 'User drum kits'], ...BANK_TRACKS.map((t, i) => [i + 1, `${t} clips`])];
   const countOf = (bank) => (bank === 0 ? USER : 16);
+  // (the rows of the Clips page have the names of the clip's kit)
+  const touched = (bank, i) => { if (kind === 'kit' && bank) forget(kitKey(`${bank - 1}:${i}`)); };
+  const page = V[kind]({ base: () => address(target.bank, target.i), isBase: (a) => { const o = owner(a); return o?.kind === kind ? o.base : null; }, what: 'MV-1' });
   return {
-    ...V[kind]({ base: () => address(target.bank, target.i), isBase: (a) => { const o = owner(a); return o?.kind === kind ? o.base : null; }, what: 'MV-1' }),
+    ...page, sendParam: (...a) => { touched(target.bank, target.i); return page.sendParam(...a); },
     ...spec,
     namesFrom: [spec.key],
     target: {
@@ -78,13 +82,13 @@ function soundObject(kind, first, spec) {
     sendAll: {
       label: 'Send to MV-1', title: `Write the whole ${word} into the one selected under Edit`,
       question: (data, ctx) => `Write this ${word} into ${slotName(kind, target.bank, target.i)}?${holds(ctx, target.bank, target.i)}`,
-      build: (data, ctx) => Z.write(ctx.deviceId, Z[kind], address(target.bank, target.i), data),
+      build: (data, ctx) => { touched(target.bank, target.i); return Z.write(ctx.deviceId, Z[kind], address(target.bank, target.i), data); },
     },
     note: () => (target.bank === 0
       ? `Changes go straight into the user ${word}. Whether the MV-1 keeps them after power-off has not been checked.`
       : `Changes go straight into the clip's ${word}. Save the project on the MV-1 to keep them. A clip uses this ${word} when its track type is ${kind === 'tone' ? 'Tone' : 'Drum Kit'}.`),
     slots: {
-      ...slot, label: kind === 'tone' ? 'Tones' : 'Drum kits', banks, count: countOf, slotLabel: (b, i) => slotName(kind, b, i), needs: 'sysex',
+      ...slot, store: (...a) => { touched(a[1], a[2]); return slot.store(...a); }, label: kind === 'tone' ? 'Tones' : 'Drum kits', banks, count: countOf, slotLabel: (b, i) => slotName(kind, b, i), needs: 'sysex',
       // Edit: the slot becomes the one the page changes, so that live edits never land in another one
       fetch: async (api, bank, i) => { const d = await slot.fetch(api, bank, i); Object.assign(target, { bank, i }); return d; },
       storeQuestion: (bank, i, ctx, data) => `Store "${nameOf(data)}" into ${slotName(kind, bank, i)}?${holds(ctx, bank, i)}`,
@@ -124,6 +128,7 @@ const sectionBlocks = (addr, off) => Array.from({ length: SECTIONS }, (_, i) => 
 const SECT = { size: SECTIONS * SECTION_SIZE, blocks: sectionBlocks(0, 0), request: 493 }; // the smallest size that brings all 16: more also sends the song, 10 s
 /** Both as one object: the effects' bytes, then the sections'. Addresses count from the effects' base. */
 const HEAD = { size: 193, blocks: [{ key: 'project', part: null, addr: 0, off: 0, size: 193 }], request: 193 };
+const TRACK_TYPE = { kind: 'track type', size: 4, blocks: [{ key: 'type', part: null, addr: 0, off: 0, size: 4 }], requests: [[0, 4]] };
 const HEAD_AT = FX.size + SECT.size;
 const PROJECT = { size: HEAD_AT + HEAD.size, blocks: [...FX.blocks, ...sectionBlocks(SECTION_BASE - FX_BASE, FX.size), { ...HEAD.blocks[0], addr: at(0x10) - FX_BASE, off: HEAD_AT }] };
 PROJECT.params = [
@@ -158,7 +163,7 @@ const projectObject = {
     d.set(await Z.read(api.g.client, api.ctx.deviceId, HEAD, at(0x10)), HEAD_AT);
     return d;
   },
-  sendParam: (p, v, data, ctx) => Z.change(ctx.deviceId, PROJECT, FX_BASE, p, data),
+  sendParam: (p, v, data, ctx) => { if (p.section === 'sections' && p.key !== 'tempo') forget('sections'); return Z.change(ctx.deviceId, PROJECT, FX_BASE, p, data); },
   receive: (raw, data) => { const d = Uint8Array.from(data); return Z.place(PROJECT, FX_BASE, raw, d) ? d : null; },
 };
 
@@ -200,6 +205,7 @@ const systemObject = { ...live(SYSTEM, () => 0), key: 'system', page: 'System MI
 
 // ------------------------------------------------------------------ clips: settings page, and the phrases as patterns
 const clipBase = (track, i) => CLIP.base + (track * PER + i) * CLIP.step;
+const clipKey = (track, i) => `clip${track}:${i}`, kitKey = (key) => `kit${key}`;
 const clipName = (track, i) => `${TRACKS[track]} clip ${two(i + 1)}`;
 const clipTarget = { track: 0, i: 0 };
 const clipAddr = () => clipBase(clipTarget.track, clipTarget.i);
@@ -216,6 +222,7 @@ async function sendSettings(api) {
   const minus = C.unsendable(data).filter((x) => now[x.offset] !== data[x.offset]);
   const held = C.NAME.get(now).trim();
   if (!(await api.confirm('Send settings', `Replace the settings of ${name}${held ? ` ("${held}")` : ''}?${left(minus) ? ` The MV-1 takes no negative values over MIDI: set ${left(minus)} on the MV-1 (CLIP SETTING).` : ''}`, 'Send'))) return;
+  forget(clipKey(clipTarget.track, clipTarget.i));
   await sendList(api, C.settingsMessages(MODEL, ctx.deviceId, base, data));
   await wait(150);
   const got = await Z.read(g.client, ctx.deviceId, C.SETTINGS, base);
@@ -225,9 +232,9 @@ async function sendSettings(api) {
   api.toast(left(minus) ? `Sent. Still to set on the MV-1: ${left(minus)}.` : 'Sent and read back', left(minus) ? 'warn' : 'good', left(minus) ? 9000 : 2000);
 }
 const clipObject = {
-  ...live(C.SETTINGS, clipAddr), init: () => C.initSettings(clipTarget.track === 3 ? 1 : 0, clipTarget.track), key: 'utility', page: 'Clip settings', icon: '▤', label: 'Clip settings', cols: 3, autoLoad: false,
+  ...live(C.SETTINGS, clipAddr), sendParam: (p, v, data, ctx) => { forget(clipKey(clipTarget.track, clipTarget.i)); return Z.change(ctx.deviceId, C.SETTINGS, clipAddr(), p, data); }, init: () => C.initSettings(clipTarget.track === 3 ? 1 : 0, clipTarget.track), key: 'utility', page: 'Clip settings', icon: '▤', label: 'Clip settings', cols: 3, autoLoad: false,
   sections: [{ key: 'clip', label: 'Clip' }, { key: 'tone', label: 'Tone offsets' }, { key: 'tune', label: 'Scale tune' }, { key: 'motion', label: 'Motion' }, { key: 'mutes', label: 'Note mutes' }],
-  name: C.NAME.get, nameField: { length: 16, help: 'Printable ASCII', get: C.NAME.get, set: (d, s) => setName(d, s), send: (d, ctx) => [Z.nameMessage(ctx.deviceId, clipAddr(), d)] },
+  name: C.NAME.get, nameField: { length: 16, help: 'Printable ASCII', get: C.NAME.get, set: (d, s) => setName(d, s), send: (d, ctx) => { forget(clipKey(clipTarget.track, clipTarget.i)); return [Z.nameMessage(ctx.deviceId, clipAddr(), d)]; } },
   target: {
     label: 'Edit', title: 'A clip of the loaded project', value: () => `${clipTarget.track}:${clipTarget.i}`,
     options: () => TRACKS.slice(0, 7).flatMap((_, t) => Array.from({ length: 16 }, (__, i) => [`${t}:${i}`, clipName(t, i)])),
@@ -278,6 +285,37 @@ async function readClip(api, t, i, { motion = false } = {}) {
   const phrase = await Z.read(api.client, dev, C.PHRASE, base);
   return { settings, phrase, ...(motion ? { motion: await readMotion(api, base, C.stepLength(settings)) } : {}) };
 }
+const toPattern = (api, t, i, { settings, phrase, motion }) => ({ ...C.toPattern(settings, phrase, partOf(t, i, channelOf(api, t)), motion), transpose: readParam(settings, C.SETTINGS.byKey.get('transpose')) });
+
+// What was read stays (groove/keep.js) until the unit has another project: its name and its settings but the tempo, which
+// the page looks at when it opens and every few seconds while it is shown (193 bytes; nothing else tells it)
+const keeps = new Set(), LOOK = 5000;
+const forget = (key) => { for (const K of keeps) { K.drop(key); K.drop(`song${key}`); } };
+const readHead = (api) => Z.read(api.client, api.ctx.deviceId, HEAD, at(0x10));
+/** False: another project than at the last look; what was kept of the last one is gone. */
+async function sameProject(api) {
+  const K = keepOf(api.g); keeps.add(K);
+  const now = (await readHead(api)).filter((_, i) => i < 16 || i > 19).join(), was = K.data.project;
+  K.data.project = now;
+  if (was === undefined || was === now) return true;
+  K.clear();
+  return false;
+}
+function watchProject(g, cb) {
+  const K = keepOf(g), api = { g, client: g.client, ctx: g.ctx }, off = K.watch(cb);
+  if (!K.timer) {
+    let busy = false;
+    K.timer = setInterval(async () => {
+      if (busy || !g.connected || g.job || g.client.hold || !g.can?.('sysex') || globalThis.document?.hidden) return;
+      busy = true;
+      try { if (!(await sameProject(api))) K.changed(); } catch { /* no answer: the next look tells */ } finally { busy = false; }
+    }, LOOK);
+    K.timer.unref?.();
+  }
+  return () => { off(); if (!K.watched) { clearInterval(K.timer); K.timer = null; } };
+}
+const lookAtProject = async (api) => { await sameProject(api); return null; };
+
 /** Write a phrase and its motion: the unit's clip is read first, only the steps that differ are sent, then all is read back. */
 async function writePhrase(api, t, i, pattern) {
   const dev = api.ctx.deviceId; const base = clipBase(t, i); const name = clipName(t, i);
@@ -305,19 +343,18 @@ async function writePhrase(api, t, i, pattern) {
   }
   pattern.phrase = next; // what the unit holds now
   pattern.motion = { steps: length, data: move };
-  clipCache.clear();
   return report;
 }
 // ------------------------------------------------------------------ the song
 const SONG_AT = at(0x70) + 0x11 * 128;
 let sectionNames = []; // as read with the song
-const clipCache = new Map(); // clips read for the song's playing and MIDI file, until the song is read again
 const songRead = (api) => SG.readSteps((L) => Z.read(api.client, api.ctx.deviceId, L, SONG_AT));
-async function readSong(api) {
-  clipCache.clear();
-  const head = await Z.read(api.client, api.ctx.deviceId, HEAD, at(0x10));
+async function readSong(api, _i, { auto = false } = {}) {
+  const K = keepOf(api.g);
+  if (!auto) K.data.since = Date.now(); // (Read again: the clips it plays are read again too)
+  const head = await readHead(api);
   const steps = await songRead(api);
-  const s = await Z.read(api.client, api.ctx.deviceId, SECT, SECTION_BASE);
+  const s = K.set('sections', await Z.read(api.client, api.ctx.deviceId, SECT, SECTION_BASE));
   sectionNames = Array.from({ length: SECTIONS }, (_, i) => sectionName(s, i * SECTION_SIZE));
   return { name: nameOf(head), loop: 0, steps, tempo: head.subarray(16, 20).reduce((v, b) => v * 16 + b, 0) / 100 };
 }
@@ -332,25 +369,26 @@ async function writeSong(api, _i, song) {
   await wait(150);
   if (!SG.sameSteps(await songRead(api), song.steps)) throw new Error('The MV-1 holds another song than sent. Press Get to see it.');
 }
-async function songSection(api, n) {
+/** Section n as one pattern, of the clips kept and the ones read now. held: only what is kept (else null). */
+async function readSection(api, n) {
   if (!(n >= 0 && n < SECTIONS) || !api.g.connected) return null;
-  const key = `s${n}`;
-  if (!clipCache.has(key)) {
-    const s = await Z.read(api.client, api.ctx.deviceId, SECT, SECTION_BASE);
-    const o = n * SECTION_SIZE;
-    const clips = [];
-    for (let t = 0; t < PLAY_TRACKS.length; t++) {
-      const i = s[o + 18 + t]; const k = `${t}:${i}`;
-      if (!clipCache.has(k)) {
-        const c = await readClip(api, t, i).catch((err) => { if (/looper/.test(err.message)) return null; throw err; });
-        clipCache.set(k, c && { pattern: C.toPattern(c.settings, c.phrase, partOf(t, i, channelOf(api, t))), transpose: readParam(c.settings, C.SETTINGS.byKey.get('transpose')) });
-      }
-      clips.push(clipCache.get(k));
+  const K = keepOf(api.g), since = K.data.since ?? 0;
+  const s = K.get('sections') ?? K.set('sections', await Z.read(api.client, api.ctx.deviceId, SECT, SECTION_BASE));
+  const o = n * SECTION_SIZE, clips = [];
+  for (let t = 0; t < PLAY_TRACKS.length; t++) {
+    const i = s[o + 18 + t]; if (i > 15) { clips.push(null); continue; }
+    const have = [clipKey(t, i), `song${clipKey(t, i)}`].find((k) => K.items.get(k)?.at >= since);
+    let p = have ? K.get(have) : null;
+    if (!p) {
+      // (without its motion: the song plays notes)
+      const c = await readClip(api, t, i).catch((err) => { if (/looper/.test(err.message)) return null; throw err; });
+      p = K.set(`song${clipKey(t, i)}`, c ? toPattern(api, t, i, c) : { looper: true });
     }
-    clipCache.set(key, SG.sectionPattern(sectionName(s, o), s[o + 16], clips));
+    clips.push(p.looper ? null : { pattern: p, transpose: p.transpose ?? 0 });
   }
-  return clipCache.get(key);
+  return SG.sectionPattern(sectionName(s, o), s[o + 16], clips);
 }
+const songSection = (api, n, { held = false } = {}) => (held ? null : readSection(api, n));
 /** A controller, channel pressure or bend message as a value of one of the part's motion lanes, or null. */
 function laneOf(part, b) {
   const kind = b[0] & 0xf0;
@@ -362,32 +400,46 @@ const sectionLabels = () => Array.from({ length: SECTIONS }, (_, i) => [i, `${tw
 const groove = {
   pages: ['pattern', 'song', 'mixer'], labels: { pattern: 'Clips' }, ppq: 400,
   parts: PLAY_TRACKS.map((_, t) => ({ ...partOf(t, 0), kind: 'melodic' })),
-  patterns: {
+  patterns: keepReads({
     label: 'Clip', banks: PLAY_TRACKS.map((t, i) => [i, t]), count: 16, slotLabel: (b, i) => `${PLAY_TRACKS[b]} clip ${two(i + 1)}`,
-    read: async (api, t, i) => { const { settings, phrase, motion } = await readClip(api, t, i, { motion: true }); return C.toPattern(settings, phrase, partOf(t, i, channelOf(api, t)), motion); },
+    read: async (api, t, i) => toPattern(api, t, i, await readClip(api, t, i, { motion: true })), current: lookAtProject, watch: watchProject,
+    // "MV-1 plays": the clip shown goes on its track (program change n = clip n + 1; no section or track in memory changes, docs 17)
+    play: async (api, t, i, { start = false, playing = false } = {}) => {
+      if (!start && !playing) return true;
+      // the track's type now (track block, 03h; 2 = looper): on a looper track nothing is sent
+      if ((await Z.read(api.client, api.ctx.deviceId, TRACK_TYPE, at(0x10) + (8 + t) * 128))[3] === 2) { api.toast?.(`${PLAY_TRACKS[t]} is a looper track: choose its clip on the MV-1.`, 'info', 5000); return true; }
+      api.send([0xc0 | channelOf(api, t), i]); return true;
+    },
     write: writePhrase, writable: () => true,
     empty: (t, i) => ({ ...C.toPattern(C.initSettings(t === 3 ? 1 : 0, t), C.emptyPhrase(), { ...partOf(t, i), kit: undefined }), phrase: undefined }),
     grids: [[C.TICKS, 'Step']], lengthTicks: true, lengths: Array.from({ length: C.STEPS }, (_, s) => [(s + 1) * C.TICKS, `${s + 1} step${s ? 's' : ''}`]),
     limits: { grid: 1, velocity: [1, 127] }, noteFields: C.NOTE_FIELDS,
     note: 'The notes and motion of one clip of the loaded project. Get reads it, Send writes the steps that changed and reads them back. Save the project on the MV-1 to keep them.',
-  },
-  songs: {
+  }, { key: clipKey }),
+  songs: keepReads({
     label: 'Song', count: 1, slotLabel: () => 'Song', read: readSong, write: writeSong, maxSteps: SG.POSITIONS, repeats: null,
     patternChoices: sectionLabels, pattern: songSection, stepPattern: SG.stepPattern, tempo: (_api, _i, s) => s.tempo ?? null,
     columns: [{ key: 'key', label: 'Key', options: Array.from({ length: 13 }, (_, k) => [k, k ? `+${k}` : '0']) }],
     slotNote: () => ({ text: 'Positions can be added and changed here. Emptying one, or a key below 0, has to be done on the MV-1.', title: 'The MV-1 takes no negative values over MIDI, and an empty position is stored as one' }),
     note: 'The sections in the order they play, each with a key shift for its tones. Playing it from the editor follows the notes and Transpose, not Mode, Shuffle, SUB and MTE. Save the project on the MV-1 to keep changes.',
-  },
+    current: lookAtProject, watch: watchProject,
+  }, { key: () => 'song' }),
   kits: async (key, api) => {
     if (!key || !api.g.connected) return null;
     const [t, i] = key.split(':').map(Number);
+    const K = keepOf(api.g); if (K.get(kitKey(key))) return K.get(kitKey(key));
     const d = await Z.read(api.client, api.ctx.deviceId, Z.kit, slotAddress('kit', t + 1, i));
-    return { key, label: nameOf(d), map: V.kitNotes(d).map(({ note, label }) => ({ note, sound: label, label })) };
+    return K.set(kitKey(key), { key, label: nameOf(d), map: V.kitNotes(d).map(({ note, label }) => ({ note, sound: label, label })) });
   },
   mixer: 'global',
+  // the track's Mute (track block, 0D: 0 = muted), at once. The page has one clip, so no Solo
+  live: {
+    title: 'While the MV-1 plays: the mute of the track on the MV-1, at once', solo: () => [],
+    mute: (key, on, ctx) => [dt1(MODEL, ctx.deviceId, intToAddr(at(0x10) + (7 + Number(key.slice(1))) * 128 + 0x0d), [on ? 0 : 1])],
+  },
   motion: { controls: (_pattern, part) => part?.lanes ?? [] },
   ctlLabel: (k) => (k === 'bend' ? 'Pitch Bend' : String(k).replace('lane', 'Lane ')), ctlRange: (k) => (k === 'bend' ? { min: -8192, max: 8191 } : { min: 0, max: 127 }),
-  transport: { start: () => [0xfa], stop: () => [0xfc], clock: 'none', tempo: { min: 40, max: 300, step: 0.1 }, note: 'Starts and stops the MV-1\'s own sequencer. While Sync Src is AUTO, a MIDI clock coming in, or quick starts and stops after one, can change the project\'s tempo: the Project page sets it.' },
+  transport: { start: () => [0xfa], stop: () => [0xfc], clock: 'none', tempo: { min: 40, max: 300, step: 0.1 }, unitNote: 'MV-1 plays: the section chosen on the MV-1, with the clip shown here on its track (needs Rx PC on). The clip of a looper track is chosen on the MV-1.', note: 'Starts and stops the MV-1\'s own sequencer. While Sync Src is AUTO, a MIDI clock coming in, or quick starts and stops after one, can change the project\'s tempo: the Project page sets it.' },
   preview: { label: 'Editor plays', unitLabel: 'MV-1 plays', channel: (part) => part.channel, note: 'Plays the notes shown on the track\'s MIDI channel, with the sound of the clip selected on that track. Motion is left out: it would change the clip\'s settings.' },
   record: { live: { ctl: laneOf, note: 'Notes, pitch bend and the controllers of the clip\'s motion lanes go into the clip.' }, trRec: true, tracker: true },
 };

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import def from '../js/devices/defs/cheetah-ms6.js';
 import * as M from '../js/devices/defs/cheetah-ms6-memory.js';
+import { step } from './helpers/random.js';
 
 const url = (n) => new URL(`../tools/cheetah/${n}`, import.meta.url);
 const B = fs.existsSync(url('ms6_board.mjs')) ? await import(url('ms6_board.mjs').href) : null;
@@ -14,7 +15,7 @@ const [tone, perf] = def.objects, ctx = { channel: 0 };
 const onBank = (n) => { const b = B.boot(); b.mem[0x663e] = b.mem[0x667e] = n; return b; };
 const go = (b, list) => { for (const m of list) B.send(b, [...m]); b.ms(150); };
 const memory = (kind, f) => Uint8Array.from(Array.from({ length: M.KINDS[kind].count }, (_, i) => [...M.tidy[kind](f(i))]).flat());
-let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) & 255; };
+let seed = 7; const rnd = () => { seed = step(seed); return (seed >> 8) & 255; };
 const noise = (n) => Uint8Array.from({ length: n }, rnd);
 
 test('MS-6 OS 8: every setting as the panel shows it (ends and middle)', opts, async () => {

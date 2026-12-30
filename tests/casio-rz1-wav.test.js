@@ -8,9 +8,10 @@ import * as S from '../js/devices/defs/casio-rz1-model.js';
 import { writeWav, parseWav } from '../js/core/wav.js';
 import { readZip } from '../js/core/disk/zip.js';
 import { BytesSource } from '../js/core/disk/source.js';
+import { step } from './helpers/random.js';
 
 const u8 = (x) => Uint8Array.from(x), eq = (a, b, m) => assert.deepEqual(Array.from(a), Array.from(b), m), LAST = M.SAMPLE_SIZE - 1;
-const memory = (link = 0) => { let s = 7 + link; const d = u8(Array.from({ length: M.SAMPLE_SIZE }, () => (s = (s * 1103515245 + 12345) & 0x7fffffff) >> 12 & 255)); d[LAST] = link; return d; };
+const memory = (link = 0) => { let s = 7 + link; const d = u8(Array.from({ length: M.SAMPLE_SIZE }, () => (s = step(s)) >> 12 & 255)); d[LAST] = link; return d; };
 const file = (name, bytes) => ({ name, arrayBuffer: async () => u8(bytes).buffer });
 const wav = (n, rate, ch = 1) => new Uint8Array(writeWav(Array.from({ length: ch }, () => Int16Array.from({ length: n }, (_, i) => 16384 * Math.sin(i / 7))), rate));
 const action = (label) => def.objects.find((o) => o.key === 'samples').actions.find((a) => a.label.startsWith(label)).run;

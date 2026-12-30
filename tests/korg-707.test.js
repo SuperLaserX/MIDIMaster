@@ -7,6 +7,7 @@ import ds8 from '../js/devices/defs/korg-ds8.js';
 import * as P from '../js/devices/defs/korg-707-params.js';
 import * as D from '../js/devices/defs/korg-ds8-params.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const { PARAMS, BY_KEY, COMBI_PARAMS, COMBI_KEY, KBD, AT } = P, [program, combination] = def.objects, { X, stateOf } = def._test, { M } = X;
 const u8 = (m) => Uint8Array.from(m), list = (out) => (Array.isArray(out[0]) ? out : [out]), get = (d, k) => readParam(d, BY_KEY.get(k)), set = (d, o) => { for (const [k, v] of Object.entries(o)) writeParam(d, BY_KEY.get(k), v); return d; };
@@ -15,7 +16,7 @@ function open() {
   const send = (out) => { let r = []; for (const m of list(out)) r = sim.handle(u8(m)) ?? r; return r; };
   return { sim, said, get ctx() { return fresh(); }, api: { get ctx() { return fresh(); }, g: { get ctx() { return fresh(); } }, send, toast: (t) => said.push(t), request: async (b, match, decode) => { const r = send(b).find(match); assert.ok(r, `answer to ${b.slice(4)}`); return decode(r); } } };
 }
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 5; const rnd = (n) => { seed = step(seed); return Math.floor((seed / 0x80000000) * n); };
 const anyProgram = () => { const d = new Uint8Array(P.SIZE); for (const p of PARAMS) d[p.offset] = rnd(P.topOf(p) + 1); return P.tidy(P.withName(d, `P ${rnd(1e6)}`)); };
 
 test('71 settings, each in its own byte and number; the 707\'s own places', () => {

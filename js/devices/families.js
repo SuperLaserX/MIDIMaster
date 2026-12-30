@@ -110,6 +110,7 @@ const BY_SYNTHESIS = [
   [/^behringer-pro-800$/, 'analog'],
   [/^arturia-(polybrute|minibrute)/, 'analog'],
   [/^polyend-synth$/, 'digital'], // ten engines of different kinds
+  [/^melbourne-instruments-nina$/, 'analog'], // two analog oscillators and a digital one, analog filter
   [/^polyend-medusa$/, 'analog'], // three analog and three digital oscillators, analog filter
   [/^jomox-sunsyn/, 'analog'], // analog VCOs and filter; two of its four oscillators play wave sets
   [/^jomox-neuronium/, 'analog'], // a net of six analog filters, excited by simple digital waves
@@ -164,7 +165,7 @@ const BY_SYNTHESIS = [
   [/^(emu|e-?mu)-(proteus|morpheus|ultra-?proteus|vintage|planet|orbit|mo-?phatt|b-?3|virtuoso|xtreme|audity|carnaval|proformance|[pmx]k-?6)/, 'rompler'],
   [/^ensoniq-(sq|vfx|mr|halo)/, 'rompler'], // the SQ-R, VFX and MR Rack (the keyboards with a sequencer are workstations)
   [/^(alesis-(qs|quadrasynth|s4)|kawai-(k1|k4|gmega|gb-?1|spectra))/, 'rompler'], // k1: also the K11
-  [/^(360-midi-bass|boss-ds-?330|hammond-gm-?1000|creative-mb|casio-csm|quasimidi-(quasar|technox)|peavey-(spectrum|dpm3$|dpm-v3))/, 'rompler'],
+  [/^(360-midi-bass|ketron-audya$|ketron-sd2$|boss-ds-?330|hammond-gm-?1000|creative-mb|casio-csm|quasimidi-(quasar|technox)|peavey-(spectrum|dpm3$|dpm-v3))/, 'rompler'],
   // a percussion sound module goes with the drum machines
   [/^(emu|e-?mu)-procussion/, 'drum'],
 ];

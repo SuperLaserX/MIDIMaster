@@ -52,6 +52,7 @@ export const COMPATIBLE = [
   ['roland-jv1010', 'roland-xp30'], // the same bytes and ranges; the XP-30's Orchestral and Techno sounds need those boards in a JV-1010: docs/devices/roland-xp30.md
   ['roland-scc1', 'roland-scb55'], // the same tones and kits; 24 and 28 voices, so loading still goes through their translator
   ['asm-hydrasynth-explorer', 'asm-hydrasynth-desktop', 'asm-hydrasynth-keyboard', 'asm-hydrasynth-deluxe'], // one patch format
+  ['kawai-ca97', 'kawai-ca67'], // one program, files and sounds go both ways: docs/devices/kawai-ca97.md
 ];
 
 const GROUP = new Map(COMPATIBLE.flatMap((g) => g.map((id) => [id, g])));

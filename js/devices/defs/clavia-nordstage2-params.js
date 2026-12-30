@@ -159,8 +159,8 @@ function slotParams(out, s) {
   add('arpDir', 'Pattern', G.arp, { options: named(['Up', 'Down', 'Up/Down', 'Random']) });
   add('arpRange', 'Range', G.arp, { options: named(['1 Oct', '2 Oct', '3 Oct', '4 Oct']) });
   add('arpClk', 'MstClk', G.arp, { ...lamp, relayout: true, help: 'The arpeggiator follows the Master Clock' });
-  add('arpDiv', 'MstClk Div', G.arp, only((d) => rd(d, 'arpClk'), { options: named(T.ARP_DIVISIONS), set: (d, v) => { D.write(d, `arpDiv${s}`, v); D.write(d, `arpRate${s}`, D.toCc(F.arpDivA, v)); } })); // one knob moves both
-  add('arpRate', 'Rate', G.arp, only((d) => !rd(d, 'arpClk'), { ...show(T.ARP), max: 127, set: (d, v) => { D.write(d, `arpRate${s}`, v); D.write(d, `arpDiv${s}`, D.fromCc(F.arpDivA, v)); } }));
+  add('arpDiv', 'MstClk Div', G.arp, only((d) => rd(d, 'arpClk'), { options: named(T.ARP_DIVISIONS), set: (d, v) => { if (rd(d, 'arpDiv') === v) return; D.write(d, `arpDiv${s}`, v); D.write(d, `arpRate${s}`, D.toCc(F.arpDivA, v)); } })); // one knob moves both (the same value again moves nothing: it is not sent either)
+  add('arpRate', 'Rate', G.arp, only((d) => !rd(d, 'arpClk'), { ...show(T.ARP), max: 127, set: (d, v) => { if (rd(d, 'arpRate') === v) return; D.write(d, `arpRate${s}`, v); D.write(d, `arpDiv${s}`, D.fromCc(F.arpDivA, v)); } }));
 
   // effects
   add = sec('fx');

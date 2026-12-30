@@ -10,7 +10,7 @@ import * as G from '../js/devices/defs/yamaha-seqtrak-tracks.js';
 import { runFullDump, dumpEntries } from '../js/devices/generic/fulldump.js';
 import { view as patternView } from '../js/devices/generic/views/groove-pattern.js';
 import { groove, job, stateOf } from '../js/devices/defs/yamaha-seqtrak-groove.js';
-import { audioFrom, copiesOf, putBackCopy } from '../js/devices/defs/yamaha-seqtrak-page.js';
+import { audioFrom, copiesOf, putBackCopy, recordingsPage } from '../js/devices/defs/yamaha-seqtrak-page.js';
 import { writeWav, parseWav } from '../js/core/wav.js';
 
 installFakeDom();
@@ -145,6 +145,16 @@ test('the Pattern page reads its project by itself, follows the unit, and mutes 
   st.preview.on = false; press('Solo Snare'); await later(() => mix().length === 2); assert.deepEqual(mix().sort(), ['48,64,104,2', '48,80,41,125']);
   press('Solo Snare'); press('Mute Kick'); await later(() => mix().length === 4); assert.deepEqual(mix().slice(2).sort(), ['48,64,104,0', '48,80,41,0']);
   x.tell(C.change([0x30, 0x52, 0x29], [0x7d], ctx)); assert.ok(st.pattern.mutes.has('t2')); // pressed on the unit
+  // "Unit plays": the pattern chosen on the page goes to the unit, at once and before Start
+  const picks = () => x.sent.map(C.parse).filter((m) => m?.kind === 'change' && m.at[0] === 0x30 && (m.at[2] === 15 || m.at[2] === 0x79)).map((m) => [...m.at, ...m.data].join());
+  const list = () => root.findAll((e) => e.tagName === 'SELECT' && e.getAttribute('aria-label') === 'Pattern')[0], choose = (n) => { const s = list(); s.value = String(n); s.dispatchEvent(new Event('change')); };
+  const play = () => root.findAll((e) => e.tagName === 'BUTTON' && e.textContent.trim() === 'Play')[0].dispatchEvent(new Event('click')), starts = () => x.sent.map(C.parse).filter((m) => m?.kind === 'change' && m.at.join() === '1,16,32').map((m) => m.data[0]);
+  const source = root.findAll((e) => e.tagName === 'SELECT' && e.childNodes.some((o) => o.textContent === 'Unit plays'))[0]; source.value = 'unit'; source.dispatchEvent(new Event('change'));
+  choose(2); await later(() => picks().length === 11); assert.deepEqual(picks(), C.TRACKS.map((_, t) => `48,${80 + t},15,2`)); assert.deepEqual(starts(), []);
+  play(); await later(() => starts().length === 1); assert.equal(picks().length, 22); assert.deepEqual(starts(), [1]);
+  choose(4); await later(() => picks().length === 34); assert.equal(picks()[22], '48,64,121,1'); assert.equal(picks()[33], '48,90,15,4'); assert.deepEqual(starts(), [1]); // it goes on
+  // another project than the open one: not started, and the page says so
+  st.pattern.bank = 0; assert.equal(await groove.patterns.play(x.api, 0, 1, { start: true }), false); assert.equal(picks().length, 34);
   v.destroy(); assert.deepEqual(x.errors, []);
 });
 
@@ -170,6 +180,14 @@ test('a copy with samples: the user says whether they are sent again', async () 
   const form = (bring) => async (_t, f) => (f[0].key === 'bring' ? { bring } : { to: '' }), confirm = async (_t, q) => { text = q; return true; };
   await putBackCopy(x.g, { entry, form: form(''), confirm }); assert.match(text, /project alone/); assert.equal(x.sim.contents.recordings.size, before);
   await putBackCopy(x.g, { entry, form: form('all'), confirm }); assert.match(text, /1 samples/); assert.deepEqual(x.errors, []); assert.equal(x.sim.contents.recordings.size, before + 1);
+});
+
+test('Recordings: drawing the list again keeps the page where it is', () => {
+  const x = desk(); Object.assign(x.g, { connected: true, demo: true }); const events = new Map(); x.g.on = (k, f) => { events.set(k, f); return () => {}; };
+  const page = document.createElement('main'), root = document.createElement('div'); page.append(root); x.g.job = {}; const v = recordingsPage(root, x.g), body = root.childNodes[1];
+  body.closest = (q) => (q === 'main' ? page : null); page.scrollTop = 700;
+  const clearing = body.removeChild.bind(body); let cleared = 0; body.removeChild = (c) => { cleared++; page.scrollTop = 0; return clearing(c); };
+  events.get('job')(); assert.ok(cleared > 0); assert.equal(page.scrollTop, 700); v.destroy();
 });
 
 test('recordings as WAV files, both ways', async () => {

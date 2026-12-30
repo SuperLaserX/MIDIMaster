@@ -5,8 +5,9 @@ import def, { _test as T, toCommon, fromCommon } from '../js/devices/defs/twiste
 import * as A from '../js/devices/defs/twisted-electrons-ay3-data.js';
 import * as S from '../js/devices/defs/twisted-electrons-ay3-song.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
-const { upTo, AT } = A, { sound, settings } = T, dice = (seed) => (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const { upTo, AT } = A, { sound, settings } = T, dice = (seed) => (n) => { seed = step(seed); return (seed >> 8) % n; };
 const random = (r) => { const d = A.initSound(); for (const p of sound.params) { const lo = p.min ?? 0; writeParam(d, p, p.options ? p.options[r(p.options.length)][0] : lo + r(p.max - lo + 1)); } return d; };
 /** The sound as the unit can tell it: no detune amount while a chord plays. */
 const heard = (d) => { const x = Uint8Array.from(d); if (x[AT.detuneMode]) x[AT.detune] = 0; return x; };

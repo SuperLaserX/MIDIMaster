@@ -11,6 +11,7 @@ import { ry30Simulator } from './yamaha-ry30-sim.js';
 import { withFirmware } from './firmware-presets.js';
 import { padLabel } from './drum-pads.js';
 import { byteName, charRange } from '../generic/namefield.js';
+import { memoryReads } from '../generic/groove/keep.js';
 
 const NAME = 'RY30', each = (n, f) => Array.from({ length: n }, (_, i) => f(i)), { stateOf } = S;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -269,11 +270,13 @@ const presetModel = (st, i) => { const x = S.presetPattern(i); if (!x) throw Obj
 /** A song's marks and presets without their ROM last as long as the unit plays them, silent. */
 const silent = (st, length) => ({ ...S.patternModel(null, st), length, events: [] });
 let heard = null; // the notes that play a voice, while the editor plays with OPTION PARAMETER on
+/** The Pattern and Song pages read the memory by themselves, once. */
+const WHOLE = { read: readMemory, unread: (api) => !stateOf(api.g).copy };
 const groove = {
   pages: ['pattern', 'song'], ppq: F.PPQ, noteOctave: -2, kitsLocal: true,
   parts: [{ key: 'D', label: 'Drums', kind: 'drum' }],
   kits: (_kit, api) => { const st = api?.g ? stateOf(api.g) : stateOf({}), notes = S.voiceNotes(st); return { key: 'voices', label: 'Voices', map: each(F.ALL_VOICES, (v) => ({ note: notes[v], pad: F.placeName(v), sound: S.voiceName(st, v), label: S.voiceText(st, v) })) }; },
-  patterns: {
+  patterns: memoryReads({
     label: 'Pattern', banks: [['U', 'User 000-099'], ['P', 'Preset 100-199']], count: 100,
     slotLabel: (b, i) => { const n = b === 'P' ? 100 + i : i; return `${F.pad3(n)} ${nameOfPattern(n)}`; },
     empty: () => S.patternModel(null, stateOf({})),
@@ -286,8 +289,8 @@ const groove = {
     grids: QUANTIZE, lengths: each(4, (i) => [i + 1, `${i + 1} bar${i ? 's' : ''}`]), limits: { grid: 1, length: 4 * 192, velocity: [1, 127] }, noteFields: S.NOTE_FIELDS,
     getTitle: (b) => (b === 'P' ? 'Show the preset pattern' : `Read the ${NAME}'s memory again; this pattern as it is there`),
     note: (b) => (b === 'P' ? NO_ROM : `A hit keeps its velocity (64 steps) and its own pitch, decay, pan, filter and balance (Event list). A step of the grid sets the voice of its row to play there. Meter, name, copy: Pattern list page.`),
-  },
-  songs: {
+  }, WHOLE),
+  songs: memoryReads({
     label: 'Song', count: F.SONGS, slotLabel: (i) => `${F.pad2(i)} ${S.songName(labelState() ?? stateOf({}), i)}`,
     read: async (api, i) => { const st = await readMemory(api); openG = api.g; st.songs.delete(i); return S.songModel(S.itemAt(st, 'songs', i), i); },
     open: (api, i) => S.songModel(S.itemAt(open(api), 'songs', i), i),
@@ -301,7 +304,7 @@ const groove = {
     tempo: (_api, _i, s) => (s.own ? s.tempo : null),
     setTempo: (api, i, bpm) => { const st = stateOf(api.g); S.keep(st, 'songs', i, S.songOf({ ...S.songModel(S.itemAt(st, 'songs', i), i), own: 1, tempo: bpm })); },
     note: 'A row is a pattern or a mark. Repeat to here: goes back to Repeat from here that many more times; its last time can end with another pattern. Tempo and velocity marks change by the amount, over the beats given. The editor plays each row once. Name and copy: Pattern list page.',
-  },
+  }, WHOLE),
   transport: {
     tempo: { min: 40, max: 250, step: 1 },
     ready: (api) => { const st = stateOf(api.g); if (st.previewing) return false; st.playing = true; return true; },

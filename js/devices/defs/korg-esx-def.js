@@ -8,6 +8,7 @@ import { toast } from '../../core/ui/dom.js';
 import * as B from './korg-esx-data.js';
 import { translator } from './korg-esx-translate.js';
 import { esxSim } from './korg-esx-sim.js';
+import { choosePattern, hinted } from '../generic/groove/keep.js';
 
 const { upTo, PATTERNS, SONGS, SONG_HEAD, patternLabel, songLabel, u16, put16 } = B;
 const WRITTEN = 0x21, NOT_WRITTEN = 0x22, TAKEN = 0x23, REFUSED = 0x24, WRONG = 0x26, BAD = [NOT_WRITTEN, REFUSED, WRONG];
@@ -113,7 +114,8 @@ export function esxDef(D, texts) {
 
   // ---------------------------------------------------------------- pattern
   const sayRefused = (st) => { if (typeof document === 'undefined' || Date.now() - st.told < 5000) return; st.told = Date.now(); toast(REFUSED_TEXT, 'warn', 6000); };
-  const whole = (ctx, d) => Object.assign([M.pattern(ctx, d)], { sendKey: 'pattern:all' }); // only the latest waits in the queue
+  const edits = (ctx) => { if (ctx) stateOf(ctx).unitEdited = true; };
+  const whole = (ctx, d) => edits(ctx) ?? Object.assign([M.pattern(ctx, d)], { sendKey: 'pattern:all' }); // only the latest waits in the queue
   const lastStep = (d) => 16 * B.lengthOf(d), nameField = (help) => ({ length: 8, get: B.nameOf, set: B.setName, help });
   const LANES = { '': 'Step', Note: 'Note', Gate: 'Gate' }, HINTS = { '': 'On: the part plays at this step.', Note: 'The note of this step.', Gate: 'How long the note sounds, in steps.' };
   const steps = (group) => [0, 64].map((s) => ({ group: B.half(group, s), wide: true })), stepCards = (info) => Object.fromEntries(Object.entries(info).flatMap(([k, v]) => [[k, v], [k + B.LATER, v]]));
@@ -130,12 +132,12 @@ export function esxDef(D, texts) {
     note: `The pattern being edited on the ${NAME}. Changes are heard while it is stopped. Store keeps them.`,
     needs: ['sysex', 'reply'],
     fetch: readEdit,
-    sendParam: (p, _v, d, ctx) => (p.live && D.liveOf(d, p.live[0], p.live[1], globalOf(ctx))) || whole(ctx, d),
+    sendParam: (p, _v, d, ctx) => edits(ctx) ?? ((p.live && D.liveOf(d, p.live[0], p.live[1], globalOf(ctx))) || whole(ctx, d)),
     sendAll: { label: `Send to the ${NAME}`, title: 'Send the whole pattern as the pattern being edited (not stored)', memory: false, build: (d, ctx) => whole(ctx, d) },
     toSyx: (d, ctx) => M.pattern(ctx, d),
     fromSyx: (msgs) => { const m = msgs.find(is(0x40)); return m ? D.dump(m) : null; },
     receive: (raw, d, ctx) => {
-      if ((raw[0] & 0xf0) === 0xc0) { ctx?.loaded?.delete?.('pattern'); return null; } // another pattern was selected at its dial
+      if ((raw[0] & 0xf0) === 0xc0) { ctx?.loaded?.delete?.('pattern'); if (ctx) stateOf(ctx).unitEdited = false; return null; } // another pattern was selected at its dial
       if (fnOf(raw) === REFUSED) sayRefused(stateOf(ctx));
       if (fnOf(raw) === 0x40) return D.dump(raw);
       return heard(raw, d, globalOf(ctx));
@@ -217,7 +219,7 @@ export function esxDef(D, texts) {
   };
   const open = (api, bank, i) => { const d = bank === EDIT ? editData(api) : patternAt(stateOf(api.g), slotOf(bank, i)); kitData = d; return d ? model(api, d) : null; };
   /** The pattern sent as the one being edited: one at a time, only the latest waits. */
-  function sendLive(api, d) {
+  function sendLive(api, d) { edits(api.g);
     api.g.setObjectData('pattern', d);
     ask(api, M.pattern(api.ctx, d), TAKEN, 6000, { key: 'pattern:all' }).catch((err) => { if (!err?.cancelled && api.g.connected !== false) sayRefused(stateOf(api.g)); });
   }
@@ -233,6 +235,13 @@ export function esxDef(D, texts) {
     const d = D.initPattern(), n = x.fx === undefined ? x.n : `fx${x.fx >> 1}`, key = x.fx === undefined ? x.k : 1 + (x.fx & 1), m = D.liveOf(d, n, key, gl);
     if (!m) return []; const out = Uint8Array.from(m); out[out.length - 1] = v & 127; return [out];
   }
+  // it is not proven that the unit tells when its dial chooses another pattern: the message goes at every Start.
+  // stateOf().unitEdited: the editor changed the pattern being edited since
+  const play = choosePattern({
+    slot: (bank, i) => (bank === EDIT ? null : slotOf(bank, i)), edited: (api) => !!stateOf(api.g).unitEdited,
+    text: (n) => `The ${NAME} goes to ${patternLabel(n)} as it is stored there. Changes to its pattern that were not written there are lost.`,
+    select: async (api, n) => { api.ctx.loaded?.delete?.('pattern'); await select(api, n); stateOf(api.g).unitEdited = false; },
+  });
   const groove = {
     pages: ['pattern', 'song', 'mixer'], ppq: 4 * B.TICKS, kitsLocal: true,
     parts: D.modelParts(null),
@@ -241,8 +250,10 @@ export function esxDef(D, texts) {
       label: 'Pattern', banks: BANKS, count: (bank) => (bank === EDIT ? 1 : 64),
       slotLabel: (bank, i) => (bank === EDIT ? `On the ${NAME} now` : shown ? slotWord(shown, bank, i) : patternLabel(slotOf(bank, i))),
       empty: () => D.toModel(D.initPattern()),
+      autoRead: 'groove-read', autoKey: (bank, i) => `${bank}:${i}`, play,
       open: (api, bank, i) => { live(api); return open(api, bank, i); },
-      read: async (api, bank, i) => {
+      read: async (api, bank, i, { auto = false } = {}) => {
+        if (auto && bank !== EDIT) throw hinted(`Select Get to read this pattern. The ${NAME} then goes to it, and unsaved changes there are lost`);
         const st = live(api);
         if (bank === EDIT) { api.g.setObjectData('pattern', await readEdit(api), { fromUnit: true }); return open(api, bank, i); }
         const d = await readPattern(api, slotOf(bank, i));
@@ -265,13 +276,14 @@ export function esxDef(D, texts) {
     },
     songs: {
       label: 'Song', count: SONGS, slotLabel: (i) => { const d = shown ? songAt(shown, i) : null; return `${songLabel(i)}${d ? `  ${D.songWord(d)}` : ''}`; },
+      autoRead: 'groove-read',
       open: (api, i) => { const d = songAt(live(api), i); return d ? { name: B.nameOf(d), loop: 0, steps: D.songSteps(d) } : null; },
-      read: async (api, i) => { const st = live(api); await readSongs(api); st.songEdits.delete(i); return groove.songs.open(api, i); },
+      read: async (api, i, { auto = false } = {}) => { const st = live(api); await readSongs(api); if (!auto) st.songEdits.delete(i); return groove.songs.open(api, i); },
       keep: (api, i, s) => { const st = live(api); keepSong(st, i, D.songBytes(s.steps, songAt(st, i) ?? D.initSong())); },
       itemKey: (i) => `song:${i}`,
       write: async (api, i, s) => { groove.songs.keep(api, i, s); if (!(await sendChanges(api))) throw new Error('Not sent.'); },
       patternChoices: () => upTo(PATTERNS).map((i) => [i, shown ? slotWord(shown, i >> 6, i & 63) : patternLabel(i)]),
-      pattern: (api, v) => { const d = patternAt(live(api), v); if (!d) throw new Error('First read the patterns: select Get all.'); return { ...model(api, d), bytes: d, slot: v }; },
+      pattern: (api, v, { held = false } = {}) => { const d = patternAt(live(api), v); if (!d && held) return null; if (!d) throw new Error('First read the patterns: select Get all.'); return { ...model(api, d), bytes: d, slot: v }; },
       columns: [{ key: 'offset', label: 'Note Offset', min: -24, max: 24 }],
       stepPattern: (step, p) => (step.offset ? { ...p, events: p.events.map((e) => (e.note !== undefined && e.part !== 'D' ? { ...e, note: Math.max(0, Math.min(127, e.note + step.offset)) } : e)) } : p),
       repeats: null, maxSteps: 256,
@@ -283,7 +295,7 @@ export function esxDef(D, texts) {
     mixer: 'pattern',
     transport: {
       tempo: { min: 20, max: 300, step: 0.1 }, clock: 'always', start: () => [[0xfa]], stop: () => [[0xfc]], cont: () => [[0xfb]],
-      unitNote: `The ${NAME} plays the pattern or song on its display. It follows Start, Stop and the tempo here with Clock at Ext or Auto (Global mode).`,
+      unitNote: `In Pattern mode the ${NAME} goes to the pattern shown here, as stored in it. Else it plays what its display shows. It follows Start, Stop and the tempo here with Clock at Ext or Auto (Global mode).`,
     },
     preview: {
       label: 'Editor plays', unitLabel: `${NAME} plays`, preparing: 'Sending the pattern',

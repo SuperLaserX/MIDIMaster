@@ -114,6 +114,7 @@ const groove = {
   pages: ['pattern'], ppq: 2 * D.TICKS, noteOctave: -1, kits: () => D.KIT, kitsLocal: true, parts: [{ key: 'voices', label: 'Voices', kind: 'drum', channel: 0, kit: 'voices' }],
   patterns: {
     label: 'Pattern', banks: [['E', 'Being played']], count: () => 2, slotLabel: (_b, i) => `Variation ${D.VARIATIONS[i]}`, empty: () => D.toModel(D.initProgram(), 0),
+    autoRead: 'groove-read', autoKey: () => 'program', unread: (api) => !api.g.loadedKeys?.has('program'),
     open: (api, _b, i) => D.toModel(programOf(api), i),
     read: async (api, _b, i) => { api.g.setObjectData('program', await readEdit(api), { fromUnit: true }); return D.toModel(programOf(api), i); },
     keep, write: async (api, bank, i, p) => { keep(api, bank, i, p); return []; }, itemKey: (_b, i) => `pattern:${i}`, writable: () => true,
@@ -162,6 +163,7 @@ export default {
   beforeWrite, groove, files: TOOLS.files, objects: [program, live, global],
   libraryItems: (msgs) => msgs.flatMap((raw, k) => { const fn = fnOf(raw), data = D.dump(raw); return !data ? [] : [{ key: `m${k}`, label: fn === 0x51 ? 'Global settings' : fn === 0x4c ? `Program ${label(numberOf(raw))}` : 'Program', name: fn === 0x51 ? '' : D.programWord(data), object: fn === 0x51 ? 'global' : 'program', data, msgs: [raw] }]; }),
   requests: [...upTo(PROGRAMS).map((i) => ({ label: `Program ${label(i)}`, bytes: (ctx) => M.askProgram(ctx, i) })), { label: 'Global settings', bytes: (ctx) => M.askGlobal(ctx) }, { label: 'Program being played', bytes: (ctx) => M.askEdit(ctx) }],
+  fullDumpNote: 'A program holds both variations of its pattern, with the motion.',
   fullDump: [
     ...upTo(PROGRAMS).map((i) => ({ request: `Program ${label(i)}`, entry: 'Programs', expect: 1, accept: (raw) => fnOf(raw) === 0x4c && numberOf(raw) === i, timeout: 12000, seconds: 6.2 })),
     { request: 'Global settings', entry: 'Global settings', expect: 1, accept: is(0x51), timeout: 4000, seconds: 0.1 },

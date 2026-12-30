@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import def from '../js/devices/defs/dynacord-addtwo.js';
 import * as M from '../js/devices/defs/dynacord-addtwo-data.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const url = (n) => new URL(`../tools/dynacord/${n}`, import.meta.url);
 const T = fs.existsSync(url('check_addtwo.mjs')) ? await import(url('check_addtwo.mjs').href) : null;
 const opts = { skip: T && (await import(url('addtwo_board.mjs').href)).present() ? false : 'no Dynacord firmware here' }, [mix, global, chain, sample] = def.objects;
-let seed = 11; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 11; const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 /** A mix with drums of its own on every channel, all settings any value they can have. */
 function anyMix(name) {
   const d = M.emptyMix(name);

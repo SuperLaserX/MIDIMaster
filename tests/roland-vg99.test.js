@@ -5,11 +5,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { parseDt1, addrToInt, intToAddr, dt1, rq1 } from '../js/core/midi/roland.js';
+import { step } from './helpers/random.js';
 
 const list = (m) => (typeof m[0] === 'number' ? [m] : m);
 const A = (s) => addrToInt(s.split(' ').map((x) => parseInt(x, 16)));
 let seed = 7;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const defs = {};
 for (const id of ['vg99', 'vb99']) { const m = await import(`../js/devices/defs/roland-${id}.js`); defs[id] = { def: m.default, T: m._test }; }
 

@@ -15,7 +15,7 @@ export function stateOf(x) {
 export function take(st, blocks) {
   const n = { voice: 0, pattern: 0, sequence: 0 };
   for (const b of blocks) { n[b.kind]++; if (b.kind === 'sequence') st.sequence = b.data; else st[b.kind].set(b.i, b.data); }
-  st.at = Date.now();
+  st.at = Date.now(); st.old = false;
   return n;
 }
 

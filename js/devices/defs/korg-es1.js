@@ -10,6 +10,7 @@ import { toast } from '../../core/ui/dom.js';
 import * as D from './korg-es1-data.js';
 import { patternToCommon, patternFromCommon, native } from './korg-es1-translate.js';
 import { es1Sim } from './korg-es1-sim.js';
+import { choosePattern, hinted } from '../generic/groove/keep.js';
 
 const { M, upTo, fnOf, is, PATTERNS, SONGS, AT } = D;
 const WRITTEN = 0x21, NOT_WRITTEN = 0x22, TAKEN = 0x23, REFUSED = 0x24, WRONG = 0x26, BAD = [NOT_WRITTEN, REFUSED, WRONG];
@@ -118,7 +119,8 @@ async function sendChanges(api) {
 
 // ------------------------------------------------------------------ pattern
 const sayRefused = (st) => { if (typeof document === 'undefined' || Date.now() - st.told < 5000) return; st.told = Date.now(); toast(REFUSED_TEXT, 'warn', 6000); };
-const whole = (ctx, d) => Object.assign([M.pattern(ctx, d)], { sendKey: 'pattern:all' }); // only the latest waits in the queue
+const edits = (ctx) => { if (ctx) stateOf(ctx).unitEdited = true; };
+const whole = (ctx, d) => edits(ctx) ?? Object.assign([M.pattern(ctx, d)], { sendKey: 'pattern:all' }); // only the latest waits in the queue
 const STEP_NOTE = 'Step: the part plays. Motion: the value of Motion Dest at this step.';
 const STEP_LANES = { '': 'Step', Motion: 'Motion', Reverse: 'Reverse', Effect: 'Effect', Roll: 'Roll' };
 const STEP_HINTS = {
@@ -144,6 +146,7 @@ const pattern = {
   needs: ['sysex', 'reply'],
   fetch: readEdit,
   sendParam: (p, v, d, ctx) => {
+    edits(ctx);
     if (p.live) return M.value(ctx, p.live[0], v ? 1 : 0);
     const one = p.offset === undefined || /sample$/.test(p.key) ? null : D.liveOf(d, p.offset);
     return one && p.key !== 'accmotion' ? M.value(ctx, ...one) : whole(ctx, d);
@@ -152,7 +155,7 @@ const pattern = {
   toSyx: (d, ctx) => M.pattern(ctx, d),
   fromSyx: (msgs) => { const m = msgs.find(is(0x40)); return m ? D.dump(m) : null; },
   receive: (raw, d, ctx) => {
-    if ((raw[0] & 0xf0) === 0xc0) { ctx?.loaded?.delete?.('pattern'); return null; } // another pattern was selected at its dial
+    if ((raw[0] & 0xf0) === 0xc0) { ctx?.loaded?.delete?.('pattern'); if (ctx) stateOf(ctx).unitEdited = false; return null; } // another pattern was selected at its dial
     if (fnOf(raw) === REFUSED) sayRefused(stateOf(ctx));
     if (fnOf(raw) === 0x40) return D.dump(raw);
     return heard(raw, d);
@@ -232,7 +235,7 @@ const bytesOf = (p, base) => { const r = D.fromModel(p, base); if (r.other && r.
 const at = (bank, i) => slotOf(bank, i);
 const open = (api, bank, i) => { const d = bank === EDIT ? editData(api) : patternAt(stateOf(api.g), at(bank, i)); kitData = d; return d ? model(api, d) : null; };
 /** The pattern sent as the one being edited: one at a time, only the latest waits. */
-function sendLive(api, d) {
+function sendLive(api, d) { edits(api.g);
   api.g.setObjectData('pattern', d);
   ask(api, M.pattern(api.ctx, d), TAKEN, 4000, { key: 'pattern:all' }).catch((err) => { if (!err?.cancelled && api.g.connected !== false) sayRefused(stateOf(api.g)); });
 }
@@ -240,6 +243,13 @@ const slotWord = (st, bank, i) => { const d = patternAt(st, at(bank, i)); return
 let shown = null; // the pickers get no api: the state of the device whose pages are open
 const live = (api) => { shown = stateOf(api.g); return shown; };
 const played = { before: null, dests: [] };
+// it is not proven that the unit tells when its dial chooses another pattern: the message goes at every Start.
+// stateOf().unitEdited: the editor changed the pattern being edited since
+const play = choosePattern({
+  slot: (bank, i) => (bank === EDIT ? null : at(bank, i)), edited: (api) => !!stateOf(api.g).unitEdited,
+  text: (n) => `The ES-1 goes to ${D.patternLabel(n)} as it is stored there. Changes to its pattern that were not written there are lost.`,
+  select: async (api, n) => { api.ctx.loaded?.delete?.('pattern'); await select(api, n); stateOf(api.g).unitEdited = false; },
+});
 const groove = {
   pages: ['pattern', 'song', 'mixer'], ppq: 4, kitsLocal: true,
   parts: D.toModel(D.initPattern()).parts,
@@ -249,8 +259,10 @@ const groove = {
     label: 'Pattern', banks: BANKS, count: (bank) => (bank === EDIT ? 1 : 64),
     slotLabel: (bank, i) => (bank === EDIT ? 'On the ES-1 now' : shown ? slotWord(shown, bank, i) : D.patternLabel(at(bank, i))),
     empty: (_bank, _i) => D.toModel(D.initPattern()),
+    autoRead: 'groove-read', autoKey: (bank, i) => `${bank}:${i}`, play,
     open: (api, bank, i) => { live(api); return open(api, bank, i); },
-    read: async (api, bank, i) => {
+    read: async (api, bank, i, { auto = false } = {}) => {
+      if (auto && bank !== EDIT) throw hinted('Select Get to read this pattern. The ES-1 then goes to it, and unsaved changes there are lost');
       const st = live(api);
       if (bank === EDIT) { api.g.setObjectData('pattern', await readEdit(api), { fromUnit: true }); return open(api, bank, i); }
       const d = await readPattern(api, at(bank, i));
@@ -273,13 +285,14 @@ const groove = {
   },
   songs: {
     label: 'Song', count: SONGS, slotLabel: (i) => { const d = shown ? songAt(shown, i) : null; return `${D.songLabel(i)}${d ? `  ${D.songWord(d)}` : ''}`; },
+    autoRead: 'groove-read',
     open: (api, i) => { const d = songAt(live(api), i); return d ? { name: '', loop: 0, steps: D.songSteps(d) } : null; },
-    read: async (api, i) => { const st = live(api); await readSongs(api); st.songEdits.delete(i); return groove.songs.open(api, i); },
+    read: async (api, i, { auto = false } = {}) => { const st = live(api); await readSongs(api); if (!auto) st.songEdits.delete(i); return groove.songs.open(api, i); },
     keep: (api, i, s) => { const st = live(api); keepSong(st, i, D.songBytes(s.steps, songAt(st, i) ?? D.initSong())); },
     itemKey: (i) => `song:${i}`,
     write: async (api, i, s) => { groove.songs.keep(api, i, s); if (!(await sendChanges(api))) throw new Error('Not sent.'); },
     patternChoices: () => upTo(PATTERNS).map((i) => [i, shown ? slotWord(shown, i >> 6, i & 63) : D.patternLabel(i)]),
-    pattern: (api, v) => { const d = patternAt(live(api), v); if (!d) throw new Error('First read the patterns: select Get all.'); return { ...model(api, d), bytes: d, slot: v }; },
+    pattern: (api, v, { held = false } = {}) => { const d = patternAt(live(api), v); if (!d && held) return null; if (!d) throw new Error('First read the patterns: select Get all.'); return { ...model(api, d), bytes: d, slot: v }; },
     repeats: null, maxSteps: 256,
     tempo: (api, i) => { const d = songAt(stateOf(api.g), i); return d ? Math.round(D.songTempo(d) * 10) / 10 : null; },
     setTempo: (api, i, bpm) => { const st = stateOf(api.g), d = Uint8Array.from(songAt(st, i) ?? D.initSong()), v = Math.round(Math.max(20, Math.min(300, bpm)) * 128); if (Math.abs(D.songTempo(d) - bpm) > 0.04) { d[0] = v >> 8; d[1] = v & 255; keepSong(st, i, d); } },
@@ -289,7 +302,7 @@ const groove = {
   mixer: 'pattern',
   transport: {
     tempo: { min: 20, max: 300, step: 0.1 }, clock: 'always', start: () => [[0xfa]], stop: () => [[0xfc]], cont: () => [[0xfb]],
-    unitNote: 'The ES-1 plays the pattern or song on its display. It follows Start, Stop and the tempo here with Clock at Ext (Global mode).',
+    unitNote: 'In Pattern mode the ES-1 goes to the pattern shown here, as stored in it. Else it plays what its display shows. It follows Start, Stop and the tempo here with Clock at Ext (Global mode).',
   },
   preview: {
     label: 'Editor plays', unitLabel: 'ES-1 plays', preparing: 'Sending the pattern',

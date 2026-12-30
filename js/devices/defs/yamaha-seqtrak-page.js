@@ -1,6 +1,6 @@
 // The Recordings page of the SEQTRAK: its recordings and samples as WAV files, both ways, and whole projects as files.
 // docs/devices/yamaha-seqtrak.md, "Whole projects and recordings".
-import { h, clear, toast, shortNote, confirmDialog, downloadBlob, pickFiles, formDialog, safeFileName } from '../../core/ui/dom.js';
+import { h, clear, keepScroll, toast, shortNote, confirmDialog, downloadBlob, pickFiles, formDialog, safeFileName } from '../../core/ui/dom.js';
 import { zipBytes } from '../../core/disk/zipwrite.js';
 import { parseWav, parseAiff, writeWav, floatToInt16, resampleLinear } from '../../core/wav.js';
 import * as player from '../../core/sample/player.js';
@@ -138,15 +138,18 @@ export function recordingsPage(root, g) {
   });
   const back = guard('Put back a copy', () => putBackCopy(g));
   const off = g.on?.('job', () => { if (!gone && !working) render(); });
-  function render() {
+  const render = () => keepScroll(body, draw); // (Play, Stop and the end of a recording: the page stays where it is)
+  function draw() {
+    const at = body.contains?.(document.activeElement) ? document.activeElement.dataset?.key : null;
     clear(body);
     const all = lists.get(g);
     body.append(shortNote('Your recordings and samples as WAV files, and whole projects as files. Stop the unit first.', 'muted'),
       h('div.row', h('h3', 'Recordings and samples'), button(all ? 'Read again' : 'Read', 'Read the list from the unit', list), button('Add a WAV file...', 'Send a WAV or AIFF file as a new sample', add), all?.length ? button('Save all', 'All as WAV files in one ZIP file', saveAll) : null));
-    if (all?.length) body.append(h('div.table-wrap', h('table.list', h('thead', h('tr', ['Wave', 'Name', 'Sort', ''].map((t) => h('th', t)))), h('tbody', all.map((x, i) => h('tr', h('td', String(x.number - C.FIRST_SAMPLE)), h('td', x.name || 'No name'), h('td', x.tag || (x.own ? 'Recorded on the unit' : '')), h('td', h('div.row', button(playing === x.number ? [icon('stop'), 'Stop'] : [icon('play'), 'Play'], playing === x.number ? 'Stop' : 'Hear it here. It is read from the unit first, and the unit stops playing', play(x, i)), button('Save WAV', 'Save as a WAV file', save(x, i))))))))));
+    if (all?.length) body.append(h('div.table-wrap', h('table.list', h('thead', h('tr', ['Wave', 'Name', 'Sort', ''].map((t) => h('th', t)))), h('tbody', all.map((x, i) => h('tr', h('td', String(x.number - C.FIRST_SAMPLE)), h('td', x.name || 'No name'), h('td', x.tag || (x.own ? 'Recorded on the unit' : '')), h('td', h('div.row', button(playing === x.number ? [icon('stop'), 'Stop'] : [icon('play'), 'Play'], playing === x.number ? 'Stop' : 'Hear it here. It is read from the unit first, and the unit stops playing', play(x, i), { 'data-key': `play${x.number}` }), button('Save WAV', 'Save as a WAV file', save(x, i))))))))));
     else body.append(h('p.muted', all ? 'None.' : 'Click Read to list what is on the unit.'));
     const pick = h('select', { 'aria-label': 'Project', onchange: (ev) => { slot = Number(ev.target.value); } }, range(C.PROJECTS).map((i) => h('option', { value: i, selected: i === slot }, `Project ${i + 1}`)));
     body.append(h('div.row', h('h3', 'Whole projects'), pick, button('Save file', 'The stored project with its patterns, sounds and samples as one file. With many recordings it takes about a minute', saveProject), button('Load file...', 'Write a saved project over the stored one', loadProject), button('Put back a copy...', 'Choose a copy that the editor saved in the Branch Library', back)));
+    if (at) body.querySelector?.(`[data-key="${at}"]`)?.focus({ preventScroll: true });
   }
   render();
   const read = () => { if (!gone && !lists.has(g) && g.connected && !g.job && !working) list(); };

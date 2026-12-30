@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import def, { M, read, PARAMS, SIZE, MODELS, CABS, REVERBS, initProgram } from '../js/devices/defs/johnson-j-station.js';
 import { writeParam, paramRange } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const [program, settings] = def.objects, ctx = { channel: 2, loaded: new Set(['program']) }, { toCC, heard, msg } = def._test;
 let seed = 9;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const random = () => { const d = initProgram(); for (const p of [PARAMS.find((x) => x.key === 'p20'), ...PARAMS.filter((x) => x.key !== 'p20')]) { const r = paramRange(p.dynamic ? { ...p, ...p.dynamic(d) } : p); writeParam(d, p, p.options ? p.options[rnd(p.options.length)][0] : r.min + rnd(r.max - r.min + 1)); } return d; };
 
 const BOOK = 're/docs_found/Johnson/J-Station/manual-pages-1-76.txt';

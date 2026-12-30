@@ -9,9 +9,10 @@ import dw from '../js/devices/defs/korg-dw8000.js';
 import * as P from '../js/devices/defs/novation-superbassstation-data.js';
 import { formatParam, readParam, writeParam } from '../js/core/model/memmap.js';
 import { generatorOf } from '../js/devices/generic/generator.js';
+import { step } from './helpers/random.js';
 
 const [program, settings] = def.objects, u8 = (m) => Uint8Array.from(m), hex = (b) => Buffer.from(b).toString('hex'), param = (k) => P.PARAMS.find((p) => p.key === k), get = (o, k) => readParam(o, param(k));
-let seed = 9; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 9; const rnd = (n) => { seed = step(seed); return Math.floor((seed / 0x80000000) * n); };
 const any = (o) => { const d = o.init(); for (const p of o.params) writeParam(d, p, p.options ? p.options[rnd(p.options.length)][0] : p.min + rnd(p.max - p.min + 1)); return o === program ? P.usable(d) : d; };
 function open(more = {}) {
   const sim = def.simulate(more), sent = [], said = [], data = {}, hear = [];

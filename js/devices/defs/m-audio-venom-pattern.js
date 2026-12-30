@@ -1,6 +1,7 @@
 // The notes of a Venom arpeggiator pattern: events of four bytes at 96 ticks a quarter note, a word of zeros at the end
 // (user guide, "Arpeggiator Data Format"). Groove model: generic/groove/model.js. What the guide leaves open is kept as it was read.
 import { PATTERN_MAX, NAME, nameAt, msg, parse } from './m-audio-venom-data.js';
+import { keepReads } from '../generic/groove/keep.js';
 
 export const PPQ = 96, BEND = 'bend', LIMIT = 8 * PPQ; // two bars
 const words = (b, order) => { const o = []; for (let i = 0; i + 3 < b.length; i += 4) o.push(order === 'le' ? [b[i + 3] << 8 | b[i + 2], b[i + 1], b[i]] : [b[i] << 8 | b[i + 1], b[i + 2], b[i + 3]]); return o; };
@@ -48,7 +49,7 @@ export function groove({ readStored, put, keepOld }) {
   const channel = (api) => (api?.ctx?.channel ?? 0) & 15;
   return {
     pages: ['pattern'], ppq: PPQ, noteOctave: -2, parts: [PART],
-    patterns: {
+    patterns: keepReads({
       label: 'Pattern', banks: [[1, 'A (factory)'], [2, 'B']], count: 128, slotLabel: (_b, i) => String(i), writable: (b) => Number(b) === 2, empty,
       read: async (api, b, i) => { const bytes = await readStored(api, 'notes', Number(b), i), head = await readStored(api, 'header', Number(b), i); return toModel(decode(bytes), nameAt(head, 10), channel(api)); },
       write: async (api, b, i, p) => {
@@ -58,7 +59,7 @@ export function groove({ readStored, put, keepOld }) {
       },
       grids: [[24, '1/16'], [12, '1/32'], [16, '1/16 triplet'], [32, '1/8 triplet'], [48, '1/8'], [96, '1/4']], lengthTicks: true, lengths: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n * PPQ, `${n} beat${n > 1 ? 's' : ''}`]), limits: { grid: 1, length: LIMIT, maxEvents: 127, velocity: [1, 127] },
       note: (b) => (Number(b) === 1 ? 'Bank A cannot be written.' : 'Mode, root note and name are on the Pattern settings page. The guide does not say where the unit keeps the length of a pattern: listen to the loop after Send.'),
-    },
+    }, { key: (b, i) => `notes${b}:${i}`, why: 'Stop the pattern on the Venom, then select Get' }),
     motion: { controls: (p) => { const l = new Set([1, BEND, ...(p?.events ?? []).filter((e) => e.ctl !== undefined).map((e) => e.ctl)]); return [...l].map(lane); } },
     transport: { tempo: { min: 50, max: 300, step: 1 }, unit: false, clock: 'none', note: `The editor plays the pattern on the MIDI channel of the Connect page. The ${NAME} plays it by its keys.` },
     preview: { label: 'Editor plays', channel: (part) => part.channel ?? 0, knob: (_part, ctl, value, ch) => (ctl === BEND ? [[0xe0 | ch, value & 127, value >> 7]] : [[0xb0 | ch, ctl, value]]) },

@@ -11,6 +11,7 @@ import * as T from './quasimidi-sirius-translate.js';
 import * as L from './quasimidi-sirius-data.js';
 import { DUMP, MAKER, REQUEST, equal, fromNibbles, memoryGuard, systemChannel, toNibbles, useChannel } from './quasimidi-common.js';
 import { simulate } from './quasimidi-sirius-sim.js';
+import { keepOf, keepReads } from '../generic/groove/keep.js';
 
 const { S, PARTS, TYPES, range, typeOf, soundSize, soundLabel, KIND } = P;
 const two = (n) => String(n).padStart(2, '0'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -247,10 +248,10 @@ export const groove = {
     if (api.g.connected) try { n = Math.min(19, (await S.read(api, [1, 4, 0x0f], 1))[0]); d = await readSet(api, n); } catch (err) { if (err?.cancelled) throw err; }
     return { key, label: d ? `Percussion set ${n + 1}` : 'Perc', map: P.KEYS.map((k, s) => { const name = d ? L.PERC[(d[8 * s] & 1) << 7 | d[8 * s + 1]] : ''; return { note: 36 + s, sound: name, pad: k, label: `${k} ${name}`.trim() }; }) };
   },
-  patterns: {
+  patterns: keepReads({
     label: 'Motif', banks: [[0, 'User (USR)']], count: 100, slotLabel: (_b, i) => `USR ${two(i)}`,
     empty: (_b, _i, ctx) => G.toModel(null, partList(ctx)),
-    read: async (api, _b, i) => { const d = await readMotif(api, i); if (!d) api.toast(`Motif USR ${two(i)} is empty.`, '', 3000); return G.toModel(d, partList(api.g), { tempo: tempoOf(api) }); },
+    read: async (api, _b, i, { auto = false } = {}) => { const d = await readMotif(api, i); if (!d && !auto) api.toast(`Motif USR ${two(i)} is empty.`, '', 3000); return G.toModel(d, partList(api.g), { tempo: tempoOf(api) }); },
     writable: () => true,
     // the unit never replaces a motif: one sent to a place in use goes to its first free place
     write: async (api, _b, i, p) => {
@@ -259,6 +260,7 @@ export const groove = {
       if (await readMotif(api, i)) { at = 0; while (at < 100 && await readMotif(api, at)) at++; }
       if (at > 99) throw new Error('All 100 user motifs are in use. Clear one on the unit (Pattern Edit, Clear Motif), then send again.');
       await api.g.client.send(S.put(api.g.ctx, [MOTIFS, at], toNibbles(data)));
+      keepOf(api.g).drop(`motif${at}`);
       const now = await readMotif(api, at);
       if (!now || !G.sameMotif(now, data, 7)) throw new Error('The Sirius did not take the motif. Its motif memory may be full ("Memory Overflow").');
       return at === i ? report : [`USR ${two(i)} was in use, and the Sirius does not replace a motif by MIDI. It is now USR ${two(at)}. Choose it on the Patterns page.`, ...report];
@@ -267,8 +269,8 @@ export const groove = {
     grids: [[6, '1/16'], [3, '1/32'], [4, '1/16 triplet'], [8, '1/8 triplet'], [12, '1/8'], [24, '1/4']], lengths: range(8, (i) => [i + 1, `${i + 1} bar${i ? 's' : ''}`]),
     limits: { grid: 1, length: G.MAX_BARS * 96, velocity: [1, 127], range: [G.FIRST, G.LAST], maxGate: G.MAX_BARS * 96 },
     note: () => 'A motif holds the notes of all seven parts. A step sets a note, its velocity and its length. Track bars, on step 1, is the length of the part\'s own loop. Patterns choose which motif each part plays. The 200 ROM motifs cannot be read.',
-  },
-  songs: {
+  }, { key: (_b, i) => `motif${i}` }),
+  songs: keepReads({
     label: 'Song', count: 16, slotLabel: (i) => `${i + 1} ${songNames.get(i) ?? ''}`.trim(), patternChoices: () => range(100, (i) => [i, `P${two(i)}`]),
     read: async (api, i) => { const name = P.songName.get(await S.read(api, [SONGS + i, 0], 8)); songNames.set(i, name); return { name, steps: G.songSteps(await stepsOf(api, i), PARTS) }; },
     write: async (api, i, s) => {
@@ -280,8 +282,9 @@ export const groove = {
     },
     columns: G.songColumns(PARTS), maxSteps: G.STEPS,
     note: 'A step plays a pattern for a number of bars. Transpose moves the Synth parts. The name, tempo and effects are on the Song settings page.',
-  },
+  }, { key: (i) => `song${i}` }),
   mixer: { object: 'multi', parts: range(7) },
+  live: { title: 'The mute of the part on the Sirius, at once', mute: (key, on, ctx) => [S.put(ctx, [2, 0, Number(key.slice(1))], [on ? 1 : 0])] },
   transport: { tempo: { min: 40, max: 250, step: 1 }, start: () => [0xfa], cont: () => [0xfb], stop: () => [0xfc], unitNote: 'The Sirius plays the pattern or song selected on it. It follows this clock with "Sync" on External and "Receive start" on ON (System page).' },
   motion: { controls: (p, part) => G.lanes(p, part, ccLabel) },
   ctlLabel: (ctl) => (ctl === G.LEN ? 'Track bars' : ccLabel(ctl)), ctlRange: (ctl) => (ctl === G.LEN ? { min: 1, max: 8 } : { min: 0, max: 127 }),

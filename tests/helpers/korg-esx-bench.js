@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import esx1 from '../../js/devices/defs/korg-esx1.js';
 import emx1 from '../../js/devices/defs/korg-emx1.js';
 import * as B from '../../js/devices/defs/korg-esx-data.js';
+import { step as nextSeed } from './random.js';
 
 export const DEFS = { esx1, emx1 };
 const u8 = (b) => Uint8Array.from(b);
@@ -33,7 +34,7 @@ export function bench(def, unit = def.simulate(), { channel = 0, ask = () => tru
   const api = { g, get ctx() { return g.ctx; }, toast: (t) => said.push(t), confirm: async (t, x) => { asked.push([t, x]); return ask(t, x); }, refresh() {} };
   return { g, api, D, def, T: def._test, sent, said, asked, st: def.esx.stateOf(g) };
 }
-let seed = 77; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 77; const rnd = (n) => { seed = nextSeed(seed); return Math.floor((seed / 0x80000000) * n); };
 /** A pattern with something in every setting and step. bars, beat, last: its form. */
 export function wildPattern(D, bars = 8, beat = 0, last = beat > 1 ? 11 : 15) {
   const d = D.initPattern();

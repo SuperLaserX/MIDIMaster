@@ -194,6 +194,7 @@ const globals = {
 const item = (file, object, data, name, i) => ({ key: `${object}${i}`, label: base(file), name, object, data, msgs: object === 'kit' ? D.everything(0, data) : [] });
 export default {
   simulate,
+  credits: { text: 'Julian Schmidt of Sonic Potions published the source of the LXR. We used it for reference and checking only; no code was copied. Thank you.', link: 'LXR', href: 'https://github.com/SonicPotions/LXR' },
   coverage: 'Edits every kit setting of the LXR live (firmware 0.37). Opens, edits and saves its card files: kits, pattern sets with every step, performances, All files, settings. Prepares user samples. The unit sends no values: nothing can be read over MIDI. Not covered: mute, roll, morph and the pattern generator of the panel. Checked with its own programs in emulators, not on hardware.',
   deviceId: false, identity: false, panic: false, controllers: false,
   minGap: 3, // (at the pace of a full MIDI cable the panel loses some: tests/sonic-potions-lxr-emu.test.js)

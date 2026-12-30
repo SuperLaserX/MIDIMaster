@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeDom } from './helpers/fakedom.js';
+import { step } from './helpers/random.js';
 
 const restore = installFakeDom(); test.after(() => restore());
 const def = (await import('../js/devices/defs/roland-gr1.js')).default, P = await import('../js/devices/defs/roland-gr1-params.js');
@@ -28,7 +29,7 @@ test('every parameter holds its first and last value and changes only its own by
 });
 
 test('what goes out is in range, whatever comes in', () => {
-  let seed = 7; const dice = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 12 & 255;
+  let seed = 7; const dice = () => (seed = step(seed)) >> 12 & 255;
   for (const [obj, legal] of [[patch, P.legalPatch], [system, P.legalSystem], [song, P.legalSong]]) {
     assert.deepEqual(legal(obj.init()), obj.init(), obj.key);
     for (const _ of upTo(20)) { const c = legal(Uint8Array.from({ length: obj.size }, dice)); assert.deepEqual(legal(c), c); for (const p of obj.params) { const v = readParam(c, p); assert.ok(p.options ? p.options.some(([x]) => x === v) : v >= p.min && v <= p.max, `${p.key} ${v}`); } }

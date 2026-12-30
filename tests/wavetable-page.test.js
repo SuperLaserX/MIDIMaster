@@ -108,6 +108,33 @@ test('page: generate, process, undo, name, send fitted to the device', async () 
   page.destroy();
 });
 
+test('page: labels change the words of the two buttons; without them the words stay', async () => {
+  const { wavetablePage } = await import('../js/devices/generic/views/wavetable-page.js');
+  const open = async (more) => {
+    const root = document.createElement('div'), sent = [], slots = [{ id: 1, label: 'User 1' }];
+    const page = wavetablePage(root, { setBusy() {}, error: (e) => { throw e; }, can: () => true }, {}, { wavetables: { frameLength: 128, frames: 8, slots, read: async () => null, send: async (_g, t) => { sent.push(t); }, ...more } });
+    await settle(4);
+    const find = (re) => root.findAll((e) => e.tagName === 'BUTTON' && re.test(e.textContent))[0];
+    return { find, sent, page };
+  };
+  const a = await open({});
+  assert.equal(a.find(/Get from/).textContent.trim(), 'Get from device');
+  assert.equal(a.find(/Send to/).textContent.trim(), 'Send to device');
+  a.find(/Send to/).click(); await settle(2);
+  assert.match(openDialog().textContent, /to User 1\? It replaces what is there/);
+  await answer('Send'); await settle(4); assert.equal(a.sent.length, 1); a.page.destroy();
+  const b = await open({ labels: { read: { text: 'Take', title: 'From the file' }, send: { text: 'Put', title: 'Into the file', ask: (t, slot) => `Put ${t.name} at ${slot}?` } } });
+  assert.ok(!b.find(/device/), 'none of the usual words');
+  assert.equal(b.find(/Take/).getAttribute('title'), 'From the file');
+  b.find(/Put/).click(); await settle(2);
+  assert.match(openDialog().textContent, /Put Sine at 1\?/);
+  await answer('OK'); await settle(4); assert.equal(b.sent.length, 1); b.page.destroy();
+});
+
+test('the K3, K5 and K5000 keep the words of the Wavetables page', async () => {
+  for (const id of ['kawai-k3', 'kawai-k5', 'kawai-k5000']) { const { default: def } = await import(`../js/devices/defs/${id}.js`); assert.ok(def.wavetables, id); assert.equal(def.wavetables.labels, undefined, id); }
+});
+
 test('page: import a WAV wavetable (frame length from its clm chunk), placed by replacing', async () => {
   const { wavetablePage } = await import('../js/devices/generic/views/wavetable-page.js');
   const { tableToWav } = await import('../js/core/wavetable/files.js');

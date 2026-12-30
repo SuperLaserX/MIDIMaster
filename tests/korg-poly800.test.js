@@ -9,9 +9,10 @@ import dw from '../js/devices/defs/korg-dw8000.js';
 import * as P from '../js/devices/defs/korg-poly800-params.js';
 import { formatParam, paramRange, readParam, writeParam } from '../js/core/model/memmap.js';
 import { generatorOf } from '../js/devices/generic/generator.js';
+import { step } from './helpers/random.js';
 
 const DEFS = { ii, mdk: old, ex }, u8 = (m) => Uint8Array.from(m);
-let seed = 3; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 3; const rnd = (n) => { seed = step(seed); return Math.floor((seed / 0x80000000) * n); };
 const any = (L) => { const d = new Uint8Array(L.one); for (const p of P.programParams(L)) p.set(d, rnd(P.topOf(p) + 1)); return d; };
 const anyMemory = (L) => { const m = P.initMemory(L); for (let i = 0; i < 64; i++) m.set(any(L), L.prog + i * L.one); return m; };
 /** A page's api on the simulator. spoil: changes what the unit takes, to see a send that does not arrive. */

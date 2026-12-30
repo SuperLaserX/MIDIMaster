@@ -8,13 +8,14 @@ import { partToCommon, partFromCommon, patchToCommon, patchFromCommon } from '..
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
 import { LoopbackTransport } from '../js/core/midi/loopback.js';
 import { DeviceClient } from '../js/core/midi/device-client.js';
+import { step } from './helpers/random.js';
 
 const connect = async (api) => api.g.setObjectData('performance', await def.objects[0].fetch(api));
 const [patch, part, maps, system] = def.objects, T = def._test;
 const values = (p) => { const { min, max } = paramRange(p); return p.options ? p.options.map(([v]) => v) : Array.from({ length: max - min + 1 }, (_, i) => min + i); };
 const list = (m) => (!m ? [] : Array.isArray(m[0]) || m[0] instanceof Uint8Array ? m : [m]);
 const byKey = (params, k) => params.find((p) => p.key === k);
-let seed = 3; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 3; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const random = (o) => { const d = o.init(); for (const p of o.params) { const v = values(p); writeParam(d, p, v[rnd(v.length)]); } return d; };
 
 function open(set) {

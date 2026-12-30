@@ -7,6 +7,7 @@ import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { parseDt1, addrToInt, intToAddr, rq1, dt1 } from '../js/core/midi/roland.js';
 import * as FW from '../js/devices/defs/roland-jdxi-fw.js';
 import def, { _test as T, MODEL } from '../js/devices/defs/roland-jdxi.js';
+import { step } from './helpers/random.js';
 
 const ctx = () => ({ deviceId: 0x10, channel: 0, data: {}, loaded: new Set(), names: {}, settings: {} });
 const obj = (k) => def.objects.find((o) => o.key === k);
@@ -26,7 +27,7 @@ function unit() {
   return { sim, sent, api, ctx: c };
 }
 let seed = 7;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 /** Every parameter somewhere in its range; effect parameters in the range of their type. */
 function fill(o) {
   const d = o.init();

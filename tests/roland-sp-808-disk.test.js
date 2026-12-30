@@ -7,11 +7,12 @@ import { parseWav } from '../js/core/wav.js';
 import { readSound } from '../js/core/sample/keep.js';
 import { openDisk, EffectFile } from '../js/devices/defs/roland-sp808-disk.js';
 import { emptyDisk, demoDisk } from '../js/devices/defs/roland-sp808-demo.js';
+import { step } from './helpers/random.js';
 
 const TOOL = new URL('../tools/roland/sp808/sp808.mjs', import.meta.url), tool = fs.existsSync(TOOL) ? await import(TOOL) : null, emulator = tool && fs.existsSync(tool.IMAGES['sp-808']) ? tool : null;
 const REAL = 'z:/MIDIMaster/re/tmp/r24/dl/hsiboy/demo.img';
 const bytesOf = async (blob) => new Uint8Array(await blob.arrayBuffer()), same = (a, b) => a.length === b.length && Buffer.compare(a, b) === 0;
-let k = 5; const rnd = () => { k = (k * 1103515245 + 12345) % 2147483648; return k / 2147483648 - 0.5; };
+let k = 5; const rnd = () => { k = step(k); return k / 2147483648 - 0.5; };
 const noise = (n) => { let v = 0; return Float32Array.from({ length: n }, () => (v = 0.9 * v + 0.2 * rnd())); };
 
 /** The disk as the unit's own system sees it. */

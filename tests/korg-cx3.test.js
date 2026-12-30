@@ -7,6 +7,7 @@ import bx from '../js/devices/defs/korg-bx3.js';
 import xk from '../js/devices/defs/hammond-xk3c.js';
 import * as P from '../js/devices/defs/korg-cx3-params.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const { M, FN, AT, GL, fnOf } = P, u8 = (m) => Uint8Array.from(m), msgs = (o) => (Array.isArray(o?.[0]) || o?.[0] instanceof Uint8Array ? o : [o]).map(u8), key = (def, obj, k) => def._test[obj].params.find((p) => p.key === k);
 function open(def = cx) {
@@ -16,7 +17,7 @@ function open(def = cx) {
     client: { send: async (b) => send(b), request: async (b, { match }) => { const raw = send(b).find((r) => match(null, r)); assert.ok(raw); return { raw }; } } };
   return { sim, sent, kept, g, get ctx() { return fresh(); }, send, api: { g, get ctx() { return fresh(); }, request: async (b, match, decode) => { const r = send(b).find(match); assert.ok(r); return decode(r); }, confirm: async () => true, toast() {} } };
 }
-let seed = 3; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 3; const rnd = (n) => { seed = step(seed); return Math.floor((seed / 0x80000000) * n); };
 
 test('settings: every value written and read, every one on a page; the split is on the CX-3 only', () => {
   for (const def of [cx, bx]) for (const obj of def.objects) {

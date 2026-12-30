@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import def, { message, select } from '../js/devices/defs/schmidt-eightvoice.js';
 import { ROWS } from '../js/devices/defs/schmidt-eightvoice-data.js';
 import { paramRange, readParam, writeParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 let seed = 9;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const [preset, controls] = def.objects, T = def._test, ctx = { channel: 2, settings: {} }, LIST = 're/docs_found/Schmidt/Eightvoice/midi-guide.csv';
 const fill = (o) => { const d = o.init(); for (const p of o.params) { const { min, max } = paramRange(p); writeParam(d, p, p.options ? p.options[rnd(p.options.length)][0] : min + rnd(max - min + 1)); } return d; };
 const p = (k) => preset.params.find((x) => x.key === k);

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeDom } from './helpers/fakedom.js';
+import { step } from './helpers/random.js';
 
 const restore = installFakeDom(); test.after(() => restore());
 const gr30 = await import('../js/devices/defs/roland-gr30.js'), gr33 = await import('../js/devices/defs/roland-gr33.js');
@@ -12,7 +13,7 @@ const bench = (def, open = true) => {
   b.api = { get ctx() { return b.ctx; }, send: b.send, setData: (d) => { b.set = d; }, request: async (bytes, match, decode) => { const r = b.open ? unit.handle(bytes).find(match) : null; if (!r) throw new Error('No reply from the device (timeout)'); return decode(r); } }; return b;
 };
 /** A random patch within the ranges. */
-const random = (obj, M, seed) => { let a = seed; const rnd = () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) >> 8) / 0x800000, d = obj.init(); for (const p of obj.params) { const r = p.options ? p.options.map(([v]) => v) : null; writeParam(d, p, r ? r[Math.floor(rnd() * r.length)] : p.min + Math.floor(rnd() * (p.max - p.min + 1))); } return M.legalPatch(d); };
+const random = (obj, M, seed) => { let a = seed; const rnd = () => ((a = step(a)) >> 8) / 0x800000, d = obj.init(); for (const p of obj.params) { const r = p.options ? p.options.map(([v]) => v) : null; writeParam(d, p, r ? r[Math.floor(rnd() * r.length)] : p.min + Math.floor(rnd() * (p.max - p.min + 1))); } return M.legalPatch(d); };
 
 for (const [name, { default: def, _test }] of UNITS) {
   const { M } = _test, [patch, system] = def.objects;

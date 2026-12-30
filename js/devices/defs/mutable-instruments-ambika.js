@@ -415,6 +415,7 @@ const globalObj = {
 // ------------------------------------------------------------------ the definition
 const LABEL = { 0x01: 'patch', 0x02: 'sequence', 0x04: 'multi', 0x05: 'part settings', 0x0f: 'memory', 0x11: 'request: patch', 0x12: 'request: sequence', 0x13: 'request: program', 0x14: 'request: multi with all parts', 0x15: 'request: part settings', 0x1f: 'request: memory' };
 export const def = {
+  credits: { text: 'Mutable Instruments published the source of the Ambika. We used it for reference and checking only; no code was copied. Thank you.' },
   coverage: 'Edits every value of the six programs, their sequences, the multi and the settings, and the files of the memory card, for system 1.0. Checked with its own system in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x21, 0x02], model: 0x04, deviceIdDefault: 0 },
   unitSetup: [

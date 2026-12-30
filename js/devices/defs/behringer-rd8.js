@@ -193,6 +193,7 @@ const groove = {
   patterns: {
     label: 'Pattern', banks: upTo(SONGS).map((s) => [s, `Song ${s + 1}`]), count: 16, slotLabel: (_b, i) => `Pattern ${i + 1}`,
     empty: () => R.patternModel(X.initPattern()),
+    autoRead: 'groove-read', autoKey: placeKey,
     open: ({ g }, b, i) => patternAt(g, b, i),
     read: async ({ g }, b, i) => { const d = await readPattern(g, b, i); show(g, 'patterns', placeKey(b, i)); return R.patternModel(d); },
     writable: () => true, keep: keepPattern, itemKey: (b, i) => `patterns:${placeKey(b, i)}`,
@@ -205,6 +206,7 @@ const groove = {
   },
   songs: {
     label: 'Song', count: SONGS, slotLabel: (i) => `Song ${i + 1}`,
+    autoRead: 'groove-read',
     open: ({ g }, i) => { const e = stateOf(g).songs.get(i); return e ? R.songModel(e.data) : null; },
     read: async ({ g }, i) => { const d = await readSong(g, i); show(g, 'songs', i); return R.songModel(d); },
     keep: ({ g }, i, s) => { const st = stateOf(g); R.keep(st, 'songs', i, R.songBytes(s, st.songs.get(i)?.data)); st.shownSong = i; show(g, 'songs', i); },
@@ -228,7 +230,7 @@ const groove = {
   batch: {
     pending, send: sendChanges, refresh: readAll, sendLabel: 'Send changes', refreshLabel: 'Get all',
     age: ({ g }) => { const st = stateOf(g); return st.at ? { text: `Last read at ${new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, title: `The ${NAME} does not say when a pattern changes on it: Get reads it again.` } : null; },
-    empty: ({ g }) => (stateOf(g).at ? null : 'Not read yet: Get for one, Get all for every song and pattern.'),
+    empty: ({ g }) => (stateOf(g).at ? null : 'Not read yet. Get reads the one shown, Get all reads all songs and patterns.'),
     refreshTitle: 'Read all 16 songs and 256 patterns', note: `Stores every change and reads it back. The ${NAME} stops playing.`,
   },
 };

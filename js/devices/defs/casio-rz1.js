@@ -11,6 +11,7 @@ import { hashBytes } from './translate-helpers.js';
 import * as M from './casio-rz1-memory.js';
 import * as S from './casio-rz1-model.js';
 import { sampleWav } from './casio-rz1-wav.js';
+import { memoryReads } from '../generic/groove/keep.js';
 
 const { pp2, stateOf } = S;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -203,12 +204,14 @@ function keepPattern(api, i, p) {
   if (said.length || p.swingAt) setTimeout(() => redraw(api.g), 0); // shown as it is kept
 }
 const faultOf = (st, song) => S.songFault(song.steps.map((s) => s.pattern ?? 0), (n) => S.patternAt(st, n));
+/** The Pattern and Song pages read the memory by themselves, once. */
+const WHOLE = { read: readMemory, unread: (api) => !stateOf(api.g).copy };
 const groove = {
   pages: ['pattern', 'song'], ppq: S.TICKS,
   parts: [{ key: 'M', label: 'Sounds', kind: 'drum', channel: 0, kit: 'M', vel: 64 }],
   kits: () => KIT, kitsLocal: true,
   audition: (_part, note, vel, ctx) => { const ch = stateOf(ctx ?? M).ch ?? ctx?.channel ?? 0; return [[0x90 | ch, note, vel || 64], [0x80 | ch, note, 64]]; },
-  patterns: {
+  patterns: memoryReads({
     label: 'Pattern', banks: [['U', 'Patterns']], count: M.PATTERNS,
     slotLabel: (_b, i) => `${pp2(i)} ${shown ? S.patternWord(S.patternAt(shown, i)) : ''}`.trim(),
     empty: () => S.patternModel(null, now()),
@@ -223,8 +226,8 @@ const groove = {
     limits: { grid: 1, length: 99 * 99 * 12, velocity: [1, 127] },
     getTitle: () => 'Read the RZ-1\'s memory again; this pattern as it is there',
     note: () => 'A hit is normal (velocity 64), ACCENT (over 96) or MUTE (48 and under). One of each pair a step: TOM 1 / TOM 2, TOM 3 / BD, RIM / SD, the two HH, CLAPS / RIDE, COWBELL / CRASH, SAMPLE 1 / 2, SAMPLE 3 / 4. A pattern without hits is deleted. Time signature, step, swing, silent bars: Pattern list.',
-  },
-  songs: {
+  }, WHOLE),
+  songs: memoryReads({
     label: 'Song', count: M.SONGS, slotLabel: (i) => `${pp2(i + 1)} ${shown ? S.songWord(S.songAt(shown, i)) : ''}`.trim(),
     read: async (api, i) => { const st = await readMemory(api); st.songs.delete(i); return S.songModel(S.songAt(st, i)); },
     open: (api, i) => { const st = openState(api), s = S.songModel(S.songAt(st, i)); st.songFault = faultOf(st, s); return s; },
@@ -244,7 +247,7 @@ const groove = {
     setTempo: (api, _i, bpm) => { stateOf(api.g).tempo = bpm; },
     slotNote: (api, _i, song) => { const f = faultOf(stateOf(api.g), song); return f ? { text: `The RZ-1 ${f}`, title: 'An empty pattern ends a song. A pattern without hits can be made on the Pattern list' } : null; },
     note: 'CHAIN is the song that follows; to itself, it repeats. Without one the song stops. The editor plays the one song.',
-  },
+  }, WHOLE),
   transport: {
     tempo: { min: 40, max: 250, step: 1 },
     start: () => [0xfa], cont: () => [0xfb], stop: () => [0xfc],
@@ -267,7 +270,7 @@ const groove = {
     send: sendChanges,
     refresh: readMemory,
     age: (api) => { const st = stateOf(api.g); return st.copy ? { text: `Read at ${new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, title: 'The RZ-1 says nothing when its memory changes. Send reads it again first and keeps what changed there.' } : null; },
-    empty: (api) => (stateOf(api.g).copy ? null : 'Not read yet: Get all reads the RZ-1 (8 seconds). It must be stopped, on PLAY PTN or PLAY SONG.'),
+    empty: (api) => (stateOf(api.g).copy ? null : 'Not read yet. Stop the RZ-1 on PLAY PTN or PLAY SONG, then select Get all (8 seconds).'),
     note: 'Reads the RZ-1, puts your changes in, sends its whole rhythm memory back and compares.',
   },
 };
@@ -345,6 +348,21 @@ const listsPage = {
   },
 };
 
+/** The complete dump: the channel it answers on, then one memory, kept in the form that the RZ-1 takes back. */
+const dumpStep = (label, what, seconds) => ({
+  label, entry: label, seconds,
+  run: async (io) => {
+    const heard = async (bytes, ok, ms) => { const m = io.waitFor(ok, wireMs(bytes.length) + ms); io.send(Uint8Array.from(bytes)); return m; };
+    for (let ch = 0; ch < 16 && !io.signal?.aborted; ch++) {
+      if (!await heard(M.probeMessage(ch), (raw) => M.isAnswer(raw) && M.channelOf(raw) === ch, 300)) continue;
+      await io.wait(SETTLE_MS);
+      const raw = await heard(M.requestMessage(what, ch), M.isAnswer, 4000), d = raw && M.memoryOf(raw); await io.wait(SETTLE_MS);
+      if (d?.length !== (what === 'samples' ? M.SAMPLE_SIZE : M.RHYTHM_SIZE)) throw new Error('The memory arrived incomplete');
+      return [Uint8Array.from(M.memoryMessage(d, ch))];
+    }
+    throw new Error(`No answer. ${READY}`);
+  },
+});
 const initMemory = () => M.buildMemory(M.startMemory()), initSamples = () => new Uint8Array(M.SAMPLE_SIZE);
 const def = {
   coverage: 'Edits the RZ-1\'s 100 patterns, 20 songs with their chains, tempo and MIDI settings. Reads and sends its four samples, also as WAV files. The unit must be stopped, with MIDI IN and OUT connected. Checked with its own OS in an emulator, not on hardware.',
@@ -360,6 +378,7 @@ const def = {
   isRequest: (raw) => M.isUnit(raw) && !M.memoryOf(raw) && raw[5] !== 0x30,
   simulate,
   libraryItems,
+  fullDump: [dumpStep('Patterns and songs', 'rhythm', 8), dumpStep('Samples', 'samples', 15)],
   pages: [listsPage],
   groove,
   objects: [

@@ -12,6 +12,7 @@ import ys200 from '../js/devices/defs/yamaha-ys200.js';
 import fb01 from '../js/devices/defs/yamaha-fb01.js';
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
 import { DEF_IDS } from '../js/devices/registry.js';
+import { step } from './helpers/random.js';
 
 const obj = Object.fromEntries(v50.objects.map((o) => [o.key, o]));
 const asList = (m) => (!m ? [] : Array.isArray(m[0]) || m[0] instanceof Uint8Array ? m : [m]);
@@ -19,7 +20,7 @@ const mk = () => ({ channel: 0, deviceId: 0, names: {}, data: {}, loaded: new Se
 const range = (p, d) => { const q = { ...p, ...(p.dynamic?.(d, {}) ?? {}) }; if (q.options) return q.options.map(([v]) => v); const { min, max } = paramRange(q); return Array.from({ length: max - min + 1 }, (_, i) => min + i); };
 const valid = (o, d) => { for (const p of o.params) { const q = { ...p, ...(p.dynamic?.(d, {}) ?? {}) }; if (!q.hidden) assert.ok(range(p, d).includes(readParam(d, p)), `${o.key} ${p.key} = ${readParam(d, p)}`); } };
 let x = 5;
-const rnd = (m) => { x = (x * 1103515245 + 12345) & 0x7fffffff; return (x >> 8) % m; };
+const rnd = (m) => { x = step(x); return (x >> 8) % m; };
 const some = (o) => { const d = o.init(); for (const p of o.params) { if (p.readOnly || p.hidden || p.dynamic?.(d, {})?.hidden) continue; const v = range(p, d); writeParam(d, p, v[rnd(v.length)]); p.after?.(d, 0, mk()); } return d; };
 
 /** A page's api over a demo unit. */

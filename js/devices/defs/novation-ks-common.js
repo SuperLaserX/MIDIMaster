@@ -454,6 +454,30 @@ function receivePerf(api) {
     off = tr.on('sysex', (raw) => { if (![2, 3].includes(kindOf(raw))) return; clearTimeout(timer); off(); resolve(decodePerf(raw)); });
   });
 }
+// The stored performances: the unit answers no request for one, nor for its name, in either mode. Its Dump menu sends them in two halves
+const PERFS = 100, PERF_MENU = `${DUMP_MENU} > PERFS 100-149, then ${DUMP_MENU} > PERFS 150-199`;
+const FIRST_MS = 120000, HALF_MS = 60000, QUIET_MS = 5000;
+/** Waits for the performances of the Dump menu. next(match, ms) -> message | null; each(number, message). Over when all came, or none for a while. */
+export async function takePerfs(next, each = () => {}, over = () => false) {
+  const got = new Map();
+  while (got.size < PERFS && !over()) {
+    const raw = await next((m) => kindOf(m) === 3 && m[12] < PERFS && m.length === DATA + PERF_SIZE + 1, !got.size ? FIRST_MS : got.size % 50 ? QUIET_MS : HALF_MS);
+    if (!raw) break;
+    got.set(raw[12], raw); each(raw[12], raw);
+  }
+  return [...got].sort(([a], [b]) => a - b).map(([, m]) => m);
+}
+/** "Read names" of the performances: the names as they arrive. */
+async function perfNames(api, _bank, onName, stop = () => false) {
+  const tr = api.g?.transport;
+  if (api.g?.demo || !tr?.on) throw new Error('the unit sends them from its own menu, which the demo has not');
+  api.toast?.(`Now on the unit: ${PERF_MENU}.`, 'info', 30000);
+  const next = (match, ms) => new Promise((resolve) => {
+    const t0 = Date.now(), end = (v) => { clearInterval(poll); off?.(); resolve(v); }, poll = setInterval(() => { if (stop() || Date.now() - t0 > ms) end(null); }, 200), off = tr.on('sysex', (d) => { if (match(d)) end(Uint8Array.from(d)); });
+  });
+  const got = await takePerfs(next, (i, raw) => onName(i, perfName(decodePerf(raw)), raw), stop);
+  if (!got.length && !stop()) throw new Error(`nothing arrived. On the unit: ${PERF_MENU}`);
+}
 const PERF_GROUPS = ['Common', 'Vocoder', 'Part'];
 
 // Memory Protect is the first item of the Global menu (the OS's menu table, 105A9); the buttons that open the menu are not in it
@@ -479,7 +503,7 @@ export function ksDefinition({ id, name, octaves, unitSetup }) {
   };
   return {
     deviceIds: ['novation-ks4', 'novation-ks5', 'novation-ks-rack'],
-    coverage: `Edits every value of a ${name} program and performance and the global settings, for OS 2.1. Reads the 600 programs; stores programs and performances. The unit cannot be asked for performances: send them from its own Dump menu. Checked on a KS4 and with its own OS in an emulator.`,
+    coverage: `Edits every value of a ${name} program and performance and the global settings, for OS 2.1. Reads the 600 programs; stores programs and performances. The unit cannot be asked for performances or their names: send them from its own Dump menu. Checked on a KS4 and with its own OS in an emulator.`,
     sysex: { manufacturer: [0x00, 0x20, 0x29], model: 0x42, deviceIdDefault: 0x7f },
     unitSetup,
     minGap: 20,
@@ -582,7 +606,9 @@ export function ksDefinition({ id, name, octaves, unitSetup }) {
         },
         slots: {
           label: 'Performances', banks: [[1, 'Performances (100-199)']], count: () => 100, slotLabel: slotName, name: perfName,
-          note: () => 'Play selects one. Store needs Memory Protect off on the unit.',
+          note: () => 'The unit cannot be asked for these names. Click Read names, then send the performances from its Dump menu. Store needs Memory Protect off on the unit.',
+          scanBank: perfNames,
+          scanNote: () => `The unit sends its performances only from its own menu. Click Read names here first. Then on the unit choose ${PERF_MENU}. The editor keeps the names.`,
           recall: (_bank, i, ctx) => selectPerf(globalChannel(ctx), i),
           store: (_bank, i, ctx, d) => M.storePerf(i, d, ctx),
         },
@@ -601,12 +627,17 @@ export function ksDefinition({ id, name, octaves, unitSetup }) {
         receive: (raw) => (kindOf(raw) === 4 ? decodeGlobal(raw) : null),
       },
     ],
+    // Measure speed: requests only. In Performance mode the unit takes no change to a program, and the test cannot see the mode
+    speedTest: { only: true, read: { dump: 'program', probe: { label: 'request for the program', bytes: (ctx) => M.request(0x40, ctx), match: (raw) => kindOf(raw) === 0 } } },
     requests: [
       { label: 'Current program', bytes: (ctx) => M.request(0x40, ctx) },
       { label: 'Global settings', bytes: (ctx) => M.request(0x44, ctx) },
     ],
     panelDump: { text: `${DUMP_MENU} > PERFS 100-149, then PERFS 150-199`, quiet: 5000 },
+    fullDumpNote: `The unit sends performances only from its own menu. With Performances ticked, click Start, then on the unit choose ${PERF_MENU}. The editor then reads the programs by itself.`,
     fullDump: [
+      { label: 'Performances: send them from the unit\'s Dump menu', group: 'Performances (sent from the unit\'s Dump menu)', entry: 'Performances', optional: 'Performances', seconds: 45, bytes: () => [],
+        run: async (io) => { if (io.demo) throw new Error('the demo has no Dump menu'); const got = await takePerfs(io.waitFor); if (!got.length) throw new Error('none sent from the Dump menu'); return got; } },
       ...BANKS.flatMap((b) => range(countOf(b)).map((i) => ({
         label: `Program ${slotName(b, i)}`, entry: b <= 4 ? `Programs, bank ${b}` : `Drum bank ${b}`, group: b <= 4 ? `Programs, bank ${b}` : `Drum bank ${b}`, bank: b, prog: i, expect: 1, timeout: REPLY_MS, retry: TRIES - 1, seconds: 0.1,
         ...(b <= 4 ? { bytes: (ctx) => M.request(0x41, ctx, b, i), accept: (raw) => kindOf(raw) === 1 && raw[11] === b && raw[12] === i }
@@ -615,12 +646,13 @@ export function ksDefinition({ id, name, octaves, unitSetup }) {
       { request: 'Global settings', expect: 1, timeout: REPLY_MS, retry: TRIES - 1, accept: (raw) => kindOf(raw) === 4 },
     ],
     // saved as they can be sent back: a drum read from the edit buffer becomes a store message of its own place
-    afterFullDump: async ({ results, ctx, send }) => {
+    afterFullDump: async ({ g, results, ctx, send }) => {
       let drums = false;
       for (const r of results) {
         const { bank, prog } = r.step || {};
         if (bank > 4 && r.messages?.length) drums = true;
         r.messages = (r.messages || []).map((m) => Uint8Array.from(bank > 4 && kindOf(m) === 0 ? M.store(bank, prog, decodeProgram(m), { deviceId: m[6] }) : sendable(m)));
+        for (const m of r.messages) { if (kindOf(m) === 1) g?.setSlotName?.('program', m[11], m[12], programName(decodeProgram(m))); else if (kindOf(m) === 3) g?.setSlotName?.('performance', 1, m[12], perfName(decodePerf(m))); }
       }
       if (drums && send) for (const m of selectProgram(globalChannel(ctx), 1, 0)) await send(m); // back to a program bank
     },

@@ -106,11 +106,11 @@ export function view(root, g, def) {
     return { steps, tempo: songTempo(), before: S.before ? (a) => S.before(a, ss.index, ss.song) : null };
   }
   // songs.autoRead (groove-common.js autoReader): the song of the page is read by itself, with its patterns' lengths
-  function lengths() { if (!S.autoRead) return; ss.patterns.clear(); for (const v of new Set(ss.song.steps.map((x) => x.pattern))) { const p = S.pattern?.(api(), v); if (p && typeof p.then !== 'function') ss.patterns.set(v, p); } }
+  function lengths() { if (!S.autoRead) return; ss.patterns.clear(); for (const v of new Set(ss.song.steps.map((x) => x.pattern))) { const p = S.pattern?.(api(), v, { held: true }); if (p && typeof p.then !== 'function') ss.patterns.set(v, p); } }
   const auto = S.autoRead ? autoReader(g, {
     name: 'song', tag: S.autoRead, current: S.current ? () => S.current(api()) : null, watch: S.watch ? (cb) => S.watch(g, cb) : null,
     onUnit(i) { if (!ss.dirty && i !== ss.index) pick(i); },
-    want: () => (ss.dirty || S.open?.(api(), ss.index) ? null : `${ss.index}`),
+    want: () => (ss.dirty || (S.unread ? !S.unread(api(), ss.index) : S.open?.(api(), ss.index)) ? null : `${S.unread ? 'all' : ss.index}`),
     read: async () => {
       const i = ss.index;
       ss.hint = 'Reading...'; render();

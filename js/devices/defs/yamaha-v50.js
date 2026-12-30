@@ -29,6 +29,7 @@ import * as P from './yamaha-v50-params.js';
 import * as R from './yamaha-v50-rhythm.js';
 import * as S from './yamaha-ys200-seq.js';
 import { PRESET_VOICES, PRESET_PERFORMANCES } from './yamaha-v50-presets.js';
+import { keepOf, keepReads } from '../generic/groove/keep.js';
 
 export const FIXRM = 121, LS_SIGN = 125, FX = 126, SIZE = 133;
 export const VOICES = 'int-voices', PERFS = 'int-performances', RHYTHM = 'rhythm-memory';
@@ -582,6 +583,7 @@ async function readRhythm(api) {
   let m = null;
   await ask(api, dumpRequestHeader(chOf(api.ctx), RY), (r) => { m = R.parseRhythm(r); return !!m; }, 20000);
   if (!m.ok) throw new Error('The rhythm memory arrived damaged (checksum). Read it again.');
+  keepOf(api.g).set('rhythm', m.bytes);
   return keep(api, RHYTHM, m.bytes);
 }
 /** Change something in the rhythm memory: read it, send it back changed, compare. */
@@ -650,12 +652,15 @@ async function writeSong(api, i, p) {
   return [...(p.events.some((e) => e.ctl === 'poly') ? ['Left out: poly pressure (the V50 keeps none).'] : []), ...(p.events.some((e) => e.tick % 2) ? ['Times rounded to the V50\'s 48 steps a quarter note.'] : [])];
 }
 
+// the rhythm memory as last read: its patterns and songs open from it
+const rhythmKept = (api) => { const b = keepOf(api.g).get('rhythm'); return b && R.openArea(b); };
+const rhythmAge = (api) => keepOf(api.g).age('rhythm');
 let back = null; // what the editor's own playing changed on the unit
 let drumCh = 9;
 const groove = {
   pages: ['pattern', 'song'], labels: { pattern: 'Sequencer', song: 'Rhythm songs' }, ppq: S.PPQ, parts: S.partsOf(), kits: () => R.kit(),
-  patterns: {
-    label: 'Sequencer', banks: [['s', 'Songs'], ['r', 'Rhythm patterns']], count: (b) => (b === 's' ? 8 : 100), slotLabel: (b, i) => (b === 's' ? songLabel(i) : `INT ${P.two(i)}`), window: { bars: 8 },
+  patterns: keepReads({
+    label: 'Sequencer', open: (api, b, i) => { const a = b === 'r' ? rhythmKept(api) : null; return a && R.toPattern(a.patterns[i]); }, age: rhythmAge, banks: [['s', 'Songs'], ['r', 'Rhythm patterns']], count: (b) => (b === 's' ? 8 : 100), slotLabel: (b, i) => (b === 's' ? songLabel(i) : `INT ${P.two(i)}`), window: { bars: 8 },
     note: (b) => (b === 's' ? 'Get selects the song on the V50. Send clears that song and writes the notes, tempo and time.' : 'Get reads the whole rhythm memory. Send reads it again, changes this pattern and writes it back.'),
     read: async (api, b, i) => {
       if (b === 'r') return R.toPattern(R.openArea(await readRhythm(api)).patterns[i]);
@@ -671,14 +676,14 @@ const groove = {
     lengths: (p) => { const n = p.ppq === R.PPQ ? 4 : Math.min(999, Math.max(64, Math.ceil(p.length / barTicks(p)) + 32)); return seq(n, (i) => [i + 1, `${i + 1} bar${i ? 's' : ''}`]); },
     limits: { velocity: [1, 127], maxGate: 0xfff * 4 },
     toSyx: (p, b, _i, ctx) => (b === 'r' ? null : S.seqMessage(chOf(ctx), seqBytes(p))),
-  },
-  songs: {
-    label: 'Rhythm song', count: R.SONGS, slotLabel: (i) => songLabel(i), patternChoices: () => P.patternOptions, repeats: null, columns: R.SONG_COLUMNS,
+  }, { key: (b, i) => (b === 'r' ? null : `song${i}`), why: (_api, b) => (b === 's' ? 'Select Get to read this song. The V50 then goes to it' : null) }),
+  songs: keepReads({
+    label: 'Rhythm song', open: (api, i) => { const s = rhythmKept(api)?.songs[i]; return s ? R.toSong(String.fromCharCode(...s.name).trim(), s.bytes) : null; }, age: rhythmAge, count: R.SONGS, slotLabel: (i) => songLabel(i), patternChoices: () => P.patternOptions, repeats: null, columns: R.SONG_COLUMNS,
     note: 'Get reads the whole rhythm memory. Send reads it again, changes this song and writes it back.',
     read: async (api, i) => { const s = R.openArea(await readRhythm(api)).songs[i]; return R.toSong(String.fromCharCode(...s.name).trim(), s.bytes); },
     write: async (api, i, s) => editRhythm(api, (a) => { a.songs[i].bytes = R.fromSong(s); }),
     slotNote: (_api, _i, s) => s.name || null,
-  },
+  }, { key: () => null }),
   transport: { tempo: { min: 30, max: 240, step: 1 }, start: (ctx) => press(chOf(ctx), KEY.START), stop: (ctx) => press(chOf(ctx), KEY.STOP), clock: 'none', note: 'V50 plays: its own START and STOP keys, with the song or pattern selected on it. The editor waits with reading and sending until it is stopped.' },
   audition: (part, note, vel, ctx) => {
     const ch = part.kind === 'drum' ? drumCh : part.channel ?? 0;

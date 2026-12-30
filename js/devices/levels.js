@@ -851,6 +851,18 @@ export const FULL = {
   'polyend-tracker-mini': 'every value of an instrument with its sample, patterns of 16 tracks, the song, the mixer, the patches of the three synths, the MIDI instruments, the Performance mode and the settings of the unit, as files on its card; live by MIDI the selected instrument or synth, the mixer and the Performance mode; checked with its own OS 2.2.1 in an emulator, not on hardware',
   'polyend-tracker-plus': 'every value of an instrument with its sample, patterns of 16 tracks, the song, the mixer, the patches of the three synths, the MIDI instruments, the Performance mode and the settings of the unit, as files on its card; live by MIDI the selected instrument or synth, the mixer and the Performance mode; checked with its own OS 1.2.0 in an emulator, not on hardware',
   'digitech-gnx3': 'OS 1.5: every effect and amp type with its values, pedal, LFOs and footswitch, 65 user and factory presets, user amps, backup and Put back; settings are read only, the recorder and the drum machine have no MIDI messages: checked with its own OS in an emulator, not on hardware',
+  'oberheim-ob12': 'every setting of the timbres, programs and system, all 512 places, knobs followed; checked with its own OS 1.52 in an emulator (its receiver, its flash memory, its own screen texts), not on hardware; phrases and motions are recordings that the unit does not take over MIDI',
+  'kawai-ca97': 'Virtual Technician with its user tables live and readable; mode, sounds, balances, split points, tuning and MIDI live but not reported ("?"); reverb, effect, tone control and the 16 registrations as USB files (.KM3, .KM6); the first Read ends the unit\'s program changes for its panel; checked with the unit\'s own program in an emulator, not on hardware',
+  'kawai-ca67': 'Virtual Technician with its user tables live and readable; mode, sounds, balances, split points, tuning and MIDI live but not reported ("?"); reverb, effect, tone control and the 16 registrations as USB files (.KM3, .KM6); the first Read ends the unit\'s program changes for its panel; checked with the unit\'s own program in an emulator, not on hardware',
+  'oberheim-dmx': 'every sequence and song with all three buttons of each drum, time signature and tempo, edited in a copy of its memory, which it sends only from its panel; checked with its own OS 4.01 in an emulator, not on hardware',
+  'oberheim-dx': 'every sequence and song with all three buttons of each drum, time signature and tempo, edited in a copy of its memory, which it sends only from its panel; checked with its own OS 2.02 and 3.01 in an emulator, not on hardware',
+  'jomox-moonwind': 'every setting of its 512 presets and 32 sequences with the display\'s texts, live by its controllers and stored; it sends only from its panel; MIDI settings and Link travel in no message; checked with its own OS 1.11 in an emulator, not on hardware',
+  'jomox-moonwind-mk2': 'every setting of its 256 presets and 32 sequences with the display\'s texts, live by its controllers and stored; its OS carries envelopes, noise and some CV settings only in part over MIDI; it sends only from its panel; MIDI settings, Link and XENV travel in no message; checked with its own OS 1.12 in an emulator, not on hardware',
+  'melbourne-instruments-nina': 'every setting of a preset with the unit\'s own texts, both states, matrix, effects, steps, patterns, layer setups and wavetables as files for its USB stick; live by its controllers; global settings are in no file; checked with its own program 3.3.0 in an emulator, not on hardware',
+  'eventide-eclipse': 'every program with all 111 algorithms, routing, modulators, hot keys and connections, names, load and store, setup and levels, the three MIDI maps, the file of all user programs and a complete dump; checked with its own OS 4.01 in an emulator, not on hardware',
+  'hammond-sk1': 'patches, extra voices, cabinets, tone wheels, pipes, zones and settings live; stores patches, cabinets and wheel sets into place, whole memory in and out; every change checked against its own OS 1.625 in an emulator, not on hardware',
+  'hammond-skx': 'patches, two extra voices, cabinets, tone wheels, pipes, zones and settings live; stores patches, cabinets and wheel sets into place, whole memory in and out without its unsafe last packets; every change checked against its own OS 1.037 in an emulator, not on hardware',
+  'ketron-audya': 'every setting its MIDI carries: 16 GM parts, 25 keyboard parts, effects, master, microphone, Voicetron, groove notes, panel buttons and foot switches; it does not send its settings; six banks of the part Right show numbers, their names are on its disk; checked with its own OS 5.4C in an emulator, not on hardware',
 };
 
 /** What each editor that is not full still lacks. */
@@ -2153,6 +2165,30 @@ export const MISSING = {
     'from its manual only, not on hardware',
     'Single settings cannot be read; programs are copied whole',
   ],
+  'digitech-gnx4': [
+    'from published notes and the owner\'s manual only, not on hardware',
+    'The amps go by controllers whose scale is assumed; the recorder and the drum machine are not edited',
+  ],
+  'digitech-gnx3000': [
+    'from published notes and the maker\'s brochure only, not on hardware',
+    'The drum machine is not edited',
+  ],
+  'ketron-sd2': [
+    'read from its OS 4.55 and the manual; the OS was not run, and nothing was checked on hardware',
+    'The unit only receives: nothing can be read back',
+  ],
+  'hammond-xk4': [
+    'every change checked against its own program 1.022 in an emulator, not on hardware',
+    'Matrix, leakage, impedance, formants and contacts of the user sets are not in the editor yet',
+  ],
+  'hammond-xk7': [
+    'every change checked against its own program 1.142 in an emulator, not on hardware',
+    'Matrix, leakage, impedance, formants and contacts of the user sets are not in the editor yet',
+  ],
+  'hammond-skpro': [
+    'every change checked against their own programs 1.270 / 1.271 in an emulator, not on hardware',
+    'Matrix, leakage, impedance, formants and contacts of the user sets are not in the editor yet',
+  ],
   'roland-vt4': [
     'CUE MODE: neither its texts nor Roland\'s documents say what it does',
     'robot variation names: they have no MIDI access',
@@ -2608,6 +2644,8 @@ export const FIRMWARE_NEEDED = {
   'digitech-rp1000': ['Firmware Needed', 'Built from documents. Its own program is not available here.'],
   'tc-electronic-finalizer': ['Firmware Needed', 'Built from the maker\'s manual. Its own program is not available here.'],
   'yamaha-rev500': ['Firmware Needed', 'Built from the maker\'s manual. Its own program is not available here.'],
+  'digitech-gnx4': ['Firmware Needed', 'Built from documents. Its own program is not available here.'],
+  'digitech-gnx3000': ['Firmware Needed', 'Built from documents. Its own program is not available here.'],
   'sequential-evolver': ['Firmware Needed', 'Checked against its factory programs and the Poly Evolver\'s OS. The Evolver\'s own MIDI OS is not published.'],
   'sequential-fourm': ['Firmware Needed', 'Built from Sequential\'s MIDI document, checked on its factory programs. Its main OS is not published.'],
   'sequential-prophet5': ['Firmware Needed', 'Programs and tapes checked against the Rev 3.0 OS. The MIDI kit\'s OS 10.5 is not published.'],

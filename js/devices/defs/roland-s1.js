@@ -54,6 +54,7 @@ const MENU = 'hold SHIFT, press pad 15 (MENU)';
 export default def08({
   unit: UNIT, port: /(^|[^A-Z0-9])S-1(?![0-9])/i, defaultChannel: 2, pages: [sound.page, patternPage(UNIT, { count: 64, label: patternText, channel: ['Program channel', '"Pc.Ch"'], also: ' A pattern has its own sound.' })],
   extra: { 1: 'Modulation', 11: 'Expression', 64: 'Hold', 65: 'Portamento' },
+  credits: { text: 'The controllers were compared with the list of the midi.guide project. Thanks to its authors.', link: 'The list', href: 'https://github.com/pencilresearch/midi' },
   coverage: 'Plays every controller of the sound, both ways where the unit sends them. Selects patterns. Keeps sounds in this app. Built from the manual and the MIDI chart, not checked on hardware. The unit has no message that reads or stores a sound.',
   unitSetup: [{ name: 'CH', value: 'the channel chosen here', where: `${MENU}, "CH"`, need: 'everything this editor sends and hears.', required: true, more: 'The unit starts with channel 3.' }, ...compactSetup(MENU)],
   midiNotes: [

@@ -169,7 +169,7 @@ export function librarianView(root, g, params = {}) {
   const reqSel = h('select');
   const reqHex = h('input', { type: 'text', class: 'mono', placeholder: 'F0 ... F7 (dump request, use the device ID and channel the unit expects)', style: { minWidth: 'min(360px, 100%)' } });
   const requests = g.def?.requests || [];
-  clear(reqSel).append(h('option', { value: '' }, requests.length ? 'Select a dump request...' : 'Custom request (type it)'),
+  clear(reqSel).append(h('option', { value: '' }, requests.length ? 'Select one request...' : 'Custom request (type it)'),
     ...requests.map((r, i) => h('option', { value: String(i) }, r.label)));
   function requestBytes() {
     if (reqSel.value !== '') {

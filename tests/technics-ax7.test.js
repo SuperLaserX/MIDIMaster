@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeDom } from './helpers/fakedom.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const restore = installFakeDom(); test.after(() => restore());
 const defs = { ax7: (await import('../js/devices/defs/technics-ax7.js')).default, ax5: (await import('../js/devices/defs/technics-ax5.js')).default, ax3: (await import('../js/devices/defs/technics-ax3.js')).default };
@@ -77,7 +78,7 @@ test('a store over a place that was not read asks, and a store given up leaves n
 
 test('the settings: channels stay different, buttons never go out', () => {
   const md = F.MODELS.ax7, panel = of(def, 'panel'), d = F.initPanel(md), ch = () => upTo(5).map((i) => F.channelOf(d, i)); assert.deepEqual(ch(), [3, 0, 4, 2, 14]); writeParam(d, by(panel, 'midiSoloChannel'), 0); assert.deepEqual(ch(), [0, 3, 4, 2, 14]);
-  let seed = 7; const dice = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 12 & 255;
+  let seed = 7; const dice = () => (seed = nextSeed(seed)) >> 12 & 255;
   for (const _ of upTo(50)) { const c = F.legalPanel(Uint8Array.from({ length: 64 }, dice)); assert.deepEqual(F.legalPanel(c), c); assert.equal(c[0x2d] & 1, 0); assert.equal(c[0x2f] & 7, 0); const l = upTo(5).map((i) => F.channelOf(c, i)); assert.equal(new Set(l).size, 5); assert.ok(l.every((x) => x < 15)); }
   for (const legal of [F.legalSound, F.legalMemories, F.legalRhythm]) { const c = legal(Uint8Array.from({ length: 544 }, dice)); assert.deepEqual(legal(c), c); }
   const s = F.legalSound(new Uint8Array(32).fill(255)); assert.deepEqual([s[0], s[2], s[9], s[30]], [16, 9, 19, 4]);
@@ -114,7 +115,9 @@ test('the tracks: read, written, edited; what is no track is refused', () => {
   const items = S.readItems(unit), ev = S.toEvents(items); assert.deepEqual(S.writeItems(items, size), unit); assert.deepEqual(S.toItems(ev, ev), items); assert.equal(ev.filter((e) => e.note).map((e) => [e.tick, e.note, e.vel, e.gate].join()).join(' '), `3,60,100,42 ${66 * 192 + 38},67,127,30`);
   const moved = ev.map((e) => (e.note === 60 ? { ...e, tick: 200, gate: 500 } : e)), again = S.toEvents(S.toItems(moved, ev)); assert.deepEqual(again.filter((e) => e.note).map((e) => [e.tick, e.note, e.gate]), [[200, 60, 500], [66 * 192 + 38, 67, 30]]);
   const two = S.toItems([{ tick: 0, note: 60, vel: 90, gate: 300 }, { tick: 96, note: 60, vel: 80, gate: 10 }]); assert.deepEqual(two.map((x) => [x.tick, x.bytes[0]]), [[0, 188], [96, 60], [96, 188], [106, 60]]);
-  let seed = 3; const dice = (n) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 12) % n;
+  // a note of velocity 0 stays as it is when another event is edited
+  const quiet = S.toEvents([{ tick: 0, bytes: [0xbc, 0x80] }, { tick: 10, bytes: [60] }]); assert.deepEqual(S.toItems([...quiet, { tick: 20, note: 62, vel: 0, gate: 5 }], quiet).map((x) => x.bytes), [[0xbc, 0x80], [60], [0xbe, 0x81], [62]]);
+  let seed = 3; const dice = (n) => ((seed = nextSeed(seed)) >> 12) % n;
   for (let k = 0; k < 40; k++) { let tick = 0; const list = upTo(60).map(() => { tick += dice(4) ? dice(90) : dice(20000); return { tick, bytes: [[0x80 | (2 + dice(120)), 1 + dice(255)], [2 + dice(120)], [0x80, dice(128)], [0x81, dice(128)], [0xff, dice(64), dice(256), dice(256)], [0xff, 0x92, dice(256)], [0xff, 0x94, 1, 2], [0]][dice(8)] }; }), b = S.writeItems(list, size); assert.deepEqual(S.readItems(b), list); assert.equal(S.usedBy(list), b.findLastIndex((x) => x !== 1) + 2); const e = S.toEvents(list); assert.deepEqual(S.toItems(e, e), list); }
   for (const bad of [[0, 1, 1, 1], [1, 1, 1, 1, 0, 0xff, 0x55, 1, 1]]) assert.equal(S.readItems(raw(bad)), null); assert.equal(S.readItems(new Uint8Array(size).fill(0x99)), null); assert.deepEqual(S.readItems(raw([])), []); assert.equal(S.writeItems(upTo(2000).map((tick) => ({ tick, bytes: [0x80, 1] })), size), null);
   for (const d of Object.values(defs)) { const { md } = d._test, seq = d.simulate().sequencer, list = S.trackSettings(md); assert.deepEqual(S.tracksOf(md).map((t) => t.label), md.key === 'ax3' ? ['Accomp', 'Drums'] : F.PARTS); for (const t of S.tracksOf(md)) { assert.equal(S.toEvents(S.trackOf(md, seq, t.key)).filter((e) => e.note).length, 16); assert.deepEqual(S.withTrack(md, seq, t.key, S.trackOf(md, seq, t.key)), seq); }

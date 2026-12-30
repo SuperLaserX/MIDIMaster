@@ -6,6 +6,7 @@ import * as F from '../js/devices/defs/yamaha-rx15-format.js';
 import * as F11 from '../js/devices/defs/yamaha-rx11-format.js';
 import { tapeSamples, tapeWav, readTape } from '../js/devices/defs/yamaha-rx-tape.js';
 import { writeWav, floatToInt16 } from '../js/core/wav.js';
+import { step } from './helpers/random.js';
 
 const { R, E } = T, wav = (x, rate = 44100) => writeWav((Array.isArray(x) ? x : [x]).map(floatToInt16), rate);
 const full = () => {
@@ -32,7 +33,7 @@ test('a recording is read at other speeds and rates, upside down, on either chan
   read(plain); for (const rate of [22050, 48000]) read(tapeSamples(b, marks, rate), rate);
   for (const k of [0.92, 1.08]) read(plain, Math.round(44100 * k));
   read(plain.map((v) => -v)); read([new Float32Array(plain.length), plain.map((v) => v * 0.04)]);
-  let seed = 1; const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x40000000 - 1; };
+  let seed = 1; const noise = () => { seed = step(seed); return seed / 0x40000000 - 1; };
   read(plain.map((v) => 0.5 * v + 0.05 * noise() + 0.1));
   let low = 0, dc = 0; read(plain.map((v) => { low += (v - low) * 0.45; dc += (low - dc) * 0.01; return low - dc; }));
   const wob = new Float32Array(plain.length); for (let i = 0; i < wob.length; i++) { const p = i + 60 * Math.sin(i / 9000), a = Math.floor(p); wob[i] = a >= 0 && a + 1 < plain.length ? plain[a] * (1 - (p - a)) + plain[a + 1] * (p - a) : 0; } read(wob);

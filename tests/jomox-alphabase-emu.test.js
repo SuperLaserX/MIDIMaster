@@ -8,11 +8,12 @@ import mk2 from '../js/devices/defs/jomox-alphabase-mk2.js';
 import { M, X } from '../js/devices/defs/jomox-alphabase-layout.js';
 import * as G from '../js/devices/defs/jomox-alphabase-mk2-groove.js';
 import { readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const emu = await import('../tools/jomox/alphabase.mjs').catch(() => null);
 const skip = !emu?.haveImage(emu.IMAGE1);
 const KIT = 0x208f, PAT = 0x7e6; // where this OS has the kit and the pattern
-let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 7; const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 const wordsAt = (u, a, n) => { const d = new Uint8Array(n * 2); for (let i = 0; i < n; i++) M.setWord(d, i, u.cpu.near[a + i]); return d; };
 const kitIn = (u) => wordsAt(u, KIT, M.KIT_WORDS), patternIn = (u) => wordsAt(u, PAT, M.PATTERN_WORDS);
 const farWords = (u, a, n) => { const d = new Uint8Array(n * 2); for (let i = 0; i < n; i++) M.setWord(d, i, u.cpu.rd((a + i) >>> 16, (a + i) & 0xffff)); return d; };

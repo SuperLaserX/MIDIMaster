@@ -8,6 +8,7 @@ import { toast } from '../../core/ui/dom.js';
 import * as B from './korg-e2-data.js';
 import { translator } from './korg-e2-translate.js';
 import { e2Sim } from './korg-e2-sim.js';
+import { choosePattern } from '../generic/groove/keep.js';
 
 const { upTo, PATTERNS, PARTS, MOTIONS, MFX_SLOT, patternLabel } = B;
 const TAKEN = 0x23, REFUSED = 0x24, WRONG = 0x26, BAD = [REFUSED, WRONG], DUMPS = [0x40, 0x4c, 0x51];
@@ -87,7 +88,8 @@ export function e2Def(D, texts) {
 
   // ---------------------------------------------------------------- pattern
   const sayRefused = (st) => { if (typeof document === 'undefined' || Date.now() - st.told < 5000) return; st.told = Date.now(); toast(REFUSED_TEXT, 'warn', 6000); };
-  const whole = (ctx, d) => Object.assign([M.pattern(ctx, d)], { sendKey: 'pattern:all' }); // only the latest waits in the queue
+  const edits = (ctx) => { if (ctx) stateOf(ctx).unitEdited = true; };
+  const whole = (ctx, d) => edits(ctx) ?? Object.assign([M.pattern(ctx, d)], { sendKey: 'pattern:all' }); // only the latest waits in the queue
   const lastStep = (d) => 16 * ((d[0x25] & 3) + 1);
   const LANES = { '': 'Step', 'Note 1': 'Note 1', 'Note 2': 'Note 2', 'Note 3': 'Note 3', 'Note 4': 'Note 4', Gate: 'Gate', Velocity: 'Velocity', Trigger: 'Trigger' };
   const HINTS = { '': 'On: the part plays at this step.', 'Note 1': 'Up to four notes at once.', Gate: 'How long, in 96ths of a step. TIE: into the next step.', Trigger: 'After a tied step. On: the note starts again. Off: it goes on.' };
@@ -105,12 +107,12 @@ export function e2Def(D, texts) {
     note: `The pattern being edited on the ${NAME}. Knobs are heard at once; a change of steps or motion sends the whole pattern (6 seconds on a MIDI cable). Store keeps it.`,
     needs: ['sysex', 'reply'],
     fetch: readEdit,
-    sendParam: (p, _v, d, ctx) => { const m = p.live && D.liveOf(ctx, d, p.live); return m ? (m.length === 1 ? m[0] : Object.assign(m, { sendKey: `pattern:${p.key}` })) : whole(ctx, d); },
+    sendParam: (p, _v, d, ctx) => { const m = p.live && D.liveOf(ctx, d, p.live); edits(ctx); return m ? (m.length === 1 ? m[0] : Object.assign(m, { sendKey: `pattern:${p.key}` })) : whole(ctx, d); },
     sendAll: { label: `Send to the ${NAME}`, title: 'Send the whole pattern as the pattern being edited (not stored)', memory: false, build: (d, ctx) => whole(ctx, d) },
     toSyx: (d, ctx) => M.pattern(ctx, d),
     fromSyx: (msgs) => { const m = msgs.find(is(0x40, 0x4c)); return m ? D.dump(m) : null; },
     receive: (raw, d, ctx) => {
-      if ((raw[0] & 0xf0) === 0xc0) { ctx?.loaded?.delete?.('pattern'); return null; } // another pattern was selected at its dial
+      if ((raw[0] & 0xf0) === 0xc0) { ctx?.loaded?.delete?.('pattern'); if (ctx) stateOf(ctx).unitEdited = false; return null; } // another pattern was selected at its dial
       if (fnOf(raw) === 0x40) return D.dump(raw);
       return heard(raw, d);
     },
@@ -163,13 +165,20 @@ export function e2Def(D, texts) {
   const live = (api) => { shown = stateOf(api.g); return shown; };
   const open = (api, bank, i) => { const d = bank === EDIT ? editData(api) : patternAt(stateOf(api.g), slotOf(bank, i)); return d ? D.toModel(d) : null; };
   /** The pattern sent as the one being edited: a few values alone, else whole (only the latest waits). */
-  function sendLive(api, d) {
+  function sendLive(api, d) { edits(api.g);
     const was = api.g.objectData?.pattern, few = was && api.g.loadedKeys?.has?.('pattern') ? D.changesOf(api.ctx, was, d) : null;
     api.g.setObjectData('pattern', d);
     if (few) { for (const m of few) clientOf(api).send(m); return; }
     ask(api, M.pattern(api.ctx, d), TAKEN, 14000, { key: 'pattern:all' }).catch((err) => { if (!err?.cancelled && api.g.connected !== false) sayRefused(stateOf(api.g)); });
   }
   const played = { before: null, dests: [] };
+  // it is not proven that the unit tells when its dial chooses another pattern: the message goes at every Start.
+  // stateOf().unitEdited: the editor changed the pattern being edited since
+  const play = choosePattern({
+    slot: (bank, i) => (bank === EDIT ? null : slotOf(bank, i)), edited: (api) => !!stateOf(api.g).unitEdited,
+    text: (n) => `The ${NAME} goes to ${patternLabel(n)} as it is stored there. Changes to its pattern that were not stored there are lost.`,
+    select: async (api, n) => { api.ctx.loaded?.delete?.('pattern'); await api.g.client.send(M.select(api.ctx, n)); stateOf(api.g).unitEdited = false; },
+  });
   const groove = {
     pages: ['pattern', 'mixer'], ppq: 4 * B.TICKS,
     parts: D.modelParts(null),
@@ -177,6 +186,7 @@ export function e2Def(D, texts) {
       label: 'Pattern', banks: BANKS, count: (bank) => (bank === EDIT ? 1 : 125),
       slotLabel: (bank, i) => { if (bank === EDIT) return `On the ${NAME} now`; const n = slotOf(bank, i), d = shown ? patternAt(shown, n) : null; return `${patternLabel(n)}${d ? ` ${B.patternWord(d)}` : ''}`; },
       empty: () => D.toModel(B.initPattern()),
+      autoRead: 'groove-read', autoKey: (bank, i) => `${bank}:${i}`, play,
       open: (api, bank, i) => { live(api); return open(api, bank, i); },
       read: async (api, bank, i) => {
         const st = live(api);
@@ -198,7 +208,7 @@ export function e2Def(D, texts) {
     mixer: 'pattern',
     transport: {
       tempo: { min: 20, max: 300, step: 0.1 }, clock: 'always', start: () => [[0xfa]], stop: () => [[0xfc]], cont: () => [[0xfb]],
-      unitNote: `The ${NAME} plays the pattern on its display. It follows Start, Stop and the tempo here with Clock Mode at Auto (Global).`,
+      unitNote: `The ${NAME} goes to the pattern shown here, as stored in it. With "Being edited" it plays the one on its display. It follows Start, Stop and the tempo here with Clock Mode at Auto (Global).`,
     },
     preview: {
       label: 'Editor plays', unitLabel: `${NAME} plays`, preparing: 'Sending the pattern',

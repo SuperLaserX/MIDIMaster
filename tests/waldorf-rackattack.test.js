@@ -7,13 +7,14 @@ import * as C from '../js/devices/defs/waldorf-rackattack-codec.js';
 import * as P from '../js/devices/defs/waldorf-rackattack-params.js';
 import { smfNotes } from '../js/core/midi/smf.js';
 import { writeParam, readParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const { M, EDIT, BUFFER, soundAt } = C;
 const { program, sound, global, unit } = _test;
 const ctx = (o = {}) => ({ deviceId: 0x7f, channel: 0, data: {}, loaded: new Set(), ...o });
 const list = (out) => (Array.isArray(out[0]) || out[0] instanceof Uint8Array ? out : [out]);
 let seed = 7;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 const random = (params, d) => { for (const p of params) if (!p.readOnly) { const { min, max } = paramRange(p); writeParam(d, p, min + rnd(max - min + 1)); } return d; };
 const anySound = () => random(P.SOUND_PARAMS, C.initSound());
 const anyProgram = () => { const d = random(P.PROGRAM_PARAMS, C.initProgram()); for (let n = 0; n < 24; n++) d.set(anySound(), soundAt(n)); program.nameField.set(d, `Any ${rnd(999)}`); return C.cleanProgram(d); };

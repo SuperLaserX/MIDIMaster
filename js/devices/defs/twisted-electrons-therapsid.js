@@ -393,6 +393,7 @@ export default {
     { name: 'Send mode', value: 'SE', where: '{power} Switch on holding PRESET {down} DOWN', need: 'reading its memory.', more: 'It sends its whole memory (about 9 s), then starts.' },
     { name: 'Receive mode', value: 'rE', where: '{power} Switch on holding PRESET {up} UP, let go at rE', need: 'storing presets.', more: 'Held on, it would write again.' },
   ],
+  credits: { text: 'Twisted Electrons published the source of the TherapSID. We used it for reference and checking only; no code was copied. Thank you.', link: 'TherapSID', href: 'https://github.com/twistedelectrons/TherapSID' },
   coverage: 'Edits every value of the TherapSID\'s presets (firmware 4.0), live by CC where the unit takes CCs. Reads and writes its whole memory (the panel\'s send and receive) and its settings. Plays SID tunes on its chips by ASID. Checked on hardware.',
   sysex: { manufacturer: [T.DUMP_ID] },
   minGap: 2,

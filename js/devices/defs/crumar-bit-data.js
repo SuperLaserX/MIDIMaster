@@ -21,6 +21,8 @@ export function storeMsg(dev, n, d) {
   return [0xf0, 0x25, dev, 7, n, ...Array.from(d).flatMap((x) => [x & 15, x >> 4]), 0xf7];
 }
 export const askMsg = (dev, n) => [0xf0, 0x25, dev, 9, dev, n, 0xf7];
+/** F0 25 03 on a Bit One: every byte up to F7 selects its upper program. One past the 63 programs can overwrite a program there. */
+export const breaksBitOne = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x25 && raw[2] === 3 && Array.from(raw).slice(3).some((v) => v > 62 && v < 0x80);
 export const isBit = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x25 && [0x10, 0x20].includes(raw[2] & 0xf0) && raw[raw.length - 1] === 0xf7;
 /** { dev, n, data } of a whole program message of either unit, or null. */
 export function programOf(raw) {

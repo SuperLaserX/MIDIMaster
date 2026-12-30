@@ -102,6 +102,7 @@ export const groove = {
   patterns: {
     label: 'Sequence', banks: [['S', 'Sequences']], count: F.SEQS, slotLabel: (_b, i) => { const n = openG ? F.nameOf(seqAt(stateOf(openG), i)) : ''; return `${String(i + 1).padStart(2, '0')}${n ? ` ${n}` : ''}`; },
     empty: () => toModel(F.initSeq()),
+    autoRead: 'groove-read', autoKey: (_b, i) => i,
     open: ({ g }, _b, i) => { openG = g; const st = stateOf(g), e = st.seqs.get(i); st.shown = i; return e ? toModel(e.data) : null; },
     read: async ({ g }, _b, i) => { const st = stateOf(g), d = await readSeq(g, i); took(st, i, d); show(g, i); return toModel(d); },
     /** A sequence from elsewhere for one of the places: it waits there. */
@@ -118,7 +119,7 @@ export const groove = {
     pending, send: sendChanges, sendLabel: 'Store changes', refreshLabel: 'Get all',
     refresh: async ({ g }) => { const st = stateOf(g), kept = [...st.seqs].filter(([, e]) => edited(e)); (await readAll(g)).forEach((d, i) => took(st, i, d)); for (const [i, e] of kept) hold(st, i, e.data); if (st.place !== null) show(g, st.place); redraw(g); },
     age: ({ g }) => { const st = stateOf(g); return st.at ? { text: `Last read at ${new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, title: `The ${NAME} does not say when a sequence changes on it: Get reads it again.` } : null; },
-    empty: ({ g }) => (stateOf(g).at ? null : 'Not read yet: Get for one, Get all for all 12.'), refreshTitle: 'Read all 12 sequences', note: 'Stores every change and reads it back.',
+    empty: ({ g }) => (stateOf(g).at ? null : 'Not read yet. Get reads one sequence, Get all reads all 12.'), refreshTitle: 'Read all 12 sequences', note: 'Stores every change and reads it back.',
   },
 };
 

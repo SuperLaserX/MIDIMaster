@@ -4,10 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { paramRange } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const url = new URL('../tools/dynacord/check_ads.mjs', import.meta.url), T = fs.existsSync(url) ? await import(url.href) : null;
 const opts = (unit) => ({ skip: T?.present(unit) ? false : 'no Dynacord firmware here' }), UNITS = ['ads', 'adsk'], up = (n) => Array.from({ length: n }, (_, i) => i);
-let seed = 11; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 11; const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 /** A mix with sounds of its own on every channel, all settings any value they can have; rising: with keys for all sample groups. */
 function anyMix(M, name, rising = rnd(2)) {
   const d = M.emptyMix(name);

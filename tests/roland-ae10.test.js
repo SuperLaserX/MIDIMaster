@@ -10,6 +10,7 @@ import * as FW from '../js/devices/defs/roland-ae10-fw.js';
 import { SCALES, INSTRUMENTS as I7 } from '../js/devices/defs/roland-integra7-fw.js';
 import def, { _test as T, MODEL } from '../js/devices/defs/roland-ae10.js';
 import integra from '../js/devices/defs/roland-integra7.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const ctx = () => ({ deviceId: 0x10, channel: 0, data: {}, loaded: new Set(), names: {}, settings: {} });
 const obj = (k) => def.objects.find((o) => o.key === k);
@@ -31,7 +32,7 @@ function unit() {
   return { sim, sent, api, ctx: c, toasts };
 }
 let seed = 11;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 const any = (p, d) => { const q = p.dynamic ? { ...p, ...p.dynamic(d, ctx()) } : p; return q.hidden || q.readOnly ? null : q.options ? q.options[rnd(q.options.length)][0] : q.min + rnd(q.max - q.min + 1); };
 /** Every parameter somewhere in its range; effect and instrument parameters in the range of their type. */
 function fill(o) {

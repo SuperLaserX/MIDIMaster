@@ -11,6 +11,7 @@ import * as M from './roland-tr-8s-mem.js';
 import { makeParams } from './roland-tr-8s-params.js';
 import { makePattern } from './roland-tr-8s-pattern.js';
 import * as J from './roland-tr-8s-jobs.js';
+import { keepOf } from '../generic/groove/keep.js';
 import { Tr8sSim } from './roland-tr-8s-sim.js';
 import { makeTranslators } from './roland-tr-8s-translate.js';
 import * as B from './roland-tr-8s-backup.js';
@@ -145,7 +146,16 @@ function simulate() {
 function quickIo(g) {
   return S.makeIo({ model, send: (b) => g.transport.send(Uint8Array.from(b)), on: (fn) => g.transport.on('sysex', fn) });
 }
-const io = (api) => api.io ?? quickIo(api.g);
+const io = (api) => { claim(api.g); return api.io ?? quickIo(api.g); };
+/** The editor's copy (names, kits, patterns) belongs to one connection: another one (or the demo unit) starts without it. */
+function claim(g) {
+  if (!g?.entry) return;
+  const K = keepOf(g);
+  unit.keep = K;
+  if (unit.owner === K.data) return;
+  if (unit.owner) { unit.ptnData = unit.ptnNames = unit.kitNames = unit.kitData = null; Object.assign(ptnRead, { at: 0, done: 0 }); }
+  unit.owner = K.data;
+}
 
 /** DT1s for a parameter of an area item (its bytes as the data holds them). */
 const paramDt1 = (area, n) => (p, _v, d, ctx) => M.dt1For(area, n(), d, p.offset, p.nibbles || p.size || 1, devOf(ctx));
@@ -239,6 +249,7 @@ function keepPattern(n, d) {
   unit.ptnNames ??= new Array(128).fill(null);
   unit.ptnData ??= new Map();
   unit.ptnData.set(n, d);
+  unit.keep?.set(`ptn${n}`, true);
   unit.ptnNames[n] = PT.patternName(d);
   ptnRead.touched?.add(n);
 }
@@ -257,6 +268,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function startPatternRead(g, { auto = false } = {}) {
   if (ptnRead.running) return ptnRead.finished;
   if (!g?.transport || !(g.connected || g.demo)) return Promise.resolve(null);
+  claim(g);
   const ac = new AbortController();
   const offs = [g.on?.('destroyed', () => ac.abort())];
   Object.assign(ptnRead, { running: true, done: 0, stop: () => ac.abort(), touched: new Set(), error: null });
@@ -701,6 +713,14 @@ function toggleLive(g) {
 
 // ------------------------------------------------------------------ the groove pages: patterns, mixer, transport
 const PATTERN_BANKS = M.VARIATIONS.map((x, v) => [v, `Variation ${x}`]);
+let turn = 0; // (the pattern chosen last)
+/** The unit goes to pattern i. The one it has stays as it is: with Ptn Lock on, a new selection would load the saved one. */
+async function showOnUnit(api, i) {
+  const mine = ++turn;
+  let st = null;
+  try { st = await M.readArea(io(api), STP, 0, { dev: devOf(api.ctx) }); } catch (err) { if (err?.cancelled) throw err; } // (no answer: selected in any case)
+  if (mine === turn && st?.[1] !== i) await api.g.client.send(Uint8Array.from(J.selectPattern(i, devOf(api.ctx))));
+}
 const groove = {
   pages: ['pattern', 'mixer'],
   ppq: 4,
@@ -724,8 +744,16 @@ const groove = {
       const d = await readPattern(api, i);
       return PT.toModel(d, bank, { notes: notes(), channel: unit.channel });
     },
+    // the page opens on the pattern that the unit has, and reads one that the copy does not have yet (a read changes nothing)
+    autoRead: 'tr8s-pattern', autoKey: (_bank, i) => i,
+    current: async (api) => ({ index: (await M.readArea(io(api), STP, 0, { dev: devOf(api.ctx) }))[1] }),
+    age: (api, _bank, i) => { claim(api.g); return keepOf(api.g).age(`ptn${i}`); },
+    play: async (api, _bank, i, { start = false, playing = false } = {}) => {
+      if (start || !playing) return; // (Start selects it: transport.ready)
+      await showOnUnit(api, i);
+    },
     // a slot opens from the editor's copy (Get all, Get, the pages' edits); Get reads it again
-    open: (_api, bank, i) => { const d = unit.ptnData?.get(i); return d ? PT.toModel(d, bank, { notes: notes(), channel: unit.channel }) : null; },
+    open: (api, bank, i) => { claim(api?.g); const d = unit.ptnData?.get(i); return d ? PT.toModel(d, bank, { notes: notes(), channel: unit.channel }) : null; },
     write: async (api, bank, i, pattern) => {
       const base = unit.ptnData?.get(i) ?? (await readPattern(api, i));
       // a new CTRL / DELAY TIME / MASTER FX DEPTH point takes its mark from the pattern's kit (read only then)
@@ -752,7 +780,7 @@ const groove = {
     refresh: (api) => { if (ptnRead.running) stopPatternRead(); else startPatternRead(api.g); },
     get refreshLabel() { return ptnRead.running ? `Stop (${ptnRead.done}/128)` : 'Get all'; },
     get refreshTitle() { return ptnRead.running ? 'Stop reading the patterns' : 'Read every pattern into the editor (about 30 s, in the background): a slot then opens without Get'; },
-    age: () => (ptnRead.at && !ptnRead.running ? { text: `All read ${new Date(ptnRead.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, title: 'The editor holds every pattern as read then (and your sends since). Get reads the slot shown again.' } : null),
+    age: () => (ptnRead.at && !ptnRead.running ? { text: `All read ${new Date(ptnRead.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${[...(unit.keep?.items.values() ?? [])].some((x) => x.old) ? ', may be out of date' : ''}`, title: 'The editor holds every pattern as read then (and your sends since). Get reads the slot shown again.' } : null),
     empty: () => (ptnRead.running ? `Reading the patterns ${ptnRead.done}/128` : ptnRead.at ? '' : unit.ptnData?.size ? `${unit.ptnData.size} of 128 patterns read` : 'Patterns not read yet'),
   },
   mixer: { object: 'kit', label: (i) => INSTRUMENTS[i] },
@@ -763,9 +791,9 @@ const groove = {
     ready: async (api) => {
       if (!plainPort(api.g)) throw new Error(`Play needs the ${N}'s other USB port ("${N}"), which is not there.`);
       if (runner.running) runner.stop(api.g, { back: false }); // the Panel state's START left running: one clock at a time (Play sets its own tempo)
-      // the unit plays the pattern the page shows: select it first (PTN_NUM over TR-8S CTRL), sent before Start goes
+      // every Start of a groove page: the pattern the page shows is selected first (PTN_NUM over TR-8S CTRL)
       const st = api.g.grooveState?.pattern;
-      if (st?.index != null) await api.g.client.send(Uint8Array.from(S.dt1([0x01, 0, 0, 1], [st.index & 127], devOf(api.ctx))));
+      if (st?.index != null) await showOnUnit(api, st.index & 127);
       return true;
     },
     clock: 'always',
@@ -970,7 +998,7 @@ const def = {
   connectTasks: [
     { label: 'Reading the sample memory', needs: 'sysex', run: readSampleMemory },
     // Get all over TR-8S CTRL (row 69): started here, it runs on in the background
-    { label: 'Reading the patterns', needs: 'sysex', enabled: (ctx) => ctx.link?.key === 'ctrl', run: (api) => { startPatternRead(api.g, { auto: true }); } },
+    { label: 'Reading the patterns', needs: 'sysex', enabled: (ctx) => ctx.link?.key === 'ctrl', run: (api) => { claim(api.g); if (!(ptnRead.at && unit.ptnData?.size === 128)) startPatternRead(api.g, { auto: true }); } }, // (kept since the last time: Get all reads them again)
   ],
   status,
   groove,

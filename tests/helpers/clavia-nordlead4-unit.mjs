@@ -6,6 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import def from '../../js/devices/defs/clavia-nordlead4.js';
 import { D, setChord } from '../../js/devices/defs/clavia-nordlead4-data.js';
+import { step } from './random.js';
 
 const EMU = 'tools/clavia/nla1_emu.py';
 export const FACTORY = 're/clavia/nl4/factory4/restore.nl4b';
@@ -14,7 +15,7 @@ export const ctx = () => ({ channel: 0, data: {}, loaded: new Set() });
 export const same = (a, b, what) => assert.equal([...a].flatMap((v, i) => (v === b[i] ? [] : [`${i}: ${v} / ${b[i]}`])).join(', '), '', what);
 
 let seed = 41;
-export const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+export const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 /** Every value and up to the most morphs of all nine sources. */
 export function randomProgram(name) {
   const d = D.initProgram();

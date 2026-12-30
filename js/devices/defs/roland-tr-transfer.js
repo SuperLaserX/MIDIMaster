@@ -23,6 +23,7 @@ export function trBlocks({ format, blocks }) {
   /** The kind of a message of the transfer (a key of OP), or null. */
   function kindOf(raw) {
     if (raw?.[0] !== 0xf0 || raw[1] !== 0x41 || raw.at(-1) !== 0xf7) return null;
+    if (raw[2] === OP.rjc && raw[3] >= 0x80 && raw[3] < 0xf0) return 'rjc'; // (a running TR-909 puts the notes it plays inside its refusal)
     if (raw[2] === OP.dat) return raw[3] === format && (raw[4] & 0xf0) === 0x40 ? 'dat' : null;
     return raw.length === 4 ? Object.keys(OP).find((k) => OP[k] === raw[2]) ?? null : null;
   }
@@ -79,14 +80,14 @@ export function trCopy({ emptyOf, placeName }) {
 // ------------------------------------------------------------------ read, change, send, read back
 /**
  * M: the unit's memory module (trBlocks, trCopy, BLOCKS, parseMemory, buildMemory); S: { pendingItems };
- * ON_PAGE: what to do on the unit first; NO_ANSWER: what to look at when nothing comes;
+ * ON_PAGE: what to do on the unit first; NO_ANSWER: what to look at when nothing comes; WHY: what a read does on the unit;
  * time: { rest(ms) } (the tests put the emulated unit's own time there);
  * lastWait: ms to rest behind the last "taken" of a read; unstick: RJC and a second request when nothing comes (the 707 waits
  * for ever after a transfer that broke off; it does nothing otherwise);
  * banks: a unit that sends and takes one memory bank at a time, or null: { count, size, name(k), select(k) -> the message that
  * selects bank k, wait: ms until it is selected }. The unit sends that message on to its MIDI OUT (heard: it arrived).
  */
-export function trStore({ NAME, ON_PAGE, NO_ANSWER = ON_PAGE, M, S, time, lastWait = 0, unstick = false, banks = null }) {
+export function trStore({ NAME, ON_PAGE, NO_ANSWER = ON_PAGE, M, S, time, lastWait = 0, unstick = false, banks = null, WHY = '' }) {
   const { stateOf, kindOf } = M;
   const rawOf = (m) => Uint8Array.from(m.raw ?? m);
   const fail = (text, mark) => Object.assign(new Error(text), { [mark]: true });
@@ -248,7 +249,7 @@ export function trStore({ NAME, ON_PAGE, NO_ANSWER = ON_PAGE, M, S, time, lastWa
   const batch = {
     pending, send: sendChanges, refresh: readMemory,
     age: (api) => { const st = stateOf(api.g); return st.copy ? { text: `Read at ${new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, title: `The ${NAME} says nothing when its memory changes. Send reads it again first and keeps what changed there.` } : null; },
-    empty: (api) => (stateOf(api.g).copy ? null : `Not read yet. ${ON_PAGE} Then select Get all.`),
+    empty: (api) => (stateOf(api.g).copy ? null : `Not read yet. ${ON_PAGE} Then select Get all${WHY}.`),
     note: `Reads the ${NAME}, puts your changes in, sends its whole memory back and reads it again.`,
   };
 

@@ -7,9 +7,10 @@ import adsk from '../js/devices/defs/dynacord-ads-k.js';
 import addTwo from '../js/devices/defs/dynacord-addtwo.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { generatorOf } from '../js/devices/generic/generator.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const BOTH = [ads, adsk], M = ads._test.M, K = adsk._test.M, { upTo } = M, P = (k, m = M) => m.PARAMS.find((p) => p.key === k);
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 5; const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 function anyMix(m, name) {
   const d = m.emptyMix(name);
   for (const p of m.PARAMS) if (!p.readOnly) { const { min, max } = paramRange(p); writeParam(d, p, p.options ? p.options[rnd(p.options.length)][0] : min + rnd(max - min + 1)); }

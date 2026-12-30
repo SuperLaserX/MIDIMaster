@@ -11,11 +11,12 @@ import { readZip } from '../js/core/disk/zip.js';
 import { BytesSource } from '../js/core/disk/source.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { installFakeDom } from './helpers/fakedom.js';
+import { step } from './helpers/random.js';
 
 installFakeDom();
 const TOOL = '../tools/korg/dss1/check.mjs', K = fs.existsSync(new URL(TOOL, import.meta.url)) ? await import(TOOL) : null, emu = { skip: !K?.have() };
 const { M, fnOf, SOUND_AT, SOUND_SIZE } = P, [, multisound] = def.objects, { stateOf } = def._test, u8 = (x) => Uint8Array.from(x), ctx = { channel: 0 };
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 5; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]), eq = (a, b, m) => assert.ok(same(a, b), m ?? 'the same');
 const run = (label) => multisound.actions.find((a) => a.label.startsWith(label)).run, file = (name, bytes) => ({ name, arrayBuffer: async () => u8(bytes).buffer });
 const p = (k) => multisound.params.find((q) => q.key === k);

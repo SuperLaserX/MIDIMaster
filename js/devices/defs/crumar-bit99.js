@@ -138,7 +138,8 @@ export function makeBit({ id, model, name, reads }) {
     libraryItems: (msgs) => msgs.flatMap((m, i) => { const x = M.programOf(m); return x ? [{ key: String(i), label: `Program ${label(x.n)}`, name: '', object: kindOf(x.n), data: x.data, msgs: [m] }] : []; }),
     // on the channel in use now, and from the other model
     rewriteOnSend: (raw, ctx) => { const x = M.programOf(raw); return x ? [M.storeMsg(dev(ctx), x.n, x.data)] : null; },
-    skipOnSend: (raw) => (M.isBit(raw) && !M.programOf(raw) ? 'not a whole program' : null),
+    skipOnSend: (raw) => (M.isBit(raw) && !M.programOf(raw) ? 'not a whole program' : M.breaksBitOne(raw) ? 'can overwrite a program of a Bit One' : null),
+    neverSend: (raw) => (M.breaksBitOne(raw) ? 'this message can overwrite a program of a Bit One' : null),
     sendQuestion: (msgs, ctx) => {
       const list = [...new Set(msgs.map((m) => M.programOf(m)?.n).filter((n) => n != null))].sort((a, b) => a - b), s = stateOf(ctx);
       if (!list.length) return null;

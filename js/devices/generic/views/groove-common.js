@@ -8,7 +8,11 @@
 //   kitsLocal: true                              kits() answers from the editor's copy, without MIDI: read again when
 //                                                 another pattern is chosen (a drum map that belongs to the pattern)
 //   kits(kit, api) -> kit | Promise<kit>          a rhythm part's note map, from the device: { key, label, map: [{ note,
-//                                                 sound, pad, label }] } (drum-pads.js padLabel names the rows)
+//                                                 sound, pad, label }] } (drum-pads.js padLabel names the rows); keepOrder
+//                                                 (opt-in): true: the rows stand as the map lists them,
+//                                                 not by note; [note, ...]: in this order, the top row
+//                                                 first (the map's own order chooses the sound of a
+//                                                 General MIDI drum)
 //   patterns: { label, banks: [[value, label]], count(bank) | n, slotLabel(bank, i), read(api, bank, i) -> pattern,
 //               write(api, bank, i, pattern), writable(bank), empty(bank, i) -> pattern, clear(api, bank, i),
 //               grids: [[ticks, label]], lengths: [[bars, label]] | (pattern) -> [[value, label]], lengthTicks: true
@@ -69,12 +73,14 @@
 //            chosen: read(api, bank, i, { auto: true }) (songs: read(api, i, { auto: true })). It waits for the ports and
 //            for a job that runs; edits not sent stay. An error with `hint` is only a line beside Get (e.g. the unit plays,
 //            and the read would stop it); the slot is then not tried again by itself
-//   patterns.current(api) -> bank | null, songs.current(api) -> i | null (Promises)   what is open on the unit: shown first
+//   patterns.current(api) -> bank | { bank, index } | null, songs.current(api) -> i | null (Promises)   what is open on the unit: shown first
+//   patterns.autoKey(bank, i)                      the read of a slot, when it is not of its whole bank (each pattern is read alone: groove/keep.js)
+//   patterns.unread(api, bank, i), songs.unread(api, i) -> true: nothing was read yet, though `open` shows something (an empty pattern)
 //   patterns.watch(g, cb) -> off, songs.watch      cb() when the unit opened something else: `current` is asked again
-//   patterns.age(api, bank) -> { text, title } | null, songs.age(api, i)   when the shown data was read; Get is then "Read
+//   patterns.age(api, bank, i) -> { text, title } | null, songs.age(api, i)   when the shown data was read; Get is then "Read
 //            again"
 //   live: { solo(part key | null, ctx) -> messages, mute(part key, on, ctx) -> messages, take(raw) -> { solo } | { part, on } |
-//            null, title }   the unit's own Solo and Mute: S and M then work at once while the unit plays too. Mutes are
+//            null, title }   the unit's own Solo and Mute (no solo: it mutes the others): S and M then work at once while the unit plays too. Mutes are
 //            then of the page, not an edit of the pattern
 //
 // The editor plays a pattern itself (opt-in, groove/player.js; a unit whose parts receive notes):
@@ -151,15 +157,16 @@ export function autoReader(g, { name, tag, current = null, watch = null, onUnit 
     if (gone) return;
     const key = want();
     if (busy) { if (busy !== key && key !== null) mine?.stop?.(); return; } // (another slot: the read of the last one ends)
-    if (!g.connected || g.job || (!look && (key === null || key === failed))) return;
+    if (!g.connected || g.can?.('sysex') === false || g.job || (!look && (key === null || key === failed))) return;
     busy = key ?? 'look'; mine = null;
     try {
       if (look) {
         look = false;
         const now = await current().catch(() => null);
-        if (!gone && now !== null && now !== undefined && now !== at[name]) { at[name] = now; onUnit(now); }
+        if (!gone && now !== null && now !== undefined && JSON.stringify(now) !== at[name]) { at[name] = JSON.stringify(now); onUnit(now); }
       } else await read();
-    } catch (err) { if (!gone && want() === key) { failed = key; onError(err); } } finally { busy = null; mine = null; }
+    } catch (err) { if (!gone && want() === key && (!g.job || g.job === mine)) { failed = key; onError(err); } } // (a job that came between: again after it)
+    finally { busy = null; mine = null; }
     kick();
   }
   const offs = [g.on?.('job', (j) => { if (j) { if (busy && j.tag === tag) mine = j; } else kick(); }), g.transport?.on?.('connection', () => kick()), watch?.(() => { look = !!current; kick(); })];
@@ -178,9 +185,10 @@ export function autoReader(g, { name, tag, current = null, watch = null, onUnit 
 export function liveSync(g, def) {
   const live = def.groove.live, ps = g.grooveState?.pattern;
   if (!live || !ps || !g.connected) return;
-  const told = (g.grooveState.told ??= { solo: null, mutes: new Set() }), unit = g.grooveState.preview?.on === false;
-  const solo = unit ? ps.solo ?? null : null, mutes = unit ? ps.mutes ?? new Set() : new Set();
-  if (solo !== told.solo) { told.solo = solo; sendOut(g, live.solo(solo, g.ctx)); }
+  const told = (g.grooveState.told ??= { solo: null, mutes: new Set() }), unit = !def.groove.preview || g.grooveState.preview?.on === false; // (no preview: only the unit plays)
+  const solo = unit ? ps.solo ?? null : null, mutes = unit ? new Set(ps.mutes ?? []) : new Set();
+  if (solo !== null && !live.solo) for (const p of ps.pattern?.parts ?? []) { if (p.key === solo) mutes.delete(p.key); else mutes.add(p.key); } // (no Solo message: the others are muted)
+  if (solo !== told.solo) { told.solo = solo; if (live.solo) sendOut(g, live.solo(solo, g.ctx)); }
   for (const k of new Set([...told.mutes, ...mutes])) if (told.mutes.has(k) !== mutes.has(k)) sendOut(g, live.mute(k, mutes.has(k), g.ctx));
   told.mutes = new Set(mutes);
 }
@@ -276,7 +284,7 @@ export const infoMark = (text) => (text ? h('span.info-mark', { title: text, rol
  * for the position shown (it starts again when the pattern loops). transport.unitNote: a plain line shown while the
  * unit plays (what to set on the unit so it follows Start / Stop); local.warning() (groovePreview's, from
  * preview.warning): a warning shown while the editor plays. beforeStart(): run as the unit is started from the
- * editor, before Start goes (e.g. the pattern's named kit sent, row 56e). onHalt(): Stop was pressed (or the editor's
+ * editor, before Start goes (e.g. the pattern's named kit sent, row 56e); false: not started. onHalt(): Stop was pressed (or the editor's
  * playback ended): a recording ends there (groove-record.js). record: the Rec button (transport.js). transport.unit: false: only the editor plays (no "Unit
  * plays" choice; the K2000's songs).
  */
@@ -311,7 +319,7 @@ export function grooveTransport(g, def, { tempo, onTempo, onPos, local = null, l
   const ready = t.ready || beforeStart ? async (kind) => {
     try {
       if (t.ready && (await t.ready(grooveApi(g, def), kind)) === false) return false;
-      if (kind === 'start' && beforeStart) await beforeStart();
+      if (kind === 'start' && beforeStart && (await beforeStart()) === false) return false;
       return true;
     } catch (err) { g.error?.(err, 'Start'); return false; }
   } : null;
@@ -475,7 +483,7 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
   }
   return {
     local: {
-      label: words(pv.label) ?? 'Editor plays', unitLabel: words(pv.unitLabel) ?? 'Unit plays', title: words(pv.note), on: ps.on, loop: ps.loop,
+      label: words(pv.label) ?? 'Editor plays', unitLabel: words(pv.unitLabel) ?? 'Unit plays', title: words(pv.note), get on() { return ps.on; }, loop: ps.loop,
       labelTitle: words(pv.labelTitle), unitTitle: words(pv.unitTitle),
       warning: pv.warning ? () => (typeof pv.warning === 'function' ? pv.warning({ song: !!song, played: !!ps.played }) : pv.warning) : null,
       onSource: (on) => { ps.on = on; liveSync(g, def); },

@@ -1,11 +1,11 @@
 // The Hammond XK-1c editor against the unit's own OS 1.012 in an emulator (tools/hammond/sh7205_board.mjs): the messages go
 // through its MIDI receiver, and the bytes in its memory are compared. Skipped without the OS file.
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import def from '../js/devices/defs/hammond-xk1c.js';
-import * as M from '../js/devices/defs/hammond-xk1c-memory.js';
-import * as P from '../js/devices/defs/hammond-xk1c-params.js';
-import * as T from '../js/devices/defs/hammond-xk1c-translate.js';
+import { M } from '../js/devices/defs/hammond-xk1c-memory.js';
+import { P } from '../js/devices/defs/hammond-xk1c-params.js';
+import { T } from '../js/devices/defs/hammond-xk1c-translate.js';
 import { stateOf, same } from '../js/devices/defs/hammond-packets.js';
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
 
@@ -20,7 +20,7 @@ function unit() {
   const cut = (a, n) => Uint8Array.from(b.sram.subarray(a, a + n));
   return {
     b,
-    now: { patch: () => cut(M.NOW.patch, M.PATCH), cabinet: () => cut(M.NOW.cabinet, M.CABINET), wheels: () => M.join([def._test.wheels.target.value()], cut(M.NOW.wheels(def._test.wheels.target.value()), M.WHEELSET)), pipes: () => cut(M.NOW.pipes, M.PIPE), settings: () => cut(0x6e2, M.GLOBAL + M.SYSTEM) },
+    now: { patch: () => cut(M.NOW.patch, M.PATCH), cabinet: () => cut(M.NOW.cabinet, M.CABINET), wheels: () => M.join([def._test.wheels.target.value()], cut(M.NOW.wheels(def._test.wheels.target.value()), M.WHEELSET)), pipes: () => cut(M.NOW.pipes, 6 * 20), settings: () => cut(0x6e2, M.GLOBAL + M.SYSTEM) },
     store: () => cut(STORE, def._test.STORED), // behind it: a copy of what plays, kept by the OS
     all: () => cut(0, 0x57ac),
   };
@@ -42,6 +42,9 @@ function connect(u) {
       await new Promise((r) => setImmediate(r));
     }
   })();
+  // waiting and the time of day are the unit's (200 000 cycles a ms): what else runs on this computer does not count
+  g.clock = () => b.cycles / 2e5;
+  g.sleep = async (ms) => { const end = b.cycles + 2e5 * ms; while (b.cycles < end && !over) await new Promise((r) => setImmediate(r)); };
   const api = { g, ctx: g.ctx, toast() {}, confirm: async () => true, refresh() {}, stop: () => { over = true; }, sent };
   stateOf(g).api = api;
   return api;
@@ -80,33 +83,48 @@ test('every change arrives in the unit\'s memory, at both ends of its range, and
 });
 const TYPE = '09.5';
 
-test('Edit, Store and the names: only the wanted bytes change in the battery memory; a cabinet is heard after Store', opts, async () => {
-  const u = unit(), api = connect(u);
-  try {
-    await def._test.refresh(api);
-    for (const k of ['patch', 'cabinet', 'wheels', 'pipes', 'settings']) assert.deepEqual(differ(api.g.objectData[k], u.now[k]()), [], k);
-    const back = await obj('patch').slots.fetch(api, 0, 9);
-    assert.deepEqual(differ(back, M.patchOf(u.store(), 9)), []); assert.deepEqual(differ(back, u.now.patch()), []);
-    const preset = await obj('patch').slots.fetch(api, 1, 45); // P6-6, by the second bank of program changes
-    assert.match(M.patchName(preset), /^Reflct/);
-    const before = u.store(), want = Uint8Array.from(before), d = T.initPatch('OURS', { '00.12': 1, '00.20': 7, '02.10': 2 }), cab = T.initCabinet('My box');
-    cab[P.offsetOf('1E.18')] = 99; cab[P.offsetOf('1E.30')] = 3;
-    obj('patch').slots.store(0, 63, api.ctx, d); assert.equal(await obj('patch').slots.stored(api, 0, 63, d), true); want.set(d, M.AT.patch(63));
-    assert.deepEqual(differ(u.store(), want), []);
-    obj('cabinet').slots.store(0, 7, api.ctx, cab); assert.equal(await obj('cabinet').slots.stored(api, 0, 7, cab), true); want.set(cab, M.AT.cabinet(7));
-    assert.deepEqual(differ(u.store(), want), []); assert.deepEqual(differ(u.now.cabinet(), cab), []);
-    const type = u.now.patch()[P.offsetOf('00.3')], set = u.now.patch()[P.offsetOf(`00.${9 + type}`)], wheels = T.initWheels(type, 'My set'); wheels[40] = 0xf3; // the set in use: the unit plays it at once
-    assert.ok(type < 3); obj('wheels').slots.store(type, set, api.ctx, wheels); assert.equal(await obj('wheels').slots.stored(api, type, set, wheels), true); want.set(wheels.slice(1), M.AT.wheels(type, set));
-    assert.deepEqual(differ(u.store(), want), []); assert.deepEqual(differ(u.now.wheels(), wheels), []);
-    assert.equal(obj('patch').slots.names(0, api.ctx)[63], 'OURS');
-    const again = await obj('patch').slots.fetch(api, 0, 63); assert.deepEqual(differ(again, d), []);
-    assert.ok(!api.sent.some(def._test.isLast));
-    const setNow = u.now.settings(); assert.deepEqual(differ(setNow, api.g.objectData.settings), [], 'the settings are as they were');
-  } finally { api.stop(); }
+// One unit for the four tests below, with its cable: reading its whole memory takes most of the time.
+let shared = null;
+const linked = async () => { if (!shared) { const u = unit(), api = connect(u); shared = { u, api, want: null }; await def._test.refresh(api); } return shared; };
+/** What the battery memory must hold: as it was, with the pieces stored so far. */
+const wanted = (x) => (x.want ??= x.u.store());
+after(() => shared?.api.stop());
+
+test('reading, Edit and the presets: the pages show what plays', opts, async () => {
+  const { u, api } = await linked();
+  for (const k of ['patch', 'cabinet', 'wheels', 'pipes', 'settings']) assert.deepEqual(differ(api.g.objectData[k], u.now[k]()), [], k);
+  const back = await obj('patch').slots.fetch(api, 0, 9);
+  assert.deepEqual(differ(back, M.patchOf(u.store(), 9)), []); assert.deepEqual(differ(back, u.now.patch()), []);
+  const preset = await obj('patch').slots.fetch(api, 1, 45); // P6-6, by the second bank of program changes
+  assert.match(M.patchName(preset), /^Reflct/);
+});
+
+test('Store of a patch changes only its bytes in the battery memory; Edit brings it back', opts, async () => {
+  const x = await linked(), { u, api } = x, want = wanted(x), d = T.initPatch('OURS', { '00.12': 1, '00.20': 7, '02.10': 2 });
+  obj('patch').slots.store(0, 63, api.ctx, d); assert.equal(await obj('patch').slots.stored(api, 0, 63, d), true); want.set(d, M.AT.patch(63));
+  assert.deepEqual(differ(u.store(), want), []);
+  assert.equal(obj('patch').slots.names(0, api.ctx)[63], 'OURS');
+  const again = await obj('patch').slots.fetch(api, 0, 63); assert.deepEqual(differ(again, d), []);
+});
+
+test('Store of a cabinet changes only its bytes; it is then heard', opts, async () => {
+  const x = await linked(), { u, api } = x, want = wanted(x), cab = T.initCabinet('My box');
+  cab[P.offsetOf('1E.18')] = 99; cab[P.offsetOf('1E.30')] = 3;
+  obj('cabinet').slots.store(0, 7, api.ctx, cab); assert.equal(await obj('cabinet').slots.stored(api, 0, 7, cab), true); want.set(cab, M.AT.cabinet(7));
+  assert.deepEqual(differ(u.store(), want), []); assert.deepEqual(differ(u.now.cabinet(), cab), []);
+});
+
+test('Store of tone wheels into the set in use changes only its bytes; it is then heard; the settings are as they were', opts, async () => {
+  const x = await linked(), { u, api } = x, want = wanted(x);
+  const type = u.now.patch()[P.offsetOf('00.3')], set = u.now.patch()[P.offsetOf(`00.${9 + type}`)], wheels = T.initWheels(type, 'My set'); wheels[40] = 0xf3;
+  assert.ok(type < 3); obj('wheels').slots.store(type, set, api.ctx, wheels); assert.equal(await obj('wheels').slots.stored(api, type, set, wheels), true); want.set(wheels.slice(1), M.AT.wheels(type, set));
+  assert.deepEqual(differ(u.store(), want), []); assert.deepEqual(differ(u.now.wheels(), wheels), []);
+  assert.ok(!api.sent.some(def._test.isLast)); assert.deepEqual(differ(u.now.settings(), api.g.objectData.settings), [], 'the settings are as they were');
 });
 
 test('a whole ALL DUMP sent back as the Branch Library sends it: all taken, the settings stay', opts, async () => {
   const u = unit(), settings = u.now.settings(), store = u.store(), msgs = X.dump(16, M.KIND.ALL, u.all().slice(STORE, STORE + M.STORED + 64));
+  shared?.api.stop();
   let taken = 0;
   for (const m of msgs.filter((x) => !def.skipOnSend(x))) { u.b.scif[0].in.push(...m); for (let i = 0; i < 60 && u.b.scif[0].out.filter((x) => x === 0xf7).length === 0; i++) u.b.run(5e5); const out = u.b.scif[0].out.splice(0).filter((x) => x < 0xf8); if (out[7] === 0 && out[5] === 0x14) taken++; }
   assert.equal(taken, 311); u.b.run(3e8);

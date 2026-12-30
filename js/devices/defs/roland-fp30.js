@@ -186,6 +186,7 @@ const step = ([page, , size], label) => ({ label, entry: 'Piano', group: 'Piano'
 export default {
   ...ONE.def,
   simulate,
+  credits: { text: 'fp30remote, an open source remote control for this piano, served as a reference for its messages. No code was copied. Thanks to its author.', link: 'fp30remote', href: 'https://github.com/bluebrother/fp30remote' },
   coverage: 'Edits the piano\'s own settings live: tones, split, dual, volume, touch, tuning, songs, tempo. Edits all GS settings: 16 parts, both drum maps, reverb, chorus, insertion effect. Checked with its own OS 1.05 in an emulator, not on hardware.',
   sysex: { manufacturer: [0x41], model: GS_MODEL, deviceIdDefault: DEV }, deviceId: false,
   identity: { family: [0x42, 0], model: [0, 0x20] }, // F0 7E 10 06 02 41 42 00 00 20 00 01 00 00 F7

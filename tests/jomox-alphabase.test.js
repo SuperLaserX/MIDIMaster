@@ -9,6 +9,7 @@ import xbase09 from '../js/devices/defs/jomox-xbase09.js';
 import { M } from '../js/devices/defs/jomox-alphabase-layout.js';
 import * as G from '../js/devices/defs/jomox-alphabase-mk2-groove.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const u8 = (x) => Uint8Array.from(x), same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
 const obj = (key) => def.objects.find((o) => o.key === key), T = def._test;
@@ -94,7 +95,7 @@ test('a pattern: the bank is asked for, the program change goes after it; storin
 });
 
 test('notes on the grid', () => {
-  let seed = 3; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  let seed = 3; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
   for (let i = 0; i < 40; i++) {
     const d = M.initPattern(); M.setWord(d, M.SCALE, i & 3); for (let t = 0; t < 11; t++) M.setLast(d, t, 1 + rnd(64));
     for (let k = 0; k < 64; k++) for (let t = 0; t < 11; t++) if (!rnd(4)) M.setWord(d, M.stepAt(k, t), rnd(65536));
@@ -148,7 +149,7 @@ test('to and from the Mk II: the messages stay apart, kits and patterns are tran
   assert.ok(!def.recognise(other) && !mk2.recognise(mine) && !def.isOwn(other) && !mk2.isOwn(mine)); assert.equal(obj('kit').fromSyx([other]), null);
   assert.deepEqual([...P2.keys()].filter((k) => !P1.has(k)), ['ch', 'oh', 'cp', 'rm', 'cr', 'rd'].map((s) => `${s}.nzvol`)); assert.ok([...P1.keys()].every((k) => P2.has(k)));
   // every setting both have keeps its value, both ways
-  let seed = 9; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  let seed = 9; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
   const any = (o) => { const d = o.init(); for (const p of o.params) writeParam(d, p, p.options ? p.options[rnd(p.options.length)][0] : p.min + rnd(p.max - p.min + 1)); return M.setName(d, 'Travels'); };
   for (let i = 0; i < 20; i++) {
     const a = any(of2('kit')), there = obj('kit').fromCommon(of2('kit').toCommon(a), null), b = any(obj('kit')), back = of2('kit').fromCommon(obj('kit').toCommon(b), null);

@@ -188,6 +188,8 @@ const groove = {
     slotLabel: (b, i) => slotWord('patterns', placeIn(b, i), G.patternWord),
     empty: (b = 0, i = 0) => G.patternModel(() => M.initPattern(), placeIn(b, i)),
     open: (api, b, i) => openPattern(openState(api, 'pattern'), placeIn(b, i)),
+    // (Start selects the pattern shown; another one chosen while it plays: now. No message selects P64)
+    play: async (api, b, i, { playing = false } = {}) => { const n = placeIn(b, i); if (playing && n < 63) api.send([[0xc0 | (api.ctx.channel & 15), n + 1]]); return true; },
     read: async (api, b, i) => { const st = openState(api, 'pattern'); await readMemory(api); st.patterns.delete(placeIn(b, i)); return openPattern(st, placeIn(b, i)); },
     writable: () => true,
     keep: (api, b, i, p) => {

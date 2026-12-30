@@ -7,6 +7,7 @@ import tx81z from '../js/devices/defs/yamaha-tx81z.js';
 import * as P from '../js/devices/defs/korg-z3-params.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { generatorOf } from '../js/devices/generic/generator.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const { M, AT, PAT, SOUND_PARAMS, PROGRAM_PARAMS, SOUND_KEY, PROGRAM_KEY, fnOf } = P, { sound, program, bank, stateOf } = def._test, u8 = (m) => Uint8Array.from(m), list = (out) => (Array.isArray(out[0]) ? out : [out]);
 function open() {
@@ -14,7 +15,7 @@ function open() {
   const send = (out) => { let r = []; for (const m of list(out)) { sent.push(m[4]); r = sim.handle(u8(m)) ?? r; } return r; };
   return { sim, sent, get ctx() { return fresh(); }, api: { get ctx() { return fresh(); }, send, request: async (b, match, decode) => { const r = send([b]).find(match); assert.ok(r, `answer to ${b.slice(4)}`); return decode(r); } } };
 }
-let seed = 9; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 9; const rnd = (n) => { seed = nextSeed(seed); return Math.floor((seed / 0x80000000) * n); };
 const anySound = () => { const d = P.initSound(); for (const p of SOUND_PARAMS) d[p.offset] = rnd(p.max + 1); return P.withName(d, `S${rnd(1e6)}`); };
 const anyProgram = () => { const d = P.initProgram(); for (const p of PROGRAM_PARAMS) d[p.offset] = rnd(P.topOf(p) + 1); return d; };
 const set = (d, key, v, keys = SOUND_KEY) => { writeParam(d, keys.get(key), v); return d; };

@@ -9,6 +9,7 @@ import { fromDx, toDx } from '../js/devices/defs/yamaha-fs1r-dx.js';
 import { ALGORITHMS as DX, opBase } from '../js/devices/defs/yamaha-dx-voice.js';
 import { readParam, writeParam, writeShown, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { fullDumpSteps } from '../js/devices/generic/fulldump.js';
+import { step } from './helpers/random.js';
 
 const [V, P, S4, S] = def.objects, ctx = { deviceId: 0, channel: 0, data: {} };
 const by = (o, key) => o.params.find((p) => p.key === key), shown = (p, d) => ({ ...p, ...(p.dynamic?.(d, ctx) ?? {}) }), list = (out) => (Array.isArray(out[0]) ? out : [out]);
@@ -18,7 +19,7 @@ function open() {
   return { sim, handle, sent, api: { g, ctx, send: (b) => list(b).forEach((x) => { sent.push(x); handle(x); }) } };
 }
 const dxVoice = (seed, alg) => {
-  let s = seed; const rnd = (n) => { s = (s * 1103515245 + 12345) & 0x7fffffff; return (s >> 8) % n; }, MAX = [99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 3, 3, 7, 3, 7, 99, 1, 31, 99, 14], v = new Uint8Array(156);
+  let s = seed; const rnd = (n) => { s = step(s); return (s >> 8) % n; }, MAX = [99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 3, 3, 7, 3, 7, 99, 1, 31, 99, 14], v = new Uint8Array(156);
   for (let o = 0; o < 6; o++) MAX.forEach((m, i) => { v[o * 21 + i] = rnd(m + 1); });
   for (let i = 126; i < 134; i++) v[i] = rnd(100);
   v.set([alg, rnd(8), rnd(2), rnd(100), rnd(100), rnd(100), rnd(100), rnd(2), rnd(6), rnd(8), rnd(49)], 134);
@@ -156,7 +157,7 @@ test('a performance that would stop the unit is never sent', () => {
   assert.deepEqual([F.channelTotal(P.init()), F.channelTotal(bad), F.channelTotal(wrap), F.channelTotal(mk([16, 127], [5, 1]))], [4, 19, 17, 16]);
   assert.ok(F.stopsUnit(bad) && F.stopsUnit(wrap) && F.stopsUnit(fine) && !F.stopsUnit(mk([0, 15], [0, 15])) && !F.stopsUnit(mk([0, 5], [16, 127])));
   for (const at of [[0x10, 0, 0], [0x11, 0, 3]]) assert.ok(def.neverSend(Uint8Array.from(F.dumpMsg(ctx, at, bad))) && def.skipOnSend(Uint8Array.from(F.dumpMsg(ctx, at, bad))));
-  let seed = 3; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  let seed = 3; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
   for (let i = 0; i < 4000; i++) {
     const d = mk(...[0, 1, 2, 3].map(() => [[rnd(16), 16, 127][rnd(3)], rnd(3) ? rnd(16) : 127]));
     for (const m of [P.sendAll.build(d, ctx), P.slots.store(0, 1, ctx, d), P.toSyx(d, ctx)]) { assert.equal(def.neverSend(Uint8Array.from(m)), null); assert.ok(F.channelTotal(F.parseDump(m).data) <= 16); }

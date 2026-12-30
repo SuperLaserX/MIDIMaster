@@ -21,6 +21,9 @@
 //     read: async (g, slot) => table           read a slot from the unit (g: the device context)
 //     send: async (g, table, slot) => void     write a (fitted) table into a slot
 //     files: [{ext: '.syx', label, read(ArrayBuffer, name) -> [table], write(table, {slot}) -> Uint8Array | ArrayBuffer}]
+//     labels: {send: {text, title, ask?(table, slot, g) -> text, done?}, read: {text, title}, slot?}   the words of the
+//                                  two buttons where they do not reach the unit itself (the Nina: a bank file); ask: the
+//                                  question before send, done: the message after it, slot: the tooltip of the list
 //     needs: 'sysex' | [...]       what read / send need from the connection (g.can, def.link); default none
 //     help: 'More text for the page's "More" note',
 //   }

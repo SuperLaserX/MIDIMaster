@@ -8,9 +8,10 @@ import { simulate, demoProgram, panelSend } from '../js/devices/defs/siel-dk600-
 import dk70 from '../js/devices/defs/siel-dk70.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
 import { writeWav, floatToInt16 } from '../js/core/wav.js';
+import { step } from './helpers/random.js';
 
 const ctx = { channel: 2 }, valuesOf = (p) => (p.options ? p.options.map(([v]) => v) : [0, 1, 77, 128, 254, 255]);
-const noise = (seed, n = D.SIZE) => { let x = seed; return Uint8Array.from({ length: n }, () => { x = (x * 1103515245 + 12345) & 0x7fffffff; return x >> 16; }); };
+const noise = (seed, n = D.SIZE) => { let x = seed; return Uint8Array.from({ length: n }, () => { x = step(x); return x >> 16; }); };
 const fresh = () => { Object.assign(T.unit, { copies: new Map(), n: 94, live: false, g: null }); const s = simulate(); return { s, put: (l) => { for (const m of l) s.handle(Uint8Array.from(m)); } }; };
 
 test('every setting has its own bits, and together they are the whole program', () => {
@@ -44,7 +45,7 @@ test('programs that the unit sends are opened and kept; a program without a copy
 });
 test('tape: all programs both ways, upside down, slow, quiet, with hum and noise; an incomplete one is refused', () => {
   const bank = noise(9, D.BANK), x = encodeTape(bank, { lead: 1500 }), ok = (y, rate = 44100) => { const r = decodeTape(y, rate); assert.equal(r?.bad, 0); assert.deepEqual(r.data, bank); };
-  ok(x); ok(x.map((v) => -v)); ok(x, 42000); ok(x, 46500); ok(x.map((v) => v * 0.03)); let s = 3; ok(x.map((v, i) => v * 0.5 + 0.1 * Math.sin(i * 2 * Math.PI * 50 / 44100) + 0.06 * ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff - 0.5)));
+  ok(x); ok(x.map((v) => -v)); ok(x, 42000); ok(x, 46500); ok(x.map((v) => v * 0.03)); let s = 3; ok(x.map((v, i) => v * 0.5 + 0.1 * Math.sin(i * 2 * Math.PI * 50 / 44100) + 0.06 * ((s = step(s)) / 0x7fffffff - 0.5)));
   let y = 0, last = 0; const k = Math.exp(-2 * Math.PI * 72 / 44100); ok(x.map((v) => { y = k * (y + v - last); last = v; return y; })); // the capacitors of a line input
   assert.equal(decodeTape(x.subarray(0, x.length / 2), 44100), null); assert.equal(decodeTape(new Float32Array(9000), 44100), null);
   const wav = writeWav([floatToInt16(x)], 44100), buf = wav.buffer ? wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) : wav, { list } = T.programsIn('a.WAV', buf); assert.equal(list.length, 95); assert.deepEqual(list[94][1], programAt(bank, 94));

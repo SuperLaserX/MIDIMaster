@@ -58,6 +58,7 @@ const pads = {
 const MENU = 'hold SHIFT, press OCT+ (MENU)';
 export default def08({
   unit: UNIT, port: /(^|[^A-Z0-9])P-6(?![0-9])/i, defaultChannel: 3, pages: [granular.page, pads, patternPage(UNIT, { count: 64, label: patternText, channel: ['Program channel', '"Pc.Ch"'] }), ...filePages], files,
+  credits: { text: 'The controllers were compared with the list of the midi.guide project. Thanks to its authors.', link: 'The list', href: 'https://github.com/pencilresearch/midi' },
   coverage: 'Plays every controller: the granular sound, delay and reverb. Plays the sample pads and selects patterns. Keeps granular sounds in this app. Opens and saves the pad and pattern files of its backup. Built from the manual, the MIDI chart and files of the unit, not checked on hardware. The unit has no message for samples or stored sounds.',
   unitSetup: [
     { name: 'G.CH', value: 'the channel chosen here', where: `${MENU}, "G.CH"`, need: 'the Granular page.', required: true, more: 'The unit starts with channel 4. OS 1.01 takes controllers only on "A.CH", which starts with 15.' },

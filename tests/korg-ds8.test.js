@@ -7,6 +7,7 @@ import dw8 from '../js/devices/defs/korg-dw8000.js';
 import * as P from '../js/devices/defs/korg-ds8-params.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
 import { generatorOf } from '../js/devices/generic/generator.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const { PARAMS, BY_KEY, COMBI_PARAMS, COMBI_KEY, FX, KBD } = P, [program, combination] = def.objects, { X, stateOf } = def._test, { M, fnOf } = X;
 const u8 = (m) => Uint8Array.from(m), list = (out) => (Array.isArray(out[0]) ? out : [out]), get = (d, k) => readParam(d, BY_KEY.get(k)), set = (d, o) => { for (const [k, v] of Object.entries(o)) writeParam(d, BY_KEY.get(k), v); return d; };
@@ -15,7 +16,7 @@ function open() {
   const send = (out) => { let r = []; for (const m of list(out)) r = sim.handle(u8(m)) ?? r; return r; };
   return { sim, said, get ctx() { return fresh(); }, api: { get ctx() { return fresh(); }, g: { get ctx() { return fresh(); } }, send, toast: (t) => said.push(t), request: async (b, match, decode) => { const r = send(b).find(match); assert.ok(r, `answer to ${b.slice(4)}`); return decode(r); } } };
 }
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 5; const rnd = (n) => { seed = nextSeed(seed); return Math.floor((seed / 0x80000000) * n); };
 const anyProgram = () => { const d = P.initProgram(); d[FX] = rnd(6); for (const p of PARAMS) if (p.key !== 'fxMode') d[p.offset] = rnd(P.topOf(p, d) + 1); return P.tidy(P.withName(d, `P ${rnd(1e6)}`)); };
 
 test('74 settings, each in its own byte; the effect by its mode; the name', () => {

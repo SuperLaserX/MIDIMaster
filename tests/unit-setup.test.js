@@ -30,6 +30,7 @@ const NONE = new Set([
   'waldorf-m', // takes every message as it comes; its own controllers are on when it leaves the factory
   'waldorf-pulse', 'waldorf-pulse-plus', 'waldorf-streichfett', // answer to every device ID (7F), nothing to switch on
   'yamaha-db50xg', 'yamaha-db60xg', // boards without a panel
+  'ketron-sd2', // a box without a panel; it only receives
   'casio-ctk-6000', 'casio-ctk-7000', 'casio-ctk-6200', 'casio-ctk-7200', 'casio-at-3', 'casio-wk-3800', 'casio-px-575r', 'casio-mz-2000', 'casio-ctk-4000', 'casio-ctk-4200', // a fixed device ID; their documents name no switch for SysEx
   'yamaha-seqtrak', // answers whatever its settings in its OS; every setting is on the Settings page
   'emu-proteus1000', 'emu-b3', 'emu-b3-128', 'emu-xtremelead1', 'emu-xtremelead1-128', 'emu-mophatt',

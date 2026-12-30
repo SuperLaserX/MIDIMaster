@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import def, { PARAMS, SIZE, DESTS, placeOf, dump, read, initPatch, playNow } from '../js/devices/defs/elektron-sidstation.js';
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const [page] = def.objects, ctx = { channel: 0 }, { listed } = def._test;
 let seed = 7;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const roll = (d, p) => { const q = p.dynamic ? { ...p, ...p.dynamic(d) } : p; if (q.hidden) return; const r = paramRange(q); writeParam(d, p, p.options ? p.options[rnd(p.options.length)][0] : r.min + rnd(r.max - r.min + 1)); };
 /** A random patch; what follows the end of a table is empty, as in a patch that was read. */
 const random = () => { const d = initPatch(); for (const p of page.params) roll(d, p); return read(dump(d)); };

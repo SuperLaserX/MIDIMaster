@@ -9,9 +9,10 @@ import dw from '../js/devices/defs/korg-dw8000.js';
 import * as P from '../js/devices/defs/ppg-wave-data.js';
 import { formatParam, paramRange, readParam, writeParam } from '../js/core/model/memmap.js';
 import { generatorOf } from '../js/devices/generic/generator.js';
+import { step } from './helpers/random.js';
 
 const DEFS = [w22, w23, evu], u8 = (m) => Uint8Array.from(m), topOf = (p) => (p.options ? p.options.at(-1)[0] : p.max);
-let seed = 3; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 3; const rnd = (n) => { seed = step(seed); return Math.floor((seed / 0x80000000) * n); };
 const any = () => { const d = new Uint8Array(P.ONE); for (const p of P.programParams) p.set(d, rnd(topOf(p) + 1)); return d; };
 const anyCombi = () => { const d = P.initCombi(); for (const p of P.combiParams) p.set(d, rnd(topOf(p) + 1)); return P.tidyCombi(d); };
 function open(def) {

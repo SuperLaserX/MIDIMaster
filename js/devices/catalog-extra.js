@@ -1262,6 +1262,13 @@ export const CATALOG_EXTRA = [
   { id: 'pioneer-dj-djs-1000', maker: 'Pioneer DJ', model: 'DJS-1000', type: 'smp', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // From its own OS 1.52 (docs/devices/oberheim-ob12.md).
   { id: 'oberheim-ob12', maker: 'Oberheim', model: 'OB-12', type: 'syn', midi: 'Y', sysex: '31', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from its OS' }, strings: [] },
+  // From their own OS, 1.11 and 1.12 (docs/devices/jomox-moonwind.md).
+  { id: 'jomox-moonwind', maker: 'Jomox', model: 'MoonWind', type: 'fx', midi: 'Y', sysex: '31 3F 77', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from its OS' }, strings: [] },
+  { id: 'jomox-moonwind-mk2', maker: 'Jomox', model: 'MoonWind Mk II', type: 'fx', midi: 'Y', sysex: '31 3F 78', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from its OS' }, strings: [] },
+  // From its manual and its OS V4.55, read (docs/devices/ketron-sd2.md).
+  { id: 'ketron-sd2', maker: 'Ketron', model: 'SD2', type: 'syn', midi: 'Y', sysex: '26 7B', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from its manual' }, strings: [] },
+  // Its OS 5.4C runs in our emulator (docs/devices/ketron-audya.md).
+  { id: 'ketron-audya', maker: 'Ketron', model: 'Audya', type: 'arr', midi: 'Y', sysex: '26 7B', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29' }, strings: [] },
   // From its manual (docs/devices/roland-a90ex.md).
   { id: 'roland-a90ex', maker: 'Roland', model: 'A-90EX', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // From its manual (docs/devices/roland-at80.md).
@@ -2350,6 +2357,16 @@ export const CATALOG_EXTRA = [
     id: 'digitech-gnx3', maker: 'DigiTech', model: 'GNX3', type: 'gtr', midi: 'Y', sysex: '00 00 10',
     cpu: ['8052'], archives: ['DigiTech/GNX3/GNX3 v1.5 Firmware Updater.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
   },
+  // DigiTech GNX4 (docs/devices/digitech-gnx4.md)
+  {
+    id: 'digitech-gnx4', maker: 'DigiTech', model: 'GNX4', type: 'gtr', midi: 'Y', sysex: '00 00 10',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [],
+  },
+  // DigiTech GNX3000 (docs/devices/digitech-gnx3000.md)
+  {
+    id: 'digitech-gnx3000', maker: 'DigiTech', model: 'GNX3000', type: 'gtr', midi: 'Y', sysex: '00 00 10',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [],
+  },
   // DigiTech RP500 (docs/devices/digitech-rp500.md)
   {
     id: 'digitech-rp500', maker: 'DigiTech', model: 'RP500', type: 'gtr', midi: 'Y', sysex: '00 00 10',
@@ -2653,6 +2670,16 @@ export const CATALOG_EXTRA = [
   },
   // Checked with its operating system in an emulator (docs/devices/kawai-mp10.md). It takes no System Exclusive.
   { id: 'kawai-mp10', maker: 'Kawai', model: 'MP10', type: 'pno', midi: 'Y', sysex: '', cpu: ['SH-2A'], archives: ['Kawai/MP10/mp10_v107.zip'], evidence: { added: 'by hand, 2026-12-29; OS 1.07' }, strings: [], },
+  // Checked with its operating system in an emulator (docs/devices/kawai-ca97.md).
+  {
+    id: 'kawai-ca97', maker: 'Kawai', model: 'CA97', type: 'pno', midi: 'Y', sysex: '40',
+    cpu: ['ARM926'], archives: ['Kawai/CA97/ca97_v110.zip'], evidence: { added: 'by hand, 2026-12-29; program 1.10' }, strings: [],
+  },
+  // Checked with its operating system in an emulator (docs/devices/kawai-ca97.md).
+  {
+    id: 'kawai-ca67', maker: 'Kawai', model: 'CA67', type: 'pno', midi: 'Y', sysex: '40',
+    cpu: ['ARM926'], archives: ['Kawai/CA67/ca67_v110.zip'], evidence: { added: 'by hand, 2026-12-29; program 1.10' }, strings: [],
+  },
   // Checked with its operating system in an emulator (docs/devices/kawai-es920.md).
   {
     id: 'kawai-es920', maker: 'Kawai', model: 'ES920', type: 'pno', midi: 'Y', sysex: '40',
@@ -2728,6 +2755,24 @@ export const CATALOG_EXTRA = [
   {
     id: 'eventide-h3000se', maker: 'Eventide', model: 'H3000SE', type: 'fx', midi: 'Y', sysex: '1C',
     cpu: ['6809'], archives: ['Eventide H3000SE 2.16 with SV.zip'], evidence: { added: 'by hand, 2026-12-24' }, strings: [],
+  },
+  // Roger Linn Design: filter effects, amp and drum machine in one (docs/devices/linn-adrenalinn.md).
+  {
+    id: 'linn-adrenalinn', maker: 'Linn', model: 'AdrenaLinn', type: 'fx', midi: 'Y', sysex: '00 01 37',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/linn-adrenalinn.md' }, strings: [],
+  },
+  {
+    id: 'linn-adrenalinn-ii', maker: 'Linn', model: 'AdrenaLinn II', type: 'fx', midi: 'Y', sysex: '00 01 37',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/linn-adrenalinn.md' }, strings: [],
+  },
+  {
+    id: 'linn-adrenalinn-iii', maker: 'Linn', model: 'AdrenaLinn III', type: 'fx', midi: 'Y', sysex: '00 01 37',
+    cpu: ['PIC18'], archives: ['Linn/AdrenaLinn/adr3_v303_os.syx'], evidence: { added: 'by hand, 2026-12-29, from its OS; docs/devices/linn-adrenalinn.md' }, strings: [],
+  },
+  // One DSP56300 runs everything (docs/devices/eventide-eclipse.md).
+  {
+    id: 'eventide-eclipse', maker: 'Eventide', model: 'Eclipse', type: 'fx', midi: 'Y', sysex: '1C',
+    cpu: ['DSP56300'], archives: ['Eventide/Eclipse/ECLIPSEV4_MacWin.zip'], evidence: { added: 'by hand, 2026-12-29; docs/devices/eventide-eclipse.md' }, strings: [],
   },
   // Two processors, programs made of modules (docs/devices/eventide-h7600.md).
   {
@@ -2963,6 +3008,10 @@ export const CATALOG_EXTRA = [
     cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents' }, strings: [],
   },
   {
+    id: 'melbourne-instruments-nina', maker: 'Melbourne Instruments', model: 'Nina', type: 'syn', midi: 'Y', sysex: '', // docs/devices/melbourne-instruments-nina.md
+    cpu: ['ARM64 (Linux)'], archives: ['Melbourne Instruments/Nina/nina-firmware-3.3.0.swu'], evidence: { added: 'by hand, 2026-12-29, from its manuals and data files' }, strings: [],
+  },
+  {
     id: 'polyend-medusa', maker: 'Polyend', model: 'Medusa', type: 'syn', midi: 'Y', sysex: '', // docs/devices/polyend-medusa.md
     cpu: ['MK20DX256 (Cortex-M4)'], archives: ['Polyend/Medusa/Medusa_Firmware_4.0.1.zip'], evidence: { added: 'by hand, 2026-12-29, read from its program' }, strings: [],
   },
@@ -3093,5 +3142,25 @@ export const CATALOG_EXTRA = [
   {
     id: 'hammond-xk1c', maker: 'Hammond', model: 'XK-1c', type: 'pno', midi: 'Y', sysex: '55', // docs/devices/hammond-xk1c.md
     cpu: ['SH-2A'], archives: ['XK1C_Release1.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'hammond-sk1', maker: 'Hammond', model: 'SK1 / SK2', type: 'pno', midi: 'Y', sysex: '55', // docs/devices/hammond-sk.md
+    cpu: ['SH-2A'], archives: ['sk_release87.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'hammond-skx', maker: 'Hammond', model: 'SKX', type: 'pno', midi: 'Y', sysex: '55', // docs/devices/hammond-sk.md
+    cpu: ['SH-2A'], archives: ['skx_release14.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'hammond-xk4', maker: 'Hammond', model: 'XK-4', type: 'pno', midi: 'Y', sysex: '55', // docs/devices/hammond-arm.md
+    cpu: ['ARM'], archives: ['xk4_release12.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'hammond-xk7', maker: 'Hammond', model: 'XK-7', type: 'pno', midi: 'Y', sysex: '55', // docs/devices/hammond-arm.md
+    cpu: ['ARM'], archives: ['xk7_release12.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
+  },
+  {
+    id: 'hammond-skpro', maker: 'Hammond', model: 'SK PRO / SKX PRO', type: 'pno', midi: 'Y', sysex: '55', // docs/devices/hammond-arm.md
+    cpu: ['ARM'], archives: ['skpro_release20.zip', 'skxpro_release15.zip'], evidence: { added: 'by hand, 2026-12-29, from its OS' }, strings: [],
   },
 ];

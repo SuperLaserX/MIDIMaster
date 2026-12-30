@@ -90,6 +90,7 @@ const MENU = 'COMMON button, "NiDi"';
 export default def08({
   unit: UNIT, port: /JD-?08/i, pages: [layer.page, patch.page, patternPage(UNIT)],
   extra: { 1: 'Modulation', 11: 'Expression', 64: 'Hold', 66: 'Sostenuto', 68: 'PALETTE A', 69: 'PALETTE B', 70: 'PALETTE C', 71: 'PALETTE D' },
+  credits: { text: 'The controllers were compared with the list of the midi.guide project. Thanks to its authors.', link: 'The list', href: 'https://github.com/pencilresearch/midi' },
   coverage: 'Plays the controllers of a layer and a patch, both ways where the unit sends them. Selects patches and patterns. Keeps sounds in this app. Built from the manual and the MIDI chart, not checked on hardware. The unit has no message that reads or stores a sound.',
   unitSetup: [
     ...midiSetup(MENU),

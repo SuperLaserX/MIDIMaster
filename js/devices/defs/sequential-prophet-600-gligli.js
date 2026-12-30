@@ -473,6 +473,7 @@ async function storeOriginals(api, progs) {
 
 const def = {
   simulate,
+  credits: { text: 'GliGli wrote this firmware for the Prophet-600 and published its source. We used it for reference and checking only; no code was copied. Thanks for both.', link: 'p600fw', href: 'https://github.com/gligli/p600fw' },
   coverage: 'Edits the presets of GliGli\'s Prophet-600 firmware 2.0 (every knob, switch and keypad parameter, the chord), live by controllers, and stores them. Reads the presets the unit dumps from its panel. Imports the original Prophet-600 programs. Checked with that firmware in an emulator, not on hardware.',
   sysex: { manufacturer: ID, deviceIdDefault: 0 },
   minGap: 20,

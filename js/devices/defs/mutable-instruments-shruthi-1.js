@@ -411,6 +411,7 @@ const globalObj = {
 const LABEL = { 0x01: 'patch', 0x02: 'sequence', 0x03: 'user wave', 0x04: 'settings', 0x06: 'name', 0x07: 'sequencer', 0x0a: 'number that plays', 0x0b: 'size of the memory', 0x0c: 'version', 0x11: 'request: patch', 0x12: 'request: sequence', 0x14: 'request: settings', 0x15: 'request: step', 0x16: 'request: name', 0x17: 'request: sequencer', 0x1a: 'request: number that plays', 0x1b: 'request: size of the memory', 0x1c: 'request: version', 0x31: 'random patch', 0x32: 'random sequence', 0x50: 'request: whole memory' };
 const wanted = (k) => (raw) => kindOf(raw) === k;
 export const def = {
+  credits: { text: 'Mutable Instruments published the source of the Shruthi-1. We used it for reference and checking only; no code was copied. Thank you.' },
   coverage: 'Edits every value of a patch, the steps of a sequence, the settings and the user wave, for system 1.02. Checked with its own system in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x21, 0x02], model: 0x02, deviceIdDefault: 0 },
   unitSetup: [

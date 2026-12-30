@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import synth from '../../js/devices/defs/korg-electribe2.js';
 import sampler from '../../js/devices/defs/korg-electribe-sampler.js';
 import * as B from '../../js/devices/defs/korg-e2-data.js';
+import { step as nextSeed } from './random.js';
 
 export const DEFS = { synth, sampler };
 const u8 = (b) => Uint8Array.from(b), hex = (b) => Buffer.from(b).toString('hex'), unhex = (t) => new Uint8Array(Buffer.from(t, 'hex'));
@@ -51,7 +52,7 @@ export function bench(def, unit = def.simulate(), { channel = 0, ask = () => tru
   const api = { g, get ctx() { return g.ctx; }, toast: (t) => said.push(t), confirm: async (t, x) => { asked.push([t, x]); return ask(t, x); }, refresh() {} };
   return { g, api, D, def, T: def._test, sent, said, asked, kept, st: def.e2.stateOf(g) };
 }
-let seed = 77; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 77; const rnd = (n) => { seed = nextSeed(seed); return Math.floor((seed / 0x80000000) * n); };
 /** A pattern with something in every setting and step. */
 export function wildPattern(D, bars = 4) {
   const d = B.initPattern(), set = (p, v) => { if (p.set) p.set(d, v); else if (p.size === 2) B.put16(d, p.offset, v); else d[p.offset] = v & 255; };

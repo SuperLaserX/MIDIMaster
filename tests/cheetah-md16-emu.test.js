@@ -7,6 +7,7 @@ import * as M from '../js/devices/defs/cheetah-md16-memory.js';
 import * as P from '../js/devices/defs/cheetah-md16-params.js';
 import * as S from '../js/devices/defs/cheetah-md16-model.js';
 import def, { STOP_MS } from '../js/devices/defs/cheetah-md16.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const url = new URL('../tools/cheetah/md16_board.mjs', import.meta.url);
 const T = fs.existsSync(url) ? await import(url.href) : null;
@@ -69,7 +70,7 @@ test('MD16 OS 2.06: the settings as its display shows them, 32 memories (1)', op
 test('MD16 OS 2.06: the settings as its display shows them, 32 memories (2)', opts, () => { const r = settingsRound(16, 32); assert.deepEqual(r.wrong, []); assert.ok(r.read > 1200, String(r.read)); });
 
 let seed = 7;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 
 test('MD16 OS 2.06: every pad setting as its display shows it, pads of all four levels', opts, () => {
   const wrong = [], seen = new Set();

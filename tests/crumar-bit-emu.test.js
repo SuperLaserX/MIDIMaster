@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import def99, { bit01 as def01 } from '../js/devices/defs/crumar-bit99.js';
 import * as M from '../js/devices/defs/crumar-bit-data.js';
+import { step } from './helpers/random.js';
 
 const url = (n) => new URL(`../tools/crumar/${n}`, import.meta.url);
 const T = fs.existsSync(url('check_bit.mjs')) ? await import(url('check_bit.mjs').href) : null;
 const B = T && await import(url('bit_board.mjs').href);
 const models = [['bit99', def99], ['bit01', def01], ['bit01b', def01]];
-let seed = 7; const rnd = (n = 256) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 7; const rnd = (n = 256) => { seed = step(seed); return (seed >> 8) % n; };
 const noise = (n) => Uint8Array.from({ length: M.sizeOf(n) }, () => rnd());
 const at = (n) => (n < 75 ? 0x380 + 37 * n : 0xe57 + 7 * (n - 75));
 const held = (b, n) => b.ram.slice(at(n), at(n) + M.sizeOf(n));
@@ -49,7 +50,7 @@ test('Bit One OS: takes no sound data (3000 random messages leave its programs a
   const before = b.ram.slice(0x100, 0x7dc);
   for (let c = 0; c < 3000; c++) {
     const m = [0xf0, c % 8 ? 0x25 : rnd(128), rnd(c % 3 ? 32 : 128), ...Array.from({ length: rnd(90) }, () => rnd(c & 1 ? 16 : 128)), 0xf7];
-    if (m[2] === 3 && m[3] > 62) m[3] = 62; // the upper program: past the end the unit runs into other code
+    if (m[2] === 3) for (let i = 3; i < m.length - 1; i++) m[i] = Math.min(62, m[i]); // the upper program, each byte up to F7 is one: past the end the unit runs into other code
     b.exchange(m, 2);
   }
   assert.deepEqual(b.ram.slice(0x100, 0x7dc), before); assert.equal(b.out.length, 0);

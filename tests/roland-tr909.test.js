@@ -75,6 +75,12 @@ test('read, change, send, read back: only the bank that changes; what changed on
   const y = bench({ ask: () => false }); await T.readMemory(y.api); M.keep(y.st, 'patterns', 9, y.st.copy.patterns[0]); const n = y.sent.length; assert.equal(await T.sendChanges(y.api), null); assert.equal(y.sent.length, n);
 });
 
+test('a refusal with the notes of a running pattern inside it is a refusal', () => {
+  const kind = (...b) => M.kindOf(u8([0xf0, 0x41, ...b, 0xf7]));
+  assert.equal(kind(0x70), 'rjc'); assert.equal(kind(0x70, 0x9a, 0x2c, 0x50), 'rjc'); assert.equal(kind(0x70, 0x9a, 0x33, 0x40, 0x9a, 0x2a, 0x40), 'rjc'); assert.equal(kind(0x70, 0x9a, 0x24, 0x40, 0x25, 0x40), 'rjc');
+  assert.equal(kind(0x70, 0x2c, 0x50), null); assert.equal(kind(0x53, 0x9a, 0x2c, 0x50), null, 'no other word: nothing is taken for granted'); assert.equal(kind(0x55, 0x9a, 0x2c, 0x50), null);
+});
+
 test('any mode works when stopped; running, damaged, lost and bank messages', async () => {
   const x = bench(); x.sim.mode = 'pattern'; await T.readMemory(x.api); M.keep(x.st, 'patterns', 60, x.st.copy.patterns[0]); const before = u8(x.sim.image);
   x.sim.running = true; await assert.rejects(T.sendChanges(x.api), /refused.*STOP\/CONT/); x.sim.running = false; assert.deepEqual(x.sim.image, before); assert.ok(!x.sent.some((m) => M.kindOf(m) === 'wsf'));
@@ -82,7 +88,7 @@ test('any mode works when stopped; running, damaged, lost and bank messages', as
   x.state.tamper = (m) => { if (M.kindOf(m) === 'dat' && (m[4] & 15) === 4 && hurt++ < 2) { const d = u8(m); d[30] ^= 3; return d; } if (M.kindOf(m) === 'dat' && (m[4] & 15) === 9 && !lost++) return null; return m; };
   await T.readMemory(x.api); assert.deepEqual(x.g.objectData.memory, before); assert.ok(hurt > 2 && lost > 1);
   x.state.tamper = (m) => { if (M.kindOf(m) !== 'dat') return m; const d = u8(m); d[30] ^= 3; return d; }; await assert.rejects(T.readMemory(x.api), /did not read whole\. Nothing was changed/);
-  x.state.tamper = () => null; await assert.rejects(T.readMemory(x.api), /did not answer.*cables/); x.state.tamper = null; await T.readMemory(x.api);
+  x.state.tamper = () => null; await assert.rejects(T.readMemory(x.api), /did not answer\. Stop it \(STOP\/CONT\) and check both MIDI cables\.$/); x.state.tamper = null; await T.readMemory(x.api);
   for (const cut of [(b) => { const d = u8(b); d[99] ^= 1; return d; }, () => null]) {
     const y = bench(); await T.readMemory(y.api); M.keep(y.st, 'patterns', 60, y.st.copy.patterns[0]);
     let once = false; y.state.cable = (b) => { if (M.kindOf(b) !== 'dat' || (b[4] & 15) !== 7 || once) return b; once = true; return cut(b); };

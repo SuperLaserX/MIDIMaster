@@ -7,9 +7,10 @@ import dw from '../js/devices/defs/korg-dw8000.js';
 import * as P from '../js/devices/defs/oxford-oscar-data.js';
 import { formatParam, readParam, writeParam } from '../js/core/model/memmap.js';
 import { generatorOf } from '../js/devices/generic/generator.js';
+import { step } from './helpers/random.js';
 
 const [voice, waveform, sequence, unitPage] = def.objects, { EV, KIND } = P, u8 = (m) => Uint8Array.from(m), hex = (b) => Buffer.from(b).toString('hex');
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 5; const rnd = (n) => { seed = step(seed); return Math.floor((seed / 0x80000000) * n); };
 const any = () => { const d = new Uint8Array(P.VOICE); for (const p of P.PARAMS) writeParam(d, p, p.options ? p.options[rnd(p.options.length)][0] : rnd(256)); return d; };
 function open(software = 'm2') {
   const sim = def.simulate({ software }), subs = new Set(), sent = [], said = [], data = {}; let dumps = true;

@@ -97,3 +97,10 @@ test('the Connect page of all seven units thanks the gdigi project and says that
     assert.equal(rp.credits.href, 'https://github.com/desowin/gdigi');
   }
 });
+
+test('the GNX4 and GNX3000 carry the same thank-you to gdigi', async () => {
+  for (const n of ['gnx4', 'gnx3000']) {
+    const d = (await import(`../js/devices/defs/digitech-${n}.js`)).default;
+    assert.match(d.credits.text, /gdigi.*reference and checking only; no code was copied/, n);
+  }
+});

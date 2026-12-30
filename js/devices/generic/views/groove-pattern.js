@@ -42,13 +42,16 @@ export function gridChoices(ppq) {
   return [[ppq, '1/4'], [ppq / 2, '1/8'], [ppq / 3, '1/8 T'], [ppq / 4, '1/16'], [ppq / 6, '1/16 T'], [ppq / 8, '1/32']].filter(([t]) => Number.isInteger(t) && t >= 1);
 }
 
-/** The rows a drum grid shows for a part: the kit's notes (named as the unit names them) plus notes in the pattern. */
+/** The rows a drum grid shows for a part: the kit's notes (named as the unit names them) plus notes in the pattern, the
+ * highest first; with kit.keepOrder (groove-common.js) in the kit's order, and the other notes after them. */
 export function drumRows(pattern, part, kit, { all = false, octave = -1 } = {}) {
   const map = kit?.map ?? [];
   const used = new Set(M.partEvents(pattern, part.key).filter(M.isNote).map((e) => e.note));
   const notes = new Set([...map.map((m) => m.note), ...used]);
   if (all) for (let n = part.range?.[0] ?? 0; n <= (part.range?.[1] ?? 127); n++) notes.add(n);
-  return [...notes].sort((a, b) => b - a).map((note) => {
+  const order = !kit?.keepOrder ? null : Array.isArray(kit.keepOrder) ? kit.keepOrder : map.map((m) => m.note);
+  const place = (n) => { const i = order ? order.indexOf(n) : 0; return i < 0 ? order.length : i; };
+  return [...notes].sort((a, b) => place(a) - place(b) || b - a).map((note) => {
     const m = map.find((x) => x.note === note);
     const name = m ? (m.label ?? padLabel(m.pad, m.type, m.sound).label) : '';
     return { key: note, note, notation: noteName(note, { octave }), name, label: `${noteName(note, { octave })} ${name}`.trim(), title: `Note ${note} (${noteName(note, { octave })})${m?.sound ? `: ${m.sound}` : ''}`, unused: !m };
@@ -189,16 +192,22 @@ export function view(root, g, def) {
     }
     renderMain(); renderTop();
   }
+  /** patterns.play (opt-in): the unit goes to the pattern chosen while "Unit plays" is set. True: it plays, and goes on. */
+  function follow() {
+    if (!P.play || !g.connected || !tr || tr.bar.editorPlays() || !P.open?.(api(), ps.bank, ps.index)) return false;
+    Promise.resolve(P.play(api(), ps.bank, ps.index, { playing: tr.bar.playing() })).catch((err) => { if (!err?.cancelled) g.error(err, `Play ${slotLabel(ps.bank, ps.index)}`); });
+    return tr.bar.playing();
+  }
   /** Another slot (or the copy changed): show it from the editor's copy; a pattern playing in the editor stops.
    *  chosen: picked by the user (its kit goes to the unit). */
-  function openSlot(chosen = false) { if (preview?.playing) tr?.stop?.(); ps.pattern = ps.sent = fresh(); ps.dirty = false; U.open(ps.pattern); ps.slotKit = null; loadSlotKit(chosen); renderTop(); renderMain(); renderTransport(); if (chosen) autoOpen(); if (gr.kitsLocal) loadKits().then(() => renderMain()); }
+  function openSlot(chosen = false) { if (preview?.playing) tr?.stop?.(); ps.pattern = ps.sent = fresh(); ps.dirty = false; U.open(ps.pattern); ps.slotKit = null; loadSlotKit(chosen); renderTop(); renderMain(); if (!(chosen && follow())) renderTransport(); if (chosen) autoOpen(); if (gr.kitsLocal || auto) loadKits().then(() => renderMain()); }
   /**
    * A slot the editor can open without the unit (patterns.offline, e.g. a preset from a data ROM file) but does not hold
    * yet (patterns.open gave nothing): read at once, so it needs no Get. An error with `quiet` set (e.g. the file was
    * declined earlier in this session) says nothing: the slot stays empty and Get asks again.
    */
   async function autoOpen() {
-    if (auto) { ps.hint = null; auto.forget(); auto.kick(); return; }
+    if (auto && !P.offline?.(ps.bank)) { ps.hint = null; auto.forget(); auto.kick(); return; }
     if (!P.offline?.(ps.bank) || (P.open && P.open(api(), ps.bank, ps.index))) return;
     const bank = ps.bank, index = ps.index;
     try {
@@ -213,13 +222,14 @@ export function view(root, g, def) {
   // patterns.autoRead (groove-common.js autoReader): the pattern of the page is read by itself
   const auto = P.autoRead ? autoReader(g, {
     name: 'pattern', tag: P.autoRead, current: P.current ? () => P.current(api()) : null, watch: P.watch ? (cb) => P.watch(g, cb) : null,
-    onUnit(bank) {
+    onUnit(now) {
+      const bank = now?.bank ?? (typeof now === 'object' ? ps.bank : now), index = now?.index ?? ps.index;
       // (another project is open on the unit: its mutes and solo are its own)
       st.told = null; ps.solo = null; ps.mutes.clear();
-      if (ps.dirty || bank === ps.bank) { renderMain(); return; }
-      ps.bank = bank; ps.index = Math.min(ps.index, count(bank) - 1); ps.hint = null; openSlot(false);
+      if (ps.dirty || (bank === ps.bank && index === ps.index)) { renderMain(); return; }
+      ps.bank = bank; ps.index = Math.min(index, count(bank) - 1); ps.hint = null; openSlot(false);
     },
-    want: () => (ps.dirty || P.open?.(api(), ps.bank, ps.index) ? null : `${ps.bank}`),
+    want: () => (ps.dirty || P.offline?.(ps.bank) || (P.unread ? !P.unread(api(), ps.bank, ps.index) : P.open?.(api(), ps.bank, ps.index)) ? null : `${P.autoKey?.(ps.bank, ps.index) ?? ps.bank}`),
     read: async () => {
       const bank = ps.bank;
       ps.hint = 'Reading...'; renderTop();
@@ -260,7 +270,7 @@ export function view(root, g, def) {
       g.setBusy(1, `Sending ${slotLabel(ps.bank, ps.index)}`);
       const going = ps.pattern;
       const report = await P.write(grooveApi(g, def), ps.bank, ps.index, going);
-      ps.sent = going; ps.dirty = ps.pattern !== going; renderTop();
+      ps.sent = going; ps.dirty = ps.pattern !== going; renderTop(); if (P.autoKey) auto?.kick(); // (sent with changes: what the unit holds, groove/keep.js)
       if (report?.length) showReport('Sent, with changes', report); else toast(`${slotLabel(ps.bank, ps.index)} sent`, 'good', 1500);
     } catch (err) { g.error(err, `Send ${slotLabel(ps.bank, ps.index)}`); } finally { g.setBusy(0); }
   }
@@ -326,7 +336,7 @@ export function view(root, g, def) {
       kitSelect(g, def, kitKey(), { onChange: (k) => { ps.slotKit = k ? { id: k.id, name: k.name, bytes: k.bytes } : null; } }),
       note].filter(Boolean));
     clear(acts);
-    const age = P.age?.(api(), ps.bank) ?? null; // (when it was read: patterns.age)
+    const age = P.age?.(api(), ps.bank, ps.index) ?? null; // (when it was read: patterns.age)
     acts.append(...[
       h('button.btn.small', { onclick: get, disabled: !g.connected && !P.offline?.(ps.bank), title: [P.getTitle?.(ps.bank) ?? 'Read this pattern from the unit', age?.title].filter(Boolean).join('. ') }, icon('download'), age ? 'Read again' : 'Get'),
       ps.hint || age?.text ? h('span.small.muted.groove-age', { title: ps.hint ? '' : age.title ?? '', role: 'status' }, ps.hint || age.text) : null,
@@ -351,8 +361,13 @@ export function view(root, g, def) {
       // the position starts again when the pattern loops: its own length (and bar)
       loopBeats: () => (ps.pattern ? ps.pattern.length / ps.pattern.ppq : null),
       barBeats: () => (ps.pattern ? M.barTicks(ps.pattern) / ps.pattern.ppq : 4),
-      // the unit started from here: the pattern's kit with it
-      beforeStart: K ? async () => { await kitLoad; if (ps.slotKit) await K.apply(api(), ps.slotKit.bytes, { map: null, why: 'start' }); } : null,
+      // the unit started from here: the pattern shown (patterns.play), and its kit with it
+      beforeStart: K || P.play ? async () => {
+        if (P.play && (await P.play(api(), ps.bank, ps.index, { start: true })) === false) return false;
+        if (!K) return true;
+        await kitLoad; if (ps.slotKit) await K.apply(api(), ps.slotKit.bytes, { map: null, why: 'start' });
+        return true;
+      } : null,
     });
     if (tr) { transportEl.append(tr); notesEl.append(tr.notes); }
     transportEl.hidden = !tr;
@@ -421,8 +436,8 @@ export function view(root, g, def) {
       },
       h('span.gp-key', name), h('span.gp-sound.small.muted', { title: sound }, sound),
       h('span.gp-count.small.muted', { title: `${n} event${n === 1 ? '' : 's'} (notes and knob moves) in this part` }, String(n)),
-      // Solo is for the editor's own playback only
-      preview && parts().length > 1 ? small('S', ps.solo === x.key, `Solo ${name}`, `Solo: hear this part alone${live?.title ? `. ${live.title}` : ''}`, () => { ps.solo = ps.solo === x.key ? null : x.key; mix(); }) : null,
+      // Solo is for the editor's own playback, and for a unit that has it (def.groove.live)
+      (preview || live) && parts().length > 1 ? small('S', ps.solo === x.key, `Solo ${name}`, `Solo: hear this part alone${live?.title ? `. ${live.title}` : ''}`, () => { ps.solo = ps.solo === x.key ? null : x.key; mix(); }) : null,
       live ? small('M', ps.mutes.has(x.key), `Mute ${name}`, `Mute this part, here and in the MIDI file${live.title ? `. ${live.title}` : ''}`, () => { if (!ps.mutes.delete(x.key)) ps.mutes.add(x.key); mix(); })
         : small('M', x.mute, `Mute ${name}`, 'Mute this part in the MIDI file and when the editor plays', () => setPattern({ ...ps.pattern, parts: ps.pattern.parts.map((y) => (y.key === x.key ? { ...y, mute: !y.mute } : y)) })));
     }));

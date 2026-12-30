@@ -12,6 +12,7 @@ import * as G from './elektron-mnm-groove.js';
 import * as T from './elektron-mnm-translate.js';
 import { wavetables, isWave, parseWave, slotText as waveText } from './elektron-mnm-waves.js';
 import { simulate } from './elektron-mnm-sim.js';
+import { choosePattern, keepOf, keepReads } from '../generic/groove/keep.js';
 
 const { msg, STATUS, REQUEST } = F, { stateOf, TRACKS } = P;
 const pp = (n) => String(n + 1).padStart(2, '0'), ppp = (n) => String(n + 1).padStart(3, '0');
@@ -40,8 +41,8 @@ async function write(api, kind, slot, d, same) {
 const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 // ---------------------------------------------------------------- kits
-const kitsOf = new WeakMap(); // the kits read from a unit: slot -> image, for the names of the pattern's parts and locks
-const kitsRead = (g) => { const k = g.loadedKeys ?? g; if (!kitsOf.has(k)) kitsOf.set(k, new Map()); return kitsOf.get(k); };
+// The kits read from a unit: slot -> image, for the names of the pattern's parts and locks
+const kitsRead = (g) => (keepOf(g).data.kits ??= new Map());
 const kitName = (d) => (P.isEmpty(d) ? '(empty)' : P.nameOf(d));
 const keepKit = (g, slot, d) => { kitsRead(g).set(slot, Uint8Array.from(d)); g.setSlotName?.('multi', 0, slot, kitName(d)); return d; };
 export const kitAt = (g, slot) => kitsRead(g).get(slot) ?? null;
@@ -181,10 +182,23 @@ const BANKS = [...'ABCDEFGH'].map((c, i) => [i, `Bank ${c}`]);
 const songNames = new Map();
 /** Read the pattern's kit, so its parts and locks have names; no kit is no error. */
 export async function patternKit(api, p) { try { shownKit = await kitFor(api, p.image[F.PATTERN.kit] & 127); } catch (err) { if (err?.cancelled) throw err; shownKit = null; } return shownKit; }
+/** The kit the unit plays has changes here that were not stored. */
+const kitEdited = ({ g }) => { const st = stateOf(g), was = kitAt(g, st.kit), d = g.loadedKeys?.has('multi') && st.shown === st.kit ? g.objectData?.multi : null; if (!was || !d) return false; const ref = P.isEmpty(was) ? P.newKit() : was; return d.some((v, i) => v !== ref[i]); };
+/** The unit goes to a pattern: its kit is loaded with it. */
+const playPattern = choosePattern({
+  slot: (b, i) => 16 * b + i, here: (api) => current(api, 'pattern'), edited: kitEdited,
+  text: (n) => `The unit goes to ${P.patternText(n)} as it is stored there, with its kit. Changes to a kit that were not stored are lost.`,
+  select: (api, n) => {
+    const st = stateOf(api.g), p = keepOf(api.g).get(`pattern${n >> 4}:${n & 15}`);
+    if (kitEdited(api)) api.g.loadedKeys.delete('multi'); // (the unit drops them)
+    api.send(msg(0x57, n)); st.pattern = n; if (p) st.kit = p.image[F.PATTERN.kit] & 127;
+    api.g.emit?.('badge', 'multi');
+  },
+});
 export const groove = {
   pages: ['pattern', 'song'], ppq: G.PPQ, parts: G.PARTS.map(({ key, label, t, midi }) => ({ key, label, kind: 'melodic', channel: midi ? 9 + t : t, vel: G.VEL })),
-  patterns: {
-    label: 'Pattern', banks: BANKS, count: 16, slotLabel: (b, i) => P.patternText(16 * b + i),
+  patterns: keepReads({
+    label: 'Pattern', play: playPattern, current: async (api) => { const n = await current(api, 'pattern'); return { bank: n >> 4, index: n & 15 }; }, banks: BANKS, count: 16, slotLabel: (b, i) => P.patternText(16 * b + i),
     empty: (b, i) => G.toModel(G.emptyPattern(), 16 * b + i),
     read: async (api, b, i) => { await needGlobal(api); const p = G.toModel(await read(api, 'pattern', 16 * b + i), 16 * b + i, api.g); return G.withKit(p, await patternKit(api, p)); },
     writable: () => true,
@@ -193,8 +207,8 @@ export const groove = {
     grids: [[G.STEP, '1/16']], lengthTicks: true, lengths: () => Array.from({ length: 63 }, (_, i) => [(i + 2) * G.STEP, `${i + 2} steps`]),
     limits: { grid: G.STEP, length: G.STEPS * G.STEP, velocity: [1, 127], maxGate: G.STEP },
     note: () => `A step is a sixteenth note. A step holds notes, no velocity and no length: those are the kit's. Trig types, locks, arpeggiators and scales: Steps page. For Send the unit waits at ${RECEIVE}.`,
-  },
-  songs: {
+  }, { key: (b, i) => `pattern${b}:${i}`, opened: (api, p) => { shownKit = kitAt(api.g, p.image[F.PATTERN.kit] & 127); } }),
+  songs: keepReads({
     label: 'Song', count: 24, slotLabel: (i) => `${pp(i)} ${songNames.get(i) ?? ''}`.trim(),
     read: async (api, i) => { const s = G.songModel(await read(api, 'song', i)); songNames.set(i, s.name); return s; },
     write: async (api, i, s) => {
@@ -204,7 +218,7 @@ export const groove = {
       if (await current(api, 'song') === i) api.send(msg(0x6c, i)); // the unit plays a copy: load it again
     },
     patternChoices: () => [...Array.from({ length: 128 }, (_, n) => [n, P.patternText(n)]), [G.CMD, 'LOOP / JUMP / HALT']],
-    pattern: async (api, n) => (n < 128 ? groove.patterns.read(api, n >> 4, n & 15) : null),
+    pattern: (api, n, { held = false } = {}) => (n < 128 ? groove.patterns.open(api, n >> 4, n & 15) ?? (held ? null : groove.patterns.read(api, n >> 4, n & 15)) : null),
     stepPattern: (step, p) => G.rowPattern(step, p),
     repeats: [1, 64], maxSteps: G.MAX_ROWS,
     columns: [
@@ -214,10 +228,10 @@ export const groove = {
     ],
     slotNote: (_api, _i, s) => ({ text: s.steps.some((x) => x.pattern >= 128) ? '"To row" back is a loop (0 loops: endless), forward a jump, its own row a halt.' : 'BPM "---": the tempo goes on.', title: 'Start, Steps, Transpose and BPM belong to pattern rows; To row and Loops to LOOP / JUMP / HALT rows. The song\'s name, mutes and the transposes of each track are on the Song tracks page.' }),
     note: 'The song\'s name, and the mutes and transposes of each track, are on the Song tracks page.',
-  },
+  }, { key: (i) => `song${i}` }),
   transport: {
     tempo: { min: 30, max: 300, step: 1 }, start: () => [0xfa], cont: () => [0xfb], stop: () => [0xfc],
-    unitNote: 'The Monomachine plays the pattern or song selected on it, as stored there. The Steps and Song tracks pages can select it. It follows this clock with TEMPO SYNC on EXT MIDI CLK and TRANSPORT IN on ACCEPT (Global page).',
+    unitNote: 'Play on the Pattern page selects the pattern shown, as stored in the unit. Select a song on the Song tracks page. It follows this clock with TEMPO SYNC on EXT MIDI CLK and TRANSPORT IN on ACCEPT (Global page).',
   },
   motion: { perStep: true, controls: (p, part) => G.lanes(p, part, shownKit) },
   ctlLabel: (ctl, e) => G.laneOf(ctl, e?.part, shownKit)?.label ?? String(ctl),

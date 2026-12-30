@@ -7,6 +7,7 @@ import def from '../js/devices/defs/roland-rd700sx.js';
 import { connect, tools } from './helpers/roland-ckp.js';
 import vr760 from '../js/devices/defs/roland-vr760.js';
 import gx from '../js/devices/defs/roland-rd700gx.js';
+import { step } from './helpers/random.js';
 
 const T = def._test, { ctx, obj, par, shown, fits, everyByte } = tools(def), S = obj('setup'), Y = obj('system'), IN = T.IN;
 const parse = (m) => parseDt1(Uint8Array.from(m), T.MODEL), hex = (m) => Array.from(m.slice(7, 11), (b) => b.toString(16).padStart(2, '0')).join(' '), at = (row, n, name) => T.blockOf(row, n).offset + T.nameIn(row, name);
@@ -54,7 +55,7 @@ test('nothing goes outside the setup that plays and the system blocks', () => {
 });
 
 test('stored form: random valid setups go there and back in 1161 fields', () => {
-  let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  let seed = 5; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
   assert.equal(T.LAY.length, 1161);
   for (let k = 0; k < 20; k++) {
     const d = S.init();

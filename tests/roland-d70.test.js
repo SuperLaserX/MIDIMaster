@@ -9,11 +9,12 @@ import { LoopbackTransport } from '../js/core/midi/loopback.js';
 import { DeviceClient } from '../js/core/midi/device-client.js';
 import { readBankNames } from '../js/devices/generic/objects.js';
 import { fullDumpSteps, runFullDump } from '../js/devices/generic/fulldump.js';
+import { step } from './helpers/random.js';
 
 const obj = (key) => d70.objects.find((o) => o.key === key), byKey = (key, k) => obj(key).params.find((p) => p.key === k);
 const [P, T, N, R, S, Y] = ['performance', 'patch', 'tone', 'rhythm', 'userset', 'system'].map(obj), PARAMS = (key) => obj(key).params;
 const values = (p) => { const { min, max } = paramRange(p); return p.options ? p.options.map(([v]) => v) : Array.from({ length: max - min + 1 }, (_, i) => min + i); };
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 5; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 function random(key, name = null) {
   const { min, max } = U.limits(key), d = new Uint8Array(U.SIZE[key]);
   for (let i = 0; i < d.length; i++) d[i] = min[i] === 32 ? 65 + rnd(26) : min[i] + rnd(max[i] - min[i] + 1);

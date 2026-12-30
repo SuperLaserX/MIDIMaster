@@ -124,7 +124,7 @@ export const toCc = (f, v) => (f.name === 'wave' ? v : Math.ceil((v * 128) / (f.
 export const fromCc = (f, x) => Math.floor((x * (f.max + 1)) / 128);
 /** Puts a controller into the program as the OS does; false when it means nothing. */
 export function applyController(d, cc, x) {
-  const f = (BY_CC.get(cc) || []).find((g) => ccOf(d, g.id) === cc);
+  const f = (BY_CC.get(cc) || []).find((g) => (g.name === 'wave' ? g.slot === SLOTS[read(d, 'focus')] : ccOf(d, g.id) === cc)); // (44 sets a waveform from any other, above 127 too)
   if (!f) return false;
   const w = (id, v) => write(d, id + f.slot, v);
   if (f.name === 'wave') w('wave', x); else setBits(d, f, fromCc(f, x));

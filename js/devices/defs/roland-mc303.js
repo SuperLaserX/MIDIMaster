@@ -1250,6 +1250,7 @@ export default {
       writable: (b) => b === 'U',
       // the editor's copy (roland-mc303-memory.js): a user pattern opens from it at once, edits are kept in it; a preset
       // opens at once from the data ROM the editor holds (never from the unit)
+      autoRead: 'groove-read', autoKey: (b, i) => `${b}${i}`,
       open: (api, b, i) => (b === 'U' ? openUserPattern(api.g, i) : presetSlot(api.g, b, i)),
       offline: (b) => b !== 'U',
       getTitle: (b) => (b === 'U' ? 'Read this pattern from the MC-303' : 'Open this preset again from the copy of the MC-303\'s data ROM. A preset opens by itself when selected; the copy is asked for once, then kept in the Branch Library (the MC-303 does not send presets).'),
@@ -1269,6 +1270,7 @@ export default {
     songs: {
       label: 'Song', count: SQ.SONG.count, slotLabel: (i) => `Song ${i + 1}`, maxSteps: SQ.SONG.maxSteps,
       read: async (api, i) => songOf(await readSong(api, i), i),
+      autoRead: 'groove-read',
       open: (api, i) => (MEM.hasCopy(api.g) ? songOf(MEM.currentMemory(api.g).songs[i], i) : null),
       keep: (api, i, song) => keepSong(api.g, i, song),
       itemKey: (i) => `song:${i}`,

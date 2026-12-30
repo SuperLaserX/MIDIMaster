@@ -11,13 +11,14 @@ import { GenericContext } from '../js/devices/generic/module.js';
 import * as FW from '../js/devices/defs/roland-gaia-fw.js';
 import * as F from '../js/devices/defs/roland-gaia-file.js';
 import def, { _test as T, MODEL, DO } from '../js/devices/defs/roland-gaia.js';
+import { step } from './helpers/random.js';
 
 let restore;
 before(() => { restore = installFakeDom(); });
 after(() => restore());
 const patch = def.objects[0], system = def.objects[1], addr = (m) => addrToInt(Array.from(m.slice(7, 11)));
 const isDt = (m) => m[0] === 0xf0 && m[1] === 0x41 && m[6] === 0x12, isWrite = (m) => isDt(m) && T.isUserAddress(addr(m)), isSave = (m) => isDt(m) && addr(m) === DO.store;
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 5; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const now = (p, d) => { const q = p.dynamic ? { ...p, ...p.dynamic(d, { names: {} }) } : p; return q.hidden || q.readOnly ? null : q; };
 function fill(o) {
   const d = o.init();

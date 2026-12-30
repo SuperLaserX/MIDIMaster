@@ -4,11 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import def, { PARAMS, MAPS, SENT, SIZE, initSound, allControls, reader, saws, chord, msg, _test } from '../js/devices/defs/waldorf-rocket.js';
 import { writeParam, readParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const ctx = (g) => ({ channel: 0, data: g ? { global: Uint8Array.from(g) } : {}, loaded: new Set(g ? ['global'] : []) });
 const sound = def.objects[0], global = def.objects[1];
 let seed = 7;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const random = () => { const d = initSound(); for (const p of PARAMS) { const { min, max } = paramRange(p); writeParam(d, p, min + rnd(max - min + 1)); } return d; };
 const text = (key, d, c = ctx()) => { const p = PARAMS.find((x) => x.key === key); return formatParam({ ...p, ...p.dynamic?.(d, c) }, d[p.offset]); };
 

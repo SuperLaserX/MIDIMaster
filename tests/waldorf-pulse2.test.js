@@ -7,6 +7,7 @@ import { PARAMS, SETTINGS, SIZE, RANGES, clean, initSound, initSettings } from '
 import { fromPulse, osConversion, PULSE_MAP } from '../js/devices/defs/waldorf-pulse2-translate.js';
 import pulse from '../js/devices/defs/waldorf-pulse.js';
 import { writeParam, readParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const ctx = (o = {}) => ({ deviceId: 0x7f, channel: 0, data: {}, loaded: new Set(), ...o });
 const withGlobal = (set) => { const g = initSettings(); for (const [i, v] of Object.entries(set)) g[i] = v; return ctx({ data: { global: g }, loaded: new Set(['global']) }); };
@@ -14,7 +15,7 @@ const [sound, global] = def.objects;
 const par = (k) => PARAMS.find((p) => p.key === k);
 const shown = (p, d) => formatParam({ ...p, ...(p.dynamic?.(d) || {}) }, readParam(d, p));
 let seed = 5;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 const random = (params = PARAMS, d = initSound()) => { for (const p of params) if (!p.readOnly) { const { min, max } = paramRange(p); writeParam(d, p, min + rnd(max - min + 1)); } return d; };
 
 test('every byte has its parameter, every controller one, all laid out', () => {

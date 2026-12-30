@@ -80,3 +80,8 @@ test('translator: exact for itself; every block of others; the rest is named', (
   const d = VOICE(), c = P.toCommon(d); assert.deepEqual(P.differences(P.fromCommon(c).data, d), []); delete c.extra; const b = P.fromCommon(c).data; for (const k of ['dist', 'fx', 'delay', 'reverb']) assert.equal(P.kindName(b, block(k)), P.kindName(d, block(k)), k); assert.equal(P.get(b, 13, 2), 777); assert.equal(P.nameOf(b), 'MY LEAD');
   const o = P.fromCommon({ name: 'Long name here', effects: { distortion: { type: 'Big fuzz', drive: 0.9 }, modulation: { type: 'Phaser', rate: 0.5, level: 1 }, delay: { type: 'Analog', ms: 9000, level: 0.5 }, vocoder: { type: 'Vocoder' } } }); assert.equal(P.nameOf(o.data), 'Long nam'); assert.ok(P.get(o.data, 13, 2) <= 2000); assert.ok(o.report.dropped.some((t) => /Vocoder/.test(t))); assert.equal(P.fromCommon({}).data.length, P.SIZE); const r = Uint8Array.from(o.data); assert.equal(P.repair(r), false, 'every value in range');
 });
+
+test('the Connect page thanks the gdigi project and says that no code was copied', async () => {
+  const { def: d } = await import('../js/devices/defs/digitech-gnx3.js');
+  assert.match(d.credits.text, /gdigi.*no code was copied/);
+});

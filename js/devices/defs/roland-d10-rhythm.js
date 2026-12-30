@@ -7,6 +7,8 @@
 //   0C 00 00  the track: number of measures (low, high 7 bits), then 500 pattern numbers (0-31 presets, 32-63 user)
 // The 32 preset patterns can be chosen in the track, but their notes cannot be read.
 
+import { keepReads } from '../generic/groove/keep.js';
+
 export const PATTERN = 294, PATTERN_WIRE = 588, PATTERNS = 32, TICKS = 24, MAX_EVENTS = 96, MAX_MEASURES = 500, TRACK = 2 + MAX_MEASURES;
 export const PRESET_NAMES = ['8Beat 1', '8Beat 2', '8Beat 3', '8Beat 4', '8Beat 5', '8Beat 6', 'Ballad', 'Reggae', '16Beat 1', '16Beat 2', '16Beat 3', '16Beat 4', '16Beat 5', '16Beat 6', 'Shuffle 1', 'Shuffle 2',
   'Disco 1', 'Disco 2', 'Elec Pop 1', 'Elec Pop 2', 'Jazz 1', 'Jazz 2', 'Jazz 3', 'Jazz Waltz', 'Samba 1', 'Samba 2', 'Samba 3', 'Bossanova 1', 'Bossanova 2', 'Mambo', 'Merengue', 'Rhumba'];
@@ -69,39 +71,37 @@ export const measuresOf = (steps) => steps.flatMap((s) => Array(Math.max(1, s.re
 /** def.groove of the D-10 and D-20. io: { model, read(api, at, n), write(ctx, at, bytes), patternAt, trackAt, kit(api) -> Promise<map>, unitNote } */
 export function d10Groove(io) {
   const { model } = io;
-  const got = new WeakMap(); // connection -> user patterns read for the track page
-  const held = (api) => { if (!got.has(api.g)) got.set(api.g, new Map()); return got.get(api.g); };
   const at = (i) => io.patternAt + i * PATTERN_WIRE;
   const readPattern = async (api, i) => patternModel(parsePattern(fromNibbles(await io.read(api, at(i), PATTERN_WIRE))));
+  const patterns = keepReads({
+    label: 'Rhythm pattern', banks: [['U', 'User patterns']], count: PATTERNS, slotLabel: (_b, i) => patternNumber(32 + i),
+    empty: () => patternModel(),
+    read: async (api, _b, i) => { return readPattern(api, i); },
+    write: async (api, _b, i, m) => { const r = patternOf(m); api.send(io.write(api.ctx, at(i), toNibbles(buildPattern(r.pattern)))); return r.report; },
+    writable: () => true,
+    lengthTicks: true,
+    // a pattern is one measure of 1-8 beats: its length is its time signature
+    lengths: (p) => { p.timeSig = [Math.max(1, Math.round(p.length / TICKS)), 4]; return Array.from({ length: 8 }, (_, i) => [(i + 1) * TICKS, `${i + 1}/4`]); },
+    limits: { grid: 1, length: 8 * TICKS, maxEvents: MAX_EVENTS, velocity: [1, 127], range: [24, 108] },
+    note: () => `One measure of up to ${MAX_EVENTS} notes. The preset patterns P-11 to P-48 cannot be read over MIDI: on the ${model}, WRITE copies one to a user pattern.`,
+  }, { key: (_b, i) => `pattern${i}` });
   return {
     pages: ['pattern', 'song'], ppq: TICKS, parts: [PART],
     kits: async (_k, api) => ({ key: 'R', label: 'Rhythm setup', map: await io.kit(api) }),
-    patterns: {
-      label: 'Rhythm pattern', banks: [['U', 'User patterns']], count: PATTERNS, slotLabel: (_b, i) => patternNumber(32 + i),
-      empty: () => patternModel(),
-      read: async (api, _b, i) => { const p = await readPattern(api, i); held(api).set(i, p); return p; },
-      write: async (api, _b, i, m) => { const r = patternOf(m); api.send(io.write(api.ctx, at(i), toNibbles(buildPattern(r.pattern)))); held(api).set(i, patternModel(r.pattern)); return r.report; },
-      writable: () => true,
-      lengthTicks: true,
-      // a pattern is one measure of 1-8 beats: its length is its time signature
-      lengths: (p) => { p.timeSig = [Math.max(1, Math.round(p.length / TICKS)), 4]; return Array.from({ length: 8 }, (_, i) => [(i + 1) * TICKS, `${i + 1}/4`]); },
-      limits: { grid: 1, length: 8 * TICKS, maxEvents: MAX_EVENTS, velocity: [1, 127], range: [24, 108] },
-      note: () => `One measure of up to ${MAX_EVENTS} notes. The preset patterns P-11 to P-48 cannot be read over MIDI: on the ${model}, WRITE copies one to a user pattern.`,
-    },
-    songs: {
+    patterns,
+    songs: keepReads({
       label: 'Rhythm track', count: 1, slotLabel: () => 'Track',
       read: async (api) => ({ name: '', loop: 0, steps: stepsOf(parseTrack(await io.read(api, io.trackAt, TRACK))) }),
       write: async (api, _i, song) => { api.send(trackMessages((at, d) => io.write(api.ctx, at, d), io.trackAt, buildTrack(measuresOf(song.steps)))); },
       patternChoices: () => Array.from({ length: 64 }, (_, v) => [v, patternLabel(v)]),
-      pattern: async (api, v) => {
-        if (v < 32) throw new Error(`${patternLabel(v)} is a preset: its notes cannot be read.`);
-        const i = v - 32;
-        if (!held(api).has(i)) held(api).set(i, await readPattern(api, i));
-        return held(api).get(i);
+      pattern: (api, v, { held = false } = {}) => {
+        if (v < 32 && held) return null;
+        if (v < 32) return Promise.reject(new Error(`${patternLabel(v)} is a preset: its notes cannot be read.`));
+        return patterns.open(api, 'U', v - 32) ?? (held ? null : patterns.read(api, 'U', v - 32));
       },
       repeats: [1, MAX_MEASURES], maxSteps: MAX_MEASURES,
       note: `Up to ${MAX_MEASURES} measures, each with one pattern.`,
-    },
+    }, { key: () => 'track' }),
     transport: {
       tempo: { min: 40, max: 250, step: 1 }, start: () => [0xfa], cont: () => [0xfb], stop: () => [0xfc], clock: 'always',
       unitNote: io.unitNote ?? 'The D-10 plays the pattern or track selected on its panel, as stored in it. It follows the editor with Clock Mode at MIDI: hold TEMPO and press PAGE until Clock Mode shows, then VALUE.',

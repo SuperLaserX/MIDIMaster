@@ -20,7 +20,7 @@ const channelOf = (ctx) => (ctx?.channel ?? 0) & 15;
 /** The time from a song select to the next message, in ms: coming from Track Write the unit first empties what does not fit. */
 const BANK_WAIT = 400;
 const store = trStore({
-  NAME, ON_PAGE, NO_ANSWER: 'Check both MIDI cables.', M, S, time, lastWait: 50,
+  NAME, ON_PAGE, NO_ANSWER: 'Stop it (STOP/CONT) and check both MIDI cables.', WHY: `. The ${NAME} then goes to Track Play`, M, S, time, lastWait: 50,
   banks: { count: M.BANKS, size: M.BANK, name: M.bankName, select: M.selectBank, wait: BANK_WAIT },
 });
 const { answer, transfer, readMemory, rewrite, outcome, pending, sendChanges, putBack, describe, isBlock, runs, awaitOnSend } = store;

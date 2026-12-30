@@ -59,7 +59,7 @@ export function toItems(events, was = []) {
   const same = new Map(was.filter((e) => e.note !== undefined).map((e) => [e.n, e])), list = [];
   events.forEach((e, i) => {
     const n = e.n ?? 1e6 + i; if (e.note === undefined) { list.push({ tick: e.tick, n, bytes: e.bytes }); return; }
-    const o = same.get(e.n), kept = o && o.tick === e.tick && o.note === e.note && o.gate === e.gate; list.push({ tick: e.tick, n, bytes: [0x80 | e.note, (e.flag ?? 0x80) | Math.max(1, Math.min(127, e.vel))] });
+    const o = same.get(e.n), kept = o && o.tick === e.tick && o.note === e.note && o.gate === e.gate; list.push({ tick: e.tick, n, bytes: [0x80 | e.note, (e.flag ?? 0x80) | (o?.vel === e.vel ? e.vel : Math.max(1, Math.min(127, e.vel)))] });
     if (kept && e.off === null) return; const next = Math.min(...events.filter((x) => x !== e && x.note === e.note && x.tick > e.tick).map((x) => x.tick)), at = e.tick + Math.max(1, e.gate); list.push({ tick: kept ? o.offTick : Math.min(at, next), n: kept ? e.off : -1, bytes: [e.note] });
   });
   return list.sort((a, b) => a.tick - b.tick || a.n - b.n).map(({ tick, bytes }) => ({ tick, bytes }));

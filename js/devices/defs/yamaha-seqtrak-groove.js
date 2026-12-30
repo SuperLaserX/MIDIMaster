@@ -145,6 +145,22 @@ const noteFields = [
 ];
 const readAny = async (api, slot, n, auto) => { shownSlot = { g: api.g, slot }; await fetchProject(api, slot, auto); return modelOf(api.g, slot, n); };
 const current = async (api) => { stateOf(api.g); const n = await askUnit(api.g, OPEN); return n !== null && n < C.PROJECTS ? n : null; };
+/**
+ * The pattern of the page on the unit ("Unit plays"): the number of every track. The unit has the patterns of its open
+ * project only. False: another project is open (said to the user on Start). Patterns 4 to 6 need the setting for six.
+ */
+let turn = 0;
+async function play(api, slot, n, { start = false } = {}) {
+  if (api.g.job) return start ? undefined : false;
+  const mine = ++turn, open = await current(api);
+  if (mine !== turn) return start ? undefined : false; // (another pattern was chosen since)
+  if (open !== null && open !== slot) {
+    if (start) api.toast?.(`Project ${open + 1} is open on the ${UNIT}. Open project ${slot + 1} there to play this pattern.`, 'warn', 6000);
+    return false;
+  }
+  api.send([...(n > 2 ? [C.change([0x30, 0x40, 0x79], [1], api.ctx)] : []), ...C.TRACKS.map((_, t) => C.change([0x30, 0x50 | t, 0x0f], [n], api.ctx))]);
+  return true;
+}
 const watch = (g, f) => { const { watchers } = stateOf(g); watchers.add(f); return () => watchers.delete(f); };
 function age(api, slot) {
   const x = stateOf(api.g).info.get(slot); if (!x) return null;
@@ -159,7 +175,7 @@ export const groove = {
     label: 'Pattern', banks: PROJECTS, count: G.PATTERNS, slotLabel: (b, i) => `P${b + 1}-${i + 1}`,
     read: (api, b, i, { auto = false } = {}) => readAny(api, b, i, auto), autoRead: TAG, current, watch, age,
     open: (api, b, i) => { shownSlot = { g: api.g, slot: b }; return modelOf(api.g, b, i); },
-    empty: (b) => ({ ...G.emptyPattern(), slot: b }), writable: () => true,
+    empty: (b) => ({ ...G.emptyPattern(), slot: b }), writable: () => true, play,
     write: async (api, b, i, p) => writeProject(api, b, `pattern ${i + 1} of project ${b + 1}`, (now) => G.putModel(now, i, p)),
     grids: [[120, '1/16'], [60, '1/32'], [240, '1/8'], [160, '1/8 triplet'], [80, '1/16 triplet'], [30, '1/64']],
     lengthTicks: true, lengths: range(G.STEPS).map((i) => [(i + 1) * G.STEP, `${i + 1} steps`]),
@@ -180,7 +196,7 @@ export const groove = {
   },
   transport: {
     clock: 'none', start: (ctx) => [C.change([1, 0x10, 0x20], [1], ctx)], stop: (ctx) => [C.change([1, 0x10, 0x20], [0], ctx)],
-    note: `Unit plays: the pattern of the project that is open on the ${UNIT}. Editor plays: this pattern with the sounds of that project, without locked settings, repeats and probability.`,
+    note: `Unit plays: the pattern chosen here, as the ${UNIT} has it in its open project. For patterns 4 to 6 the editor sets the project to six patterns. Editor plays: this pattern with the sounds of that project, without locked settings, repeats and probability.`,
   },
   // the track mute and the solo of the project: the unit takes the level of the track away at once
   live: {

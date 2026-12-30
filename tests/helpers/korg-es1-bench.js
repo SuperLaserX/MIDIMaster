@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import def from '../../js/devices/defs/korg-es1.js';
 import * as D from '../../js/devices/defs/korg-es1-data.js';
+import { step } from './random.js';
 
 const u8 = (b) => Uint8Array.from(b), CYCLES = 20000; // a millisecond
 export const split = (all) => { const b = all.filter((v) => v < 0xf8), out = []; for (let i = 0; i < b.length;) { let n = 1; if (b[i] === 0xf0) n = b.indexOf(0xf7, i) - i + 1 || b.length - i; else while (i + n < b.length && b[i + n] < 128) n++; out.push(u8(b.slice(i, i + n))); i += n; } return out; };
@@ -37,7 +38,7 @@ export function bench(unit = def.simulate(), { channel = 0, ask = () => true } =
   const api = { g, get ctx() { return g.ctx; }, toast: (t) => said.push(t), confirm: async (t, x) => { asked.push([t, x]); return ask(t, x); }, refresh() {} };
   return { g, api, sent, said, asked, st: def.es1.stateOf(g) };
 }
-let seed = 77; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 77; const rnd = (n) => { seed = step(seed); return Math.floor((seed / 0x80000000) * n); };
 /** A pattern with steps, motion and flags everywhere; its length and scale as given. */
 export function wildPattern(length = 4, scale = 0) {
   const d = D.initPattern();

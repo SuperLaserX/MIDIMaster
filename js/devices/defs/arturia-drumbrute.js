@@ -55,6 +55,7 @@ async function readSettings(g) {
     return d;
   });
 }
+const choose = (c, key) => [[0xb0 | c, 0, key >> 4], [0xc0 | c, key & 15]];
 const show = (g, key) => { const st = stateOf(g), e = st.patterns.get(key); if (e && st.place === key) g.setObjectData?.('pattern', e.data); };
 function follow(_p, _v, d, ctx) { const st = stateOf(ctx); if (st.place !== null) R.keep(st, st.place, d); return null; }
 
@@ -153,6 +154,9 @@ const groove = {
   patterns: {
     label: 'Pattern', banks: V.BANK_NAMES.map((n, b) => [b, n]), count: X.COUNT, slotLabel: (_b, i) => `Pattern ${i + 1}`,
     empty: () => R.patternModel(X.initPattern()),
+    autoRead: 'groove-read', autoKey: placeKey,
+    // (Start selects the pattern shown; another one chosen while it plays: now)
+    play: async (api, b, i, { playing = false } = {}) => { if (playing) api.send(choose(channelOf(api.ctx), placeKey(b, i))); return true; },
     open: ({ g }, b, i) => { const st = stateOf(g), e = st.patterns.get(placeKey(b, i)); st.shown = placeKey(b, i); return e ? R.patternModel(e.data) : null; },
     read: async ({ g }, b, i) => { const d = await readPattern(g, b, i); show(g, placeKey(b, i)); return R.patternModel(d); },
     writable: () => true, keep: keepPattern, itemKey: (b, i) => `patterns:${placeKey(b, i)}`,
@@ -166,14 +170,14 @@ const groove = {
   audition: (_part, note, vel, ctx) => { const c = channelOf(ctx), n = noteOn(note, ctx); return [[0x90 | c, n, vel], [0x80 | c, n, 0]]; },
   transport: {
     tempo: { min: 30, max: 300, step: 0.01 },
-    start: (ctx) => { const c = channelOf(ctx), key = stateOf(ctx).shown; return [[0xb0 | c, 0, key >> 4], [0xc0 | c, key & 15], [0xfa]]; },
+    start: (ctx) => { const c = channelOf(ctx), key = stateOf(ctx).shown; return [...choose(c, key), [0xfa]]; },
     cont: () => [0xfb], stop: () => [0xfc], clock: 'always',
     unitNote: `The ${NAME} plays this pattern as stored on it, at the tempo here. It needs Auto-sync on (Settings page) or Sync on USB, and must not be in Song mode.`,
   },
   batch: {
     pending, send: sendChanges, refresh: readAll, sendLabel: 'Send changes', refreshLabel: 'Get all',
     age: ({ g }) => { const st = stateOf(g); return st.at ? { text: `Last read at ${new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, title: `The ${NAME} does not say when a pattern changes on it: Get reads it again.` } : null; },
-    empty: ({ g }) => (stateOf(g).at ? null : 'Not read yet: Get for one, Get all for every pattern.'),
+    empty: ({ g }) => (stateOf(g).at ? null : 'Not read yet. Get reads one pattern, Get all reads all 64.'),
     refreshTitle: 'Read all 64 patterns', note: 'Stores every change and reads it back.',
   },
 };

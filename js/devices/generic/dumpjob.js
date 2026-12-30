@@ -161,7 +161,7 @@ function dumpJob(g, steps, title) {
         update(g, job, { last: 'Waiting for a read in progress' });
         await Promise.race([g.client.drain(), new Promise((r) => abort.signal.addEventListener('abort', r))]);
       }
-      run = await runFullDump({ transport: g.transport, client: g.client, ctx: g.ctx, refusal: g.def?.refusal }, steps, {
+      run = await runFullDump({ transport: g.transport, client: g.client, ctx: g.ctx, refusal: g.def?.refusal, demo: !!g.demo }, steps, {
         cancelled: () => cancel || g.destroyed,
         signal: abort.signal,
         onStep: (i, s) => {

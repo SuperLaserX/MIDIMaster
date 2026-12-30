@@ -17,7 +17,7 @@
 //            same, three times at most; else nothing is recorded, and the step is listed as unsure (result.unsure), its slot by name),
 //            run(io) -> messages (instead of a request: a step that talks with the unit, e.g. the SEQTRAK's projects, each piece
 //            confirmed; io: send(bytes), last(bytes) (goes out after Stop too), waitFor(match, ms) -> message | null, wait(ms),
-//            signal, ctx, progress(pieces); [] with step.silentOk set: nothing there; an error is the reason in the result's
+//            signal, ctx, demo (the simulated unit), progress(pieces); [] with step.silentOk set: nothing there; an error is the reason in the result's
 //            refused),
 //            kind (with separate: true: the Branch Library entry's kind, a def.files kind instead of SysEx),
 //            entry (the Branch Library entry the step's sounds go into: steps of one bank that each fetch one
@@ -80,7 +80,7 @@ export function stepComplete(step, got) {
 }
 
 /** A step with a `run` of its own (see the header): its messages. */
-async function runStep({ transport, ctx }, step, { cancelled = () => false, progress = () => {}, signal = null } = {}) {
+async function runStep({ transport, ctx, demo = false }, step, { cancelled = () => false, progress = () => {}, signal = null } = {}) {
   const over = () => cancelled() || !!signal?.aborted, stopped = () => new Error('Stopped.');
   let bytes = 0, n = 0;
   const until = (ms, start = () => {}) => new Promise((resolve, reject) => {
@@ -92,7 +92,7 @@ async function runStep({ transport, ctx }, step, { cancelled = () => false, prog
     if (over()) end(stopped());
   });
   const io = {
-    ctx, signal, last: (b) => transport.send(Uint8Array.from(b)), wait: (ms) => until(ms), progress: () => progress(n, bytes),
+    ctx, signal, demo, last: (b) => transport.send(Uint8Array.from(b)), wait: (ms) => until(ms), progress: () => progress(n, bytes),
     send: (b) => { if (!over()) transport.send(Uint8Array.from(b)); }, // (Stop: the wait for the answer ends)
     waitFor: (match, ms) => until(ms, (done) => transport.on('sysex', (d) => { let ok = false; try { ok = match(d); } catch { /* not this one */ } if (ok) { n++; bytes += d.length; done(Uint8Array.from(d)); } })),
   };

@@ -6,6 +6,7 @@ import xp30, { _test as T30 } from '../js/devices/defs/roland-xp30.js';
 import xp60, { _test as T60 } from '../js/devices/defs/roland-xp60.js';
 import jv2080, { _test as T2080 } from '../js/devices/defs/roland-jv2080.js';
 import { readParam, writeParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const UNITS = [
   { id: 'roland-xp30', model: 'XP-30', def: xp30, T: T30, sizes: { system: 102 + 17 * 12, patch: 74 + 4 * 129, performance: 66 + 16 * 25, rhythm: 12 + 64 * 58 }, boards: [9, 2, 11, 5, 0] },
@@ -142,7 +143,7 @@ test('Delay mode has the eight values of Roland\'s address maps on the JV-2080 t
 test('sounds, performances and rhythm sets load both ways between the XP-30 and the JV-1010, byte by byte', async () => {
   const { default: jv1010 } = await import('../js/devices/defs/roland-jv1010.js');
   let seed = 5;
-  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
   for (const [from, to] of [[xp30, jv1010], [jv1010, xp30]]) for (const k of ['patch', 'performance', 'rhythm']) for (let n = 0; n < 4; n++) {
     const [a, b] = [obj(from, k), obj(to, k)], d = a.init();
     assert.deepEqual(a.params.map((p) => [p.offset, p.min, p.max]), b.params.map((p) => [p.offset, p.min, p.max]), k);

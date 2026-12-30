@@ -11,6 +11,7 @@ import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { hashBytes } from './translate-helpers.js';
 import { readTape, tapeWav } from './yamaha-rx-tape.js';
+import { memoryReads } from '../generic/groove/keep.js';
 
 export const each = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 /** "07: 12 hits"; the number alone while nothing is known. */
@@ -107,11 +108,13 @@ export function rxEditor(u) {
   const songModel = (s) => ({ name: '', loop: 0, steps: s.rows.map((r) => u.step(r, labelState())), keep: { ...s, rows: null } });
   const songOf = (m) => ({ ...F.emptySong(), ...(m.keep ?? {}), rows: m.steps.map((x) => (x.pattern < 200 ? { pattern: x.pattern } : u.row(x, labelState()))) });
   const batchSend = (api) => E.sendChanges(api);
+  // (the others send only while a page of their display is shown)
+  const whole = (P) => (u.asks ? memoryReads(P, { read: (api) => E.read(api), unread: (api) => !stateOf(api.g).copy }) : P);
   const groove = {
     pages: ['pattern', 'song'], ppq: F.PPQ, noteOctave: -2, kitsLocal: true,
     parts: [{ key: 'D', label: 'Drums', kind: 'drum' }],
     kits: (_kit, api) => { const st = api?.g ? stateOf(api.g) : stateOf({}), notes = notesOf(st, api?.ctx); return { key: 'pads', label: 'Pads', map: F.PADS.map((pad, i) => ({ note: notes[i], pad, sound: '', label: pad })).filter((_x, i) => u.shown?.(st, i) ?? true) }; },
-    patterns: {
+    patterns: whole({
       label: 'Pattern', banks: [['U', `${P0 ? 'User' : 'Pattern'} 00-${own - 1}`], ...(P0 ? [['P', `Preset ${P0.from}-${P0.from + P0.count - 1}`]] : [])],
       count: (b) => (b === 'P' ? P0.count : own), offline: (b) => u.tapeOnly || b === 'P', writable: (b) => b !== 'P',
       slotLabel: (b, i) => { const n = b === 'P' ? own + i : i; return placed(pad2(n), patternText(labelState(), n)); },
@@ -124,8 +127,8 @@ export function rxEditor(u) {
       grids: F.GRIDS, lengthTicks: true, ...(u.noteFields ? { noteFields: u.noteFields } : {}), lengths: F.lengths, limits: { grid: F.IMPORT_GRID, length: F.LONGEST, velocity: [1, 127] },
       getTitle: (b) => (b === 'P' ? 'Show the preset pattern' : u.tapeOnly ? 'Take back the changes of this pattern' : `Read the ${name}'s memory again; this pattern as it is there`),
       note: (b) => (b === 'P' ? P0.none : u.texts.pattern),
-    },
-    songs: {
+    }),
+    songs: whole({
       label: 'Song', count: F.SONGS, slotLabel: (i) => placed(u.songText(i), songState(labelState(), i)),
       open: (api, i) => songModel(item(open(api), 'songs', i)),
       read: async (api, i) => { const st = u.tapeOnly ? stateOf(api.g) : await E.read(api); open(api); edits(st).songs.delete(i); return songModel(item(st, 'songs', i)); },
@@ -140,7 +143,7 @@ export function rxEditor(u) {
         tempo: (_api, _i, s) => u.tempo.get(songOf(s)),
         setTempo: (api, i, bpm) => { const st = stateOf(api.g); keep(st, 'songs', i, u.tempo.set(item(st, 'songs', i), bpm)); api.g.emit?.('groove-batch', { reload: true }); },
       } : {}),
-    },
+    }),
     transport: {
       tempo: { min: 40, max: 250, step: 1 },
       ready: (api) => { const st = stateOf(api.g); if (st.previewing) return false; st.playing = true; return true; },
@@ -160,7 +163,7 @@ export function rxEditor(u) {
       pending: (api) => E.pending(api.g), send: batchSend, refresh: E.read,
       ...(u.tapeOnly ? { local: true, refreshLabel: 'Open recording', refreshTitle: `Open a WAV recording of the ${name}'s cassette output. Your changes stay on top of it`, sendLabel: 'Save recording' } : {}),
       age: (api) => { const st = stateOf(api.g); if (u.tapeOnly || st.taped) return st.at ? { text: `Recording of ${new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, title: u.tapeOnly ? u.texts.tapeIn : `Opened from a tape recording, not read from the ${name}` } : null; return st.copy ? { text: `Read at ${new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, title: `The ${name} says nothing when its memory changes. Send reads it again first and keeps what changed there` } : null; },
-      empty: (api) => (u.tapeOnly ? (stateOf(api.g).at ? null : 'No recording open: draw patterns here, or open one.') : stateOf(api.g).copy ? null : `Not read yet: Get all reads the ${name}.`),
+      empty: (api) => (u.tapeOnly ? (stateOf(api.g).at ? null : 'No recording open: draw patterns here, or open one.') : stateOf(api.g).copy ? null : (u.asks ? `Not read yet: Get all reads the ${name}.` : `Not read yet. ${u.texts.noAnswer} Then select Get all.`)),
       note: u.tapeOnly ? `A WAV with the whole memory and your changes, to play into the ${name}'s cassette input` : `Reads the ${name}, puts your changes in and sends its whole memory back.`,
     },
   };

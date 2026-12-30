@@ -9,6 +9,7 @@ import def, { _test } from '../js/devices/defs/jomox-jazbase.js';
 import * as P from '../js/devices/defs/jomox-jazbase-params.js';
 import { ROM_NAMES } from '../js/devices/defs/jomox-airbase99-rom.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const RAM = new URL('../re/jomox/jazbase/factory-ram.bin', import.meta.url);
 const emu = await import('../tools/jomox/airbase.mjs').catch(() => null);
@@ -30,7 +31,7 @@ const key = (k) => kit.params.find((p) => p.key === k);
 /** Status bytes and running status undone: [[status, a, b] ...]. */
 let run = 0;
 function messages(tx) { const out = []; for (let i = 0; i < tx.length;) { if (tx[i] & 0x80) run = tx[i++]; out.push([run, tx[i], tx[i + 1]]); i += 2; } return out; }
-let seed = 11; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 11; const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 
 // the unit's numbers of its parameters (the tables at 1F00 and 1F69), as its menus have them; -: Init
 const MENU = {

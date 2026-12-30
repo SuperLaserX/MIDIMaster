@@ -96,6 +96,8 @@ export function stepsPage(root, g, def) {
     if (ps.dirty && !(await confirmDialog('Get pattern', 'Your edits to this pattern are not sent. Read it from the unit anyway (they are lost)?', 'Read'))) return;
     try { const p = await grooveRead(g, def, `pattern ${P.patternText(slot())}`, (a) => gr.read(a, ps.bank, ps.index)); ps.kits = {}; U.read(p); render(); } catch (err) { g.error(err, 'Read the pattern'); }
   }
+  /** The pattern as the editor keeps it, else from the unit. */
+  function show() { const kept = gr.open(api(), ps.bank, ps.index); if (!kept) { get(); return; } U.read(kept); render(); if (!kit()) patternKit(api(), kept).then((k) => { if (k && root.isConnected !== false) render(); }, () => {}); }
   async function send() {
     try {
       g.setBusy?.(1, `Sending ${P.patternText(slot())}`);
@@ -110,7 +112,7 @@ export function stepsPage(root, g, def) {
   function renderTop() {
     clear(top).append(h('h1', 'Steps'), pick(range(128).map((i) => [i, P.patternText(i)]), slot(), 'Pattern', async (v) => {
       if (ps.dirty && !(await confirmDialog('Another pattern', 'Your edits to this pattern are not sent. Leave it (they are lost)?', 'Leave'))) { renderTop(); return; }
-      ps.bank = v >> 4; ps.index = v & 15; ps.kits = {}; U.open(G.toModel(G.emptyPattern(), v, g)); render(); if (g.connected) get();
+      ps.bank = v >> 4; ps.index = v & 15; ps.kits = {}; U.open(G.toModel(G.emptyPattern(), v, g)); render(); if (g.connected) show();
     }),
     h('button.btn.small', { onclick: get, disabled: !g.connected, title: 'Read this pattern from the unit' }, 'Get'),
     h(`button.btn.small${ps.dirty ? '.primary' : ''}`, { onclick: send, disabled: !g.connected, title: 'Write the pattern into this memory on the unit. Its SYSEX RECV page must wait' }, 'Send'),
@@ -156,7 +158,7 @@ export function stepsPage(root, g, def) {
       }));
   }
   render();
-  if (g.connected && first) get();
+  if (g.connected && first) show();
   else if (g.connected && !kitAt(g, kitNo())) patternKit(api(), ps.pattern).then((k) => { if (k && root.isConnected !== false) render(); });
   return { destroy() { U.destroy(); } };
 }
@@ -171,6 +173,8 @@ export function songPage(root, g, def) {
     if (ss.dirty && !(await confirmDialog('Get song', 'Your edits to this song are not sent. Read it from the unit anyway (they are lost)?', 'Read'))) return;
     try { U.read(await grooveRead(g, def, `song ${pp(ss.index)}`, (a) => S.read(a, ss.index))); render(); } catch (err) { g.error(err, 'Read the song'); }
   }
+  /** The song as the editor keeps it, else from the unit. */
+  function show() { const kept = S.open(api(), ss.index); if (kept) { U.read(kept); render(); } else get(); }
   async function send() {
     try { g.setBusy?.(1, `Sending song ${pp(ss.index)}`); const going = ss.song; await S.write(api(), ss.index, going); U.sent(going); render(); toast(`Song ${pp(ss.index)} sent`, 'good', 1500); } catch (err) { g.error(err, 'Send the song'); } finally { g.setBusy?.(0); }
   }
@@ -180,7 +184,7 @@ export function songPage(root, g, def) {
   function renderTop() {
     clear(top).append(h('h1', 'Song tracks'), pick(range(24).map((i) => [i, S.slotLabel(i)]), ss.index, 'Song', async (v) => {
       if (ss.dirty && !(await confirmDialog('Another song', 'Your edits to this song are not sent. Leave it (they are lost)?', 'Leave'))) { renderTop(); return; }
-      ss.index = v; U.open({ name: '', loop: 0, steps: [] }); render(); if (g.connected) get();
+      ss.index = v; U.open({ name: '', loop: 0, steps: [] }); render(); if (g.connected) show();
     }),
     nameInput(P.nameField(), ss.song.name ?? '', (text) => put({ ...ss.song, name: text }), { label: 'Song name' }),
     h('button.btn.small', { onclick: get, disabled: !g.connected, title: 'Read this song from the unit' }, 'Get'),
@@ -203,6 +207,6 @@ export function songPage(root, g, def) {
     }));
   }
   render();
-  if (g.connected && first) get();
+  if (g.connected && first) show();
   return { destroy() { U.destroy(); } };
 }

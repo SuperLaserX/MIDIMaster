@@ -368,7 +368,7 @@ const groove = {
   batch: {
     pending, send: sendChanges, refresh: readMemory,
     age: (api) => { const st = stateOf(api.g); return st.copy ? { text: `Read at ${new Date(st.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, title: 'The DM10 says nothing when its memory changes. Send reads it again first and keeps what changed there.' } : null; },
-    empty: (api) => (stateOf(api.g).copy ? null : 'Not read yet: Get all reads the DM10.'),
+    empty: (api) => (stateOf(api.g).copy ? null : 'Not read yet. Select Get all: the editor presses the keys of the DM10 to read it.'),
     note: 'Reads the DM10, puts your changes in and writes its whole memory back: you switch it to MIDI RESTORE for that.',
   },
 };

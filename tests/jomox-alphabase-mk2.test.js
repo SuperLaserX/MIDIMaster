@@ -9,6 +9,7 @@ import * as M from '../js/devices/defs/jomox-alphabase-mk2-memory.js';
 import * as G from '../js/devices/defs/jomox-alphabase-mk2-groove.js';
 import * as X from '../js/devices/defs/jomox-alphabase-mk2-params.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const u8 = (x) => Uint8Array.from(x), same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
 const obj = (key) => def.objects.find((o) => o.key === key), T = def._test;
@@ -94,7 +95,7 @@ test('a pattern: the bank is asked for, the program change goes after it; storin
 });
 
 test('notes on the grid', () => {
-  let seed = 3; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  let seed = 3; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
   for (let i = 0; i < 40; i++) {
     const d = M.initPattern(); M.setWord(d, M.SCALE, i & 3); for (let t = 0; t < 11; t++) M.setLast(d, t, 1 + rnd(64));
     for (let k = 0; k < 64; k++) for (let t = 0; t < 11; t++) if (!rnd(4)) M.setWord(d, M.stepAt(k, t), rnd(65536));

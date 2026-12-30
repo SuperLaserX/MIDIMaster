@@ -10,6 +10,7 @@ import * as FW from '../js/devices/defs/roland-integra7-fw.js';
 import { SRX_WAVES } from '../js/devices/defs/roland-srx-waves.js';
 import def, { _test as T, MODEL } from '../js/devices/defs/roland-integra7.js';
 import jdxa from '../js/devices/defs/roland-jdxa.js';
+import { step as nextSeed } from './helpers/random.js';
 
 const ctx = () => ({ deviceId: 0x10, channel: 0, data: {}, loaded: new Set(), names: {}, settings: {} });
 const obj = (k) => def.objects.find((o) => o.key === k);
@@ -33,7 +34,7 @@ function unit() {
   return { sim, sent, api, ctx: c, toasts };
 }
 let seed = 11;
-const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+const rnd = (n) => { seed = nextSeed(seed); return (seed >> 8) % n; };
 /** Every parameter somewhere in its range; effect and instrument parameters in the range of their type. */
 function fill(o) {
   const d = o.init();

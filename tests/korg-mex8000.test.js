@@ -8,8 +8,9 @@ import * as DW6 from '../js/devices/defs/korg-dw6000-params.js';
 import * as DVP from '../js/devices/defs/korg-dvp1-params.js';
 import * as POLY from '../js/devices/defs/korg-poly800-params.js';
 import { smfNotes } from '../js/core/midi/smf.js';
+import { step } from './helpers/random.js';
 
-let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x80000000) * n); };
+let seed = 5; const rnd = (n) => { seed = step(seed); return Math.floor((seed / 0x80000000) * n); };
 const upTo = (n) => Array.from({ length: n }, (_, i) => i), u8 = (b) => Uint8Array.from(b);
 const sounds = (P) => upTo(64).map(() => P.tidy(Uint8Array.from({ length: P.SIZE }, () => rnd(128))));
 const polyMemory = (L) => { const m = POLY.initMemory(L); for (let i = 0; i < 64; i++) m.set(POLY.tidyProgram(L, Uint8Array.from({ length: L.one }, () => rnd(256))), L.prog + i * L.one); return m; };

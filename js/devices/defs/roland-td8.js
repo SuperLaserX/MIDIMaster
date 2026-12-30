@@ -10,6 +10,7 @@ import * as S from './roland-td8-seq.js';
 import { pressure } from './roland-td8-gm.js';
 import { kitToCommon, kitFromCommon, percToCommon, percFromCommon } from './roland-td8-translate.js';
 import { writeParam } from '../../core/model/memmap.js';
+import { memoryReads } from '../generic/groove/keep.js';
 
 const { upTo, D, OBJECTS, AT, PADS } = M, dev = (ctx) => (ctx?.deviceId ?? 0x10) & 31;
 const states = new WeakMap();
@@ -268,9 +269,11 @@ const kitMap = (key, api) => {
 const heard = (st, part, note) => { const i = part.key === 'kit' ? S.DRUM_NOTES.indexOf(note) : -1, d = st.live.kit?.d; return i >= 0 && i < 20 && d ? d[M.SOUNDS[i].at + 0x0e] : note; };
 const MELODIC_CC = [[64, 'Hold pedal'], [7, 'Volume'], [10, 'Pan'], [11, 'Expression'], [1, 'Modulation'], [91, 'Ambience send']];
 const slotState = () => shown ?? { edits: new Map(), pattern: new Map(), song: new Map() };
+/** The Pattern and Song pages read the memory by themselves, once. */
+const WHOLE = { read: (api) => readSequences(api.g), unread: (api) => !seqRead(stateOf(api.g)) };
 const groove = {
   pages: ['pattern', 'song'], ppq: S.PPQ, parts: S.parts(), kits: kitMap, kitsLocal: true,
-  patterns: {
+  patterns: memoryReads({
     label: 'Pattern', banks: [[0, 'User']], count: S.PATTERNS, slotLabel: (_b, i) => titleOf(slotState(), 'pattern', i),
     empty: (_b, i) => S.toModel(S.blankPattern(i ?? 0)),
     open: (api, _b, i) => { const st = openState(api); return seqRead(st) || st.edits.has(`pattern ${i}`) ? S.toModel(itemOf(st, 'pattern', i), channels(st)) : null; },
@@ -284,8 +287,8 @@ const groove = {
     window: { bars: 8 }, limits: { grid: 1, velocity: [1, 127], maxGate: 65535 },
     getTitle: () => 'Read all user patterns again; this one as the TD-8 has it',
     note: () => 'Name, beats and the backing instruments: Pattern settings page.',
-  },
-  songs: {
+  }, WHOLE),
+  songs: memoryReads({
     label: 'Song', count: S.SONGS, slotLabel: (i) => titleOf(slotState(), 'song', i),
     open: (api, i) => { const st = openState(api); return seqRead(st) || st.edits.has(`song ${i}`) ? S.songModel(itemOf(st, 'song', i)) : null; },
     read: async (api, i) => { const st = openState(api); st.edits.delete(`song ${i}`); await readSequences(api.g); return S.songModel(itemOf(st, 'song', i)); },
@@ -299,7 +302,7 @@ const groove = {
     tempo: (_api, _i, s) => s.tempo || null,
     setTempo: (api, i, bpm) => { const st = openState(api), s = itemOf(st, 'song', i); groove.songs.keep(api, i, { ...S.songModel(s), tempo: bpm }); },
     note: 'The preset patterns 1-700 stay in the TD-8: here their steps are silent, and the MIDI file leaves them out. Name: Song settings page.',
-  },
+  }, WHOLE),
   motion: { controls: (_pattern, part) => (part?.key === 'kit' ? S.PAD_CC.map(([key, cc, text]) => ({ key, cc, label: text, min: 0, max: 127 })) : part?.key === 'perc' ? [] : MELODIC_CC.map(([key, text]) => ({ key, cc: key, label: text, min: 0, max: 127 }))) },
   audition: (part, note, vel, ctx) => { const st = stateOf(ctx), ch = part.channel & 15, n = heard(st, part, note); return [[0x90 | ch, n, vel], [0x80 | ch, n, 0]]; },
   transport: { tempo: { min: 20, max: 260, step: 1 }, start: () => [0xfa], stop: () => [0xfc], cont: () => [0xfb], clock: 'always', unitNote: 'The TD-8 plays the pattern or song chosen on it, as stored in it. Sync mode (Setup, MIDI) must be EXT.' },

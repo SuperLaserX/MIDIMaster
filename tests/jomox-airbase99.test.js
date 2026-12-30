@@ -8,13 +8,14 @@ import * as P from '../js/devices/defs/jomox-airbase99-params.js';
 import { demoMemory, DEMO_KITS } from '../js/devices/defs/jomox-airbase99-sim.js';
 import { ROM_NAMES } from '../js/devices/defs/jomox-airbase99-rom.js';
 import { readParam, writeParam, paramRange, formatParam } from '../js/core/model/memmap.js';
+import { step } from './helpers/random.js';
 
 const { kit, global, stateOf, storePlan } = _test;
 const newCtx = (o = {}) => ({ channel: 0, data: {}, names: {}, ...o });
 const withMemory = (mem = demoMemory(), o) => { const ctx = newCtx(o); _test.take(stateOf(ctx), P.dumpOf(ctx, mem)); return ctx; };
 const demo = (n) => P.kitFrom(demoMemory(), 0, n);
 const key = (k) => kit.params.find((p) => p.key === k);
-let seed = 3; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 3; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 
 test('every byte of a kit has its parameter and its place on a page', () => {
   const bits = new Uint8Array(P.SIZE);

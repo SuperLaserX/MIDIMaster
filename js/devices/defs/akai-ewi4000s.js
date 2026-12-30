@@ -157,6 +157,7 @@ const isOwn = (raw) => !!raw && D.HEAD.every((x, i) => raw[i] === x);
 const DATA = new Set(['stored', 'buffer', 'keys', 'settings']);
 export default {
   simulate,
+  credits: { text: 'The names of many values follow EWItool, a free editor by S. Merrony. We used it for reference and checking only; no code was copied. Thanks to its author.' },
   coverage: 'Edits every value of a sound, live, and the settings of the SETUP and LEVEL menus. Reads and stores its 100 programs, and reads the programs of the keys. Checked with its own OS 2.4 and 2.3 in an emulator, not yet on hardware.',
   sysex: { manufacturer: [0x47], deviceIdDefault: 0 }, deviceId: false, identity: { family: [0x64, 0x00], model: [0x00, 0x00] },
   // a stored sound is written to the flash; a program change writes the settings and reads a sound

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { D } from '../js/devices/defs/clavia-nordleada1-data.js';
+import { step } from './helpers/random.js';
 
 const EMU = 'tools/clavia/nla1_emu.py';
 const ok = fs.existsSync('re/clavia/newer/img/Nord_Lead_A1_v1.36_main_CODE.bin') && fs.existsSync(EMU) && spawnSync('python', ['-I', '-c', 'import unicorn']).status === 0;
@@ -21,7 +22,7 @@ const edit = async (s) => D.decodeProgram(await ask(D.ask(1, s)));
 before(async () => { if (!ok) return; proc = spawn('python', ['-I', EMU], { stdio: ['pipe', 'pipe', 'inherit'] }); createInterface({ input: proc.stdout }).on('line', (l) => waiting.shift()?.(l)); await next(); });
 after(() => { proc?.stdin.end(); });
 
-let seed = 41; const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+let seed = 41; const rnd = (n) => { seed = step(seed); return (seed >> 8) % n; };
 const same = (a, b, what) => assert.equal([...a].flatMap((v, i) => (v === b[i] ? [] : [`${i}: ${v} / ${b[i]}`])).join(', '), '', what);
 
 test('sounds of older versions become what the unit makes of them', opt, async () => {
