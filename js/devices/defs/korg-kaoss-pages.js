@@ -1,7 +1,7 @@
 // The pages of Korg's pad units (Kaossilator Pro, Pro+, Kaoss Pad KP3+): Play (pad, sliders and bank buttons, from the screen) and the page of
 // the four sound banks as WAV files. What differs comes from the unit:
 //   U.play: { about, sliders: [[key, label, title, start]], toggles: [[key, label, title]], bank: 'Loop', bankTitle(letter), hold: the bank's note lasts as long as the
-//             button is held, cc(global, key), note(global, bank) }
+//             button is held, cc(global, key), note(global, bank): null when it is Off }
 //   U.bank: { page: 'Loops', name: 'Loop', noun: 'loop', plural, about, readTitle, saveTitle, columns: [[title, (head) => text]], ask(sound, title, name) -> { head, data } or null,
 //             toWav, fromWav, readBankHead, readBank, writeBank (korg-kaoss-banks.js), facts(head) -> { play: the frames that play, loop, title, category, settings } }
 import { h, clear, toast, formDialog, confirmDialog, downloadBlob, pickFiles, safeFileName, shortNote } from '../../core/ui/dom.js';
@@ -20,7 +20,7 @@ const settings = (g) => (g.loadedKeys?.has('global') ? g.objectData?.global : nu
 
 export function playPage(root, g, U) {
   const P = U.play, st = { x: 0.5, y: 0.5, touch: false }, val = {}, api = objectApi(g, U.memory), ch = () => (g.channel ?? 0) & 15, off = () => !g.connected;
-  const send = (list, key) => { if (g.connected) api.send(list.map((m) => Uint8Array.from(m)), key && `play:${key}`); }, cc = (what, v) => send([[0xb0 | ch(), P.cc(settings(g), what), v]], what), seven = (t) => Math.round(t * 127), clip = (v) => Math.max(0, Math.min(1, v));
+  const send = (list, key) => { if (g.connected) api.send(list.map((m) => Uint8Array.from(m)), key && `play:${key}`); }, cc = (what, v) => { const n = P.cc(settings(g), what); if (n !== null) send([[0xb0 | ch(), n, v]], what); }, seven = (t) => Math.round(t * 127), clip = (v) => Math.max(0, Math.min(1, v));
   const dot = h('div', { style: 'position:absolute;width:16px;height:16px;margin:-8px;border-radius:50%;background:var(--accent);pointer-events:none' });
   const pad = h('div', { tabindex: 0, role: 'application', 'aria-label': 'Touch pad: drag, or use the arrow keys; Space touches it', style: 'position:relative;width:min(100%,420px);aspect-ratio:1;border:1px solid var(--line-strong);border-radius:var(--radius-m);background:var(--raised);touch-action:none;cursor:crosshair' }, dot);
   const show = () => { dot.style.left = `${st.x * 100}%`; dot.style.top = `${(1 - st.y) * 100}%`; dot.style.opacity = st.touch ? '1' : '0.45'; }, place = () => { cc('x', seven(st.x)); cc('y', seven(st.y)); show(); };
@@ -35,12 +35,13 @@ export function playPage(root, g, U) {
   const programs = h('select', { disabled: off(), onchange: (e) => send(U.select(Number(e.target.value), ch())) }, h('option', { value: '', disabled: true, selected: true }, 'Select a program'), U.programs.map((p, i) => h('option', { value: i }, p.text)));
   const slide = (label, key, title, start = 64) => h('label.row', { title }, h('span', { style: 'min-width:9em' }, label), h('input', { type: 'range', min: 0, max: 127, value: (val[key] ??= start), disabled: off(), oninput: (e) => { val[key] = Number(e.target.value); cc(key, val[key]); } }));
   const toggles = P.toggles.map(([key, label, title]) => { const b = h('button.btn.small', { type: 'button', disabled: off(), 'aria-pressed': 'false', title, onclick: () => { const on = (val[key] = !val[key]); b.setAttribute('aria-pressed', String(on)); b.classList.toggle('primary', on); cc(key, on ? 127 : 0); } }, label); return b; });
-  const held = new Set(), down = (i) => { if (held.has(i)) return; held.add(i); send([[0x90 | ch(), P.note(settings(g), i), 100]]); }, up = (i) => { if (held.delete(i)) send([[0x80 | ch(), P.note(settings(g), i), 64]]); };
+  const held = new Set(), note = (i, status, v) => { const n = P.note(settings(g), i); if (n !== null) send([[status | ch(), n, v]]); }, down = (i) => { if (held.has(i)) return; held.add(i); note(i, 0x90, 100); }, up = (i) => { if (held.delete(i)) note(i, 0x80, 64); };
+  const silent = [['x', 'Pad X'], ['y', 'Pad Y'], ['touch', 'Pad Touch'], ...P.sliders, ...P.toggles].filter(([key]) => P.cc(settings(g), key) === null).map(([, label]) => label).concat(upTo(BANKS).filter((i) => P.note(settings(g), i) === null).map((i) => `${P.bank} ${L.LETTERS[i]}`));
   const loops = upTo(BANKS).map((i) => {
     const tap = P.hold ? { onpointerdown: () => down(i), onpointerup: () => up(i), onpointerleave: () => up(i), onpointercancel: () => up(i), onblur: () => up(i), onkeydown: (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) down(i); }, onkeyup: () => up(i) } : { onclick: () => { down(i); setTimeout(() => up(i), 60); } };
     return h('button.btn.small', { type: 'button', disabled: off(), title: P.bankTitle(L.LETTERS[i]), ...tap }, `${P.bank} ${L.LETTERS[i]}`);
   });
-  root.append(h('div.obj-top', h('h1', 'Play')), h('div.col', shortNote(P.about), h('label.row', h('span', 'Program'), programs), pad,
+  root.append(h('div.obj-top', h('h1', 'Play')), h('div.col', shortNote(P.about), silent.length ? h('p.muted', `Off in the global settings, so not sent: ${silent.join(', ')}.`) : null, h('label.row', h('span', 'Program'), programs), pad,
     ...P.sliders.map(([key, label, title, start]) => slide(label, key, title, start)), h('div.row', ...toggles, ...loops)));
   show(); return { destroy() { touch(false); held.forEach(up); } };
 }

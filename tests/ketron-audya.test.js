@@ -2,6 +2,7 @@
 // not go out. The unit's own OS takes the same messages in tests/ketron-audya-emu.test.js. docs/devices/ketron-audya.md.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { asContext } from './helpers/context.js';
 const def = (await import('../js/devices/defs/ketron-audya.js')).default;
 const T = def._test, { PAGES, Unit, BANKS } = T, KEYS = Object.keys(PAGES), obj = (k) => def.objects.find((o) => o.key === k), hex = (l) => l.map((m) => Buffer.from(m).toString('hex')).join(' ');
 let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) >>> 0; return (seed >>> 8) % n; };
@@ -71,7 +72,7 @@ test('Save, delete, format, record, style by name and bulk loads never go out', 
 
 test('Start values asks first; every action sends', async () => {
   for (const o of def.objects) for (const a of o.actions) assert.equal(a.sends, true);
-  const g = { objectData: { gm: chance('gm') }, setObjectData(k, d) { this.objectData[k] = d; } }, u = unit('gm'); let answer = false, n = 0; const run = () => obj('gm').actions[0].run({ g, confirm: async () => answer, send: (l) => { n += l.length; feed(u, l); } });
+  const g = asContext({ objectData: { gm: chance('gm') }, setObjectData(k, d) { this.objectData[k] = d; } }), u = unit('gm'); let answer = false, n = 0; const run = () => obj('gm').actions[0].run({ g, confirm: async () => answer, send: (l) => { n += l.length; feed(u, l); } });
   assert.equal(await run(), false); assert.equal(n, 0); answer = true; await run(); assert.ok(T.same(g.objectData.gm, PAGES.gm.init())); assert.ok(T.same(u.pages.gm, PAGES.gm.init()));
 });
 
@@ -80,5 +81,15 @@ test('the lists, and the sounds in the shared model of the Head Library', () => 
   for (const k of ['gm', 'keyboard']) {
     const o = obj(k), d = chance(k), c = o.toCommon(d); assert.equal(c.kind, 'performance'); assert.ok(T.same(o.fromCommon(c).data, d));
     const foreign = { ...c, extra: {}, parts: Array.from({ length: 5 }, () => ({ on: true, drum: false, name: 'Grand Piano', pan: -1, level: 0.5, transpose: 90 })) }, r = o.fromCommon(foreign); assert.equal(r.data.length, PAGES[k].size); assert.ok(r.report.approximated.length); assert.deepEqual(o.fromCommon({ parts: [] }).data, o.init());
+  }
+});
+
+test('the buttons of the Panel pages go through the send queue of the page', async () => {
+  const { installFakeDom } = await import('./helpers/fakedom.js'); installFakeDom();
+  const audya = await import('../js/devices/defs/ketron-audya-panel.js'), sd = await import('../js/devices/defs/ketron-sd-panel.js');
+  for (const page of [audya.panelPage, sd.panelPage('SD9')]) {
+    const root = document.createElement('div'); Object.getPrototypeOf(root).querySelector ??= function (s) { return this.findAll((e) => s.toUpperCase().split(/, ?/).includes(e.tagName))[0] ?? null; };
+    const sent = [], g = asContext({ connected: true, ctx: {}, objectData: {}, client: { send: async (b) => { sent.push(b); return { sent: true }; }, sendNow: (b) => sent.push(b) } });
+    page(root, g); const first = root.findAll((e) => e.tagName === 'BUTTON')[0]; first.click(); assert.equal(sent.length, 2, first.textContent);
   }
 });

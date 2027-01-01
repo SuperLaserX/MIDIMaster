@@ -56,6 +56,16 @@ test('KP3+: a drawn pad motion plays with the unit\'s own button', { skip }, () 
   assert.deepEqual(of(92).slice(0, 3), [127, 0, 127], 'touched, let go, touched again'); const once = of(12).slice(0, of(12).indexOf(0, 1)); assert.ok(Math.abs(once.at(-1) - 98) <= 1 && once.every((v, i) => !i || v > once[i - 1]), `X: ${once}`); assert.ok(of(13).slice(0, 90).every((v, i, l) => !i || v < l[i - 1]), 'Y falls');
 });
 
+test('KP3+: a controller that is Off sends nothing; the ends of FX DEPTH: byte 2 the low one', { skip }, () => {
+  const x = D.setMotion(D.initMemory(), Array.from({ length: 60 }, (_, i) => ({ x: 2 * i, y: 127 - 2 * i, touch: true }))), motion = (off) => {
+    const m = boot(), g = m.rom.slice(0x2d05e, 0x2d15e); for (const key of off) one(T.globalObj, key).set(g, 128); m.ask([...T.M.global(0, g)], 4e7); m.run(3e7); m.ask([...T.M.memory(0, 2, x)], 4e7); m.run(3e7); button(m, 2);
+    m.keys[1] &= ~2; m.run(6e6); m.keys[1] |= 2; m.run(3e7); const said = m.takeOut().filter((b) => b < 0xf8); return [12, 13, 92].map((n) => said.some((b, i) => b === 0xb0 && said[i + 1] === n));
+  };
+  assert.deepEqual(motion([]), [true, true, true]); assert.deepEqual(motion(['x']), [false, true, true]); assert.deepEqual(motion(['x', 'y', 'touch']), [false, false, false]);
+  const m = boot(), g = m.rom.slice(0x2d05e, 0x2d15e); for (const [key, v] of [['vlo', 10], ['vhi', 100]]) one(T.globalObj, key).set(g, v); m.ask([...T.M.global(0, g)], 4e7); m.run(3e7); m.mem[0xffffcf] |= 0x80; // External Control
+  const end = (v) => { m.adc[2] = v; m.run(6e6); return m.takeOut().filter((b) => b < 0xf8).at(-1); }; assert.equal(end(30), 10); assert.ok(end(990) > 90);
+});
+
 test('KP3+: samples go in and come back', { skip }, async () => {
   const m = boot(), io = ioOf(m), t = T.talk(0); m.midiOutTime = 1000; // a faster cable for the answers
   const wave = Float32Array.from({ length: 900 }, (_, i) => Math.sin(i / 7) * 0.7), sound = { channels: [wave, wave.map((x) => -x)], rate: 48000 }; assert.equal((await S.readBankHead(io, t, 2)).head, null);

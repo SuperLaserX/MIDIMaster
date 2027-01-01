@@ -4,6 +4,7 @@ import psr280, { _test as U280 } from '../js/devices/defs/yamaha-psr280.js';
 import psr350, { _test as U350 } from '../js/devices/defs/yamaha-psr350.js';
 import psr230, { _test as U230 } from '../js/devices/defs/yamaha-psr230.js';
 import { _test as T } from '../js/devices/defs/yamaha-portable.js';
+import { DANGER, SPECS, ask, panelSetup, _test as M } from '../js/devices/defs/yamaha-portable-read.js';
 
 const ctx = { channel: 0 }, hex = (l) => Array.from(l, (x) => x.toString(16).padStart(2, '0')).join(' '), param = (o, key) => o.params.find((p) => p.key === key), send = (o, key, v) => param(o, key).send(v, ctx).map(hex);
 const UNITS = [['PSR-230', psr230, U230, 229, 8], ['PSR-280', psr280, U280, 246, 11], ['PSR-350', psr350, U350, 608, 15]];
@@ -11,7 +12,7 @@ const UNITS = [['PSR-230', psr230, U230, 229, 8], ['PSR-280', psr280, U280, 246,
 for (const [name, def, U, count, per] of UNITS) {
   test(`${name}: its lists and pages`, () => {
     assert.equal(U.list.length, count); assert.equal(new Set(U.list.map(([v]) => v)).size, count); assert.ok(U.list.every(([, t]) => t.trim() && t.length < 32)); assert.equal(U.rows.length, 16 * per);
-    assert.equal(def.objects.length, 2); assert.ok(U.list.some(([v]) => v === 0) && U.list.some(([v]) => v === 127 << 14)); for (const l of [T.REVERBS, T.CHORUSES, T.DSPS]) assert.equal(new Set(l.map(([v]) => v)).size, l.length);
+    assert.equal(def.objects.length, name === 'PSR-350' ? 3 : 2); assert.ok(U.list.some(([v]) => v === 0) && U.list.some(([v]) => v === 127 << 14)); for (const l of [T.REVERBS, T.CHORUSES, T.DSPS]) assert.equal(new Set(l.map(([v]) => v)).size, l.length);
   });
   test(`${name}: a change of each setting arrives in the demo unit`, () => {
     const sim = def.simulate(), u = sim.unit, put = (o, key, v) => { for (const m of param(o, key).send(v, ctx)) sim.handle(m); }, at = { volume: 7, expression: 11, pan: 10, reverb: 91, chorus: 93, dsp: 94, brightness: 74, resonance: 71, attack: 73, release: 72 };
@@ -46,4 +47,35 @@ test('PSR-280 / 350: the pages follow the unit and a reset', () => {
   d = got(d, 'f0 43 13 4c 02 01 00 03 05 f7'); assert.equal(param(fx, 'reverb').get(d), 3 << 7); assert.equal(got(d, 'f0 43 10 4c 02 01 01 03 f7'), null); assert.equal(param(fx, 'reverb').get(got(d, 'f0 7e 7f 09 01 f7')), T.UNKNOWN);
   assert.equal(U280.channels.receive(Uint8Array.of(0xb0, 7, 5), U280.channels.init(), ctx), null); // its panel sounds, not the 16 channels
   assert.ok(psr280.skipOnSend([0xf0, 0x43, 0x73, 1, 6, 0, 9, 0xf7])); assert.equal(psr280.skipOnSend(T.GM_ON), null); assert.match(psr280.describe([0xf0, 0x43, 0x10, 0x4c, 2, 1, 0x20, 66, 17, 0xf7]), /Chorus: Chorus 1/);
+});
+
+// ------------------------------------------------------------------ reading (yamaha-portable-read.js)
+const bytes = (s) => Uint8Array.from(s.split(' ').map((x) => parseInt(x, 16)));
+/** The api of a page whose questions a demo unit answers. */
+const apiOf = (sim, obj, data = obj.init()) => ({ obj, data, request: async (m, match, get) => { const r = sim.handle(Uint8Array.from(m)).find((x) => match(x)); assert.ok(r, 'an answer'); return get(r); } });
+
+test('PSR-280 / 350: the questions, and nothing else of that kind, may go out', () => {
+  assert.equal(hex(ask('PSR-280', SPECS['PSR-280'].settings)), 'f0 43 73 6e 12 00 04 02 0d 05 00 00 00 04 02 0d 07 0c 07 00 00 f7'); assert.equal(hex(ask('PSR-350', [0x4222fe, 0x4222fe])), 'f0 43 73 01 0e 00 00 04 02 02 02 0f 0e 00 00 04 02 02 02 0f 0e f7');
+  for (const [n, def] of [['PSR-280', psr280], ['PSR-350', psr350]]) for (const r of [SPECS[n].settings, ...SPECS[n].panel]) { assert.equal(def.neverSend(ask(n, r)), null); assert.ok(def.neverSend(ask(n, [r[0], r[1] + 1])), 'a longer range'); assert.ok(def.neverSend(ask(n, [r[0] + 256, r[1] + 256])), 'another place'); assert.ok(def.skipOnSend(ask(n, r)), 'not from a file'); }
+  for (const def of [psr280, psr350]) for (const s of ['f0 43 73 01 60 00 f7', 'f0 43 73 01 06 00 09 f7', 'f0 43 73 01 0e f7', 'f0 43 73 6e 12 f7', 'f0 43 73 6e 06 09 f7', 'f0 43 73 73 06 f7', 'f0 43 73 01 14 f7', 'f0 43 73 01 18 f7', 'f0 43 10 47 00 00 00 f7']) { assert.ok(def.neverSend(bytes(s)), s); assert.ok(def.skipOnSend(bytes(s)), s); }
+  for (const s of ['f0 43 73 57 00 00 00 00 6a f7', 'f0 43 73 01 11 03 61 01 f7', 'f0 43 73 01 11 00 59 02 f7']) assert.ok(psr350.neverSend(bytes(s)), s); for (const s of ['f0 43 73 57 00 00 00 00 69 f7', 'f0 43 73 01 11 08 61 01 f7']) { assert.equal(psr350.neverSend(bytes(s)), null); assert.ok(psr280.neverSend(bytes(s)), s); }
+  assert.ok(psr230.neverSend(bytes('f0 43 73 01 18 f7'))); for (const s of ['f0 43 73 01 14 f7', 'f0 43 76 1b 03 01 f7', 'f0 7e 7f 09 01 f7']) assert.equal(psr230.neverSend(bytes(s)), null, s);
+});
+for (const [name, def, U] of [['PSR-280', psr280, U280], ['PSR-350', psr350, U350]]) test(`${name}: both pages come back from the demo unit as they were sent`, async () => {
+  const sim = def.simulate(); for (const m of M.VOLUME.slice(1)) assert.ok(M.VOLUME.includes(m)); assert.equal(M.VOLUME.length, 128); assert.equal(M.SEND.length, 128);
+  let k = 5; for (const obj of [U.channels, U.effects]) {
+    const d = obj.init(); for (const p of obj.params) { const r = obj._rows.find((x) => x.key === p.key), v = r.options ? r.options[(k += 7) % r.options.length][0] : p.min + ((k += 11) % (p.max - p.min + 1)); d[p.offset] = 1; p.set(d, v); }
+    for (const m of obj.sendAll.build(d, ctx)) sim.handle(Uint8Array.from(m)); assert.deepEqual(await obj.fetch(apiOf(sim, obj, d)), d, obj.key);
+    const blind = await obj.fetch(apiOf(sim, obj)); for (const p of obj.params) { const a = p.get(blind), b = p.get(d); assert.ok(a === b || (!p.options && Math.abs(a - b) <= 4), `${p.key} ${a} ${b}`); }
+  }
+  sim.unit.parts[2].voice = 0x3ffff; assert.equal(param(U.channels, 'voice2').get(await U.channels.fetch(apiOf(sim, U.channels))), T.UNKNOWN, 'a sound that is not in the list');
+});
+test('PSR-350: the page Panel, with and without the setting at switch-on', async () => {
+  const panel = psr350.objects[2], sim = psr350.simulate(), u = sim.unit, P = (k) => ((p) => ({ get: (x) => x[p.offset], set: (x, v) => { x[p.offset] = v; }, ...p }))(param(panel, k)), d = panel.init(), put = (k, v) => { const p = P(k); p.set(d, v); const m = p.send(v, ctx, d); if (m.length) sim.handle(Uint8Array.from(m)); return hex(m); }, note = panel.groupInfo['Switch-on setting'].note;
+  assert.equal(P('style').options.length, 106); assert.deepEqual([P('style').options[0][1], P('style').options[105][1]], ['1 8Beat 1', '106 JazzWltz']); assert.deepEqual(P('style').dynamic(d), { hidden: true }, 'off until the unit is read'); assert.equal(put('style', 3), '');
+  d.set(await panel.fetch(apiOf(sim, panel, d))); assert.deepEqual(P('style').dynamic(d), {}); assert.doesNotMatch(note(d), /Not available/);
+  assert.equal(put('style', 95), 'f0 43 73 57 00 00 00 00 5f f7'); assert.equal(put('section', 0x18), 'f0 43 7e 00 18 7f f7'); assert.equal(put('volume', 37), 'f0 43 73 01 11 00 19 25 f7'); assert.equal(put('part2', 0), 'f0 43 73 01 11 0a 61 01 f7'); assert.equal(put('part0', 1), 'f0 43 73 01 11 08 61 00 f7');
+  assert.deepEqual([u.style, u.accVolume, u.mute], [95, 37, 0xfb]); assert.deepEqual(await panel.fetch(apiOf(sim, panel)), d); assert.equal(psr350.describe(bytes('f0 43 73 57 00 00 00 00 5f f7')), 'PSR-350 Style: 96 GtrWaltz');
+  u.gate = 0; const none = await panel.fetch(apiOf(sim, panel, d)); for (const p of panel.params.slice(1)) { assert.deepEqual(p.dynamic(none), { hidden: true }); assert.deepEqual(p.send(1, ctx, none), []); }
+  assert.equal(P('gate').options.find(([v]) => v === P('gate').get(none))[1], 'Not available'); assert.ok(note(none).startsWith('Not available') && note(none).endsWith(DANGER)); for (const x of panelSetup) assert.ok(psr350.unitSetup.includes(x)); assert.equal(psr280.objects.length, 2);
 });

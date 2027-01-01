@@ -45,6 +45,12 @@ test('global settings: every value reads, changes and goes back; nothing goes ou
   globalObj.nameField.set(g, 'Hi there~'); assert.equal(globalObj.nameField.get(g).trimEnd(), 'Hi there~'); api.send(globalObj.sendAll.build(g, api.ctx)); assert.deepEqual(u8(sim.state.global), g);
 });
 
+test('controllers and sample notes that are Off: shown so, nothing goes out for them, the number stays', () => {
+  const { api } = open(), g = D.initGlobal(), p = (key) => globalObj.params.find((x) => x.key === key), d = D.initMemory(), ctx = { ...api.ctx, data: { global: g }, loaded: new Set(['global']) }, said = () => { const l = []; change(program, program.params.find((x) => x.key === 'depth'), d[6] ^ 1, d, ctx, (m) => l.push([...m])); return l; };
+  for (const [key, at, was] of [['x', 0x25, 12], ['hold', 0x2a, 95], ['bank3', 0x24, 39]]) { assert.equal(p(key).options[0][1], 'Off'); p(key).set(g, 128); assert.equal(g[at], 128 | was); assert.equal(p(key).get(g), 128); p(key).set(g, 5); assert.equal(g[at], 5); }
+  assert.deepEqual(said(), [[0xb3, 94, d[6]]]); p('depth').set(g, 128); assert.equal(D.liveCC(g, 'depth'), null); assert.equal(D.sampleNote(g, 3), 5); assert.deepEqual(said(), []); assert.equal(program.receive(u8([0xb3, 94, 3]), d, ctx), null);
+});
+
 test('samples go in and come back, also as WAV files', async () => {
   const { io, t, sim } = open(); assert.equal(await S.readBank(io, t, 1), null); assert.equal(S.readHead((await S.readBank(io, t, 0)).head).beats, 1);
   const one = { head: S.shotHead(300, 3), data: noise(300) }, beat = S.beatFrames(1730), loop = { head: S.loopHead(1730, 4, 1), data: noise(5 * beat) };

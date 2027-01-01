@@ -150,6 +150,21 @@ export function mergeWindow(p, t0, t1, w) {
   return sortEvents({ ...p, events: [...keep, ...add] });
 }
 
+/**
+ * A pattern whose parts may be shorter than it (lengthOf(part) -> ticks): their events repeated up to its end, as they
+ * are heard in one pass (a note ends where its part starts again).
+ */
+export function lapped(p, lengthOf) {
+  const lens = new Map(p.parts.map((x) => [x.key, lengthOf?.(x) ?? 0])), out = [];
+  for (const e of p.events) {
+    const L = lens.get(e.part);
+    if (!(L > 0 && L < p.length)) { out.push(e); continue; }
+    if (e.tick >= L) continue;
+    for (let t = 0; t + e.tick < p.length; t += L) out.push({ ...e, tick: t + e.tick, ...(isNote(e) ? { gate: Math.max(1, Math.min(e.gate ?? 1, L - e.tick)) } : {}) });
+  }
+  return sortEvents({ ...p, events: out });
+}
+
 /** Transpose notes of melodic parts (drum parts are left: their notes are sounds). */
 export function transpose(p, semis, parts = null) {
   const drum = new Set(p.parts.filter((x) => x.kind === 'drum').map((x) => x.key));

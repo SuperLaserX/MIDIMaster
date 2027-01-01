@@ -134,3 +134,18 @@ test('Summit: a multi: parts, the mode with the whole multi, both parts on their
   const k = JSON.parse(JSON.stringify(multi.toCommon(m))); assert.deepEqual([...multi.fromCommon(k, S.initMulti()).data], [...m]);
   const one = multi.fromCommon(JSON.parse(JSON.stringify(summit.objects[0].toCommon(p))), d).data; assert.deepEqual([...S.partIn(one, 0).slice(0, 0x18d)], [...p.slice(0, 0x18d)]); assert.deepEqual([...S.partIn(one, 1)], [...S.partIn(d, 1)]);
 });
+
+for (const [def, I] of UNITS) test(`${def === peak ? 'Peak' : 'Summit'}: reading names sends requests only; the edit buffer stays`, async () => {
+  const s = def.simulate(), sent = [], held = JSON.stringify([s.state.edit, s.state.multi]);
+  const api = { ctx: ctx(), send: () => assert.fail('a name read sends nothing'), request: async (m, match, decode) => { sent.push([...m]); return decode(Uint8Array.from(s.handle([...m]).find((x) => match(x)))); } };
+  for (const o of def.objects.filter((x) => ['patch', 'multi'].includes(x.key))) for (const [bank, i] of [[1, 0], [4, 127]]) assert.equal(await o.slots.fetchName(api, bank, i), o.name(await api.request(o.key === 'patch' ? I.M.askStored(bank, i) : I.M.askStoredMulti(bank, i), (raw) => I.kindOf(raw) === (o.key === 'patch' ? 1 : 3), (raw) => raw.slice(14, -1))));
+  assert.ok(sent.length && sent.every((m) => m.length < 20 && I.kindOf(m) >= 0x40)); assert.equal(JSON.stringify([s.state.edit, s.state.multi]), held);
+});
+
+test('Summit: a Local value without a text (9 in a real unit) is shown as unknown and kept when the settings are stored', () => {
+  const global = summit.objects.find((o) => o.key === 'global'), p = global.params.find((x) => x.offset === 0x12), d = S.initGlobal?.() ?? global.init();
+  assert.deepEqual(p.dynamic(d), {}); d[0x12] = 9;
+  const view = { ...p, ...p.dynamic(d) };
+  assert.deepEqual(view.options.map(([v, t]) => [v, t]), [[0, 'Off'], [1, 'On'], [2, 'Seq'], [9, 'Unknown (9)']]); assert.equal(formatParam(view, 9), 'Unknown (9)');
+  assert.equal(global.decode(Uint8Array.from(global.sendAll.build(d, ctx()).flat()))[0x12], 9);
+});

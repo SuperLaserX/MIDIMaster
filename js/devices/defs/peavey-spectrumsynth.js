@@ -78,6 +78,7 @@ const program = {
     note: (b) => (b ? (fw.tables() ? 'Read from your firmware.' : b === 1 ? `The ${NAME} does not send these presets. "Load from firmware…" can show them.` : `The ${NAME} sends 128 to 191. "Load from firmware…" can show the others.`) : 'The unit keeps no names. Read names shows which programs are presets.'),
     writable: (b) => b === 0, cannotRead: (b, i) => { const n = number(b, i); return n < D.USER || fw.tables() || (n >= 128 && n < 192) ? null : `The ${NAME} does not send this preset. Use "Load from firmware…".`; },
     recall: (b, i, ctx) => D.select(ch(ctx), number(b, i)), fetch: ({ g }, b, i) => readAny(g, number(b, i)), name: (d) => D.presetName(d) || OWN,
+    namesSwitch: true, // (it sends a program of the bank that is selected)
     scanBank: ({ g }, _b, onName) => readBank(g, (n, d) => onName(n, D.presetName(d) || OWN)),
     store: (b, i, ctx, d) => (b ? [] : storeOf(ch(ctx), i, d)), stored: async ({ g }, _b, i, d) => same(await readUser(g, i), D.safe(d)),
   },

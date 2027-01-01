@@ -1,6 +1,7 @@
 // UDO DMNO: the patch and performance files on its drive, its waveform files, and the few messages that UDO names. Its program is
 // encrypted and was not opened. Of a patch only the name and the seven slots of the modulation matrix are known: the rest stays byte for
 // byte. docs/devices/udo-dmno.md
+import { downloadBlob, pickFiles } from '../../core/ui/dom.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { hashBytes, tidy } from './translate-helpers.js';
@@ -47,13 +48,13 @@ function translators(kind) {
 }
 const KEPT = 'Not known, and kept byte for byte: oscillators, mixer, filter, envelopes, LFOs, voices, arpeggiator and effects.';
 async function openFile(api, kind, key) {
-  const [f] = await api.pickFiles(F.KINDS[kind].ext, false) ?? []; if (!f) return; const b = new Uint8Array(await f.arrayBuffer()), why = F.problem(kind, b); if (why) throw new Error(`${f.name}: ${why}.`); api.g.setObjectData(key, b);
+  const [f] = await pickFiles(F.KINDS[kind].ext, false) ?? []; if (!f) return; const b = new Uint8Array(await f.arrayBuffer()), why = F.problem(kind, b); if (why) throw new Error(`${f.name}: ${why}.`); api.g.setObjectData(key, b);
 }
 const readyFor = (api, kind) => { if (!api.g.demo && empty(kind)(api.data)) throw new Error('There is no sound here yet. Open a file first, on this page or on the Drive page.'); };
 const common = (kind, key) => [
   { label: 'Write to the drive...', sends: false, title: 'To one place on the drive of the DMNO, after a question', run: async (api) => { readyFor(api, kind); await writeAsked(api.g, KINDS, { kind, name: F.readName(api.data), bytes: Uint8Array.from(api.data) }, { form: api.form, confirm: api.confirm }); } },
   { label: 'Open file', sends: false, title: `A ${F.KINDS[kind].ext} file of this computer`, run: (api) => openFile(api, kind, key) },
-  { label: 'Save file', sends: false, title: `As a ${F.KINDS[kind].ext} file on this computer`, run: async (api) => { readyFor(api, kind); api.download(Uint8Array.from(api.data), F.fileName(kind, 1, F.readName(api.data) || 'Patch')); } },
+  { label: 'Save file', sends: false, title: `As a ${F.KINDS[kind].ext} file on this computer`, run: async (api) => { readyFor(api, kind); downloadBlob(Uint8Array.from(api.data), F.fileName(kind, 1, F.readName(api.data) || 'Patch')); } },
 ];
 const patchParams = matrix(0), perfParams = [...matrix(LAYERS[0], 'a', 'one', 'First patch, '), ...matrix(LAYERS[1], 'b', 'two', 'Second patch, ')];
 const patch = {

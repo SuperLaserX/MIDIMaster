@@ -1,6 +1,7 @@
 // TWISTfm: bytes, controls, the demo unit, presets on the card, dumps, files, translator. The unit's own firmware: twisted-electrons-twistfm-emu.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { asContext } from './helpers/context.js';
 import def, { soundMessages, soundsIn, sendQuestion, cleanName, _test } from '../js/devices/defs/twisted-electrons-twistfm.js';
 import * as M from '../js/devices/defs/twisted-electrons-twistfm-data.js';
 import * as P from '../js/devices/defs/twisted-electrons-twistfm-params.js';
@@ -23,7 +24,7 @@ function demo() {
     send: (raw) => { out.push(Uint8Array.from(raw)); const back = sim.handle(Uint8Array.from(raw)) || []; if (back.length) setTimeout(() => back.forEach(answer), 1); } };
   const client = new DeviceClient(transport, { deviceId: 0, minGap: 0, timeout: 300, bytesPerSecond: 1e6, replyBps: 1e6 }, { deviceName: 'TWISTfm' });
   client.gapAfterFn = () => 0;
-  const g = { objectData: { sound: M.initSound(), global: M.initSettings() }, client, transport, can: () => true, emit: (e, k) => drawn.push([e, k]), names: new Map(), setSlotName: (k, b, i, n) => g.names.set(`${b}/${i}`, n) };
+  const g = asContext({ objectData: { sound: M.initSound(), global: M.initSettings() }, client, transport, can: () => true, emit: (e, k) => drawn.push([e, k]), names: new Map(), setSlotName: (k, b, i, n) => g.names.set(`${b}/${i}`, n) });
   const ctx = { channel: 0, data: g.objectData, loaded: new Set() }; g.ctx = ctx;
   const send = (o) => { for (const m of list(o)) transport.send(m); };
   const api = { g, ctx, send, data: g.objectData.sound, setData: (d) => { api.data = d; }, toasts: [], toast: (t) => api.toasts.push(t), confirm: async () => true, form: async (t, f) => api.answers.shift()(f), answers: [] };

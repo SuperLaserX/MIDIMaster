@@ -1,6 +1,7 @@
 // EWI4000s: bytes, controls, the demo unit, settings of both OS versions, dumps, translator. The unit's own OS: akai-ewi4000s-emu.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { asContext } from './helpers/context.js';
 import def, { _test as T } from '../js/devices/defs/akai-ewi4000s.js';
 import * as D from '../js/devices/defs/akai-ewi4000s-data.js';
 import * as P from '../js/devices/defs/akai-ewi4000s-params.js';
@@ -17,7 +18,7 @@ function demo() {
   const transport = { output: { name: 'MIDI' }, input: { name: 'MIDI' }, connected: true, on: (ev, f) => { const s = { ev, f }; subs.push(s); return () => subs.splice(subs.indexOf(s), 1); },
     send: (raw) => { out.push(Uint8Array.from(raw)); const back = sim.handle(Uint8Array.from(raw)); if (back.length) setTimeout(() => back.forEach(tell), 1); } };
   const client = new DeviceClient(transport, { deviceId: 0, minGap: 0, timeout: 300, bytesPerSecond: 1e6, replyBps: 1e6 }, { deviceName: 'EWI4000s' }); client.gapAfterFn = () => 0;
-  const g = { client, transport, objectData: {}, toast: (t) => toasts.push(t) }, toasts = [], ctx = { channel: 0, data: g.objectData, loaded: new Set() }; g.ctx = ctx;
+  const g = asContext({ client, transport, objectData: {}, toast: (t) => toasts.push(t) }), toasts = [], ctx = { channel: 0, data: g.objectData, loaded: new Set() }; g.ctx = ctx;
   const api = { g, ctx, data: null, setData: (d) => { api.data = d; }, toast: (t) => toasts.push(t), send: (o) => { for (const m of list(o)) transport.send(m); } };
   return { sim, g, ctx, api, out, tell, toasts, send: api.send };
 }

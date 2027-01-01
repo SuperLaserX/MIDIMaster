@@ -94,7 +94,7 @@ export function linkPage(root, g) {
   };
   clear(root).append(h('div.row.obj-head', h('h1.grow', 'USB link')),
     h('p', 'Reads and stores sounds and Multis through the Leviasynth\'s own USB port. Not yet tried with a real unit: make a complete dump first.'),
-    shortNote('Close ASM Manager first: only one program can use the port.', 'The link follows ASM\'s SysEx Specification 1.2.0. Before a store, the editor reads what is there and keeps it in the Branch Library.'),
+    shortNote('Close ASM Manager first: only one program can use the port. The link follows ASM\'s SysEx Specification 1.2.0. Before a store, the editor reads what is there and keeps it in the Branch Library.'),
     box);
   draw();
   const offs = [L.on('change', draw), g.on('job', draw)];

@@ -573,6 +573,7 @@ const def = {
       fromSyx: (msgs) => { for (const m of msgs.flatMap(expandBulk)) if (isStoredSplit(m) || isSplitEdit(m)) return decodeSplit(m).data; return null; },
       slots: {
         label: 'Splits and doubles', banks: SPLIT_BANKS.map(([label], b) => [b, label]), count: 128, slotLabel: splitLabel, needs: 'reply',
+        namesSwitch: true, // (it answers only for the kind it plays)
         fetch: async (api, b, i) => { api.send(setMode(api.ctx, SPLIT_BANKS[b][1])); await wait(30); return api.request(requestStoredSplit(SPLIT_BANKS[b][2], i), splitAt(b, i), (raw) => decodeSplit(raw).data); },
         fetchName: async (api, b, i) => { api.send(setMode(api.ctx, SPLIT_BANKS[b][1])); return api.request(requestStoredSplit(SPLIT_BANKS[b][2], i), splitAt(b, i), (raw) => readSplitName(decodeSplit(raw).data)); },
         store: (b, i, ctx, data) => {

@@ -13,15 +13,18 @@ const same = (a, b, what) => { const i = Array.from(a).findIndex((x, k) => x !==
  *  unlike: { page: the labels that XG On leaves as the panel has them }, leds: the number of the lamp of Right 1, Right 2, Left (null: a part that is always on; no list: a unit without lamps, see at.parts),
  *  at: where the program keeps what the messages set: { organ, tempo (microseconds), chord, pitch, pitchPart, harmony, octave, parts: [addresses] (127 for a part that is on), section: the number of the section that plays, depths: { label: address } },
  *  organSwap: true for a program that keeps the attack mode before the response, eqTaken: true for one that takes its master EQ, kits: two kits whose notes start with other values, kitStays: true for one whose kits all start alike,
+ *  styles: the routines that find the file of a style number: { set (record, number), find (drive, record, path), end (record, result), path (record, path), buf: the record, dev: where the address of the drive is },
  *  screen: the tables of its microphone page: { text: the routine (format, value) that writes a value, names: the names of the settings with their formats, harmony: the routine (MSB, LSB) that finds the settings of a harmony type, records: the settings of the effect types, list: [address, how many, size, place of the MSB] of the vocal effects, table: which record each has, effects: the same list of all the other effects; the records of its five uses follow it } } */
-export function arrangerTests(def, unit, facts) {
+export function arrangerTests(def, unit, facts, part) {
   const E = SH4?.UNITS[unit] ? SH4 : SH3, opt = { skip: E?.haveArranger(unit) ? false : 'the flash image is not here' }, X = def._test.X, name = def._test.name ?? unit;
   const obj = (k) => def.objects.find((o) => o.key === k), ctx = { deviceId: 0, channel: 0, names: {}, data: {} };
   let u = null;
+  /** part: which groups of the tests, of 'settings effects panel', so that the files of a slow unit run side by side; none: all of them. */
+  const group = (name) => (!part || part.split(' ').includes(name) ? test : () => {}), settingsTest = group('settings'), effectsTest = group('effects'); if (part && !facts.screen) throw new Error('only the late units have parts');
   const ask = (a) => { u.sent.length = 0; u.midiIn.push(0xf0, 0x43, 0x20, 0x4c, ...a, 0xf7); u.run(6e6, () => u.sent.at(-1) === 0xf7); const r = E.messages(u.sent).find((m) => m[2] === 0); return r ? r.slice(9, -2) : null; };
   /** One boot serves every test; each starts with XG On. */
   function open() {
-    u ??= new E.Arranger(unit).boot();
+    if (u === false) throw new Error('the program did not start'); if (!u) { u = false; u = new E.Arranger(unit).boot(); }
     const send = (o, ms = 4) => { for (const m of list(o)) { assert.equal(def.neverSend(m), null, hex(m)); u.talk(m, ms); } };
     const request = async (m, match, get) => { u.sent.length = 0; u.midiIn.push(...m); let r; u.run(1.5e7, () => u.sent.at(-1) === 0xf7 && (r = E.messages(u.sent).map((x) => Uint8Array.from(x)).find((x) => match(x)))); if (!r) throw new Error(`no answer to ${hex(m)}`); return get(r); };
     const g = { ctx, objectData: ctx.data, emit() {}, client: { request: async (m, { match }) => ({ raw: await request(m, (r) => match(null, r), (r) => r) }) } };
@@ -29,13 +32,13 @@ export function arrangerTests(def, unit, facts) {
     return { send, read: (k) => obj(k).fetch({ g, ctx, send, toast() {}, request, obj: obj(k), data: obj(k).init() }) };
   }
 
-  test(`${unit}: the unit names itself, and has the insertion blocks of the editor`, opt, () => {
+  settingsTest(`${unit}: the unit names itself, and has the insertion blocks of the editor`, opt, () => {
     open(); assert.equal(hex(E.messages(u.talk(own('f0 7e 7f 06 01 f7'), 60))[0]), facts.identity); assert.equal(X.INSERTIONS, facts.blocks);
     const all = facts.held ?? facts.blocks; for (let i = 0; i <= all; i++) assert.equal(!!ask([3, i, 0]), i < all, `block ${i}`);
     for (let i = facts.blocks; i < all; i++) { u.talk([0xf0, 0x43, 0x10, 0x4c, 3, i, 0x0c, 0, 0xf7], 20); assert.equal(ask([3, i, 0])[12], 127, `block ${i} takes no part`); }
   });
 
-  test(`${unit}: after XG On the pages are as the editor shows them`, opt, async () => {
+  settingsTest(`${unit}: after XG On the pages are as the editor shows them`, opt, async () => {
     const { read } = open();
     for (const k of ['system', 'parts']) { // the microphone keeps the settings of the panel; the values of the drum kits are in the ROM that is not there
       const real = await read(k), d = obj(k).init(), bad = obj(k).params.filter((p) => !{ ...p, ...p.dynamic?.(d, ctx) }.hidden && !((k === 'parts' && p.label === 'Volume') || facts.unlike?.[k]?.test(p.label)) && readParam(real, p) !== readParam(d, p));
@@ -43,7 +46,7 @@ export function arrangerTests(def, unit, facts) {
     }
   });
 
-  test(`${unit}: every setting sent live reads back`, opt, async () => {
+  settingsTest(`${unit}: every setting sent live reads back`, opt, async () => {
     const { send, read } = open(); let count = 0;
     for (const [k, seeds] of [['system', [5, 40]], ['effects', [3, 50]], ['mic', [4]], ['parts', [7]], ['drums', [9]]]) for (const seed of seeds) {
       const o = obj(k), d = Uint8Array.from(await read(k));
@@ -59,14 +62,14 @@ export function arrangerTests(def, unit, facts) {
     assert.ok(count > 3000, String(count));
   });
 
-  test(`${unit}: the unit ${facts.eqTaken ? 'takes' : 'keeps'} its master EQ ${facts.eqTaken ? 'over' : 'against'} MIDI, as the editor says`, opt, async () => {
+  settingsTest(`${unit}: the unit ${facts.eqTaken ? 'takes' : 'keeps'} its master EQ ${facts.eqTaken ? 'over' : 'against'} MIDI, as the editor says`, opt, async () => {
     const { send, read } = open(), was = await read('effects'), o = obj('effects'), p = o.params.find((x) => x.section === 'eq' && /Gain/.test(x.label)), d = Uint8Array.from(was);
     writeParam(d, p, readParam(was, p) === 70 ? 71 : 70); send(o.sendParam(p, readParam(d, p), d, ctx), 20);
     if (facts.eqTaken) { assert.equal(readParam(await read('effects'), p), readParam(d, p)); assert.doesNotMatch(o.note, /master EQ/); return; }
     assert.equal(readParam(await read('effects'), p), readParam(was, p)); assert.match(o.note, /master EQ/);
   });
 
-  test(`${unit}: every effect type is kept, and starts with the values the editor knows`, opt, () => {
+  effectsTest(`${unit}: every effect type is kept, and starts with the values the editor knows`, opt, () => {
     open(); const o = obj('effects'); let all = 0;
     for (const p of o.params.filter((x) => x.kind === 'fxType' || x.kind === 'insType').filter((x, i) => i < 4)) {
       const [hi, mid, lo] = p.addr, ins = p.kind === 'insType', wide = lo === 0x40;
@@ -80,7 +83,7 @@ export function arrangerTests(def, unit, facts) {
     assert.equal(all, facts.types);
   });
 
-  test(`${unit}: the harmony types are kept`, opt, () => {
+  settingsTest(`${unit}: the harmony types are kept`, opt, () => {
     open(); const type = obj('mic').params.find((p) => p.kind === 'harmonyType'); assert.equal(type.options.length, facts.harmonies);
     for (const [v, label] of type.options) { u.talk([0xf0, 0x43, 0x10, 0x4c, 4, 0, 0, v >> 7, v & 127, 0xf7], 12); assert.deepEqual(ask([4, 0, 0]).slice(0, 2), [v >> 7, v & 127], label); }
   });
@@ -93,24 +96,27 @@ export function arrangerTests(def, unit, facts) {
   const plain = (s) => { const t = s.toLowerCase().replace(/[.]/g, ' ').replace(/(harm(?:ony)?) ?([123])/g, '$1 $2').split(/ +/).filter(Boolean).map((w) => words[w] ?? w).filter(Boolean).join(' '); return alike[t] ?? t; };
   const value = (s) => s.toLowerCase().replace(/[\s()]/g, '').replace(/oct\.$/, 'oct').replace(/cent$/, 'c').replace(/(\.\d*?)0+(?=[a-z]|$)/, '$1').replace(/\.(?=[a-z]|$)/, '').replace(/^\+0(?=\D|$)/, '0').replace('*', 'x').replace(/^([\d.]+)s$/, (m, a) => (a.length > 4 ? `${Math.round(a * 10000) / 10}ms` : m)).replace(/^\+(?=\d)/, '').replace('min', '-\u221edb').replace(/^32th/, '32nd').replace(/^invers$/, 'inverse');
   const SHORT = { transis: 'transistor', vintage: 'vintagetube', megaphn: 'megaphone', pwrbass: 'powerbass', '4.5khz': '4.4khz', higain: 'hi-gain' }, seen = new Set(), unlike = new Set();
+  // facts.screen.slip: settings whose list has a mistake in the program (docs/devices/yamaha-psr-s950.md)
   /** Settings of the harmony that the screen shows with a list of its own (place of the first text in facts.screen.lists), not with the text routine. */
   const lists = new Map([['vhn1', 0], ['vhn9', 171], ['vhn11', 178], ['vhn12', 190], ['vhn17', 3], ['vhn18', 163], ['vhn19', 193]]);
   /** One setting as the editor has it (s) against record i of the program's names: its name, and the text of every value. */
   function asOnScreen(s, i, what) {
     const S = facts.screen, r = paramRange(s), key = `${i}/${s.label}/${r.min}/${r.max}/${formatParam(s, r.min)}/${formatParam(s, r.max)}`; assert.ok(i > 0, `${what} ${s.label}`); if (seen.has(key)) return; seen.add(key);
     const f = u.rd(S.names + 8 * i + 4, 1) & 255, name = u.text(u.rd(S.names + 8 * i, 4) >>> 0); if (plain(name) !== plain(s.label) && !NAMES.has(`${name} = ${s.label}`.toLowerCase())) unlike.add(`${name}, not ${s.label}`);
+    if (S.slip?.includes(s.key)) return;
     for (let v = r.min; v <= r.max; v += r.max > 999 ? 211 : 1) { const t = value(u.text(lists.has(s.key) ? u.rd(S.lists + 4 * (lists.get(s.key) + v), 4) >>> 0 : u.call(S.text, f, v))), e = value(formatParam(s, v)); if (t !== e && SHORT[t] !== e && `${t}ms` !== e) { unlike.add(`${what} ${s.label} ${v}: ${t}, not ${e}`); break; } }
   }
+  /** Every setting that a type shows: its lowest and highest value sent and read back, its name and texts against the program. */
   function settings(send, rows, show, back, unitRow, what) {
-    let count = 0;
-    for (const p of rows) {
-      const s = show(p), i = unitRow(p); if (s.hidden) { continue; }
-      const r = paramRange(s); for (const v of [r.min, r.max]) { const d = back(); writeParam(d, s, v); send(obj('mic').sendParam(p, v, d, ctx), 6); assert.equal(readParam(back(), p), v, `${what} ${s.label}`); }
-      asOnScreen({ ...p, ...s }, i, what); count++;
+    const used = rows.map((p) => ({ p, s: show(p), i: unitRow(p) })).filter(({ s }) => !s.hidden);
+    for (const end of ['min', 'max']) {
+      const d = back(); for (const { p, s } of used) { const v = paramRange(s)[end]; writeParam(d, s, v); send(obj('mic').sendParam(p, v, d, ctx), 6); }
+      const real = back(); for (const { p, s } of used) assert.equal(readParam(real, p), paramRange(s)[end], `${what} ${s.label}`);
     }
-    return count;
+    for (const { p, s, i } of used) asOnScreen({ ...p, ...s }, i, what);
+    return used.length;
   }
-  if (facts.screen) test(`${unit}: the settings of every effect type have the names and texts of the program`, opt, () => {
+  if (facts.screen) effectsTest(`${unit}: the settings of every effect type have the names and texts of the program`, opt, () => {
     open(); const S = facts.screen, o = obj('effects'), [at, n, size, msb] = S.effects, row = new Map(Array.from({ length: n }, (_, i) => [(u.rd(at + size * i + msb, 1) & 255) * 128 + (u.rd(at + size * i + msb + 1, 1) & 255), i])); let count = 0; seen.clear(); unlike.clear();
     for (const [col, p] of o.params.filter((x) => x.kind === 'fxType' || x.kind === 'insType').slice(0, 4).entries()) for (const [v, label] of p.options) {
       if (!v || v >> 7 === 64) continue;
@@ -123,17 +129,18 @@ export function arrangerTests(def, unit, facts) {
   });
   const micData = () => { const d = obj('mic').init(); for (const [a, n] of [[0, 13], [0x20, 6], [0x26, 32], [0x60, 24], [0x7a, 6]]) d.set(ask([4, 0, a]), 0x20 + a); return d; };
   const late = { skip: opt.skip || (facts.screen ? false : 'not in this unit') };
-  if (facts.screen) test(`${unit}: the settings of the harmony types have the ranges, names and texts of the program`, late, () => {
+  if (facts.screen) settingsTest(`${unit}: the settings of the harmony types have the ranges, names and texts of the program`, late, () => {
     const { send } = open(), S = facts.screen, o = obj('mic'), rows = o.params.filter((p) => /^vhn\d+$/.test(p.key)); let count = 0;
     for (const [m, l] of [[12, 1], [12, 33], [89, 0], [90, 0], [91, 0], [92, 0], [64, 0]]) {
       u.talk([0xf0, 0x43, 0x10, 0x4c, 4, 0, 0, m, l, 0xf7], 20); const own = u.call(S.harmony, 12, 1), d = micData(), show = (p) => ({ ...p, ...p.dynamic(d) });
       count += settings(send, rows, show, micData, (p) => u.rd(own + 2 * Number(p.key.slice(3)), 2) & 0xffff, `${m}/${l}`);
       const shown = new Set(rows.filter((p) => !show(p).hidden).map((p) => p.addr[2]));
-      for (let a = 2; a < 0x46; a++) { if (a === 12) a = 0x20; if (shown.has(a)) continue; for (const v of [0, 127]) u.talk([0xf0, 0x43, 0x10, 0x4c, 4, 0, a, v, 0xf7], 4); const x = micData()[0x20 + a]; u.talk([0xf0, 0x43, 0x10, 0x4c, 4, 0, a, 1, 0xf7], 4); if (m !== 64) assert.equal(micData()[0x20 + a], x, `${m}/${l}: ${a.toString(16)} has no setting`); }
+      const rest = Array.from({ length: 0x46 }, (_, a) => a).filter((a) => a >= 2 && (a < 12 || a >= 0x20) && !shown.has(a)), all = (v) => { for (const a of rest) u.talk([0xf0, 0x43, 0x10, 0x4c, 4, 0, a, v, 0xf7], 4); return micData(); };
+      const [high, one] = [all(127), all(1)]; if (m !== 64) for (const a of rest) assert.equal(one[0x20 + a], high[0x20 + a], `${m}/${l}: ${a.toString(16)} has no setting`);
     }
     assert.deepEqual([...unlike], []); assert.ok(count > 150, String(count));
   });
-  if (facts.screen) test(`${unit}: the vocal effects are those of the program, with its settings and texts`, late, () => {
+  if (facts.screen) settingsTest(`${unit}: the vocal effects are those of the program, with its settings and texts`, late, () => {
     const { send } = open(), S = facts.screen, o = obj('mic'), type = o.params.find((p) => p.kind === 'vocalType'), rows = o.params.filter((p) => /^vhFxP\d+$/.test(p.key)), [at, n, size, msb] = S.list; let count = 0;
     assert.deepEqual(type.options.slice(0, n).map(([v]) => v), Array.from({ length: n }, (_, i) => (u.rd(at + size * i + msb, 1) & 255) * 128 + (u.rd(at + size * i + msb + 1, 1) & 255)));
     if (size > 40) assert.deepEqual(type.options.slice(0, n).map(([, t]) => t), Array.from({ length: n }, (_, i) => u.text(at + size * i)));
@@ -147,6 +154,7 @@ export function arrangerTests(def, unit, facts) {
     assert.deepEqual([...unlike], []); assert.ok(count > 200, String(count));
   });
 
+  if (part && !part.split(' ').includes('panel')) return;
   test(`${unit}: the program takes the messages of the pages Organ Flutes and Panel`, opt, () => {
     const { send } = open(), at = (a, n = 1) => Array.from({ length: n }, (_, i) => u.r8(a + i)), F = facts.at;
     const set = (k, label, v, d = obj(k).init()) => { const p = obj(k).params.find((x) => x.label === label); assert.ok(p, label); writeParam(d, p, v); send(p.send ? p.send(v, ctx, d) : obj(k).sendParam(p, v, d, ctx), 150); };
@@ -180,6 +188,16 @@ export function arrangerTests(def, unit, facts) {
     const main = ['A', 'B', 'C', 'D'].map((l) => heard.get(`Main ${l}`)); assert.equal(new Set(main).size, 4); assert.ok(main.every((x) => x.split(' ').length > 8), main.join('; '));
     const speed = [60, 200].map((bpm) => { own7e('Section', 8, 100); own7e('Tempo', bpm, 100); u.talk(own('f0 43 60 7a f7'), 4000); const n = notes().length; u.talk(own('f0 43 60 7d f7'), 400); return n; }); assert.ok(speed[1] > 2 * speed[0], speed.join(' '));
     own7e('Tempo', 120, 50);
+  });
+
+  if (facts.styles) test(`${unit}: the list of styles is the one of the program, and the message selects one`, opt, () => {
+    const { send } = open(), S = facts.styles, p = obj('panel').params.find((x) => x.key === 'style'), path = S.buf + 0x60, dev = u.rd(S.dev, 4) >>> 0, was = Array.from({ length: 0x200 }, (_, i) => u.ram[(S.buf + i) & (u.ram.length - 1)]), fill = (get) => { for (let i = 0; i < 0x200; i++) u.ram[(S.buf + i) & (u.ram.length - 1)] = get(i); };
+    const file = (id) => { fill(() => 0); u.call(S.set, S.buf, id); u.call(S.end, S.buf, (u.call(S.find, dev, S.buf, path) << 24) >> 24); u.call(S.path, S.buf, path); return u.text(path) ? { folder: u.text(path).split('/').slice(2).filter((x, i, a) => x && a.indexOf(x) === i).join(' / '), name: u.text(S.buf).replace(/\.[^.]*\.[^.]*$/, '') } : null; };
+    const folders = obj('panel').params.find((x) => x.key === 'styleGroup').options.map(([, n]) => n), wrong = [];
+    for (const [v, label] of p.options.slice(1)) { const d = obj('panel').init(); p.set(d, v); const f = file((v - 1) * 2); if (!f || `${String(v).padStart(3, '0')} ${f.name}` !== label || f.folder !== folders[d[28]]) wrong.push(`${label} (${folders[d[28]]}): ${f?.name} (${f?.folder})`); }
+    const past = file((p.options.length - 1) * 2); fill((i) => was[i]); assert.deepEqual(wrong.slice(0, 5), []); assert.equal(past, null, 'one more number');
+    const names = () => { const s = u.ram.toString('latin1'); return (n) => s.split(`${n}.`).length - 1; };
+    for (const v of [3, 40, p.options.length - 3]) { const n = p.options.find(([x]) => x === v)[1].slice(4), d = obj('panel').init(), before = names()(n); p.set(d, v); send(p.send(v, ctx, d), 900); assert.ok(names()(n) > before, `${n}: its file is not in use`); }
   });
 
   if (facts.kits || facts.kitStays) test(`${unit}: the drum setup shows the values that the unit's kits start with`, opt, async () => {

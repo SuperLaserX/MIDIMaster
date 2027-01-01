@@ -27,6 +27,7 @@ const SECTIONS = 0x28, KNOWN = (b) => (b[0] === 0x11 ? b.length === 4 && b[1] < 
 function ownFault(raw) {
   if (raw?.[0] !== 0xf0 || raw[1] !== 0x43) return null;
   if (raw[2] === STYLE) return (raw[3] === 0 && raw.length === 7 && raw[4] < SECTIONS) || (raw[3] === 1 && raw.length === 9) ? null : 'a message the unit does not know';
+  if ((raw[2] & 0xf0) === 0x10 && raw[3] === 0x47) return 'a message that writes to the sound chip directly';
   if (raw[2] !== OWN) return null;
   if (isDump(raw)) return dumpFault(raw);
   return raw[3] === 1 && KNOWN(Array.from(raw.slice(4, -1))) ? null : 'a message that can stop the unit';

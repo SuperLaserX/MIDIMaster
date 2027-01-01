@@ -94,7 +94,7 @@ export function motifCore(spec, { F, WORD, mixMode }) {
   function slots(key, banks, mode, more = {}) {
     const of = (b) => banks.find((x) => x[0] === b), at = (b, i) => [of(b)[2], (of(b)[5] ?? 0) + i];
     return {
-      label: more.label, banks: banks.map((b) => [b[0], b[1]]), count: (b) => of(b)?.[3] ?? 0, slotLabel: (_b, i) => number3(i), name: F.nameOf(key), writable: (b) => !!of(b)?.[4], namesOnOpen: false,
+      label: more.label, banks: banks.map((b) => [b[0], b[1]]), count: (b) => of(b)?.[3] ?? 0, slotLabel: (_b, i) => number3(i), name: F.nameOf(key), writable: (b) => !!of(b)?.[4], namesOnOpen: false, namesSwitch: (b) => !!of(b)?.[6],
       fetch: async (api, b, i) => {
         const x = of(b)[6];
         if (!x) return read(api, key, at(b, i), mode);

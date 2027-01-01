@@ -4,7 +4,7 @@
 //
 // MIDI in: a list of controllers for each engine, 102-107 for the six macros, program changes 0-7 for the patches of the scene's own
 // list. Out: the controller of a knob that is turned. It has no SysEx.
-import { downloadBlob, pickFiles, safeFileName } from '../../core/ui/dom.js';
+import { dialog, downloadBlob, h, pickFiles, safeFileName } from '../../core/ui/dom.js';
 import * as X from './polyend-synth-protocol.js';
 import * as S from './polyend-synth-sound.js';
 import * as C from './polyend-card.js';
@@ -94,7 +94,7 @@ const patch = {
   sendAll: { memory: false, label: 'Send to the Synth', title: 'Every setting with a controller, into the patch playing. The Synth must play the same engine. Nothing is stored.', build: allControllers },
   slots: {
     label: 'Scene list', banks: [[0, 'Program changes']], count: 8, slotLabel: (_b, i) => `Program ${i}`, scannable: () => false, recall: (_b, i, ctx) => [[0xc0 | ch(ctx), i]],
-    note: () => 'The Synth loads the patch that its scene holds for the number: Scene Settings, Program Change Mapping.',
+    note: () => 'The Synth loads the patch that its scene holds for the number: Scene Settings, Program Change Mapping. It cannot send names over MIDI: the Scenes page reads them from its card.',
   },
   actions: [
     { label: 'Save to card', title: 'Into the folder of its engine, read back to check', run: saveCard },
@@ -114,6 +114,40 @@ const live = {
   sendAll: { memory: false, label: 'Send to the Synth', title: 'The six macros. Nothing is stored.', build: (d, ctx) => [...d].map((v, k) => cc(ctx, MACRO_CC + k, v)) },
 };
 
+// The device tests: the Synth answers no request, so the person says what the unit did.
+const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const askPerson = (title, text) => dialog(title, h('p', text), [{ label: 'No', value: false }, { label: 'Yes', value: true, primary: true }]);
+const HINT = 'On the Synth: Main menu, Synths, MIDI Channel. Over USB it must be a USB channel, and the same number as here.';
+export const TEST_TIMES = { note: 700, gap: 200, knob: 20000, step: 100 };
+const NOTES = [60, 64, 67];
+export const selfTests = [
+  { key: 'note', label: 'Play three notes and ask if you hear them', writes: false, run: async (t) => {
+    for (const n of NOTES) {
+      if (t.stop()) return { status: 'skip', detail: 'stopped' };
+      try { await t.api.send([0x90 | ch(t.ctx), n, 100]); await wait(TEST_TIMES.note); } finally { await t.api.send([0x80 | ch(t.ctx), n, 0]); }
+      await wait(TEST_TIMES.gap);
+    }
+    const yes = await (t.ask ?? askPerson)('Device tests', 'Did the Synth play three notes?');
+    return yes ? { status: 'pass', detail: `heard on channel ${ch(t.ctx) + 1}` } : { status: 'fail', detail: `not heard on channel ${ch(t.ctx) + 1}. ${HINT}` };
+  } },
+  { key: 'knob', label: 'Turn a knob on the Synth within 20 seconds', writes: false, run: async (t) => {
+    const seen = [], other = new Set();
+    const off = t.g.transport.on('midi', (raw) => { if ((raw[0] & 0xf0) !== 0xb0) return; if ((raw[0] & 15) === ch(t.ctx)) seen.push([raw[1], raw[2]]); else other.add((raw[0] & 15) + 1); });
+    try { for (let ms = 0; ms < TEST_TIMES.knob && !seen.length && !t.stop(); ms += TEST_TIMES.step) await wait(TEST_TIMES.step); } finally { off?.(); }
+    if (seen.length) return { status: 'pass', detail: `controller ${seen[0][0]} arrived with value ${seen[0][1]}`, data: seen.slice(0, 20) };
+    if (other.size) return { status: 'warn', detail: `controllers arrived on channel ${[...other].join(', ')}, not on ${ch(t.ctx) + 1}. Select that channel here.` };
+    return { status: 'none', detail: `no controller arrived. ${HINT}` };
+  } },
+  { key: 'macro', label: 'Move Macro 1 up and down while a note plays, and ask if the sound changes', writes: true, effect: 'Macro 1 of the patch playing stays at 0 until you load the patch again.', run: async (t) => {
+    try {
+      await t.api.send([0x90 | ch(t.ctx), NOTES[0], 100]);
+      for (const v of [0, 32, 64, 96, 127, 96, 64, 32, 0]) { await t.api.send(cc(t.ctx, MACRO_CC, v)); await wait(TEST_TIMES.gap); }
+    } finally { await t.api.send([0x80 | ch(t.ctx), NOTES[0], 0]); }
+    const yes = await (t.ask ?? askPerson)('Device tests', 'Did the sound change, or the first knob value on the screen?');
+    return yes ? { status: 'pass', detail: 'Macro 1 changed the patch playing' } : { status: 'warn', detail: 'no change heard or seen. The patch may have no target for Macro 1.' };
+  } },
+];
+
 function simulate() {
   const st = { patch: X.initPatch(4), macros: new Uint8Array(MACROS), program: 0 };
   return { state: st, handle(b) {
@@ -127,9 +161,12 @@ export default {
   simulate, deviceId: false, sds: false, identity: false, minGap: 1, speedTest: { only: true },
   ports: { input: /polyend.*synth/i, output: /polyend.*synth/i },
   unitSetup: [
-    { name: 'MIDI Channel', value: 'The channel used here', where: 'Main menu, Synths, for each of the three', need: 'live changes and program changes.', required: true, more: 'Each of the three synths has a channel of its own: choose the one to edit.' },
+    { name: 'MIDI Channel', value: 'USB Channel 1 to 16, as selected here', where: 'Main menu, Synths, for each of the three', need: 'live changes and program changes.', required: true, more: 'New units listen to Jack Channel 1, 2 and 3: the MIDI jack only. Over USB nothing arrives until you choose a USB channel. With a MIDI cable, keep Jack.' },
+    { name: 'Engine', value: 'The same as on the Patch page', where: 'The patch that plays', need: 'live changes.', required: true, more: 'Each engine has its own controllers. The Synth ignores the settings of another engine.' },
+    { name: 'USB Storage Mode', value: 'On, then open the drive on the Card page', where: 'Settings', need: 'patches and scenes, with their names.', when: 'Patches and scenes', more: 'The Synth cannot send them over MIDI. Eject the drive before you leave the mode, then load the scene again on the Synth.' },
     { name: 'Program Change Mapping', value: 'A patch for each number', where: 'Scene Settings', need: 'the Scene list.', when: 'Program changes' },
   ],
+  selfTests,
   coverage: 'Edits every setting of a patch for all ten engines, its macros and samples: live by MIDI where the Synth has a controller, the others through the files on its card (over USB Storage Mode or a card reader). Whole scenes too: tempo, mixer, pads, program changes, arpeggiators, sequences, chords and the three effects, and the settings of the unit.',
   recognise: () => false, isOwn: () => false,
   describe: (raw) => {

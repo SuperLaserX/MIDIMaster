@@ -30,15 +30,19 @@ test('the unit reads every value and every morph of a file as the editor does, a
 });
 
 test('the same settings, ranges, start values and control changes', { skip }, () => {
-  for (const [k, [u, f]] of byKey) assert.deepEqual([u.lo, u.hi, u.start, u.cc], [f.lo, f.hi, f.start, k === 'delRate' ? 94 : f.cc < 128 ? f.cc : null], k);
-  const own = Object.values(unit.params).filter((u) => u.cc !== null).map((u) => u.cc).sort((a, b) => a - b); assert.deepEqual([...byKey.values()].map(([, f]) => f.cc).filter((c) => c !== null && c < 128).sort((a, b) => a - b), own.filter((c) => c !== 94)); assert.equal(own.length, 103);
+  for (const [k, [u, f]] of byKey) assert.deepEqual([u.lo, u.hi, u.start, u.cc], [f.lo, f.hi, f.start, f.cc < 128 ? f.cc : null], k);
+  const own = Object.values(unit.params).filter((u) => u.cc !== null).map((u) => u.cc).sort((a, b) => a - b); assert.deepEqual([...byKey.values()].map(([, f]) => f.cc).filter((c) => c !== null && c < 128).sort((a, b) => a - b), own); assert.equal(own.length, 103);
+});
+
+test('the controls of the card Now playing are those of the program', { skip }, () => {
+  const own = new Set(Object.values(unit.play)), ours = program.params.filter((p) => p.group === 'Now playing' && !['live', 'song', 'songPart'].includes(p.key)).map((p) => Number(/Control change (\d+)/.exec(p.help)[1])); assert.equal(ours.length, 8);
+  for (const n of ours) assert.ok(own.has(n), String(n)); assert.deepEqual([...own].filter((n) => n > 0 && n < 128 && !ours.includes(n)).sort((a, b) => a - b), [114]); // not known what 114 (Gate) does
 });
 
 test('every control change gives the value that the unit calculates, and every value its control change', { skip }, () => {
   for (const [k, [u, f]] of byKey) if (u.into) {
-    if (k === 'delRate') { assert.deepEqual([u.into[127], u.back[0], u.back[1]], [127, 0, null]); continue; } // why the editor leaves it out
     for (let n = 0; n < 128; n++) assert.equal(D.valueOf(f, n), u.into[n], `${k} cc ${n}`);
-    u.back.forEach((n, i) => { const v = f.lo + i, mine = D.ccOf(f, v); if (mine !== null) assert.equal(mine, n, `${k} value ${v}`); });
+    u.back.forEach((n, i) => { const v = f.lo + (f.hi === 16383 ? i << 7 : i), mine = D.ccOf(f, v); if (mine !== null) assert.equal(mine, n, `${k} value ${v}`); });
   }
 });
 

@@ -1,9 +1,9 @@
-// The sample banks of the Kaoss Pad KP3+: what their heads say. Messages, samples and WAV files: korg-kaoss-banks.js.
+// The sample banks of the Kaoss Pad KP3+ and KP3: what their heads say. Messages, samples and WAV files: korg-kaoss-banks.js.
 //   A loop holds one beat more than it plays (the unit goes on into it), and the unit works out its length from tempo and beats alone.
 import { floatToInt16 } from '../../core/wav.js';
 import { RATE, HEAD, BEATS, banks, framesOf, dataLength, headStart, atRate, toData } from './korg-kaoss-banks.js';
 
-/** The room of one bank: 148000h samples of 16 bits, both channels. */
+/** The room of one bank: 148000h samples of 16 bits, both channels (KP3+). */
 export const MAX_FRAMES = 0x148000 / 2 - 1, PER_BEAT = 60 * RATE * 10; // PER_BEAT / (tempo x 10): the frames of a beat, without the rest, as the unit counts them
 /** null for an empty bank. slices: a bit for each of the eight parts of a loop that plays. */
 export function readHead(d) {
@@ -24,7 +24,10 @@ export const headText = (h) => (!h ? 'Empty' : h.loop ? `Loop, ${h.beats} beat${
 /** How the button plays it, as the display marks it. A one-shot sample starts at its start in any case. */
 export const modeText = (h) => ['1 --', '2 -G', '3 r-', '4 rG'][h.loop ? h.mode : h.mode | 2];
 
-export const { toWav, fromWav, readBankHead, readBank, bankMessages, writeBank, pairAt } = banks({ chunk: 'KPsm', what: 'sample bank', fits, end: (head) => readHead(head).play - 1 });
+/** The room of the KP3 is in none of its documents. Reviews found 16 beats from 74 BPM up: that and the beat more, and never a longer sound. */
+const KP3_FRAMES = beatFrames(740) * 17;
+const bankOf = (more) => banks({ chunk: 'KPsm', what: 'sample bank', fits, end: (head) => readHead(head).play - 1, ...more });
+export const { toWav, fromWav, readBankHead, readBank, bankMessages, writeBank, pairAt } = bankOf(), shortBanks = bankOf({ at: 5, numbered: false, fits: (head) => fits(head) && framesOf(head) <= KP3_FRAMES }); // shortBanks: the KP3
 export { dataLength };
 /** Any sound for a bank. beats: a loop of that length; 0: a one-shot sample. mode: 0-3 (loop), 2 or 3 (one shot). */
 export async function soundSample(sound, { beats = 0, mode = beats ? 0 : 2 } = {}, say = () => true) {

@@ -1,4 +1,4 @@
-// The sound banks of Korg's pad units (Kaossilator Pro, Pro+, Kaoss Pad KP3+): their messages, their samples, and the WAV files that hold them.
+// The sound banks of Korg's pad units (Kaossilator Pro, Pro+, Kaoss Pad KP3+, KP3): their messages, their samples, and the WAV files that hold them.
 //   A bank is read in two steps: its head (16 bytes), then its samples. It is written the same way, and the samples must start within two
 //   seconds of the unit's answer to the head. 16 bits, stereo, 48 kHz; high byte first. The WAV file keeps the head in a chunk of its own,
 //   so a bank goes back exactly as it was. What the head says differs: banks({ ... }) takes that from the unit.
@@ -40,8 +40,10 @@ async function talk(io, m, bytes, fns, ms, what) {
   const heard = io.waitFor((raw) => { const f = m.own(raw); return fns.includes(f) || NO.includes(f); }, ms); io.send(bytes); const raw = await heard;
   if (!raw) throw new Error(`The unit did not answer ${what}.`); if (NO.includes(m.own(raw))) throw new Error(`The unit refused ${what}. Stop its loops and leave its function settings, then try again.`); return raw;
 }
-/** F: { chunk: the name of the head in a WAV file, what: 'loop bank', fits(head): the unit has room for it, end(head): the last frame that plays } */
-export function banks({ chunk, what, fits, end = (head) => framesOf(head) - 1 }) {
+/** at: where a message has its first byte after the function; numbered: the sound says its bank and has two bytes before it, else one, always 0 (KP3).
+ *  F: { chunk: the name of the head in a WAV file, what: 'loop bank', fits(head): the unit has room for it, end(head): the last frame that plays } */
+export function banks({ chunk, what, fits, end = (head) => framesOf(head) - 1, at = 7, numbered = true }) {
+  const from = at + (numbered ? 2 : 1), lead = (bank) => (numbered ? [bank, 0] : [0]); // where the sound starts, and what stands before it
   function toWav({ head, data }) {
     const ch = toChannels(data), plain = new Uint8Array(writeWav(ch, RATE, { start: 0, end: Math.max(0, end(head)) })), out = new Uint8Array(plain.length + 8 + HEAD), v = new DataView(out.buffer);
     out.set(plain); for (let i = 0; i < 4; i++) out[plain.length + i] = chunk.charCodeAt(i); v.setUint32(plain.length + 4, HEAD, true); out.set(head, plain.length + 8); v.setUint32(4, out.length - 8, true); return out;
@@ -56,16 +58,16 @@ export function banks({ chunk, what, fits, end = (head) => framesOf(head) - 1 })
     return { head, data: toData(w.channels.map(floatToInt16)) };
   }
   async function readBankHead(io, m, bank) {
-    const raw = await talk(io, m, m.make(0x1e, bank), [0x4e], 3000, `when asked for ${what} ${LETTERS[bank]}`), d = unpack(raw.subarray(8, -1)).slice(0, HEAD);
-    if (raw[7] !== bank || d.length !== HEAD) throw new Error(`The answer about ${what} ${LETTERS[bank]} is damaged.`); return { raw, head: framesOf(d) ? d : null };
+    const raw = await talk(io, m, m.make(0x1e, bank), [0x4e], 3000, `when asked for ${what} ${LETTERS[bank]}`), d = unpack(raw.subarray(at + 1, -1)).slice(0, HEAD);
+    if (raw[at] !== bank || d.length !== HEAD) throw new Error(`The answer about ${what} ${LETTERS[bank]} is damaged.`); return { raw, head: framesOf(d) ? d : null };
   }
   /** -> { head, data, msgs: the messages that write it again } or null for an empty bank. */
   async function readBank(io, m, bank) {
     const { raw, head } = await readBankHead(io, m, bank); if (!head) return null; const n = dataLength(head);
-    const got = await talk(io, m, m.make(TURN), [0x4f], 10000 + wire(n), `when asked for the sound of ${what} ${LETTERS[bank]}`), data = unpack(got.subarray(9, -1)).slice(0, n);
-    if (data.length !== n) throw new Error(`The sound of ${what} ${LETTERS[bank]} arrived incomplete.`); return { head, data, msgs: [raw, join(m.make(0x4f, bank, 0), got.subarray(9, -1))] };
+    const got = await talk(io, m, m.make(TURN), [0x4f], 10000 + wire(n), `when asked for the sound of ${what} ${LETTERS[bank]}`), data = unpack(got.subarray(from, -1)).slice(0, n);
+    if (data.length !== n) throw new Error(`The sound of ${what} ${LETTERS[bank]} arrived incomplete.`); return { head, data, msgs: [raw, join(m.make(0x4f, ...lead(bank)), got.subarray(from, -1))] };
   }
-  const bankMessages = (m, bank, { head, data }) => [m.make(0x4e, bank, ...pack(forUnit(head))), join(m.make(0x4f, bank, 0), pack(data))];
+  const bankMessages = (m, bank, { head, data }) => [m.make(0x4e, bank, ...pack(forUnit(head))), join(m.make(0x4f, ...lead(bank)), pack(data))];
   async function writeBank(io, m, bank, sound) {
     if (!fits(sound.head) || sound.data.length !== dataLength(sound.head)) throw new Error(`This sound does not fit into a ${what}.`);
     const [head, data] = bankMessages(m, bank, sound); // ready before the first goes: the unit waits two seconds only
@@ -73,8 +75,8 @@ export function banks({ chunk, what, fits, end = (head) => framesOf(head) - 1 })
   }
   /** The two messages of a bank in a list: { bank, head } of messages i and i + 1, or null. */
   function pairAt(msgs, i, own) {
-    const a = msgs[i], b = msgs[i + 1]; if (own(a) !== 0x4e || !b || own(b) !== 0x4f || a[7] !== b[7] || a[7] > 3) return null;
-    const head = unpack(a.subarray(8, -1)).slice(0, HEAD); if (head.length !== HEAD || !fits(head) || Math.floor(((b.length - 10) * 7) / 8) < dataLength(head)) return null; return { bank: a[7], head };
+    const a = msgs[i], b = msgs[i + 1]; if (own(a) !== 0x4e || !b || own(b) !== 0x4f || (numbered && a[at] !== b[at]) || a[at] > 3) return null;
+    const head = unpack(a.subarray(at + 1, -1)).slice(0, HEAD); if (head.length !== HEAD || !fits(head) || Math.floor(((b.length - from - 1) * 7) / 8) < dataLength(head)) return null; return { bank: a[at], head };
   }
   return { toWav, fromWav, readBankHead, readBank, bankMessages, writeBank, pairAt, fits };
 }

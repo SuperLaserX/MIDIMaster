@@ -274,7 +274,7 @@ import { readParam, writeShown, paramRange, formatParam, parseParam, paramScale,
 import { sysexMessages } from '../../../core/midi/smf.js';
 import { isDamagedRoland } from '../../../core/midi/roland.js';
 import { sendStore, tellRefusedSend } from '../answers.js';
-import { sendOut, isEcho, objectApi, loadObject, canFetch, bankNames, canScan, askedRead, asList } from '../objects.js';
+import { sendOut, isEcho, objectApi, loadObject, canFetch, bankNames, canScan, namesSwitch, namesQuestion, NAMES_SWITCH, askedRead, asList } from '../objects.js';
 import { editState, look, noteChange, noteTold, noteSent, noteLost, noteDiscard, stepBack, stepOn, isChanged, sameBytes, chip as stateChip, chipFor, waits, knowsSends } from '../edits.js';
 import { teller } from '../tell.js';
 import { checkStored, notStored } from '../storecheck.js';
@@ -2301,6 +2301,7 @@ export function editorView(root, g, params = {}, obj) {
     clear(c.status);
     for (const x of [reading, progress]) if (x) c.status.append(x);
     clear(c.read);
+    if (canScan(obj, st.bank, g.ctx) && !mine && namesSwitch(obj, st.bank, g.ctx)) c.status.append(h('div.small.muted.names-switch', NAMES_SWITCH));
     if (canScan(obj, st.bank, g.ctx) && !mine) c.read.append(h('button.btn.small', gate(slotNeeds(), { onclick: scanNames, disabled: !!job, title: job ? `Wait: names of ${job.label} are being read` : 'Read every name in this bank' }), 'Read names'));
     c.filter.hidden = count <= 12 && !sl.filter; // a short list needs no filter
     c.find.hidden = c.filter.hidden && !(s.recall || s.play);
@@ -2484,7 +2485,7 @@ export function editorView(root, g, params = {}, obj) {
   // and other pages go on meanwhile
   async function scanNames() {
     const bank = st.bank;
-    const note = obj.slots.scanNote?.(bank, g.ctx);
+    const note = namesQuestion(obj, bank, g.ctx);
     if (note && !(await confirmDialog('Read names', note, 'Read names'))) return;
     readThisSession(g, obj.key, bank).clear(); // asked for: every slot again
     startNamesJob(g, obj, bank, { bySlot: false });
@@ -2523,7 +2524,7 @@ export function editorView(root, g, params = {}, obj) {
     // this page's read failed: nothing more is asked in the background until a read works (else "Try again" waits
     // behind a names request that gets no reply either). "Read names" of the list still reads them.
     if (st.failed?.kind === 'read') return;
-    if (!alive || !autoNamesOn(s, st.bank) || g.namesJob || !g.connected || g.loadingStandard || g.job || (g.can && !g.can(slotNeeds())) || !canScan(obj, st.bank, g.ctx)) return;
+    if (!alive || !autoNamesOn(s, st.bank, g.ctx) || g.namesJob || !g.connected || g.loadingStandard || g.job || (g.can && !g.can(slotNeeds())) || !canScan(obj, st.bank, g.ctx)) return;
     const names = bankNames(g, obj, st.bank);
     if (names.fixed) return;
     const count = typeof s.count === 'function' ? s.count(st.bank, g.ctx) : s.count;

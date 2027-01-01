@@ -41,6 +41,7 @@ function slotObject(extra = {}) {
       slotLabel: (bank, i) => `${'AB'[bank]}${String(i + 1).padStart(2, '0')}`,
       recall: (bank, i) => { log.push(['recall', bank, i]); return [[0xc0, i]]; },
       fetch: async (api, bank, i) => { log.push(['fetch', bank, i]); return Uint8Array.of(0, i, 0, 0, 0, 0, 0, 0); },
+      name: (d) => `P${d[1]}`,
       store: (bank, i) => { log.push(['store', bank, i]); return [[0xf0, 0x7d, bank, i, 0xf7]]; },
       ...extra,
     },

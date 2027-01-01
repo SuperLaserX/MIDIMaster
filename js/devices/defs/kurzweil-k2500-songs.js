@@ -123,7 +123,7 @@ export function songsPage(root, K, params = {}, { masterStart = '', last = null,
   async function del() {
     const cur = st.cur;
     if (!(await confirmDialog('Delete song', `Delete song ${cur.id} "${cur.name}" from the unit's memory?`, 'Delete', true))) return;
-    try { await client.deleteObject(T.SONG, cur.id); toast(`Deleted song ${cur.id}`, 'good'); K.refreshMemory?.(); st.cur = null; await refresh(cur.id); } catch (err) { K.error(err, 'Delete'); }
+    try { await client.deleteObject(T.SONG, cur.id); toast(`Deleted song ${cur.id}`, 'good'); K.refreshMemory?.(); st.cur = null; render(); await refresh(cur.id); } catch (err) { K.error(err, 'Delete'); }
   }
   async function rename(name) {
     const cur = st.cur;
@@ -219,7 +219,7 @@ export function songsPage(root, K, params = {}, { masterStart = '', last = null,
       h('div.prog-head', h('span.mono.muted', c.isNew ? `(new, ID ${c.id})` : `#${c.id}`), box, h(`span.badge.${there ? 'ram' : 'rom'}`, c.isNew ? 'new' : there ? 'RAM' : 'ROM'),
         st.dirty ? h('span.badge.warn', 'Only here') : null, h('span.small.muted', { title: 'A song has 65000 bytes at most' }, `${c.data.length} bytes`), h('span.grow'),
         h(`button.btn${st.dirty ? '.primary' : ''}`, { title: 'Write the whole song to the unit', onclick: writeDialog, disabled: !online() }, there ? 'Write' : 'Write to RAM...'),
-        h('button.btn', { title: 'Back to what the unit holds', onclick: () => { if (c.isNew) { st.cur = null; st.dirty = false; refresh(); } else open(c.id, true); } }, 'Revert'),
+        h('button.btn', { title: 'Back to what the unit holds', onclick: () => { if (c.isNew) { st.cur = null; st.dirty = false; render(); refresh(); } else open(c.id, true); } }, 'Revert'),
         there ? h('button.btn.danger', { onclick: del }, 'Delete') : null),
       !c.inRam && !c.isNew ? h('div.notice', 'A song in ROM: changes stay here until you write it to an ID of its own.') : null,
       st.locked ? h('div.notice.bad', `The ${UNIT} has this song open in its own editor. Press EXIT there, then Write.`) : null,

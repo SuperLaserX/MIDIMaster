@@ -22,37 +22,45 @@ const PERC = [[0, 'Off'], [1, "4' short"], [2, "2 2/3' short"], [0x41, "4' long"
 const firstExtra = () => { const d = new Uint8Array(EXTRA); for (const b of upTo(16)) d[b * ROW] = 1; return d; };
 /** Bytes of a part in one message: [address byte 2, address byte 3, first byte, how many]. */
 const EXTRA_RUNS = [[0x10, 0x25, 0, 1], [0x40, 0x25, 1, 2], [0x40, 0x51, 3, 11]];
-function extraPage({ name, footageOf }) {
-  const params = [];
+function extraPage({ name, footageOf, remainOnly, footage }) {
+  const params = [], runs = EXTRA_RUNS.slice(0, remainOnly ? 1 : footage ? 3 : 2), page = remainOnly ? 'Tone remain' : footage ? 'Organ and part effects' : 'Part effects';
   for (const b of BLOCK_OF_PART) {
-    const add = (at, label, group, mid, a, p) => params.push({ key: `x${b.toString(16)}_${at}`, label, group, section: `b${b.toString(16)}`, offset: b * ROW + at, ...p, send: (v) => set([0x40, mid | b, a], [v]) });
-    add(4, 'Percussion', 'Organ footage', 0x40, 0x52, { options: PERC, control: 'list', help: 'The percussion of the drawbar organ and how long it sounds.' });
-    FEET.forEach((x, i) => add(5 + i, x, 'Organ footage', 0x40, 0x53 + i, { options: [[0, 'Off'], [0x0f, 'On']], control: 'switch' }));
-    add(1, 'Effect macro', 'Effect of the part', 0x40, 0x25, { min: 0, max: 127, help: 'The manual gives this setting without saying what it does.' });
-    add(2, 'Effect depth', 'Effect of the part', 0x40, 0x26, { min: 0, max: 127 });
-    add(0, 'Tone remain', 'Tone', 0x10, 0x25, { options: OFFON, control: 'switch', help: 'On: held notes keep their sound when the tone changes.' });
+    const add = (at, label, group, mid, a, p) => params.push({ key: `x${b.toString(16)}_${at}`, label, group, ...(remainOnly ? {} : { section: `b${b.toString(16)}` }), offset: b * ROW + at, ...p, send: (v) => set([0x40, mid | b, a], [v]) });
+    if (!remainOnly && footage) {
+      add(4, 'Percussion', 'Organ footage', 0x40, 0x52, { options: PERC, control: 'list', help: 'The percussion of the drawbar organ and how long it sounds.' });
+      FEET.forEach((x, i) => add(5 + i, x, 'Organ footage', 0x40, 0x53 + i, { options: [[0, 'Off'], [0x0f, 'On']], control: 'switch' }));
+    }
+    if (!remainOnly) {
+      add(1, 'Effect macro', 'Effect of the part', 0x40, 0x25, { min: 0, max: 127, help: 'The manual gives this setting without saying what it does.' });
+      add(2, 'Effect depth', 'Effect of the part', 0x40, 0x26, { min: 0, max: 127 });
+    }
+    add(0, remainOnly ? `Part ${BLOCK_OF_PART.indexOf(b) + 1}` : 'Tone remain', remainOnly ? 'Tone remain' : 'Tone', 0x10, 0x25, { options: OFFON, control: 'switch', help: 'On: held notes keep their sound when the tone changes.' });
   }
-  const messages = (d) => BLOCK_OF_PART.flatMap((b) => EXTRA_RUNS.map(([mid, a, at, n]) => set([0x40, mid | b, a], d.subarray(b * ROW + at, b * ROW + at + n))));
-  const placeOf = (raw) => { const x = parseDt1(raw, GS_MODEL, 3); if (!x?.ok || x.addr[0] !== 0x40) return null; const run = EXTRA_RUNS.find(([mid, a, , n]) => (x.addr[1] & 0xf0) === mid && x.addr[2] >= a && x.addr[2] < a + n); return run ? { at: (x.addr[1] & 15) * ROW + run[2] + x.addr[2] - run[1], data: x.data.slice(0, run[1] + run[3] - x.addr[2]) } : null; };
+  const messages = (d) => BLOCK_OF_PART.flatMap((b) => runs.map(([mid, a, at, n]) => set([0x40, mid | b, a], d.subarray(b * ROW + at, b * ROW + at + n))));
+  const placeOf = (raw) => { const x = parseDt1(raw, GS_MODEL, 3); if (!x?.ok || x.addr[0] !== 0x40) return null; const run = runs.find(([mid, a, , n]) => (x.addr[1] & 0xf0) === mid && x.addr[2] >= a && x.addr[2] < a + n); return run ? { at: (x.addr[1] & 15) * ROW + run[2] + x.addr[2] - run[1], data: x.data.slice(0, run[1] + run[3] - x.addr[2]) } : null; };
   const from = (msgs) => { const d = firstExtra(); let hit = false; for (const m of msgs) { const p = placeOf(m); if (p) { d.set(p.data, p.at); hit = true; } } return hit ? d : null; };
   return {
-    key: 'krExtra', page: 'Organ and part effects', icon: '▥', label: 'Organ and part effects', size: EXTRA, params, init: firstExtra, cols: 3, mainlib: false, generator: false,
-    sections: BLOCK_OF_PART.map((b, i) => ({ key: `b${b.toString(16)}`, label: `Part ${i + 1}` })), sectionLabel: 'Part',
-    groupInfo: { 'Organ footage': { note: footageOf ?? 'For parts that play a drawbar organ tone.' } },
+    key: 'krExtra', page, icon: '▥', label: page, size: EXTRA, params, init: firstExtra, cols: 3, mainlib: false, generator: false,
+    ...(remainOnly ? {} : { sections: BLOCK_OF_PART.map((b, i) => ({ key: `b${b.toString(16)}`, label: `Part ${i + 1}` })), sectionLabel: 'Part' }),
+    groupInfo: { ...(!remainOnly && !footage ? {} : { 'Organ footage': { note: footageOf ?? 'For parts that play a drawbar organ tone.' } }) },
     sendAll: { label: `Send to ${name}`, title: 'These settings of all 16 parts', memory: false, build: messages }, toSyx: (d) => messages(d).flat(), fromSyx: from, placeOf, messages,
   };
 }
 
-/** One group of pianos. `effects`: the insertion effects it has; `tones`: its names of the GS tones; `models`: the pairs of bytes that tell the models in an identity reply. */
-export function krPiano({ id, name, effects, tones, footageOf, models, coverage, unitSetup, midiNotes = [] }) {
+/** One group of pianos. `effects`: the insertion effects it has; `tones`: its names of the GS tones; `models`: the pairs of bytes that tell the models in an identity reply.
+    For the E-500 (roland-e500.js): `allTones` tones of other lists [program, CC 0, CC 32, name], `kits` the drum kits it has, `remainOnly` without footage and part effects,
+    `controlDepth` the starting value of the depths of the effect's two controllers. For roland-kr375.js: `footage` false for a unit without drawbars,
+    `effects` null for one without an insertion effect, a drum kit of `kits` as [program from 0, name] when its name is its own. */
+export function krPiano({ id, name, effects, tones, footageOf, models, coverage, unitSetup, midiNotes = [], voices = 128, allTones = [], kits = null, remainOnly = false, controlDepth = 0x7f, footage = true }) {
   const base = soundCanvas({
-    id, name, data: { ...UNIT, tones: 0 }, pools: { ...SC, TONES: [tones] }, generation: 2, ident: /^$/, coverage,
-    options: { voices: 128, fallback: true, kitRound: 0x40, bendMin: 0x40, voiceLimit: false, receiveBankLsb: true },
+    id, name, data: { ...UNIT, tones: 0, ...(kits ? { kits: UNIT.kits.flatMap((k) => { const own = kits.find((x) => x === k[1] || x[0] === k[0]); return own ? [[k[0], typeof own === 'string' ? own : own[1], ...k.slice(2)]] : []; }) } : {}) }, pools: { ...SC, TONES: [tones] }, generation: 2, ident: /^$/, coverage,
+    options: { voices, fallback: true, kitRound: 0x40, bendMin: 0x40, voiceLimit: false, receiveBankLsb: true },
   });
-  const START = [0, 0, 0, ...Array(20).fill(0), 0, 0, 0, 0x7f, 0, 0x7f, 0, 0x7f];
-  const extra = extraPage({ name, footageOf });
-  const silent = () => [set([0x40, 3, 0], [0, 0]), ...extra.messages(firstExtra())];
-  const GSP = gsPiano({ name, family: 'roland-kr17-effect', SC: base, MIDI_TONES: [], EFFECTS: effects, EFX_TEXTS, effectStays: false, startEffect: START, resetMessages: (_set, reset) => [reset, ...silent()] });
+  const insertion = !!effects, list = effects ?? EFFECTS;
+  const START = [...list[0].type, 0, ...Array(20).fill(0), 0, 0, 0, 0x7f, 0, controlDepth, 0, controlDepth];
+  const extra = extraPage({ name, footageOf, remainOnly, footage });
+  const silent = () => [...(insertion ? [set([0x40, 3, 0], list[0].type)] : []), ...extra.messages(firstExtra())];
+  const GSP = gsPiano({ name, family: list[0].type[1] ? 'roland-e500-effect' : 'roland-kr17-effect', SC: base, MIDI_TONES: allTones, EFFECTS: list, EFX_TEXTS, insertion, effectStays: false, startEffect: START, resetMessages: (_set, reset) => [reset, ...silent()] });
   const { GS, ONE, effectPage: fx } = GSP;
   for (const p of GS.PARTS) if (p.mid === 0x10 && p.a >= 0x30 && p.a <= 0x37) { p.min = 0x0e; p.max = 0x72; }
 
@@ -66,9 +74,9 @@ export function krPiano({ id, name, effects, tones, footageOf, models, coverage,
 
   // ---------------------------------------------------------------- the pages
   const pages = [...GSP.objects, extra], of = (key) => pages.find((o) => o.key === key);
-  const everything = (g) => ['gsSystem', 'gsParts', 'gsEffect', 'krExtra'].flatMap((k) => { const o = of(k), d = g.objectData[k] ?? o.init(); return o.sendAll.build(d, g.ctx); });
+  const everything = (g) => ['gsSystem', 'gsParts', 'gsEffect', 'krExtra'].filter(of).flatMap((k) => { const o = of(k), d = g.objectData[k] ?? o.init(); return o.sendAll.build(d, g.ctx); });
   const ALL = { label: 'Send everything', title: 'All pages but the drum maps, for example after switching the unit on', sends: true, run: async (api) => { api.send(everything(api.g)); return true; } };
-  const RESET = GSP.objects.find((o) => o.key === 'gsParts').actions[0], reset = { ...RESET, run: async (api) => { if ((await RESET.run(api)) === false) return false; api.g.setObjectData('krExtra', firstExtra()); return true; } };
+  const [RESET, , LISTS] = GSP.objects.find((o) => o.key === 'gsParts').actions, reset = { ...RESET, run: async (api) => { if ((await RESET.run(api)) === false) return false; api.g.setObjectData('krExtra', firstExtra()); return true; } };
   const NUMBER = {
     label: 'Tone by number', title: 'Select a tone that is not in the lists by its bank and program numbers',
     run: async (api) => {
@@ -81,7 +89,7 @@ export function krPiano({ id, name, effects, tones, footageOf, models, coverage,
       api.send([[0xb0 | ch, 0, lim(r.msb, 0, 127)], [0xb0 | ch, 32, lim(r.lsb, 0, 127)], [0xc0 | ch, lim(r.pc, 1, 128) - 1]]);
     },
   };
-  for (const o of pages) o.actions = o.key === 'gsEffect' ? [ALL] : o.key === 'gsParts' ? [reset, ALL, NUMBER] : [reset, ALL];
+  for (const o of pages) o.actions = o.key === 'gsEffect' ? [ALL] : o.key === 'gsParts' ? [reset, ALL, ...(allTones.length ? [LISTS] : []), NUMBER] : [reset, ALL];
   const drums = of('gsDrums');
   drums.note = `Send only. The levels and pans shown at first are those of a Sound Canvas: the manual does not print the ${name}'s own. Change single drums; Send to ${name} replaces all of them.`;
   extra.note = `Send only: the ${name} cannot send these settings.`;
@@ -103,7 +111,7 @@ export function krPiano({ id, name, effects, tones, footageOf, models, coverage,
   const recognise = (raw) => !!extra.placeOf(raw) || GSP.recognise(raw);
   const def = {
     ...ONE.def, objects: pages, simulate, coverage, ...(unitSetup ? { unitSetup } : {}), identity: isUnit, minGap: 40, deviceId: false,
-    recognise: GSP.recognise, isOwn: recognise, libraryItems: GSP.libraryItems, describe: (raw) => (extra.placeOf(raw) ? 'Organ and part effect settings' : GSP.describe(raw)),
+    recognise: GSP.recognise, isOwn: recognise, libraryItems: GSP.libraryItems, describe: (raw) => (extra.placeOf(raw) ? `${extra.label} settings` : GSP.describe(raw)),
     midiNotes: ['All 16 channels play the sound source.', ...midiNotes],
   };
   return { def, _test: { ...GSP, effectMessages, extra, firstExtra, everything, set } };

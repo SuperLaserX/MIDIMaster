@@ -144,7 +144,18 @@ test('the Pattern page reads its project by itself, follows the unit, and mutes 
   press('Mute Kick'); assert.equal(st.pattern.dirty, false); assert.deepEqual(mix(), []); assert.ok(st.pattern.mutes.has('t0'));
   st.preview.on = false; press('Solo Snare'); await later(() => mix().length === 2); assert.deepEqual(mix().sort(), ['48,64,104,2', '48,80,41,125']);
   press('Solo Snare'); press('Mute Kick'); await later(() => mix().length === 4); assert.deepEqual(mix().slice(2).sort(), ['48,64,104,0', '48,80,41,0']);
+  // Solo and Mute of one track: one lamp at a time; without the Solo the mute is back, as on the unit
+  const lit = (label) => root.findAll((e) => e.tagName === 'BUTTON' && e.getAttribute('aria-label') === label)[0].getAttribute('aria-pressed') === 'true';
+  press('Mute Clap'); press('Solo Clap'); assert.deepEqual([lit('Solo Clap'), lit('Mute Clap')], [true, false]);
+  press('Solo Clap'); assert.deepEqual([lit('Solo Clap'), lit('Mute Clap')], [false, true]); press('Mute Clap');
+  press('Solo Clap'); press('Mute Clap'); assert.deepEqual([lit('Solo Clap'), lit('Mute Clap')], [false, true]); press('Mute Clap'); assert.equal(lit('Mute Clap'), false);
   x.tell(C.change([0x30, 0x52, 0x29], [0x7d], ctx)); assert.ok(st.pattern.mutes.has('t2')); // pressed on the unit
+  // each track shows its own steps, and its length can be set: notes past it stay stored
+  const pick = (label) => root.findAll((e) => e.tagName === 'SELECT' && e.getAttribute('aria-label') === label)[0], had = st.pattern.pattern, kicks = (p) => p.events.filter((e) => e.part === 't0').length;
+  { const s = pick('Length of Kick'); s.value = String(8 * G.STEP); s.dispatchEvent(new Event('change')); }
+  assert.equal(groove.patterns.partLength.get(st.pattern.pattern, 't0'), 8 * G.STEP); assert.equal(st.pattern.pattern.length, had.length); assert.ok(kicks(st.pattern.pattern) < kicks(had));
+  { const s = pick('Length of Kick'); s.value = String(groove.patterns.partLength.get(had, 't0')); s.dispatchEvent(new Event('change')); }
+  assert.equal(kicks(st.pattern.pattern), kicks(had)); assert.deepEqual(st.pattern.pattern.lengths, G.lengthsOf(had)); st.pattern.pattern = st.pattern.sent; st.pattern.dirty = false;
   // "Unit plays": the pattern chosen on the page goes to the unit, at once and before Start
   const picks = () => x.sent.map(C.parse).filter((m) => m?.kind === 'change' && m.at[0] === 0x30 && (m.at[2] === 15 || m.at[2] === 0x79)).map((m) => [...m.at, ...m.data].join());
   const list = () => root.findAll((e) => e.tagName === 'SELECT' && e.getAttribute('aria-label') === 'Pattern')[0], choose = (n) => { const s = list(); s.value = String(n); s.dispatchEvent(new Event('change')); };
@@ -215,4 +226,25 @@ test('files of whole projects: damaged and foreign files are refused', () => {
 
 test('deletes, clean-up, format and reset are blocked', () => {
   for (const at of [[1, 0x31, 0], [1, 0x40, 0], [1, 0x43, 0], [1, 0x34, 0], [1, 0x30, 0], [0, 0x16, 2], [0x64, 0, 6]]) assert.ok(def.neverSend(C.change(at, [1], ctx)), at.join());
+});
+
+test('tracks shorter than the pattern repeat at their own length: the player and the MIDI file', async () => {
+  const { patternMessages, createPlayer } = await import('../js/devices/generic/groove/player.js'), { lapped } = await import('../js/devices/generic/groove/model.js');
+  const hit = (t, step, gate = 60) => ({ part: `t${t}`, tick: step * G.STEP, note: 60, vel: 100, gate }), e = G.emptyPattern();
+  // as a stored pattern: kick 32 steps, synth 64, DX 128; snare 48 does not divide 128
+  const p = { ...e, length: 128 * G.STEP, lengths: e.lengths.map((_, t) => ({ 0: 32, 1: 48, 7: 64, 9: 128 })[t] ?? 16), events: [hit(0, 0), hit(0, 4), hit(1, 40, 3000), hit(7, 63, 9999), hit(9, 127)] };
+  const { get } = groove.patterns.partLength, lengthOf = (x) => get(p, x.key), pass = (n) => patternMessages(p, { lengthOf, pass: n });
+  const ons = (list, ch) => list.filter((m) => m.msg[0] === (0x90 | ch)).map((m) => m.tick / G.STEP), offs = (list, ch) => list.filter((m) => m.msg[0] === (0x80 | ch)).map((m) => m.tick / G.STEP);
+  assert.deepEqual(ons(pass(0), 0), [0, 4, 32, 36, 64, 68, 96, 100]); assert.deepEqual(pass(0).filter((m) => (m.msg[0] & 15) === 0), pass(1).filter((m) => (m.msg[0] & 15) === 0));
+  assert.deepEqual([ons(pass(0), 1), ons(pass(1), 1), ons(pass(2), 1), ons(pass(3), 1)], [[40, 88], [8, 56, 104], [24, 72, 120], [40, 88]]); // it runs on through the passes
+  assert.deepEqual([offs(pass(0), 1), offs(pass(1), 1), offs(pass(2), 1), offs(pass(3), 1)], [[48, 96], [16, 64, 112], [32, 80, 128], [48, 96]]); // a note ends where its track starts again
+  assert.deepEqual([ons(pass(0), 7), offs(pass(0), 7), ons(pass(0), 9)], [[63, 127], [64, 128], [127]]);
+  assert.deepEqual(lapped(p, lengthOf).events.filter((x) => x.part === 't0').map((x) => x.tick / G.STEP), [0, 4, 32, 36, 64, 68, 96, 100]); assert.equal(lapped(p, lengthOf).events.filter((x) => x.part === 't1').length, 2);
+  // through the player: every note on has its off, over four passes
+  let t = 0; const out = [], timers = [], pl = createPlayer({ now: () => t, send: (m, at) => out.push([at, ...m]), timer: { set: (f) => { timers.push(f); return 1; }, clear() {} } });
+  pl.play(pass, { ppq: G.PPQ, length: p.length, tempo: 300, delay: 0 }); const ms = 60000 / 300 / 4; for (; t < ms * 128 * 4 - 200; t += 20) timers[0]();
+  assert.deepEqual(out.filter((m) => m[1] === 0x91).map((m) => Math.round(m[0] / ms)), Array.from({ length: 10 }, (_, k) => 40 + 48 * k)); assert.deepEqual(out.filter((m) => m[1] === 0x90).map((m) => Math.round(m[0] / ms)).slice(0, 10), [0, 4, 32, 36, 64, 68, 96, 100, 128, 132]);
+  // the length of a track goes into the project; the longest makes the pattern
+  const q = G.setTrackLength(p, 9, 16); assert.equal(q.length, 64 * G.STEP); assert.deepEqual(q.tail, [hit(9, 127)]); assert.deepEqual(G.lengthsOf(q), q.lengths); assert.deepEqual(G.setTrackLength(q, 9, 128).events, p.events);
+  assert.deepEqual(G.toModel(G.putModel(G.newProject('x'), 0, q).project, 0).lengths, q.lengths);
 });

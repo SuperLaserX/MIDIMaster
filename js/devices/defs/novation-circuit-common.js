@@ -163,7 +163,7 @@ export function circuit({ id, name, product, tracks = false, unitSetup }) {
       slots: {
         label: 'Patches', banks: [[0, 'Patches']], count: () => SLOTS, slotLabel: (_b, i) => String(i + 1), name: patchName,
         recall: (_bank, i, ctx) => [select(part, i, ctx)],
-        fetch: (api, _bank, i) => readStored(api, part, i),
+        fetch: (api, _bank, i) => readStored(api, part, i), namesSwitch: true, // (it sends only the patch that a part plays)
         store: (_bank, i, _ctx, d) => M.store(i, d),
       },
       generator: true, toCommon: TR.toCommon, fromCommon: TR.fromCommon,

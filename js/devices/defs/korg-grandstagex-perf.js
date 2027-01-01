@@ -544,7 +544,7 @@ const ACTIONS = {
     } },
     { label: 'Put into the favorite...', title: 'This program as the sound of a part of the Favorite page', run: async (api) => {
       const t = await pickTrack('Put the program into a part', 'It replaces the part\'s program in the Favorite page.'); if (t === null) return;
-      const p = putProgram(api.g.objectData?.('perf') ?? api.g.getObjectData?.('perf') ?? M.initPerformance(), t, api.data);
+      const p = putProgram(api.g.objectData?.perf ?? M.initPerformance(), t, api.data);
       if (p) { api.g.setObjectData('perf', p, { unsent: true }); toast(`${nameOf(api.data)} is now the ${TRACKS[t]} program of the favorite.`, 'good'); api.g.nav?.('perf'); }
     } },
   ],

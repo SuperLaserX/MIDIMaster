@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { _test as U280 } from '../js/devices/defs/yamaha-psr280.js';
 import { _test as U350 } from '../js/devices/defs/yamaha-psr350.js';
 import { _test as T } from '../js/devices/defs/yamaha-portable.js';
+import psr350 from '../js/devices/defs/yamaha-psr350.js';
+import { SPECS, ask } from '../js/devices/defs/yamaha-portable-read.js';
 import { Psr280, haveRom } from '../tools/yamaha/psr280_emu.mjs';
 
 const ctx = { channel: 0 }, param = (o, key) => o.params.find((p) => p.key === key), VOICE = { psr280: 0x42d59c, psr350: 0x41f368 };
@@ -35,3 +37,38 @@ for (const [id, U] of [['psr280', U280], ['psr350', U350]]) {
     let data; U.channels.actions[0].run({ send: (m) => u.talk(m, 300), setData: (d) => { data = d; } }); check((r) => param(U.channels, r.key).get(data)); const e = u.effects(); for (const k of ['reverb', 'chorus', 'dsp']) { put(U.effects, k, param(U.effects, k).get(U.starts.effects()), 40); assert.equal(u.effects()[k], e[k], k); }
   });
 }
+
+// ------------------------------------------------------------------ reading, and the page Panel of the PSR-350
+const RAM = [0x400000, 0x440000];
+const apiOf = (u, obj, data = obj.init()) => ({ obj, data, request: async (m, match, get) => { u.midiOut = []; u.midiIn.push(...m); for (let k = 0; k < 40 && !u.midiOut.includes(0xf7); k++) u.ms(30); const o = u.midiOut.filter((b) => b < 0xf8), i = o.indexOf(0xf0); u.midiOut = []; assert.ok(i >= 0, 'an answer'); const r = Uint8Array.from(o.slice(i, o.indexOf(0xf7, i) + 1)); assert.ok(match(r), 'the answer that was asked for'); return get(r); } });
+const alive = (u) => assert.equal(u.talk([0xf0, 0x7e, 0x7f, 6, 1, 0xf7], 80).slice(5, 6)[0], 0x43, 'it still answers');
+
+for (const [id, name, U] of [['psr280', 'PSR-280', U280], ['psr350', 'PSR-350', U350]]) test(`${id}: both pages are read back as they were sent, and reading changes nothing`, haveRom(id) ? {} : { skip: 'no firmware image' }, async () => {
+  const u = new Psr280(id); if (id === 'psr280') for (const end of [0x42d6f7, 0x42d607]) u.talk(ask(name, [0x42d500, end]), 700); // another read before: its end gives a nibble to the next start
+  const kept = () => [SPECS[name].settings, ...SPECS[name].panel].map(([a, b]) => [...u.mem.subarray(a, b + 1)]);
+  for (let n = 0; n < 2; n++) for (const obj of [U.channels, U.effects]) {
+    const d = obj.init(); for (const p of obj.params) { const r = obj._rows.find((x) => x.key === p.key), v = r.options ? r.options[rnd(r.options.length)][0] : p.min + rnd(p.max - p.min + 1); d[p.offset] = 1; p.set(d, v); }
+    for (const m of obj.sendAll.build(d, ctx)) u.midiIn.push(...m); for (let i = 0; i < 100 && u.midiIn.length; i++) u.ms(40); u.ms(300); const before = kept();
+    const back = await obj.fetch(apiOf(u, obj, d)); assert.deepEqual(kept(), before); for (const p of obj.params) assert.equal(p.get(back), p.get(d), p.key);
+    const blind = await obj.fetch(apiOf(u, obj)); for (const p of obj.params) { const a = p.get(blind), b = p.get(d); assert.ok(a === b || (!p.options && Math.abs(a - b) <= 4), `${p.key} ${a} ${b}`); }
+  }
+  // the whole memory: apart from what an identity request changes too, only the buffers for the long answer
+  const q = ask(name, SPECS[name].settings), diff = (f) => { const b = u.mem.slice(...RAM); f(); const s = []; for (let i = 0; i < b.length; i++) if (u.mem[RAM[0] + i] !== b[i]) s.push(RAM[0] + i); return s; }; const idle = new Set(); for (let i = 0; i < 6; i++) for (const a of diff(() => { u.talk([0xf0, 0x7e, 0x7f, 6, 1, 0xf7], 700); u.ms(300); })) idle.add(a);
+  const more = diff(() => { u.talk(q, 900); }).filter((a) => !idle.has(a)); const [lo, hi] = [0, 1].map((i) => SPECS[name].settings[i]); assert.ok(!more.some((a) => a >= lo && a <= hi)); assert.ok(more.length < 1500, `only its MIDI buffers and stack: ${more.length} bytes`);
+  for (const cut of [q.slice(0, 5), q.slice(0, 9), q.slice(0, -3), [...q.slice(0, -1), 1, 2, 3]]) { u.talk(cut.at(-1) === 0xf7 ? cut : [...cut, 0xf7], 700); alive(u); } u.talk(q.slice(0, 12), 100); alive(u);
+});
+
+test('psr350: the page Panel: the keys at switch-on, every style, sections, volume, parts', haveRom('psr350') ? {} : { skip: 'no firmware image' }, async () => {
+  const u = new Psr280('psr350'), m = u.mem, panel = psr350.objects[2], P = (k) => ((p) => ({ get: (x) => x[p.offset], set: (x, v) => { x[p.offset] = v; }, ...p }))(param(panel, k)), read = () => panel.fetch(apiOf(u, panel)); alive(u);
+  let d = await read(); assert.equal(P('gate').options.find(([v]) => v === P('gate').get(d))[1], 'Not available'); const state = () => [m[0x421055], m[0x421051], m[0x421bd2], m[0x421046]], before = state();
+  const on = panel.init(); on[0] = 0x7f; for (const [k, v] of [['style', 5], ['section', 8], ['volume', 37], ['part0', 0]]) u.talk(P(k).send(v, ctx, on), 200); assert.deepEqual(state(), before, 'the unit ignores them without the keys');
+  // switch-on with C#2, F2, G#2 and C#3 held: the keys put into the list that the keyboard scan fills
+  u.reset(); for (let t = 0, done = false; t < 4500; t++) { u.ms(1); if (!done && (m[0x41cb36] & 0x80)) { for (const k of [0x31, 0x35, 0x38, 0x3d]) { const w = m[0x41cb35]; m[0x41ca34 + 2 * w] = 0x80 | k; m[0x41ca35 + 2 * w] = 0x40; m[0x41cb35] = (w + 1) & 0x7f; } done = true; } }
+  u.midiOut = []; d = await read(); assert.equal(P('gate').options.find(([v]) => v === P('gate').get(d))[1], 'Available');
+  const put = (k, v, ms = 60) => { P(k).set(d, v); u.talk(P(k).send(v, ctx, d), ms); };
+  for (const [v, t] of P('style').options) { put('style', v); assert.equal(m[0x421055], v, t); const at = 0x4cfba + 4 * v, a = (m[at + 1] << 16) | (m[at + 2] << 8) | m[at + 3]; assert.equal(t.slice(t.indexOf(' ') + 1), String.fromCharCode(...m.subarray(a, a + 8)).split('\0')[0].trim()); }
+  for (const [v] of P('section').options) { put('style', 7, 200); put('section', v, 300); const r = await read(); assert.equal(P('section').get(r), v); assert.equal(P('style').get(r), 7); }
+  for (const v of [0, 37, 127]) { put('volume', v); assert.equal(P('volume').get(await read()), v); }
+  for (let i = 0; i < 8; i++) { put(`part${i}`, 0); let r = await read(); for (let k = 0; k < 8; k++) assert.equal(P(`part${k}`).get(r), k === i ? 0 : 1); put(`part${i}`, 1); r = await read(); assert.equal(P(`part${i}`).get(r), 1); }
+  alive(u);
+});

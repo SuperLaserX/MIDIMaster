@@ -100,3 +100,16 @@ test('program changes choose from the scene\'s list; nothing reads them', () => 
   assert.equal(canScan(patch.slots), false); assert.deepEqual(patch.slots.recall(0, 7, { channel: 2 }), [[0xc2, 7]]); assert.equal(patch.slots.store, undefined);
   const u = def.simulate(); u.handle([0xb0, 74, 0]); assert.equal(X.valueOf(u.state.patch, at(u.state.patch, 'Cutoff')), 20); u.handle([0xb0, 104, 5]); assert.equal(u.state.macros[2], 5); u.handle([0xc0, 3]); assert.equal(u.state.program, 3);
 });
+
+test('the device tests: heard, a knob that arrives, and what to set when nothing does', async () => {
+  const { selfTests, TEST_TIMES } = await import('../js/devices/defs/polyend-synth.js'); Object.assign(TEST_TIMES, { note: 0, gap: 0, knob: 20, step: 1 });
+  const { planTests } = await import('../js/devices/generic/selftest.js');
+  assert.deepEqual(planTests({ def, can: () => true, ctx: {} }).map((x) => [x.key, x.writes]), [['def:note', false], ['def:knob', false], ['def:macro', true]]);
+  const run = (key, { yes = true, input = null } = {}) => { const sent = [], transport = new Emitter(), t = { ctx: { channel: 2 }, g: { transport }, api: { send: async (m) => { sent.push(m); } }, ask: async () => yes, stop: () => false };
+    const p = selfTests.find((x) => x.key === key).run(t); if (input) transport.emit('midi', input); return p.then((r) => ({ ...r, sent })); };
+  const heard = await run('note'); assert.equal(heard.status, 'pass'); assert.equal(heard.sent.filter((m) => m[0] === 0x92).length, 3); assert.equal(heard.sent.filter((m) => m[0] === 0x82).length, 3);
+  const silent = await run('note', { yes: false }); assert.equal(silent.status, 'fail'); assert.match(silent.detail, /USB channel/);
+  assert.equal((await run('knob', { input: [0xb2, 74, 9] })).status, 'pass'); assert.match((await run('knob', { input: [0xb0, 74, 9] })).detail, /channel 1, not on 3/); assert.equal((await run('knob')).status, 'none');
+  const macro = await run('macro'); assert.equal(macro.status, 'pass'); assert.ok(macro.sent.slice(1, -1).every((m) => m[0] === 0xb2 && m[1] === 102)); assert.deepEqual(macro.sent.at(-1), [0x82, 60, 0]);
+  assert.match(def.unitSetup[0].more, /Jack Channel 1, 2 and 3/);
+});

@@ -664,7 +664,7 @@ export const CATALOG_EXTRA = [
   },
   {
     id: 'novation-summit', maker: 'Novation', model: 'Summit', type: 'syn', midi: 'Y', sysex: '00 20 29',
-    cpu: ['Cortex-M4'], archives: ['Summit'], evidence: { added: 'by hand, 2026-12-25; from its system 2.3.2' }, strings: [],
+    cpu: ['Cortex-M4'], archives: ['Summit'], evidence: { added: 'by hand, 2026-12-25; from its system V2 (build 232)' }, strings: [],
   },
   // docs/devices/mutable-instruments-shruthi-1.md
   {
@@ -1256,6 +1256,26 @@ export const CATALOG_EXTRA = [
   { id: 'roland-ca30', maker: 'Roland', model: 'CA-30', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // From their manuals (docs/devices/roland-e96.md, roland-em15.md).
   { id: 'roland-e96', maker: 'Roland', model: 'E-96', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // E-28; E-500, E-500 OR, E-300 and KR-75 (one sound source), from their manuals (docs/devices/roland-e28.md, roland-e500.md)
+  { id: 'roland-e28', maker: 'Roland', model: 'E-28', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-e500', maker: 'Roland', model: 'E-500', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-e500or', maker: 'Roland', model: 'E-500 OR', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-e300', maker: 'Roland', model: 'E-300', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  // Home pianos, organs and arrangers from their manuals (docs/devices/roland-kr375.md, roland-at20r.md, roland-small-piano.md, roland-em20.md)
+  { id: 'roland-kr375', maker: 'Roland', model: 'KR-375', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-hp555g', maker: 'Roland', model: 'HP-555G', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-at20r', maker: 'Roland', model: 'Atelier AT-20R', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-at30r', maker: 'Roland', model: 'Atelier AT-30R', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-hp330', maker: 'Roland', model: 'HP-330', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-hp530', maker: 'Roland', model: 'HP-530', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-hp245', maker: 'Roland', model: 'HP-245', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-fp9', maker: 'Roland', model: 'FP-9', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-c20', maker: 'Roland', model: 'C-20', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-c50', maker: 'Roland', model: 'C-50', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-em20', maker: 'Roland', model: 'EM-20', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-em30', maker: 'Roland', model: 'EM-30', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-em50', maker: 'Roland', model: 'EM-50', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
+  { id: 'roland-kr75', maker: 'Roland', model: 'KR-75', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
   { id: 'roland-e86', maker: 'Roland', model: 'E-86', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   { id: 'roland-ra95', maker: 'Roland', model: 'RA-95', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   { id: 'roland-em15', maker: 'Roland', model: 'EM-15', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
@@ -1332,6 +1352,10 @@ export const CATALOG_EXTRA = [
   { id: 'ketron-sd90', maker: 'Ketron', model: 'SD90', type: 'arr', midi: 'Y', sysex: '', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29' }, strings: [] },
   // From its manual (docs/devices/roland-a90ex.md).
   { id: 'roland-a90ex', maker: 'Roland', model: 'A-90EX', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // docs/devices/gem-genesys.md
+  { id: 'gem-genesys', maker: 'GEM', model: 'Genesys Ensemble Grand', type: 'arr', midi: 'Y', sysex: '2F', cpu: ['68360 (CPU32+)'], archives: ['GEM/Genesys Ensemble Grand/Genesys_Ens_Grand_1_03.zip'], evidence: { added: 'by hand, 2026-12-30' }, strings: [] },
+  // Groove keyboard, send only, from its documents (docs/devices/roland-eg101.md)
+  { id: 'roland-eg101', maker: 'Roland', model: 'EG-101', type: 'arr', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30' }, strings: [] },
   // From its manual (docs/devices/roland-at80.md).
   { id: 'roland-at80', maker: 'Roland', model: 'Atelier AT-80 / AT-90', type: 'pno', midi: 'Y', sysex: '41', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   // From its manual (docs/devices/yamaha-psr-6700.md).
@@ -1350,6 +1374,7 @@ export const CATALOG_EXTRA = [
   { id: 'yamaha-psr-3000', maker: 'Yamaha', model: 'PSR-3000', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; update 1.80' }, strings: [] },
   { id: 'yamaha-psr-s900', maker: 'Yamaha', model: 'PSR-S900', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; update 1.30' }, strings: [] },
   { id: 'yamaha-cvp-609', maker: 'Yamaha', model: 'Clavinova CVP-609', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; update 1.23' }, strings: [] },
+  { id: 'yamaha-psr-s950', maker: 'Yamaha', model: 'PSR-S950', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; update 1.04' }, strings: [] },
   { id: 'yamaha-psr-9000', maker: 'Yamaha', model: 'PSR-9000', type: 'arr', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; update 3.06' }, strings: [] },
   { id: 'yamaha-cp300', maker: 'Yamaha', model: 'CP300', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   { id: 'yamaha-p-250', maker: 'Yamaha', model: 'P-250', type: 'pno', midi: 'Y', sysex: '43', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
@@ -1950,6 +1975,8 @@ export const CATALOG_EXTRA = [
   },
   // The Nord Stage 3: control changes and program files (docs/devices/clavia-nordstage3.md).
   { id: 'clavia-nordstage3', maker: 'Clavia', model: 'Nord Stage 3', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Nord Stage 3/'], evidence: { added: 'by hand, 2026-12-30; from the OS 2.64 update' }, strings: [] },
+  // The Nord Stage 4: control changes, NRPNs and program files (docs/devices/clavia-nordstage4.md).
+  { id: 'clavia-nordstage4', maker: 'Clavia', model: 'Nord Stage 4', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Nord Stage 4/'], evidence: { added: 'by hand, 2026-12-30; from the OS 1.66 update' }, strings: [] },
   // The Nord Wave 2: control changes only (docs/devices/clavia-nordwave2.md).
   { id: 'clavia-nordwave2', maker: 'Clavia', model: 'Nord Wave 2', type: 'syn', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Nord Wave 2/'], evidence: { added: 'by hand, 2026-12-30; from the OS 1.24 update' }, strings: [] },
   // The Nord C1 and C2 organs (docs/devices/clavia-nordc.md).
@@ -1974,6 +2001,17 @@ export const CATALOG_EXTRA = [
     id: 'clavia-nordelectro5', maker: 'Clavia', model: 'Nord Electro 5', type: 'pno', midi: 'Y', sysex: '33',
     cpu: ['MCF5407'], archives: ['Clavia/Nord Electro 5/'], evidence: { added: 'by hand, 2026-12-23; from the OS 2.04 update' }, strings: [],
   },
+  // The Nord Electro 6: control changes and program files (docs/devices/clavia-nordelectro6.md).
+  { id: 'clavia-nordelectro6', maker: 'Clavia', model: 'Nord Electro 6', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Nord Electro 6/'], evidence: { added: 'by hand, 2026-12-30; from the OS 2.66 update' }, strings: [] },
+  // The Nord Electro 7: control changes and program files (docs/devices/clavia-nordelectro7.md).
+  { id: 'clavia-nordelectro7', maker: 'Clavia', model: 'Nord Electro 7', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Electro 7 OS Update v1.40.zip'], evidence: { added: 'by hand, 2026-12-30; from the OS 1.40 update' }, strings: [] },
+  // The Nord Piano 4 and the Nord Grand: control changes and program files (docs/devices/clavia-nordpiano4.md).
+  { id: 'clavia-nordpiano4', maker: 'Clavia', model: 'Nord Piano 4', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Piano/Update Nord Piano 4 OS v2.66.zip'], evidence: { added: 'by hand, 2026-12-30; from the OS 2.66 update' }, strings: [] },
+  { id: 'clavia-nordgrand', maker: 'Clavia', model: 'Nord Grand', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Update Nord Grand OS v1.68.zip'], evidence: { added: 'by hand, 2026-12-30; from the OS 1.68 update' }, strings: [] },
+  // The Nord Piano 5: control changes and program files (docs/devices/clavia-nordpiano5.md).
+  { id: 'clavia-nordpiano5', maker: 'Clavia', model: 'Nord Piano 5', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Piano/Update Nord Piano 5 OS v1.34.zip'], evidence: { added: 'by hand, 2026-12-30; from the OS 1.34 update' }, strings: [] },
+  // The Nord Organ 3: control changes and program files (docs/devices/clavia-nordorgan3.md).
+  { id: 'clavia-nordorgan3', maker: 'Clavia', model: 'Nord Organ 3', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Update Nord Organ3 OS v1.00.zip'], evidence: { added: 'by hand, 2026-12-30; from the OS 1.00 update' }, strings: [] },
   // The Deluge with the community firmware c1.3.0, run in an emulator (docs/devices/synthstrom-deluge.md).
   {
     id: 'synthstrom-deluge', maker: 'Synthstrom', model: 'Deluge', type: 'drm', midi: 'Y', sysex: '00 21 7B',
@@ -2860,6 +2898,11 @@ export const CATALOG_EXTRA = [
   {
     id: 'korg-kaoss-pad-kp3-plus', maker: 'Korg', model: 'Kaoss Pad KP3+', type: 'fx', midi: 'Y', sysex: '42',
     cpu: ['H8S/2000'], archives: ['korg/Kaoss Pad KP3/KP3PlusUpdater_0104.zip'], evidence: { added: 'by hand, 2026-12-30' }, strings: [],
+  },
+  // The one before it, from its MIDI implementation only (docs/devices/korg-kaoss-pad-kp3.md).
+  {
+    id: 'korg-kaoss-pad-kp3', maker: 'Korg', model: 'Kaoss Pad KP3', type: 'fx', midi: 'Y', sysex: '42',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30' }, strings: [],
   },
   // Synthesizers played on a touch pad, with loop banks (docs/devices/korg-kaossilator-pro.md).
   {

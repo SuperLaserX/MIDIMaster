@@ -27,7 +27,7 @@ export function insertionEffects({ EFFECTS, EFX_TEXTS, USER_EFFECTS }) {
   const userEffect = (s) => known.effects.subarray(s * FX, (s + 1) * FX);
   const typeAt = (d, at) => d[at] * 256 + d[at + 1];
   /** The effect behind a type number; for a user effect, the one it is made from. */
-  const effectOf = (v) => byType.get(v >> 8 === 0x40 ? typeAt(userEffect(v & 63), 0) : v) ?? byType.get(0);
+  const effectOf = (v) => byType.get(v >> 8 === 0x40 ? typeAt(userEffect(v & 63), 0) : v) ?? byType.get(0) ?? byType.get(TYPES[0][0]);
   const TYPES = EFFECTS.map((e, i) => [e.type[0] * 256 + e.type[1], `${pad2(i)} ${e.name}`]);
   const typesNow = () => [...TYPES, ...range(0, 63).map((s) => [USER + s, `User ${pad2(s + 1)}: ${effectOf(USER + s).name}`])];
 

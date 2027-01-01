@@ -2,7 +2,7 @@
 // the board family's own layout). Every place comes from the unit's own program (docs/devices/korg-kaoss-pad-kp3.md).
 import * as K from './korg-kaossilator-data.js';
 
-const { list, upTo, field, bit, low7, button, control, ENABLED, NOTES, PLACES, LISTS: { CCS } } = K;
+const { list, upTo, field, bit, orOff, numberAt, button, control, ENABLED, NOTES, PLACES, LISTS: { CCS } } = K;
 export const MEMORY_SIZE = 702, GLOBAL_SIZE = 256, MEMORIES = 8, BANKS = 4, ON = ['Off', 'On'];
 
 // ---------------------------------------------------------------- program memory
@@ -27,29 +27,32 @@ function setLength(d, n) {
 }
 const byte = (key, label, group, offset, more) => ({ key, label, group, offset, size: 1, ...more });
 const place = (key, label, axis, offset) => byte(key, label, 'Pad', offset, { size: 2, max: 127, get: (d) => toSeven(axis, u16(d, offset)), set: (d, v) => { if (toSeven(axis, u16(d, offset)) !== v) put16(d, offset, fromSeven(axis, v)); }, help: 'With Hold on, the effect starts at this place when a memory button calls the memory.' });
-export const memoryParams = ({ programs }) => [
+/** motion: false where only the place of the motion is known, not what its bytes say (KP3): it is kept as it is, and the pad's place is the unit's own number. */
+const rawPlace = (key, label, offset) => byte(key, label, 'Pad', offset, { size: 2, max: 1023, control: 'number', get: (d) => u16(d, offset) & 1023, set: (d, v) => put16(d, offset, v), help: 'As the unit measures it, 0 to 1023. With Hold on, the effect starts at this place when a memory button calls the memory.' });
+export const memoryParams = ({ programs, motion = true }) => [
   byte('program', 'Program', 'Program', 0, { options: programs.map((p, i) => [i, p.text]) }), byte('depth', 'FX Depth', 'Program', 6, { max: 127 }),
-  byte('hold', 'Hold', 'Pad', 1, { options: list(ON), get: (d) => d[1] & 1, set: (d, v) => { d[1] = (d[1] & 254) | v; }, help: 'On: the effect stays on when the finger leaves the pad.' }), place('x', 'X', 'x', 2), place('y', 'Y', 'y', 4),
-  byte('motion', 'Length', 'Pad motion', 28, { max: MOTION.points, control: 'number', get: motionLength, set: setLength, format: (v) => (v ? `${v} points, ${((v * MOTION.ms) / 1000).toFixed(2)} s` : 'No motion'), generator: false }),
+  byte('hold', 'Hold', 'Pad', 1, { options: list(ON), get: (d) => d[1] & 1, set: (d, v) => { d[1] = (d[1] & 254) | v; }, help: 'On: the effect stays on when the finger leaves the pad.' }), ...(motion ? [place('x', 'X', 'x', 2), place('y', 'Y', 'y', 4)] : [rawPlace('x', 'X', 2), rawPlace('y', 'Y', 4)]),
+  ...(motion ? [byte('motion', 'Length', 'Pad motion', 28, { max: MOTION.points, control: 'number', get: motionLength, set: setLength, format: (v) => (v ? `${v} points, ${((v * MOTION.ms) / 1000).toFixed(2)} s` : 'No motion'), generator: false })] : []),
 ];
 export function initMemory() { const d = new Uint8Array(MEMORY_SIZE); d[6] = 127; put16(d, 2, fromSeven('x', 64)); put16(d, 4, fromSeven('y', 64)); return d; }
-export const isMemory = (d, programs) => d?.length === MEMORY_SIZE && d[0] < programs.length && d[6] < 128 && u16(d, 26) === 0 && u16(d, 28) <= 4 * MOTION.points;
+export const isMemory = (d, programs, motion = true) => d?.length === MEMORY_SIZE && d[0] < programs.length && d[6] < 128 && (!motion || (u16(d, 26) === 0 && u16(d, 28) <= 4 * MOTION.points));
 
 // ---------------------------------------------------------------- global settings
 /** The live controllers: where the global settings keep their number, and the number from the factory. */
 export const LIVE = { x: [0x25, 12], y: [0x26, 13], touch: [0x27, 92], depth: [0x28, 94], slider: [0x29, 93], hold: [0x2a, 95] };
-export const liveCC = (g, what) => (g ? g[LIVE[what][0]] & 127 : LIVE[what][1]);
-export const sampleNote = (g, bank) => (g ? g[0x21 + bank] & 127 : 36 + bank);
+/** null: Off. */
+export const liveCC = (g, what) => (g ? numberAt(g, LIVE[what][0]) : LIVE[what][1]);
+export const sampleNote = (g, bank) => (g ? numberAt(g, 0x21 + bank) : 36 + bank);
 const BUTTONS = [...upTo(4).map((i) => [`Sample bank ${'ABCD'[i]}`, 0x50 + 4 * i, 36 + i]), ...upTo(8).map((i) => [`Memory ${i + 1}`, 0x60 + 4 * i, 49 + i]), ['Hold', 0x80, 95], ['Pad Touch', 0x84, 92]];
 export const PAD_MODES = K.PAD_MODES.slice(0, 7), PLAY_MODES = ['On and off', 'While held', 'On and off, from the start', 'While held, from the start'];
 const mode = (d) => Math.min(6, d[0x40]), fixed = true;
 const PAD = upTo(8).flatMap((i) => control(`p${i}`, `Assignment ${i + 1}`, 0xc0 + 4 * i, { fixed, dynamic: (d) => { const label = PLACES[mode(d)][i]; return label ? { label } : { hidden: true }; } }));
-const cc = (what, label) => field(what, label, 'Controllers', 'midi', LIVE[what][0], { options: CCS, ...low7(LIVE[what][0]) });
+const cc = (what, label) => field(what, label, 'Controllers', 'midi', LIVE[what][0], orOff(LIVE[what][0], CCS));
 export const GLOBAL = [
   ...K.GLOBAL.filter((p) => ['channel', 'clock', 'inPc', 'inCc', 'inNote', 'inSys'].includes(p.key)),
   field('tempo', 'Tempo', 'Clock', 'midi', 0x12, { size: 2, min: 200, max: 3000, format: (v) => `${(v / 10).toFixed(1)} BPM`, get: (d) => u16(d, 0x12), set: (d, v) => put16(d, 0x12, v), control: 'number', help: 'The tempo that the unit starts with.' }),
   cc('x', 'Pad X'), cc('y', 'Pad Y'), cc('touch', 'Pad Touch'), cc('depth', 'FX Depth'), cc('slider', 'Level Slider'), cc('hold', 'Hold'),
-  ...upTo(4).map((i) => field(`bank${i}`, `Sample bank ${'ABCD'[i]}`, 'Notes', 'midi', 0x21 + i, { options: NOTES, ...low7(0x21 + i) })),
+  ...upTo(4).map((i) => field(`bank${i}`, `Sample bank ${'ABCD'[i]}`, 'Notes', 'midi', 0x21 + i, orOff(0x21 + i, NOTES))),
   bit('showName', 'Program Name', 'Pad lights', 'unit', 0x0d, 0, ON, { help: 'The name runs over the pad when a program is selected.' }), ...K.LIGHTS,
   field('start', 'Program Memory', 'Start', 'unit', 0x00, { options: list(upTo(8).map((i) => String(i + 1))), help: 'The program memory that the unit starts with.' }),
   field('looper', 'Looper Type', 'Loops and samples', 'unit', 0x16, { options: list(['Type 1', 'Type 2']) }),

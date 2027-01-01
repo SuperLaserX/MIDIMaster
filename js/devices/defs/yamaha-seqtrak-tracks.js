@@ -167,6 +167,12 @@ export function lengthsOf(p) {
     return Math.min(now, Math.max(last, n === old || n > now ? now : n));
   });
 }
+/** The pattern with track t of `steps` steps: notes past them stay stored, and come back when the track grows again. */
+export function setTrackLength(p, t, steps) {
+  const lengths = lengthsOf(p); lengths[t] = Math.max(1, Math.min(STEPS, steps));
+  const inside = (e) => e.tick < lengths[Number(e.part.slice(1))] * STEP, all = [...p.events, ...(p.tail ?? [])].sort((a, b) => a.tick - b.tick);
+  return { ...p, lengths, length: Math.max(...lengths) * STEP, events: all.filter(inside), tail: all.filter((e) => !inside(e)) };
+}
 /** Puts a pattern into slot n of an open project; what does not fit is said: [text]. */
 export function putModel(project, n, p) {
   const report = { late: 0, twice: new Set() }, said = [], lengths = lengthsOf(p), out = { ...project, main: Uint8Array.from(project.main), tracks: Uint8Array.from(project.tracks) };

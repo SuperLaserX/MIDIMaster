@@ -69,3 +69,11 @@ test('self-tests: reads, names and read-back; writes only when allowed and confi
   assert.equal(r3.results.length, 0);
   g.destroy();
 });
+
+test('names are read only where a slot can give one (the Nymphes reported "49 of 49 read", none with a name)', async () => {
+  const { canScan } = await import('../js/devices/generic/objects.js');
+  const f = async () => new Uint8Array(1);
+  assert.equal(canScan({ slots: { fetch: f } }, 0, {}), false);
+  assert.equal(canScan({ slots: { fetch: f, name: () => 'x' } }, 0, {}), true);
+  assert.equal(canScan({ slots: { fetchName: f } }, 0, {}), true); assert.equal(canScan({ slots: { scanBank: f } }, 0, {}), true);
+});

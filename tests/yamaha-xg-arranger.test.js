@@ -8,7 +8,7 @@ import { DeviceClient } from '../js/core/midi/device-client.js';
 import { Emitter } from '../js/core/emitter.js';
 import { formatParam, paramRange, readParam, writeParam } from '../js/core/model/memmap.js';
 
-const IDS = ['yamaha-cvp-209', 'yamaha-cvp-207', 'yamaha-cvp-205', 'yamaha-psr-2100', 'yamaha-psr-1100', 'yamaha-psr2000', 'yamaha-psr-1000', ...[3, 4, 5].flatMap((g) => [9, 5, 3, 1].map((n) => `yamaha-cvp-${g}0${n}`)), 'yamaha-cvp-709', 'yamaha-cvp-705', 'yamaha-cvp-701', 'yamaha-psr-8000', 'yamaha-cp300', 'yamaha-p-250', 'yamaha-psr740', 'yamaha-cvp-609'];
+const IDS = ['yamaha-cvp-209', 'yamaha-cvp-207', 'yamaha-cvp-205', 'yamaha-psr-2100', 'yamaha-psr-1100', 'yamaha-psr2000', 'yamaha-psr-1000', ...[3, 4, 5].flatMap((g) => [9, 5, 3, 1].map((n) => `yamaha-cvp-${g}0${n}`)), 'yamaha-cvp-709', 'yamaha-cvp-705', 'yamaha-cvp-701', 'yamaha-psr-8000', 'yamaha-cp300', 'yamaha-p-250', 'yamaha-psr740', 'yamaha-cvp-609', 'yamaha-psr-s950'];
 const DEFS = Object.fromEntries(await Promise.all(IDS.map(async (id) => [id, (await import(`../js/devices/defs/${id}.js`)).default])));
 const obj = (def, k) => def.objects.find((o) => o.key === k), list = (o) => (!o?.length ? [] : typeof o[0] === 'number' ? [o] : o), hex = (m) => Array.from(m, (x) => x.toString(16).padStart(2, '0')).join(' ');
 const same = (a, b, what) => assert.deepEqual(Array.from(a), Array.from(b), what), ctx = { deviceId: 0, channel: 0, names: {} };
@@ -37,7 +37,7 @@ test('Clavinova: single settings as the Data Lists write them', () => {
 test('Clavinova: what a model has not is not on its pages', () => {
   const has = (id, o) => !!obj(DEFS[id], o), keys = (id, o) => obj(DEFS[id], o).params.map((p) => p.key);
   assert.deepEqual(IDS.filter((id) => !has(id, 'mic')), ['yamaha-psr-1100', 'yamaha-psr-1000', 'yamaha-cvp-301', 'yamaha-cvp-401', 'yamaha-cvp-501', 'yamaha-cvp-701', 'yamaha-cp300', 'yamaha-p-250']); assert.ok(!keys('yamaha-cvp-205', 'mic').includes('vhType'));
-  assert.deepEqual(IDS.map((id) => DEFS[id]._test.X.INSERTIONS), [5, 3, 0, 3, 0, 3, 0, 5, 3, 3, 3, 5, 3, 3, 3, 6, 3, 3, 3, 6, 3, 3, 4, 3, 3, 4, 6]);
+  assert.deepEqual(IDS.map((id) => DEFS[id]._test.X.INSERTIONS), [5, 3, 0, 3, 0, 3, 0, 5, 3, 3, 3, 5, 3, 3, 3, 6, 3, 3, 3, 6, 3, 3, 4, 3, 3, 4, 6, 3]);
   assert.deepEqual(IDS.filter((id) => !keys(id, 'effects').includes('eqType')), ['yamaha-cvp-205', 'yamaha-psr-1100', 'yamaha-psr-1000']); assert.ok(!keys('yamaha-cvp-209', 'parts').includes('p0_29')); assert.ok(!keys('yamaha-cvp-301', 'voices').includes('c0d2'));
 });
 
@@ -208,6 +208,18 @@ test('P-250: its own type lists, and the bank by number', () => {
   assert.deepEqual(sent(def, 'voices', 'c1d5', 9), ['f0 43 73 01 50 11 01 05 09 f7']); assert.deepEqual(def.unitSetup.map((x) => x.name), ['HOST SELECT', 'ReceiveParameter', 'TransmitParameter', 'MidiInChannel: Ch 1-16']);
 });
 
+test('CVP-609, CVP-709, PSR-S950: styles by folder, and the two messages that stop the unit stay in', () => {
+  for (const [id, n, first] of [['yamaha-cvp-609', 568], ['yamaha-cvp-709', 602], ['yamaha-psr-s950', 410, '60sSuperGroup']]) {
+    const def = DEFS[id], o = obj(def, 'panel'), p = byKey(def, 'panel', 'style'), folder = byKey(def, 'panel', 'styleGroup'); assert.equal(p.options.length, n + 1, id); if (first) assert.equal(p.options[1][1], `001 ${first}`);
+    assert.deepEqual(sent(def, 'panel', 'style', 1), ['f0 43 73 01 11 00 16 00 00 f7']); assert.deepEqual(sent(def, 'panel', 'style', n), [`f0 43 73 01 11 00 16 ${hex([(n - 1) * 2 >> 7, (n - 1) * 2 & 127])} f7`]); assert.deepEqual(sent(def, 'panel', 'styleGroup', 1), []);
+    const at = (d) => p.dynamic(d).options.map(([v]) => v), d = o.init(), all = folder.options.flatMap(([g]) => { folder.set(d, g); assert.equal(p.get(d), 0); return at(d).slice(1); }); assert.deepEqual(all, Array.from({ length: n }, (_, i) => i + 1));
+    for (const x of [0, 1]) { const m = list(p.send(n, ctx, d))[0]; m[8] += x; const r = o.receive(Uint8Array.from(m), o.init()); assert.equal(p.get(r), n); assert.ok(at(r).includes(n)); } // the odd number is the same style
+    assert.equal(o.receive(Uint8Array.from([0xf0, 0x43, 0x73, 1, 0x11, 0, 0x16, 127, 126, 0xf7]), o.init()) ?? null, null);
+  }
+  for (const id of ['yamaha-cvp-609', 'yamaha-cvp-709', 'yamaha-cvp-705', 'yamaha-cvp-701', 'yamaha-psr-s950']) for (const body of [[0x60, 0], [0x50, 0x16, 0, 1], [0x50, 0x16, 0, 127]]) for (const head of [[1], [0x7f, 1]]) {
+    const def = DEFS[id], m = [0xf0, 0x43, 0x73, ...head, ...body, 0xf7]; assert.ok(def.neverSend(m), `${id} ${hex(m)}`); assert.ok(def.skipOnSend(m), `${id} ${hex(m)}`); assert.equal(def.libraryItems([m]).length, 0, `${id} ${hex(m)}`);
+  }
+});
 test('PSR-740: its own blocks, lists and messages', () => {
   const def = DEFS['yamaha-psr740'], X = def._test.X, fx = obj(def, 'effects'), own = (s) => s.split(' ').map((x) => parseInt(x, 16));
   assert.deepEqual(['reverb', 'chorus', 'variation', 'insertion'].map((k) => X.EFFECT_TYPES[k].length), [24, 20, 103, 75]); assert.equal(X.PANEL_OPTIONS.length, 268 + 13); assert.equal(X.KITS.length, 13);

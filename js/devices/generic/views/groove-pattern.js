@@ -106,9 +106,13 @@ export function view(root, g, def) {
   // patterns.window (opt-in): the bars shown at once; ps.win: the window's first bar
   const winBars = P.window?.bars ?? 0;
   ps.win ??= 0;
+  // patterns.partLength (opt-in): parts with a length of their own; the views of a shorter part show its own steps
+  const PL = P.partLength ?? null;
+  const ownLength = (p, part = curPart()) => { const L = PL && part && ps.views[part.key] !== 'events' ? PL.get(p, part.key) : 0; return L > 0 && L < p.length ? L : 0; };
   /** The window shown: { t0, t1 } in ticks, or null (the whole pattern). */
   const win = () => {
-    const p = ps.pattern;
+    const p = ps.pattern, own = p ? ownLength(p) : 0;
+    if (own) return { t0: 0, t1: own, first: 0, own: true };
     if (!winBars || !p) return null;
     const bar = M.barTicks(p);
     if (p.length <= winBars * bar) return null;
@@ -277,7 +281,7 @@ export function view(root, g, def) {
   function exportMidi() {
     // a named kit attached: its SysEx first (a DAW or sequencer playing the file makes the kit again)
     const sysex = kitFileMessages(K, ps.slotKit);
-    const { bytes, report } = M.patternToSmf(muted(ps.pattern), { kits: kitsByKit(), gm: ps.gm, cc: ccOf, sysex, sysexName: ps.slotKit ? `Kit ${ps.slotKit.name}` : 'SysEx' });
+    const { bytes, report } = M.patternToSmf(PL ? M.lapped(muted(ps.pattern), (x) => PL.get(ps.pattern, x.key)) : muted(ps.pattern), { kits: kitsByKit(), gm: ps.gm, cc: ccOf, sysex, sysexName: ps.slotKit ? `Kit ${ps.slotKit.name}` : 'SysEx' });
     if (sysex) report.push(`The file starts with the kit "${ps.slotKit.name}" (${sysex.length} SysEx messages).`);
     saveFile(bytes, `${def.groove.fileName?.(ps.bank, ps.index) ?? `${g.entry?.model ?? 'pattern'} ${slotLabel(ps.bank, ps.index)}`}.mid`);
     showReport('MIDI file saved', report);
@@ -354,7 +358,7 @@ export function view(root, g, def) {
     tr = grooveTransport(g, def, {
       tempo: ps.pattern?.tempo,
       onTempo: (v) => { if (ps.pattern && ps.pattern.tempo !== v) { changed({ ...ps.pattern, tempo: v }, `tempo ${U.turn()}`); preview?.setTempo(v); renderTop(); } },
-      onPos: (beat) => showPos(beat == null ? null : (beat * ppq()) % ps.pattern.length),
+      onPos: (beat, all) => showPos(beat == null ? null : (beat * ppq()) % ps.pattern.length, beat == null ? null : (preview?.playing ? preview.clock()?.tickAt() : null) ?? all * ppq()),
       onHalt: () => recorder?.halted(),
       local: preview?.local ?? null,
       record: recorder?.record ?? null,
@@ -374,10 +378,10 @@ export function view(root, g, def) {
     if (recorder) { recorder.redraw(); if (!recorder.el.parentNode) recEl.append(recorder.el); }
   }
   /** The playing position (a tick of the whole pattern) on the editor shown: a column, or a tick of the window. */
-  function showPos(t) {
+  function showPos(t, since = t) {
     if (!editor?.setPos) return;
     const w = win();
-    const local = t == null ? null : w ? (t >= w.t0 && t < w.t1 ? t - w.t0 : null) : t;
+    const local = t == null ? null : w?.own ? Math.max(0, since) % w.t1 : w ? (t >= w.t0 && t < w.t1 ? t - w.t0 : null) : t;
     if (local == null) { editor.setPos(null); return; }
     editor.setPos(editorKind === 'drum' || editorKind === 'trrec' ? Math.floor(local / ps.grid) : editorKind === 'roll' ? local : null);
   }
@@ -393,11 +397,12 @@ export function view(root, g, def) {
     const part = curPart();
     // the tools take the pattern as it is when they are pressed (a note just drawn does not draw the tools again); one
     // that changes nothing (Clear on an empty part) is no edit
-    const tool = (f) => { const was = ps.pattern, next = f(was); if (next.length !== was.length || JSON.stringify(next.events) !== JSON.stringify(was.events)) setPattern(next); };
+    const tool = (f) => { const was = ps.pattern, next = f(was); if (next.length !== was.length || JSON.stringify(next.events) !== JSON.stringify(was.events)) setPattern(next); else toast('Nothing to change here.', 'info', 2500); };
     // a single grid (the TR-8S's steps) needs no choice: the selector is left out, Quantize still uses it
     const grids = P.grids ?? gridChoices(p.ppq);
     tools.append(
-      h('span.small.muted', 'Length'), choice(lengths, inTicks ? p.length : bars, (v) => { const len = inTicks ? v : v * bar; tool((x) => ({ ...x, length: len, events: x.events.filter((e) => e.tick < len) })); }),
+      h('span.small.muted', { title: PL ? 'The longest track. Tracks as long as the pattern follow it' : '' }, PL ? 'Pattern length' : 'Length'), choice(lengths, inTicks ? p.length : bars, (v) => { const len = inTicks ? v : v * bar; tool((x) => ({ ...x, length: len, events: x.events.filter((e) => e.tick < len) })); }),
+      ...(PL && part ? [h('span.small.muted', { title: `${part.label ?? 'This track'} repeats after this many steps` }, 'Track length'), choice(PL.options, PL.get(p, part.key), (v) => setPattern(PL.set(ps.pattern, part.key, v)), { title: `Length of ${part.label ?? 'the track'}`, 'aria-label': `Length of ${part.label ?? 'the track'}` })] : []),
       grids.length > 1 ? h('span.small.muted', 'Grid') : null,
       grids.length > 1 ? choice(grids, ps.grid, (v) => { ps.grid = v; renderMain(); }) : null,
       h('button.btn.small.ghost', { title: `Move the notes of ${part?.label ?? 'the part'} to the grid`, onclick: () => tool((x) => M.quantize(x, { grid: ps.grid, parts: part ? [part.key] : null })) }, 'Quantize'),
@@ -409,7 +414,7 @@ export function view(root, g, def) {
       h('label.small', { title: 'Play a note on the unit when it is clicked or added' }, h('input', { type: 'checkbox', checked: ps.audition, onchange: (e) => { ps.audition = !!e.target.checked; } }), ' Play notes'));
     // a long pattern edited a few bars at a time (patterns.window)
     const w = win();
-    if (w) {
+    if (w && !w.own) {
       const n = Math.ceil(p.length / bar);
       const pages = Array.from({ length: Math.ceil(n / winBars) }, (_, i) => [i * winBars, `${i * winBars + 1}-${Math.min(n, (i + 1) * winBars)}`]);
       tools.append(h('span.small.muted', { title: `The editors show ${winBars} bars at a time. The editor plays the whole song.` }, 'Bars'),
@@ -427,9 +432,9 @@ export function view(root, g, def) {
     const part = curPart();
     const pickPart = (k, focus) => { ps.part = k; renderMain(); if (focus) main.querySelector?.('.gp-part.sel')?.focus?.(); };
     const small = (letter, on, name, title, run) => h(`button.gp-btn${on ? '.on' : ''}`, { type: 'button', title, 'aria-label': name, 'aria-pressed': String(!!on), onclick: (e) => { e.stopPropagation(); run(); } }, letter);
-    const list = h('div.groove-parts', { role: 'group', 'aria-label': 'Parts' }, parts().map((x) => {
+    const list = h(PL ? 'div.groove-parts.lengths' : 'div.groove-parts', { role: 'group', 'aria-label': 'Parts' }, parts().map((x) => {
       const name = x.label ?? x.key, n = M.partEvents(ps.pattern, x.key).length;
-      const sound = x.sound?.label ?? (x.kind === 'drum' ? kitOf(x)?.label ?? 'Rhythm' : '');
+      const sound = PL ? PL.words(PL.get(ps.pattern, x.key)) : x.sound?.label ?? (x.kind === 'drum' ? kitOf(x)?.label ?? 'Rhythm' : '');
       return h(`div.gp-part${x.key === part?.key ? '.sel' : ''}`, {
         tabindex: 0, role: 'group', 'aria-label': `Part ${name}${sound ? `, ${sound}` : ''}`, 'aria-current': x.key === part?.key ? 'true' : null,
         onclick: () => pickPart(x.key), onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target?.classList?.contains('gp-part')) { e.preventDefault(); pickPart(x.key, true); } },
@@ -437,9 +442,9 @@ export function view(root, g, def) {
       h('span.gp-key', name), h('span.gp-sound.small.muted', { title: sound }, sound),
       h('span.gp-count.small.muted', { title: `${n} event${n === 1 ? '' : 's'} (notes and knob moves) in this part` }, String(n)),
       // Solo is for the editor's own playback, and for a unit that has it (def.groove.live)
-      (preview || live) && parts().length > 1 ? small('S', ps.solo === x.key, `Solo ${name}`, `Solo: hear this part alone${live?.title ? `. ${live.title}` : ''}`, () => { ps.solo = ps.solo === x.key ? null : x.key; mix(); }) : null,
-      live ? small('M', ps.mutes.has(x.key), `Mute ${name}`, `Mute this part, here and in the MIDI file${live.title ? `. ${live.title}` : ''}`, () => { if (!ps.mutes.delete(x.key)) ps.mutes.add(x.key); mix(); })
-        : small('M', x.mute, `Mute ${name}`, 'Mute this part in the MIDI file and when the editor plays', () => setPattern({ ...ps.pattern, parts: ps.pattern.parts.map((y) => (y.key === x.key ? { ...y, mute: !y.mute } : y)) })));
+      (preview || live) && parts().length > 1 ? small('S', ps.solo === x.key, `Solo ${name}`, `Solo: hear this part alone${live?.title ? `. ${live.title}` : ''}`, () => { ps.solo = ps.solo === x.key ? null : x.key; mix(); }) : null, // (Solo goes before Mute: one lamp at a time)
+      live ? small('M', ps.mutes.has(x.key) && ps.solo !== x.key, `Mute ${name}`, `Mute this part, here and in the MIDI file${live.title ? `. ${live.title}` : ''}`, () => { if (ps.solo === x.key) { ps.solo = null; ps.mutes.add(x.key); } else if (!ps.mutes.delete(x.key)) ps.mutes.add(x.key); mix(); })
+        : small('M', x.mute && ps.solo !== x.key, `Mute ${name}`, 'Mute this part in the MIDI file and when the editor plays', () => { const was = ps.solo === x.key; if (was) ps.solo = null; setPattern({ ...ps.pattern, parts: ps.pattern.parts.map((y) => (y.key === x.key ? { ...y, mute: was || !y.mute } : y)) }); }));
     }));
     const right = h('div.groove-editor');
     main.append(list, right);

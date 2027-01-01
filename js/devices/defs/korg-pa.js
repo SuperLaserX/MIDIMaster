@@ -6,6 +6,7 @@
 //   Tuning     master volume, transpose and the 12 notes of the scale
 // Notes: docs/devices/korg-pa300.md.
 import { h } from '../../core/ui/dom.js';
+import { sendOut } from '../generic/objects.js';
 import { COMMON_MODEL, emptyReport } from '../../core/mainlib/common.js';
 import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { hashBytes, tidy } from './translate-helpers.js';
@@ -59,7 +60,7 @@ export function paArranger({ id, name: NAME, member, styles, sounds, kits, fx, c
   const styleMessages = (d) => { const i = d[CTL.channel] - 1, s = STYLES[d[CTL.style] * 256 + d[CTL.style + 1]]; return i < 0 || !s ? [] : [cc(i, 0, 0), cc(i, 32, s[1]), [0xc0 | i, s[2]]]; };
   const needs = (d) => (d[CTL.channel] ? {} : { hidden: true });
   const buttons = (groups) => ({ data, g }) => (data[CTL.channel] ? h('div.col', groups.map(([title, l]) => h('div.row', h('span.small.muted', title), l.map(([label, n]) => h('button.btn', {
-    type: 'button', onclick: () => { if (!g?.connected) { g?.toast?.(`Connect the ${NAME} first`, 'info'); return; } for (const m of command(data, n)) g.send(m); },
+    type: 'button', onclick: () => { if (!g?.connected) { g?.toast?.(`Connect the ${NAME} first`, 'info'); return; } sendOut(g, command(data, n)); },
   }, label))))) : h('div'));
   const control = page({
     key: 'control', page: 'Control', icon: '▶', label: 'Control', cols: 3, size: CTL.size, init: () => new Uint8Array(CTL.size),

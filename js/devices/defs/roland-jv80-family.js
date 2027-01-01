@@ -523,6 +523,7 @@ export function jv80Family(cfg) {
           recall: (bank, i, ctx) => [...(sysData(ctx)?.[0] === 1 ? [] : [panelMode(ctx, 1)]), ...select(patchChannel(ctx), bank, i)],
           play: (api, bank, i) => selectAndCheck(api, 'patch', bank, i),
           fetch: async (api, bank, i) => { await selectAndCheck(api, 'patch', bank, i); patchTarget.key = 'patch'; patchTarget.base = PATCH_BASE; return R.fetchParts(api, patchBuilt, PATCH_BASE); },
+          namesSwitch: (bank) => BANKS[bank].mem === undefined,
           fetchName: (api, bank, i) => (BANKS[bank].mem === undefined ? selectedName(api, 'patch', bank, i) : memName(api, BANKS[bank].mem, memPatch(BANKS[bank].mem, i))),
           store: (bank, i, ctx, data) => R.writeParts(patchBuilt, data, ctx.deviceId, memPatch(BANKS[bank].mem, i)),
           writable: (bank) => BANKS[bank].mem !== undefined, autoNames: [0],

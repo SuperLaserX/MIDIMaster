@@ -144,7 +144,7 @@ function extend(K, id, dry) {
   }
 
   const rhythmSlots = {
-    label: 'Kept rhythm setup', banks: [[0, 'Memory']], count: 1, slotLabel: () => 'Setup', name: () => 'Rhythm setup', recall: () => null,
+    label: 'Kept rhythm setup', banks: [[0, 'Memory']], count: 1, slotLabel: () => 'Setup', name: () => 'Rhythm setup', names: () => ['Rhythm setup'], recall: () => null,
     fetch: async (api) => { const d = cleanRhythm(await read(api, D10_AT.rhythm, RHYTHM)); api.send(write(devOf(api.ctx), SETUP_AT, d)); return d; },
     store: (_b, _i, ctx, d) => write(devOf(ctx), D10_AT.rhythm, cleanRhythm(d)),
     writable: () => true, note: () => `The setup the ${model} starts with when it is switched on.`,

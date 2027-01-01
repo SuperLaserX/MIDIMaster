@@ -3,10 +3,16 @@
 //
 // Slot definitions may add, besides fetch/recall/store (see views/editor.js):
 //   names(bank) -> [name...] | null      names known without asking the device (e.g. presets)
-//   fetchName(api, bank, i) -> name      a quick name-only read
+//   fetchName(api, bank, i) -> name      a quick name-only read. Required where fetch also plays what it reads (sends it to
+//                                        the edit buffer): without it a name read replaces the sound being played
 //   scanBank(api, bank, onName)          reads a whole bank's names itself (for banks that
 //                                        can only be read by selecting each slot)
-//   scanNote(bank) -> string             shown before scanBank runs (it may change the device)
+//   scanNote: text | (bank) -> text      asked before the names are read: a long read, steps on the unit, or a read that
+//                                        switches its sound. Such a bank is never read without the person's wish
+//   namesSwitch: true | (bank, ctx) -> bool
+//                                        the unit gives these names only for a sound that it plays, so reading them switches
+//                                        its sound and unsaved edits are lost, and scanNote does not say so. The page shows
+//                                        that in one line and asks first. tests/names-pure.test.js finds a missing one
 //   autoNames: [bank...]                 banks whose names are read when the device connects
 //   namesOnOpen, bySlot(ctx)             a bank's names read in the background when it is shown (namesjob.js)
 
@@ -158,12 +164,19 @@ export function bankNames(g, obj, bank) {
   return { get: (i) => m?.get(`${bank}:${i}`) ?? null, fixed: false };
 }
 
+/** True when the names of a bank can be read: its dump, one name at a time, or a slot whose data holds a name (slots.name). */
 export const canScan = (obj, bank, ctx) => {
   const s = obj.slots;
   if (!s || s.names?.(bank, ctx)) return false;
   if (s.scannable && !s.scannable(bank, ctx)) return false;
-  return !!(s.scanBank || s.fetchName || s.fetch);
+  return !!(s.scanBank || s.fetchName || (s.fetch && s.name));
 };
+
+/** True when reading the names of a bank switches the sound of the unit (slots.namesSwitch). */
+export const namesSwitch = (obj, bank, ctx) => { const x = obj?.slots?.namesSwitch; return !!(typeof x === 'function' ? x(bank, ctx) : x); };
+export const NAMES_SWITCH = 'Read names switches the sound of the unit. Unsaved edits there are lost.';
+/** The question before the names of a bank are read, or null: such a bank is read only when the person asks for it. */
+export const namesQuestion = (obj, bank, ctx) => { const x = obj?.slots?.scanNote; return (typeof x === 'function' ? x(bank, ctx) : x) || (namesSwitch(obj, bank, ctx) ? NAMES_SWITCH : null); };
 
 /**
  * Read every name in a bank: the bank's dump (slots.scanBank), else one slot at a time, so other messages can go in

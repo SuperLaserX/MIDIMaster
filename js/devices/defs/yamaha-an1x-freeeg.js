@@ -1,6 +1,6 @@
 // The Free EG of the AN1x: a track's curve (192 points, 0-255, 128 = the setting as it is), drawn with the mouse or made from a shape.
 // A curve goes to the unit when the drawing is done, with the voice's common block (about half a second).
-import { h, svg } from '../../core/ui/dom.js';
+import { h, svg, toast } from '../../core/ui/dom.js';
 import { sampleShape } from './yamaha-an1x-shapes.js';
 import * as F from './yamaha-an1x-format.js';
 
@@ -52,9 +52,9 @@ function build(t) {
   plot.addEventListener('pointerleave', () => { if (!last) read.textContent = ''; });
   const shape = h('select', { title: 'Replace the curve by a shape', 'aria-label': 'Shape', onchange: () => { const k = shape.value; shape.value = ''; if (k) make((p) => sampleShape(k, p, cycles)); } }, SHAPES.map(([v, l]) => h('option', { value: v }, l)));
   const count = h('input', { type: 'number', min: 1, max: 48, value: cycles, style: 'width:4.5em', 'aria-label': 'Cycles', onchange: () => { cycles = Math.max(1, Math.min(48, Math.round(Number(count.value) || 1))); count.value = cycles; } });
-  const paste = h('button.btn.small', { title: 'Put the copied curve here', onclick: () => { if (copied) make(() => copied.slice()); } }, 'Paste');
+  const paste = h('button.btn.small', { title: 'Put the copied curve here', onclick: () => { if (copied) make(() => copied.slice()); else toast('Copy a curve first.', 'info'); } }, 'Paste');
   const el = h('div.an1x-track', plot, h('div.row', { style: 'gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px' }, shape, h('label.small', 'Cycles ', count),
-    h('button.btn.small', { title: 'Copy this curve for another track or voice', onclick: () => { copied = points.slice(); } }, 'Copy'), paste, read));
+    h('button.btn.small', { title: 'Copy this curve for another track or voice', onclick: () => { copied = points.slice(); toast('Curve copied.', 'info', 2000); } }, 'Copy'), paste, read));
   el.curve = {
     update(d, s) {
       data = d; set = s;

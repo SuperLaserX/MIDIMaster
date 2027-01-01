@@ -221,3 +221,28 @@ test('Nymphes connection: USB both ways; the 3.5 mm MIDI IN cannot answer', () =
   assert.ok(!din.can.includes('reply') && din.can.includes('cc'));
   assert.equal(obj.slots.needs, 'reply');
 });
+
+test('Nymphes: Play and Edit select the preset: CC 0 the page, then the program (all 98)', async () => {
+  const g = simEditor(), st = g.sim.state;
+  assert.deepEqual(obj.slots.recall(1, 9, { channel: 2 }), [[0xb2, 0, 1], [0xc2, 9]]);
+  for (const b of [0, 1]) for (let i = 0; i < 49; i++) { for (const m of obj.slots.recall(b, i, g.ctx)) g.sim.handle(m); assert.deepEqual(st.selected, [b, i]); }
+  await obj.slots.fetch(objectApi(g, obj), 0, 12);
+  assert.deepEqual(st.selected, [0, 12]);
+  assert.match(obj.slots.note(0), /^User presets have no names/);
+  assert.match(obj.note, /CC In to On/);
+  assert.equal(def.unitSetup[0].name, 'CC In'); assert.equal(def.unitSetup[0].required, true);
+});
+
+test('Nymphes device tests: the dump with its count, and what to check when nothing answers', async () => {
+  const { TEST_TIMES } = await import('../js/devices/defs/dreadbox-tests.js'); Object.assign(TEST_TIMES, { note: 0, gap: 0, knob: 5, step: 1 });
+  assert.deepEqual(def.selfTests.map((x) => [x.key, x.writes]), [['dump', false], ['note', false], ['knob', false], ['cutoff', true], ['program', true], ['load', true]]);
+  assert.ok(def.selfTests.every((x) => !x.writes || x.effect));
+  const g = simEditor(); g.transport = new Emitter();
+  const run = (key, yes = true) => def.selfTests.find((x) => x.key === key).run({ g, ctx: g.ctx, api: objectApi(g, obj), stop: () => false, ask: async () => yes });
+  const all = await run('dump'); assert.equal(all.status, 'pass'); assert.equal(all.data.presets, 98);
+  const p = g.client.request; g.client.request = async () => { throw new Error('No reply'); };
+  assert.match((await run('dump')).detail, /USB cable.*firmware 2\.1/); g.client.request = p;
+  assert.match((await run('cutoff', false)).detail, /MENU, 7.*LFO RATE/);
+  assert.equal((await run('load')).status, 'pass');
+  assert.deepEqual(Array.from(g.sim.state.current), Array.from(initPreset()));
+});

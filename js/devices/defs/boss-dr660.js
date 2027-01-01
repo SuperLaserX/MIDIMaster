@@ -65,7 +65,7 @@ const kit = {
   sendAll: { label: 'Send to the kit', title: 'Replaces the kit that is selected on the unit; a user kit keeps it', memory: true, build: (d, ctx) => KIT.messages(d, ctx) },
   toSyx: (d, ctx) => KIT.messages(d, ctx).flat(), fromSyx: (msgs) => KIT.gather(msgs), actions: [{ label: 'Init', title: 'A plain kit (not sent until you change something or press Send)', run: (api) => api.setData(init()) }, keeper.putBack],
   slots: {
-    label: 'Kits', banks: [[0, 'Preset kits 0 to 6'], [1, 'User kits 7 to 38']], count: (b) => (Number(b) ? 32 : 7), slotLabel: (b, i) => String(Number(b) ? i + 7 : i), name, names: (b) => (Number(b) ? null : PRESETS), needs: ['sysex', 'reply'], recallNeeds: 'pc',
+    label: 'Kits', banks: [[0, 'Preset kits 0 to 6'], [1, 'User kits 7 to 38']], count: (b) => (Number(b) ? 32 : 7), slotLabel: (b, i) => String(Number(b) ? i + 7 : i), name, names: (b) => (Number(b) ? null : PRESETS), namesSwitch: true, needs: ['sysex', 'reply'], recallNeeds: 'pc',
     recall: (b, i, ctx) => [[0xc0 | chan(ctx), programOf(b, i)]], note: () => 'Edit selects the kit on the unit and reads it. To copy a kit: open it, select the other user kit on the unit, then press Send to the kit.',
     fetch: async (api, b, i) => { const g = await GLOBAL.read(api); if (!g[1]) throw new Error('PRG is off on the Global page, so the editor cannot select a kit. Set it to On.'); await api.g.client.send(Uint8Array.from([0xc0 | chan(api.ctx), programOf(b, i)])); await wait(api); return KIT.read(api); },
   },

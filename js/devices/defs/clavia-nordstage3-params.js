@@ -3,14 +3,10 @@
 import * as D from './clavia-nordstage3-data.js';
 import { CATEGORIES } from './clavia-nordstage2-data.js';
 import { SHOW } from './clavia-nordwave2-data.js';
+import { controlsOf, range, named, signed, hide, lamp, reader, show, only, twoWay, FILE_ONLY } from './clavia-nord-controls.js';
 
-const { P, SLOTS } = D, F = P.F, range = (n) => Array.from({ length: n }, (_, i) => i), rd = (d, k) => P.read(d, k);
-const named = (list) => list.map((l, i) => [i, l]), signed = (v) => (v > 0 ? `+${v}` : String(v)), hide = { hidden: true };
-const lamp = { options: named(['Off', 'On']), control: 'switch' };
-const sizeOf = (t) => { const m = /-?\d+(\.\d+)?/.exec(String(t).replace(',', '.')); return m ? Number(m[0]) * (/kHz|\d\s*s$/i.test(t) ? 1000 : 1) : null; };
-/** What the user types goes to the nearest value whose text it is: 440 Hz, 1.2 s, -3.5. */
-const reader = (texts, lo = 0) => (t) => { const same = texts.findIndex((x) => x.toLowerCase() === String(t).trim().toLowerCase()); if (same >= 0) return same + lo; const n = sizeOf(t); if (n === null) return null; let best = -1; texts.forEach((x, i) => { const s = sizeOf(x); if (s !== null && (best < 0 || Math.abs(s - n) < Math.abs(sizeOf(texts[best]) - n))) best = i; }); return best < 0 ? null : best + lo; };
-const show = (texts, lo = 0) => ({ format: (v) => texts[v - lo] ?? String(v), parse: reader(texts, lo) });
+const { P, SLOTS } = D, F = P.F, rd = (d, k) => P.read(d, k);
+const { adder, id32, clocked, DELAY, morphs } = controlsOf(P, D);
 const TEN = show(D.TEN), DB = show(range(121).map((i) => SHOW.db(i - 60)), -60);
 export const MORPHS = ['Wheel', 'A.Touch', 'Ctrl.Pedal'];
 const SOURCES = { options: named(['Organ', 'Piano', 'Synth']) };
@@ -26,25 +22,6 @@ export const G = {
   fx1: 'Effect 1', fx2: 'Effect 2', delay: 'Delay', sim: 'Amp Sim / EQ', comp: 'Compressor', verb: 'Reverb', ext: 'Extern', extValues: 'Extern Values', extSend: 'Extern Sends',
 };
 const morphGroup = (n) => `Morph: ${MORPHS[n]}`;
-const FILE_ONLY = 'In the program only: it has no control change';
-
-/** Adds controls to `out`; keys without the letter of the panel. */
-function adder(out, slot, section) {
-  return (id, label, group, more = {}) => {
-    const f = F[id + slot] ?? F[more.field + slot], live = f.cc !== null && f.cc < 128 && !more.field;
-    out.push({
-      key: id + slot, label, group, section, offset: f.at >> 3, ...(more.options ? {} : { min: f.lo, max: f.hi }), get: (d) => P.read(d, f.key), set: (d, v) => P.write(d, f.key, v), ...more,
-      help: [more.help, live ? `Control change ${f.cc}` : id === 'delRate' ? 'In the program only: its control change 94 reaches only the slowest tempos' : FILE_ONLY].filter(Boolean).join('. '),
-    });
-  };
-}
-const only = (when, more = {}) => ({ ...more, dynamic: (d) => (when(d) ? more.dynamic?.(d) ?? {} : hide) });
-const id32 = (key, slot, help) => ({ control: 'number', input: 'number', min: 0, max: 0xffffffff, generator: false, noRandom: true, get: (d) => P.read(d, key + slot) >>> 0, set: (d, v) => P.write(d, key + slot, Math.max(-0x7fffffff, v | 0)), help });
-/** A rate: free, or a part of a bar with the Master Clock. */
-const clocked = (clk, texts, division, last = 127) => { const free = show(texts), parts = range(128).map((v) => D.division(division, v)), beat = { format: (v) => parts[last > 127 ? v >> 7 : v], parse: (t) => { const n = parts.findIndex((x) => x.toLowerCase() === String(t).trim().toLowerCase()); return n < 0 ? null : last > 127 ? n << 7 : n; } }; return { ...(last > 127 ? texts : free), dynamic: (d) => (rd(d, clk) ? beat : {}) }; };
-const DELAY = { format: (v) => `${Math.round(D.delayMs(v))} ms`, parse: (t) => { const n = sizeOf(t); if (n === null) return null; let lo = 0, hi = 16383; while (lo < hi) { const m = (lo + hi) >> 1; if (D.delayMs(m) > n) lo = m + 1; else hi = m; } return lo; } };
-
-const twoWay = (left, right) => { const t = range(121).map((i) => (i === 60 ? '0.0' : `${i < 60 ? left : right} ${(Math.abs(i - 60) / 6).toFixed(1)}`)); return { format: (v) => t[v + 60], parse: (s) => { const same = t.findIndex((x) => x.toLowerCase() === String(s).trim().toLowerCase()); if (same >= 0) return same - 60; const n = sizeOf(s); return n === null ? null : Math.max(-60, Math.min(60, Math.round(n * 6) * (new RegExp(`^\\s*${left}`, 'i').test(s) ? -1 : 1))); } }; };
 const bankOf = (d, s) => rd(d, `bank${s}`), waveList = (b) => (D.WAVES[b] ?? range(D.WAVE_COUNT[b]).map((i) => String(i + 1)));
 const placeOfPreset = (i) => `${Math.floor(i / 50) + 1}:${String((i % 50) + 1).padStart(2, '0')}`;
 
@@ -68,18 +45,6 @@ function synthParams(out, s) {
   add('voice', 'Mode', G.voice, { options: named(['Poly', 'Legato', 'Mono']) }); add('unison', 'Unison', G.voice, { options: named(['Off', '1', '2', '3']) }); add('glide', 'Glide', G.voice, TEN); add('vibrato', 'Vibrato', G.voice, { options: named(['Off', 'Delay 1', 'Delay 2', 'Delay 3', 'Wheel', 'After Touch']) });
   add('arpOn', 'Run', G.arp, lamp); add('hold', 'KB Hold', G.arp, lamp); add('arpDir', 'Pattern', G.arp, { options: named(['Up', 'Down', 'Up/Down', 'Random']) }); add('arpRange', 'Range', G.arp, { options: named(['1 Octave', '2 Octaves', '3 Octaves', '4 Octaves']) });
   add('arpRate', 'Rate', G.arp, clocked(`arpClk${s}`, D.ARP, D.CLOCK.arp)); add('arpClk', 'Master Clock', G.arp, { ...lamp, relayout: true }); add('arpSync', 'KB Sync', G.arp, lamp);
-}
-
-/** Morph amounts of [id, label, texts(d)?, shown(d)?], one group a source. */
-function morphParams(out, s, list) {
-  for (const n of range(3)) for (const [id, label, texts, when] of list) {
-    const f = F[id + s], { top } = f.morph[n];
-    out.push({
-      key: `m${'WTP'[n]}${id}${s}`, morph: n, label, group: morphGroup(n), section: `morph${s}`, offset: f.morph[n].at >> 3, min: -top, max: top, format: signed,
-      get: (d) => Math.max(-top, Math.min(top, P.morph(d, f.key, n))), set: (d, v) => P.setMorph(d, f.key, n, v),
-      dynamic: (d) => { if (when && !when(d)) return hide; const t = texts?.(d); return t ? { format: (v) => (v ? `${signed(v)}: ${t(Math.max(f.lo, Math.min(f.hi, rd(d, f.key) + v)))}` : '0') } : {}; },
-    });
-  }
 }
 
 function slotParams(out, s) {
@@ -133,14 +98,14 @@ function slotParams(out, s) {
   for (const [id, label] of [['extProgLoad', 'Program on Load'], ['extVolLoad', 'Volume on Load'], ['extCcLoad', 'CC on Load'], ['extWheel', 'Wheel'], ['extTouch', 'After Touch'], ['extPedal', 'Control Pedal'], ['extSwell', 'Swell Pedal'], ['extVolPedal', 'Volume Pedal']]) add(id, label, G.extSend, lamp);
 
   const T = (list) => () => (v) => list[v], ten = T(D.TEN), level = T(D.LEVEL), rate = (clk, texts, div) => (d) => (v) => (g(clk)(d) ? D.division(div, v) : texts[v]);
-  morphParams(out, s, [
+  morphs(out, [
     ['organLevel', 'Organ Level', level], ['pianoLevel', 'Piano Level', level], ['synthLevel', 'Synth Level', level],
     ...['I', 'II'].flatMap((x) => range(9).map((n) => [`bar${n + 1}${x}`, `Drawbar ${n + 1}`, () => String, (d) => two(d) === x])),
     ['arpRate', 'Arpeggiator Rate', rate('arpClk', D.ARP, D.CLOCK.arp)], ['lfoRate', 'LFO Rate', rate('lfoClk', D.LFO_RATE, D.CLOCK.lfo)], ['ctrl', 'Osc Ctrl', (d) => (v) => D.ctrlText(g('config')(d), v)], ['oscMod', 'Osc Modulation', () => (v) => twoWay('LFO', 'Env').format(v)],
     ['freq', 'Filter Frequency', T(D.CUTOFF)], ['res', 'Resonance', ten], ['freqLfo', 'Filter LFO Amount', ten], ['fx1Rate', 'Effect 1 Rate', rate('fx1Clk', D.TEN, D.CLOCK.fx)], ['fx1Amt', 'Effect 1 Amount', ten], ['fx2Amt', 'Effect 2 Amount', ten],
     ['delRate', 'Delay Tempo', (d) => (v) => (g('delClk')(d) ? D.division(D.CLOCK.delay, v >> 7) : DELAY.format(v))], ['delMix', 'Delay Amount', ten], ['delFb', 'Delay Feedback', ten], ['midFreq', 'Amp Mid Freq', T(D.MID)], ['ampDrive', 'Amp Drive', ten], ['wet', 'Reverb Amount', ten],
     ['extVal', 'Extern CC Value', () => String], ['extProg', 'Extern Program', () => String], ['extVol', 'Extern Volume', () => String],
-  ]);
+  ].map(([id, ...rest]) => [id + s, ...rest]), (n) => ({ section: `morph${s}`, group: morphGroup(n) }));
 }
 
 /** The name of the synth preset: eight numbers of four letters. */

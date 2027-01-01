@@ -51,6 +51,13 @@ for (const [kind, def] of UNITS) {
     const cc = (what, v) => { api.send([[0xb0, D.liveCC(null, what), v]]); return m.mem.slice(0xffb000, 0xffefc0); };
     for (const what of Object.keys(D.LIVE)) { const a = cc(what, 0), b = cc(what, 127); assert.ok(a.some((x, i) => x !== b[i]), what); }
   });
+  test(`${def.unitName}: a controller that is Off sends nothing`, { skip }, () => {
+    const said = (off) => {
+      const m = boot(kind), g = m.rom.slice(AT[kind].global, AT[kind].global + 256); for (const key of off) writeShown(g, one(T.globalObj, key), 128, { channel: 0 }); m.ask([...T.M.global(0, g)], 4e7); m.run(3e7); m.takeOut();
+      m.adc[2] = 900; m.run(6e6); m.keys[1] &= ~1; m.run(6e6); m.keys[1] |= 1; m.run(6e6); const out = m.takeOut().filter((b) => b < 0xf8); return [94, 90].map((n) => out.some((b, i) => b === 0xb0 && out[i + 1] === n)); // PROGRAM VOLUME, GATE ARP
+    };
+    assert.deepEqual([said([]), said(['volume']), said(['arp'])], [[true, true], [false, true], [true, false]]);
+  });
   test(`${def.unitName}: a loop goes in and comes back, exactly`, { skip }, async () => {
     const m = boot(kind), io = ioOf(m), t = T.talk(0), n = 9600, wave = Float32Array.from({ length: n }, (_, i) => Math.sin(i / 7) * 0.7);
     assert.equal((await L.readBankHead(io, t, 2)).head, null); const loop = await L.soundLoop({ channels: [wave, wave.map((x) => -x)], rate: 48000 }, 1); await L.writeBank(io, t, 2, loop);

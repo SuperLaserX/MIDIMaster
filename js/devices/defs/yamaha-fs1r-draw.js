@@ -1,5 +1,5 @@
 // Pictures of the FS1R's pages: a formant sequence (all its curves, one of them drawn with the mouse) and an operator's envelope.
-import { h, svg } from '../../core/ui/dom.js';
+import { h, svg, toast } from '../../core/ui/dom.js';
 import { sampleShape } from './yamaha-an1x-shapes.js';
 import * as F from './yamaha-fs1r-format.js';
 import * as Q from './yamaha-fs1r-fseq.js';
@@ -54,8 +54,8 @@ function build() {
   const shape = (target, name) => { const s = h('select', { title: `Replace the ${name} by a shape`, 'aria-label': `${name} shape`, onchange: () => { const k = s.value; s.value = ''; if (k) target.make((pts) => (k === 'flat' ? pts.map(() => pts.reduce((a, b) => a + b, 0) / pts.length) : sampleShape(k, pts, Math.max(1, Math.min(48, Number(cycles.value) || 1))))); } }, SHAPES.map(([v, l]) => h('option', { value: v }, v ? l : `${name[0].toUpperCase()}${name.slice(1)} shape…`))); return s; };
   const fit = (pts) => Array.from({ length: n }, (_, i) => pts[Math.round((i / Math.max(1, n - 1)) * (pts.length - 1))]);
   const el = h('div', h('div.row', { style: 'gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px' }, select, shape(freq, 'frequency'), shape(level, 'level'), h('label.small', 'Cycles ', cycles),
-    h('button.btn.small', { title: 'Copy this curve for another operator or sequence', onclick: () => { copied = { freq: freq.points.slice(), level: curve ? level.points.slice() : null }; } }, 'Copy'),
-    h('button.btn.small', { title: 'Put the copied curve here', onclick: () => { if (!copied) return; const c = copied; freq.make(() => fit(c.freq)); if (curve && c.level) level.make(() => fit(c.level)); } }, 'Paste'), read), freq.root, h('div', { style: 'height:6px' }), level.root);
+    h('button.btn.small', { title: 'Copy this curve for another operator or sequence', onclick: () => { copied = { freq: freq.points.slice(), level: curve ? level.points.slice() : null }; toast('Curve copied.', 'info', 2000); } }, 'Copy'),
+    h('button.btn.small', { title: 'Put the copied curve here', onclick: () => { if (!copied) { toast('Copy a curve first.', 'info'); return; } const c = copied; freq.make(() => fit(c.freq)); if (curve && c.level) level.make(() => fit(c.level)); } }, 'Paste'), read), freq.root, h('div', { style: 'height:6px' }), level.root);
   el.fseq = { update(d, s) { data = d; set = s; show(); } };
   return el;
 }

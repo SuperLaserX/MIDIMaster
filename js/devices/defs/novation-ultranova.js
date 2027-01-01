@@ -381,6 +381,7 @@ const def = {
         label: 'Patches', banks: BANKS.map((b, i) => [i + 1, `Bank ${b}`]), count: () => 128, slotLabel: slotName, name: patchName, note: 'Store needs Protect off.',
         recall: (bank, i, ctx) => select(channelOf(ctx), bank, i),
         fetch: async (api, bank, i) => { const d = await readStored(api, bank, i); api.send(M.patch(d)); return d; },
+        fetchName: async (api, bank, i) => patchName(await readStored(api, bank, i)), // fetch also plays what it read
         store: (bank, i, _ctx, d) => M.store(bank, i, d),
         stored: async (api, bank, i, d) => { const held = await readStored(api, bank, i), want = convert(d); return held.every((x, k) => x === (want[k] & 0x7f)); },
       },

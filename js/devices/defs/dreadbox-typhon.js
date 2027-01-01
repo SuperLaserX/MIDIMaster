@@ -18,6 +18,7 @@
 
 import * as T from './dreadbox-typhon-preset.js';
 import { typhonTranslator } from './dreadbox-typhon-translate.js';
+import { personTests } from './dreadbox-tests.js';
 
 export const { FACTORY_NAMES, slotName } = T;
 const BANKS = ['A', 'B', 'C', 'D'];
@@ -381,14 +382,18 @@ export function initPreset(id = 0) {
 const importable = (data) => (T.importIssues(data).length ? T.complete(data) : Uint8Array.from(data));
 
 // ------------------------------------------------------------------ the presets of the unit
+/** Select a preset on the unit: CC 0 = bank 0-3, then program 0-63 (0x0805A9F8, 0x0805AA24; both only with PC IN on). */
+const recall = (bank, i, ctx) => { const ch = (ctx?.channel ?? 0) & 15; return [[0xb0 | ch, 0, bank], [0xc0 | ch, i]]; };
+const readSlot = (api, slot) => api.request(T.requestFrame(slot), (raw) => raw?.[6] === T.CMD.export && T.frameSlot(raw) === slot, (raw) => T.decodeFrame(raw).data);
 const PRESET_SLOTS = {
   label: 'Presets',
   banks: BANKS.map((b, i) => [i, `Bank ${b}`]),
   count: 64,
   slotLabel: (bank, i) => `${BANKS[bank]}${i + 1}`,
   needs: 'reply',
-  fetch: (api, bank, i) => api.request(T.requestFrame(bank * 64 + i), (raw) => raw?.[6] === T.CMD.export && T.frameSlot(raw) === bank * 64 + i,
-    (raw) => T.decodeFrame(raw).data),
+  fetch: async (api, bank, i) => { const d = await readSlot(api, bank * 64 + i); await api.send(recall(bank, i, api.ctx)); return d; },
+  fetchName: async (api, bank, i) => T.getName(await readSlot(api, bank * 64 + i)),
+  recall,
   name: (d) => T.getName(d),
   store: (bank, i, ctx, data) => {
     const d = importable(data);
@@ -396,18 +401,24 @@ const PRESET_SLOTS = {
     return T.encodeFrame(d, T.CMD.import);
   },
   writable: () => true,
-  note: () => 'Read names reads the bank (64 requests). Edit reads a preset from the Typhon; Store writes the editor\'s preset to the slot (the Typhon answers when it is saved). Load it on the Typhon to hear it.',
+  note: () => 'Read names reads the bank (64 requests). Edit reads a preset and selects it on the Typhon (PC IN must be ENABLED there). Store writes the editor\'s preset to the slot (the Typhon answers when it is saved). Play it to hear it.',
 };
 
 // ------------------------------------------------------------------ demo mode: a Typhon in memory
 function simulate() {
-  const st = { slots: Array.from({ length: 256 }, (_, i) => { const d = initPreset(i); T.setName(d, FACTORY_NAMES[i]); T.set(d, 'vcf.input_cutoff', ((i * 37) % 128) / 127); return d; }), current: initPreset(0) };
+  const st = { slots: Array.from({ length: 256 }, (_, i) => { const d = initPreset(i); T.setName(d, FACTORY_NAMES[i]); T.set(d, 'vcf.input_cutoff', ((i * 37) % 128) / 127); return d; }), current: initPreset(0), selected: null };
+  let bankNo = 0; // CC 0: 0-3 (4 is taken as 3), kept until the next one
   const ccMap = new Map();
   for (const p of PARAMS) if (p.cc != null && !p.dynamic && !ccMap.has(p.cc)) ccMap.set(p.cc, p);
   return {
     state: st,
     handle(b) {
+      if ((b[0] & 0xf0) === 0xc0) {
+        if (b[1] < 64) { st.selected = bankNo * 64 + b[1]; st.current = Uint8Array.from(st.slots[st.selected]); }
+        return null;
+      }
       if ((b[0] & 0xf0) === 0xb0) {
+        if (b[1] === 0) { if (b[2] < 5) bankNo = Math.min(3, b[2]); return null; }
         const p = ccMap.get(b[1]);
         if (p && p.control) p.set(st.current, Math.round(b[2]));
         return null;
@@ -444,13 +455,31 @@ function link({ output = '', input = '' } = {}) {
 const TR = typhonTranslator();
 const frameLabel = (data) => { const s = T.get(data, 'id'); return s <= 255 ? slotName(s) : `Slot ${s}`; };
 
+/** The device test: preset A1 read twice, the same bytes, every value inside its range. */
+async function readTwice(t) {
+  const { outOfRange } = await import('../generic/selftest.js');
+  const t0 = performance.now(), a = await readSlot(t.api, 0), ms = Math.round(performance.now() - t0), b = await readSlot(t.api, 0);
+  if (a.length !== b.length || a.some((x, i) => x !== b[i])) return { status: 'fail', detail: 'the two reads differ' };
+  const bad = outOfRange({ params: PARAMS }, a, t.ctx);
+  const text = `"${T.getName(a)}" read twice, the same, ${ms} ms`;
+  return bad.length ? { status: 'warn', detail: `${text}. ${bad.length} values out of range`, data: bad.slice(0, 20) } : { status: 'pass', detail: `${text}, all values in range` };
+}
+
 export default {
   simulate,
   unitSetup: [
     { name: 'CC IN', value: 'ENABLED', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI CC', need: 'live changes.', more: 'On firmware 3: menu, MIDI CC, CC ENABLED (it covers the program changes too).' },
-    { name: 'PC IN', value: 'ENABLED', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI PC', need: 'Play.' },
+    { name: 'PC IN', value: 'ENABLED', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI PC', need: 'selecting presets.', required: true, more: 'Play, and a double-click in the list, send the bank and a program change. The Typhon ignores them when PC IN is off.' },
+    { name: 'MIDI CHANNELS INPUT', value: 'The channel selected here, or ALL', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI CHANNELS', need: 'live changes, Play.' },
   ],
-  coverage: 'Edits the Typhon presets: analog knobs, both envelopes, the SET page, three modulators, three effects, the note sequencer and the modulation amounts on all 40 targets. Reads and stores the 256 presets. Checked with its own firmware in an emulator, not on hardware.',
+  selfTests: [
+    { key: 'read', label: 'Read preset A1 twice and compare', writes: false, run: readTwice },
+    ...personTests({
+      unit: 'Typhon', cutoff: BY_KEY.get('vcf.input_cutoff').cc, recall: (i, ctx) => recall(0, i, ctx), shows: 'Does the screen of the Typhon show preset A2 now?',
+      channel: 'menu, GLOBAL SETTINGS, MIDI CHANNELS, INPUT.', ccIn: 'menu, GLOBAL SETTINGS, MIDI CC, CC IN ENABLED.', ccOut: 'menu, GLOBAL SETTINGS, MIDI CC, CC OUT ENABLED.', pcIn: 'menu, GLOBAL SETTINGS, MIDI PC, PC IN ENABLED.',
+    }),
+  ],
+  coverage: 'Edits the Typhon presets: analog knobs, both envelopes, the SET page, three modulators, three effects, the note sequencer and the modulation amounts on all 40 targets. Reads, selects and stores the 256 presets. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x21, 0x35], deviceIdDefault: 0 },
   minGap: 20,
   // Measure speed (generic/speedtest.js): requests only (its edit buffer cannot be read, and its preset writes go to

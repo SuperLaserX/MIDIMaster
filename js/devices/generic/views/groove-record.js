@@ -166,7 +166,8 @@ export function grooveRecorder(g, def, page) {
       const tr = page.transport();
       const pv = page.preview;
       if (tr?.bar?.playing?.()) { tr.stop(); await new Promise((r) => setTimeout(r, 250)); }
-      const L = p.length, ppq = p.ppq ?? 96, tempo = p.tempo ?? st.tempo ?? 120;
+      // (into one part with a length of its own: its own passes)
+      const L = (rs.into === 'part' && def.groove.patterns?.partLength?.get(p, part.key)) || p.length, ppq = p.ppq ?? 96, tempo = p.tempo ?? st.tempo ?? 120;
       const bar = M.barTicks(p);
       const countTicks = (rs.countIn || 0) * bar;
       const delay = Math.round(countTicks * (60000 / (tempo * ppq))) + 60;

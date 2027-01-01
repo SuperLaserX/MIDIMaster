@@ -38,12 +38,16 @@ export const isMemory = (d, programs, scales) => d?.length === MEMORY_SIZE && d[
 export const bit = (key, label, group, section, offset, n, names, more) => ({ key, label, group, section, offset, size: 1, options: list(names), get: (d) => (d[offset] >> n) & 1, set: (d, v) => { d[offset] = (d[offset] & ~(1 << n)) | (v ? 1 << n : 0); }, ...more });
 export const field = (key, label, group, section, offset, more) => ({ key, label, group, section, offset, size: 1, ...more });
 export const low7 = (offset) => ({ get: (d) => d[offset] & 127, set: (d, v) => { d[offset] = (d[offset] & 128) | (v & 127); } });
+/** A number that can be Off: 128 and up is Off (the units' own programs); the number stays below it. */
+export const orOff = (offset, options) => ({ options: [[128, 'Off'], ...options], get: (d) => (d[offset] & 128 ? 128 : d[offset]), set: (d, v) => { d[offset] = v & 128 ? d[offset] | 128 : v; } });
+export const numberAt = (g, offset) => (g[offset] & 128 ? null : g[offset]);
 export const ENABLED = ['Disabled', 'Enabled'], ON = ['Off', 'On'];
 
 /** The live controllers: where the global settings keep their number, and the number from the factory. */
 export const LIVE = { x: [0x25, 12], y: [0x26, 13], touch: [0x27, 92], volume: [0x28, 94], time: [0x29, 93], speed: [0x2a, 91], arp: [0x2b, 90] };
-export const liveCC = (g, what) => (g ? g[LIVE[what][0]] & 127 : LIVE[what][1]);
-export const loopNote = (g, bank) => (g ? g[0x21 + bank] & 127 : 36 + bank);
+/** null: Off, the unit sends and takes nothing there. */
+export const liveCC = (g, what) => (g ? numberAt(g, LIVE[what][0]) : LIVE[what][1]);
+export const loopNote = (g, bank) => (g ? numberAt(g, 0x21 + bank) : 36 + bank);
 
 /** Buttons that send something in External Control: [name, place, number from the factory]. */
 export const BUTTONS = [...upTo(4).map((i) => [`Loop bank ${'ABCD'[i]}`, 0x50 + 4 * i, 80 + i]), ...upTo(8).map((i) => [`Memory ${i + 1}`, 0x60 + 4 * i, 49 + i]), ['Gate Arp', 0x80, 95], ['Pad Touch', 0x84, 92]];
@@ -77,7 +81,7 @@ export const PLACES = [
 ];
 const mode = (d) => Math.min(7, d[0x40]), notes = (more) => (d) => (mode(d) === 7 ? more?.(d) ?? {} : { hidden: true });
 const PAD = upTo(8).flatMap((i) => control(`p${i}`, `Assignment ${i + 1}`, 0xc0 + 4 * i, { dynamic: (d) => { const label = PLACES[mode(d)][i]; return label ? { label } : { hidden: true }; } }));
-const cc = (what, label) => field(what, label, 'Controllers', 'midi', LIVE[what][0], { options: CCS, ...low7(LIVE[what][0]) });
+const cc = (what, label) => field(what, label, 'Controllers', 'midi', LIVE[what][0], orOff(LIVE[what][0], CCS));
 const CUT = 'This editor needs it: when it is disabled the unit does not answer any more.';
 /** The lights of the pad: the same on every unit of the family. */
 export const LIGHTS = [
@@ -89,7 +93,7 @@ export const GLOBAL = [
   field('clock', 'Clock', 'MIDI', 'midi', 0x11, { options: list(['Internal', 'External', 'Auto']), help: 'Auto follows a clock when one arrives.' }),
   bit('inPc', 'Program change', 'Message filter', 'midi', 0x10, 1, ENABLED), bit('inCc', 'Control change', 'Message filter', 'midi', 0x10, 2, ENABLED), bit('inNote', 'Notes', 'Message filter', 'midi', 0x10, 3, ENABLED), bit('inSys', 'System exclusive', 'Message filter', 'midi', 0x10, 4, ENABLED, { help: CUT }),
   cc('x', 'Pad X'), cc('y', 'Pad Y'), cc('touch', 'Pad Touch'), cc('volume', 'Program Volume'), cc('time', 'Gate Time'), cc('speed', 'Gate Speed'), cc('arp', 'Gate Arp'),
-  ...upTo(4).map((i) => field(`loop${i}`, `Loop bank ${'ABCD'[i]}`, 'Notes', 'midi', 0x21 + i, { options: NOTES, ...low7(0x21 + i) })),
+  ...upTo(4).map((i) => field(`loop${i}`, `Loop bank ${'ABCD'[i]}`, 'Notes', 'midi', 0x21 + i, orOff(0x21 + i, NOTES))),
   bit('showName', 'Program Name', 'Pad lights', 'unit', 0x0d, 0, ON, { help: 'The name runs over the pad when a program is selected.' }),
   ...LIGHTS,
   field('start', 'Program Memory', 'Start', 'unit', 0x00, { options: list(upTo(8).map((i) => String(i + 1))), help: 'The program memory that the unit starts with.' }),

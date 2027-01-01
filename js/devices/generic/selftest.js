@@ -19,13 +19,15 @@
 // def.selfTests: [{key, label, writes?, run(t)}] — a definition's own checks, run after the generic ones.
 //   writes: true when the test sends anything that changes the device (it then runs only when the user ticked
 //   the write tests, and after a confirmation naming it). Never write memory slots from a self-test.
+//   effect: what a write test leaves changed, for its question (without it the question says that the test puts it back).
+//   A unit that answers nothing: a test may ask the person what the unit did (js/devices/defs/polyend-synth.js).
 //   t: {g, ctx, api (objects.js objectApi of the first object), log(text), stop() -> true when the user stopped,
 //       hex(bytes)}. run returns {status: 'pass'|'fail'|'warn'|'none', detail, data?} (data: anything JSON).
 //
 // runSelfTests(g, opts) -> report (JSON-ready); reportText(report) -> the readable text of the same report.
 
 import { readParam, paramRange } from '../../core/model/memmap.js';
-import { loadObject, canFetch, canScan, readBankNames, objectApi, asList } from './objects.js';
+import { loadObject, canFetch, canScan, namesQuestion, readBankNames, objectApi, asList } from './objects.js';
 import { checkedOnHardware } from '../identify.js';
 import { editorLevel } from '../levels.js';
 import { noInputText } from '../../core/midi/device-client.js';
@@ -94,16 +96,17 @@ export function planTests(g) {
   if (nb) list.push({ key: `names:${nb.obj.key}`, label: `Names of ${nb.label}`, writes: false });
   for (const o of objs) list.push({ key: `readback:${o.key}`, label: `Read the ${o.label} again`, writes: false, ...button(o) });
   for (const o of objs.filter((x) => x.sendParam && !x.notLive && x.params?.length)) list.push({ key: `edit:${o.key}`, label: `Change one ${o.label} setting, read it back, put it back`, writes: true, ...button(o) });
-  for (const t of g.def?.selfTests || []) list.push({ key: `def:${t.key}`, label: t.label, writes: !!t.writes });
+  for (const t of g.def?.selfTests || []) list.push({ key: `def:${t.key}`, label: t.label, writes: !!t.writes, ...(t.effect ? { effect: t.effect } : {}) });
   return list;
 }
 
-/** The bank whose names the test reads: {obj, bank, label} or null. */
+/** The bank whose names the test reads: {obj, bank, label} or null. Never one that asks first (namesQuestion): it can switch the
+ *  sound of the unit, and this test runs without the person's consent to that. */
 function namesBank(g) {
   for (const obj of (g.def?.objects || []).filter((o) => o.slots && g.can(o.slots.needs ?? o.needs))) {
     const banks = typeof obj.slots.banks === 'function' ? obj.slots.banks(g.ctx) : obj.slots.banks || [];
     for (const [bank, label] of banks) {
-      if (canScan(obj, bank, g.ctx)) return { obj, bank, label: `${obj.slots.label || obj.label} ${label}`.trim() };
+      if (canScan(obj, bank, g.ctx) && !namesQuestion(obj, bank, g.ctx)) return { obj, bank, label: `${obj.slots.label || obj.label} ${label}`.trim() };
     }
   }
   return null;

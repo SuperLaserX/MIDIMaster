@@ -1,6 +1,7 @@
 // The page Panel of the Ketron Audya: the buttons of the unit (F0 26 7C 03), its foot switch functions (F0 26 79 03), songs and
 // registrations. Buttons that can save, delete, format or record are left out (NO_BUTTON in ketron-audya-codec.js). Every number was sent to its OS 5.4C in an emulator, which took each one (docs/devices/ketron-audya.md).
 import { h } from '../../core/ui/dom.js';
+import { sendOut } from '../generic/objects.js';
 import { button, foot, registrationMessages, songMessage } from './ketron-audya-codec.js';
 import { upTo } from './ketron-common.js';
 
@@ -26,7 +27,7 @@ export const FEET = [
 const nameIn = (groups) => new Map(groups.flatMap(([g, l]) => l.map(([n, name]) => [n, g === 'Arabic scales' ? `Arabic scale ${name}` : name])));
 export const buttonName = nameIn(BUTTONS), footName = nameIn(FEET);
 export const panelPage = (root, g) => {
-  const send = (l) => { if (!g.connected) { g.toast?.('Connect the Audya first', 'info'); return; } for (const m of l) g.send(m); };
+  const send = (l) => { if (!g.connected) { g.toast?.('Connect the Audya first', 'info'); return; } sendOut(g, l); };
   const key = (press, name, both) => h('button.btn', { type: 'button', onclick: () => send(both ? [press(true), press(false)] : [press(true)]) }, name);
   const buttons = BUTTONS.map(([title, l]) => h('div.card.col', h('h2', title), h('div.row', l.map(([n, name]) => key((on) => button(n, on), name, true)))));
   const feet = FEET.map(([title, l]) => h('div.col', h('h3', title), h('div.row', l.map(([n, name]) => key((on) => foot(n, on), name, true)))));

@@ -6,6 +6,7 @@
 //     small: the AT-300 / AT-100 / AT-75: no Manual Percussion, no Vintage Organ for the pedals, only its flute set, no vibrato switch
 //     lists, adapt, organ: for another generation (roland-at90sl.js): { voices, drums, perc } in place of the lists here; adapt(settings) -> settings;
 //       the name of the page's organ section
+//     variation: false for organs without the reverb variations (00 00 2A)
 import { dt1, parseDt1 } from '../../core/midi/roland.js';
 import { drawbar } from './roland-ckp.js';
 import { table, upTo, signed, wholeTranslator } from './roland-air-control.js';
@@ -34,7 +35,8 @@ const FEET = ["16'", "5 1/3'", "8'", "4'", "2 2/3'", "2'", "1 3/5'", "1 1/3'", "
 /** The registration a player knows as the first one of a jazz organ; ours, not the maker's. */
 const START = [8, 8, 8, 0, 0, 0, 0, 0, 0];
 
-export function atelierKeys({ name: NAME, small = false, lists = { voices: VOICES, drums: DRUM_SETS, perc: PERC_SETS }, adapt = (settings) => settings, organ = 'Vintage Organ' }) {
+export function atelierKeys({ name: NAME, small = false, lists = { voices: VOICES, drums: DRUM_SETS, perc: PERC_SETS }, adapt = (settings) => settings, organ = 'Vintage Organ', variation = true }) {
+  const reverbs = variation ? REVERBS : REVERBS.slice(0, 8);
   const voiceList = voicesOf(lists.voices);
   // Fields: [key, label, group, max | {options}, first value, help, { at: [address], wire, ... }]
   const F = [], add = (section) => (key, label, group, what, first, help, at, more = {}) => F.push([key, label, group, what, first, help, { at, section, ...more }]);
@@ -129,7 +131,7 @@ export function atelierKeys({ name: NAME, small = false, lists = { voices: VOICE
   X('brake', 'Wheel brake', 'Rotary', onOff, 0, '', [0, 0, 0x57]);
   X('wSlow', 'Woofer slow speed', 'Rotary', 127, 20, '', [0, 0, 0x44]); X('wFast', 'Woofer fast speed', 'Rotary', 127, 100, '', [0, 0, 0x45]); X('wAccel', 'Woofer acceleration', 'Rotary', 15, 8, '', [0, 0, 0x46]);
   X('tSlow', 'Tweeter slow speed', 'Rotary', 127, 20, '', [0, 0, 0x47]); X('tFast', 'Tweeter fast speed', 'Rotary', 127, 100, '', [0, 0, 0x48]); X('tAccel', 'Tweeter acceleration', 'Rotary', 15, 8, '', [0, 0, 0x49]);
-  X('revType', 'Type', 'Reverb', { options: REVERBS.map(([v, n]) => [v, n]) }, 3, '', [0, 0, 0], { ...LIST });
+  X('revType', 'Type', 'Reverb', { options: reverbs.map(([v, n]) => [v, n]) }, 3, '', [0, 0, 0], { ...LIST });
   X('revLevel', 'Level', 'Reverb', 127, 64, '', [0, 0, 1]);
   X('wall', 'Wall type', 'Reverb', names('Drapery', 'Carpet', 'Acoustic Tile', 'Wood', 'Brick', 'Plaster', 'Concrete Block', 'Marble'), 3, 'The material of the walls of the room', [0, 0, 0x29], LIST);
 
@@ -158,8 +160,8 @@ export function atelierKeys({ name: NAME, small = false, lists = { voices: VOICE
   function messages(p, d) {
     const v = readParam(d, p);
     if (p.key === 'revType' || p.key === 'revLevel') { // the level has no message of its own: type and level go together
-      const [, , variation, macro] = REVERBS[readParam(d, T.by.get('revType'))] ?? REVERBS[0];
-      return [one([0, 0, 0x2a], [variation]), one([0, 0, 0], [macro, readParam(d, T.by.get('revLevel'))])];
+      const [, , church, macro] = REVERBS[readParam(d, T.by.get('revType'))] ?? REVERBS[0];
+      return [...(variation ? [one([0, 0, 0x2a], [church])] : []), one([0, 0, 0], [macro, readParam(d, T.by.get('revLevel'))])];
     }
     return [one(p.at, p.wire ? p.wire(v) : [v])];
   }
@@ -169,7 +171,7 @@ export function atelierKeys({ name: NAME, small = false, lists = { voices: VOICE
   function take(d, x) {
     const [a] = x.data, [m, k, l] = x.addr, hit = [];
     const set = (p, v) => { if (p) { writeParam(d, p, v); hit.push(p); } };
-    if (!m && !k && l === 0x2a) { // a variation: the macro that is set stays
+    if (variation && !m && !k && l === 0x2a) { // a variation: the macro that is set stays
       const now = REVERBS[readParam(d, T.by.get('revType'))] ?? REVERBS[0], r = REVERBS.find((y) => y[2] === (a & 1) && y[3] === now[3]) ?? REVERBS.find((y) => y[2] === (a & 1));
       set(T.by.get('revType'), r[0]); return hit;
     }

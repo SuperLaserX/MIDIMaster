@@ -68,3 +68,28 @@ export const PSR230_PANEL = 'Grand Piano|Honky-tonk Piano|Funky Electric Piano|D
   + 'Pizzicato Strings|Choir|Choir Aahs|Choir Oohs|Synth Choir|Orchestra Hit|Violin|Cello|Contrabass|Harp|Trumpet|Muted Trumpet|Trombone|Trombone Section|French Horn|Tuba|Brass Section|Brass+Sax|Brass+Trombone|Brass+Trumpet|Synth Brass|'
   + 'Soprano Sax|Alto Sax|Tenor Sax|Baritone Sax|Sax+Clarinet|Sax+Trombone|Oboe|English Horn|Bassoon|Clarinet|Harmonica|Piccolo|Flute|Pan Flute|Recorder|Ocarina|Square Lead|Sawtooth Lead|Voice Lead|Crystal|Brightness|Analog Lead|Fantasia|'
   + 'Bell Pad|Xenon Pad|Angels|Dark Moon|Drum Kit';
+/** PSR-280: the number that its program keeps for each voice of the list above, in the same order (base 36). */
+export const PSR280_SOUNDS = '6d 6e 6f 4v 57 53 71 54 58 59 46 4w 5b 5c 6g 5a 6a 3u 4d 5d 4x 5e 3v 50 41 5f 44 5g 3w 4e 4f 4g 51 3x 4h 52 4i 4u 5i 5h 56 5j 4n 5k 4z 4o 4y 55 4j 4k 4l 4m 4p 6b 3y 6c 5m'
+  + ' 5n 5o 5p 5q 5r 5s 5t 3z 42 4q 45 4r 4s 40 5l 43 5w 5x 5z 5y 60 61 62 63 6h 64 6i 65 67 4t 68 66 69 47 49 4a 5v 48 4b 5u 4c 6u 6l 6m 6n 6o 6p 6q 6r 6s 6t 36 37 38 39 3a 3'
+  + 'b 3c 3d 3e 3f 3q 3r 0 3s 1 2 3 4 5 6 7 8 9 a b c d 30 3j 2u e 3g 34 2w f g h 3t 33 i j 2s k 2y 2z 2v l m 31 n o p q r s t u 3h v w 3k 3n x y 3i z 10 11 2x 12 13 14 32 3m '
+  + '3o 35 15 16 17 18 19 1a 3p 3l 1b 1c 2t 1d 1e 1f 1g 1h 1i 1j 1k 1l 1m 1n 1o 1p 1q 1r 1s 1t 1u 1v 1w 1x 1y 1z 20 21 22 23 24 25 26 27 28 29 2a 2b 2c 2d 2e 2f 2g 2h 2i 2j 2k'
+  + ' 2l 2m 2n 2o 2p 2q 2r';
+/** PSR-350: the number that its program keeps for each voice of the list above, in the same order (base 36). */
+export const PSR350_SOUNDS = 'j0 j1 j2 f3 fh fc fe fd fi fj ef f4 fq f5 fk gt fl fm fn fo e3 fp em fr f6 fs e4 f9 ea ft ed fu e5 en eo ep fa e6 eq fb er f2 fw fv fg fx ev fy f8 ew f7 ff es et j4 eu ex'
+  + ' gv e7 gw g0 g1 g2 gc g3 g4 g5 g6 g7 e8 eb ey ee ez f0 e9 gu g8 fz ec gb gd gf ge gg gh gi gj gm gk gq gl gn gp f1 gr go gs eg ei ej ga eh ek g9 el c6 c7 c8 c9 ca cb cc c'
+  + 'd ce cf iy iz c3 3v 4x 76 7x c4 3w bp 3x 60 77 7y c5 3y 9f 3z 4y 61 78 0 b 9g 40 62 6i 6m 79 7z 8c 1 ai 41 5o 6p as 42 5r c 1f a5 9h 9j d 97 43 2 b9 44 e 3e 3o 98 9s 2y 3'
+  + 'f 9c 6q 2z 3g ba 63 6j 6n 6r 71 72 75 7a f 1g 23 2h bb 5i 64 6k 73 bc g 1h 24 at 65 6s 7b h 1i 8v 7c b8 66 aq 67 bd i br 4o 5p 8g 30 a9 4p 6t 7d 80 31 aa 4z 68 ab 69 au 7'
+  + 'e 81 8h 3 9b 8i be 7f 82 8w 1j 25 95 7g 4 9a 50 5s 7h 8j 5 1k av 5y 96 6a 6l 6o 32 3h 9t 5t 6b aw 8k bs 51 5e 5j 6u 7i j 1l 26 33 9w 48 4j 52 5a 6c 7j 83 k bf 4c bg bo 9d'
+  + ' bh 4d 7k 9v 8m 7l 9u by 45 4e 5k 6v 7m 84 8d 6 c1 46 4f 7n 85 l 1m bi 5u m 1n 9y b2 47 4q 6d 7o b3 b4 7p 86 n 8x 6w o bj 4r 4v 6e ac 53 99 4s bq bk 49 6f 74 ad 6x 7q 87 '
+  + '8e ae 4k 5f 5l 5v 6g 7 p c2 54 7r 88 8 q ar ax 7s 8l af 7t 89 r ag ay bl ah bm az b0 am an ao 9x 8y 8z 9m 4a 4g 55 5b s 1o 27 9n 4b 4h 56 5c 5g 5m 5q 7u 8a 9 34 a6 1p a2 '
+  + 't b1 u 1q bt 5n v 9o 6y bw 4t w 1r aj x a3 4u 4w 57 y 1s a4 z 1t 28 2i b5 10 29 2j 9p 11 1u ak 12 1v bx 9z 5h 5w 13 2a al a 14 1w 2b a0 5x 15 9q 4l 4m 58 6z 7v 8b 8f 16 1'
+  + 'x 2c 2k 2o 2r 2t 2v 2x a8 59 5d 7w 17 1y 2d 2l b6 18 35 bz 19 1z 2e 2m 2p 2u 2w 36 b7 4i 4n 1a 20 2f 2n 2q 2s a1 1b 90 6h 70 37 3i 91 5z 38 3j 3p 9k ap 39 3k 9l 92 9i a7 '
+  + '1c 3a 3l 9r 3b 3m 3q 3s 3t 3u 8n 93 3n 3r 8o 3c bn 3d 8p 1d 21 2g c0 1e 22 8q 8r 9e bu 8s 8t 8u bv 94 cx cy cz d0 d1 dj dk d2 d3 d4 dl dm dn d5 e2 d6 d7 do dp d8 dq d9 dr'
+  + ' ds da db dc dt dd de df e0 du dv e1 dw dx dg dy dh dz di cq ch ci cj ck cl cm cn co cp';
+/** PSR-350: its styles as its display names them, number 0 to 105. */
+export const PSR350_STYLES = '8Beat 1|8Beat 2|8BtAdria|8BeatPop|BritishP|8Bt Soft|16Beat 1|16Beat 2|16Beat 3|SfFusion|HipHopPp|CoolDanc|16BtFunk|FnkyPop|16Beat 4|PianoBld|USBallad|SlowRock|Modrn6/8|Gt'
+  + 'r Bld|OrganBld|Epic Bld|16Ballad|Rock Bld|Slow Bld|Pop Bld|Rock 1|HardRock|Rck&Roll|Twist|4/4Blues|6/8 Rock|ClubDnce|Techno|Trance|EuroBeat|70sDisco|90sDisco|AcidTech|Aci'
+  + 'd H|AllThat|Ragga|DigiRock|Spabad|Flares|HipHouse|PReggae|Swing|BigBand1|BBBallad|Jazz Bld|JazzTrio|Boogie|Bebop|BigBand2|Dixie|GospShfl|R & B|Motown|SoulShfl|6/8Blues|Cn'
+  + 'tryRk|Cntry8Bt|CntryPop|CntrySwg|Blgrass|CntryBld|SambaRio|Bossa|Espanole|SwingReg|Salsa|Mambo|Slow Fox|Quickstp|Tango|ChaChaCh|Samba|Rumba|Pasodobl|Jive|Beguine|Foxtrot|'
+  + 'US March|GerMarch|6/8March|PolkaPop|PlkaOber|JazzWltz|CntryWlt|VienWltz|SlowWltz|OrchWltz|WltzOber|Musette|GtrWaltz|Stride|Boogie|Swing|Pianoman|Ballad|Ragtime|March|6/8M'
+  + 'arch|Waltz|JazzWltz';

@@ -76,6 +76,8 @@
 //   patterns.current(api) -> bank | { bank, index } | null, songs.current(api) -> i | null (Promises)   what is open on the unit: shown first
 //   patterns.autoKey(bank, i)                      the read of a slot, when it is not of its whole bank (each pattern is read alone: groove/keep.js)
 //   patterns.unread(api, bank, i), songs.unread(api, i) -> true: nothing was read yet, though `open` shows something (an empty pattern)
+//   patterns.partLength: { get(pattern, part key) -> ticks, set(pattern, part key, ticks) -> pattern, options, words(ticks) }   parts with a length of
+//            their own: a shorter part repeats at its length (the editor's playback, the MIDI file), its views show its own steps
 //   patterns.watch(g, cb) -> off, songs.watch      cb() when the unit opened something else: `current` is asked again
 //   patterns.age(api, bank, i) -> { text, title } | null, songs.age(api, i)   when the shown data was read; Get is then "Read
 //            again"
@@ -407,7 +409,12 @@ export function groovePreview(g, def, getPattern, { song = null } = {}) {
     beforeNote: pv.beforeNote ? (part, e, ch) => pv.beforeNote(part, e, ch) : null,
     setup: pv.setup ? (part, pat, ch, prev) => pv.setup(part, pat, ch, prev) : null,
   });
-  const build = (p) => patternMessages(p, opts());
+  // parts shorter than the pattern (patterns.partLength) repeat at their own length and run on through the passes
+  const own = def.groove.patterns?.partLength ?? null;
+  const build = (p) => {
+    const o = { ...opts(), lengthOf: own ? (part) => own.get(p, part.key) : null };
+    return own && p.parts.some((x) => p.length % own.get(p, x.key)) ? (pass) => patternMessages(p, { ...o, pass }) : patternMessages(p, o);
+  };
   /** What plays: { first (the pattern the unit is prepared with), events, length, ppq, tempo, marks, before }. */
   async function load() {
     if (song) {

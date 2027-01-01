@@ -2,7 +2,7 @@
 // 3.0.46, run in an emulator: docs/devices/sonicware-liven-xfm.md.
 import { openTable, fx, sw } from './cc-unknown.js';
 import { steps } from './cc-live.js';
-import { ENGINES, VOICES, FILTERS, LFOS, EFFECTS, SWEEPS, CURVES, UNITS, MODES } from './sonicware-liven-xfm-params.js';
+import { ENGINES, VOICES, FILTERS, LFOS, EFFECTS, SWEEPS, CURVES, UNITS, MODES, engineKnob, knobText, knobParse, ARPS, arpOf } from './sonicware-liven-xfm-params.js';
 
 const upTo = (n) => Array.from({ length: n }, (_, i) => i), RAW = { generator: false }, plus = (v) => (v > 0 ? `+${v}` : String(v));
 /** A list whose names start at these values. */
@@ -19,17 +19,12 @@ export const PATTERN_ROWS = [
   fx('fx', 'pattern', 'Effect', 'Type', 20, { ...pc, ...every(9, EFFECTS), def: 0, ...RAW }), fx('speed', 'pattern', 'Effect', 'Speed', 21, { ...pc, def: null }), fx('amount', 'pattern', 'Effect', 'Amount', 22, { ...pc, def: null }),
   fx('linein', 'pattern', 'Effect', 'Line in to effect', 25, { ...pc, def: 0, format: (v) => (v ? String(v) : 'Off'), ...RAW }),
 ];
-/** What the eight synth parameters are with each engine (the manual's table 1). */
-const SHIFT = ['Bank 1', 'Bank 2', 'Pitch and envelope lock'];
-export const KNOBS = [
-  ['Sound 1', 'Sound 2', 'Sound 1 to 2 balance', 'Colour', ...SHIFT, 'Tone'], ['Sound 1', 'Sound 2', 'Switching time', 'Delay', ...SHIFT, 'Colour'], ['Sound 1', 'Sound 2', 'Morph rate', 'Morph shape', ...SHIFT, 'Colour'], ['Bank', 'Sound', 'Attack time', 'Tone'],
-];
 const TRACK_ROWS = upTo(4).flatMap((t) => {
   const s = `t${t + 1}`, me = { ch: () => t }, k = (x) => `${s}.${x}`, r = (key, group, label, cc, more) => fx(k(key), s, group, label, cc, { ...me, def: null, ...more });
   return [
     r('level', 'Track', 'Level', 60, { def: 63, control: 'fader', ...RAW }), r('pan', 'Track', 'Pan', 61, { ...PAN, ...RAW }), r('send', 'Track', 'Effect send', 50, { format: (v) => (v ? String(v) : 'Off') }), sw(k('mute'), s, 'Track', 'Mute', 62, { ...me, def: 0, ...RAW }),
     r('octave', 'Track', 'Octave', 28, { ...at([0, 19, 37, 55, 73, 91, 109], ['-3', '-2', '-1', '0', '+1', '+2', '+3']), def: 55, ...RAW }), r('transpose', 'Track', 'Transpose', 57, { ...at(upTo(25).map((i) => 5 * i), upTo(25).map((i) => plus(i - 12))), def: 60, ...RAW }),
-    r('voice', 'Track', 'Voice mode', 55, { ...every(31, VOICES), ...RAW }), r('adjust', 'Track', 'Legato speed', 56, { help: 'With the voice mode Mono or Legato' }), r('gate', 'Track', 'Release and gate', 47, { help: 'Up to 41: a shorter gate. 42 to 84: a shorter release. From 85: a longer release' }),
+    r('voice', 'Track', 'Voice mode', 55, { ...every(31, VOICES), relayout: true, ...RAW }), r('adjust', 'Track', 'Legato speed', 56, { help: 'With the voice mode Mono or Legato. With Arpeggiator: its type' }), r('gate', 'Track', 'Release and gate', 47, { help: 'Up to 41: a shorter gate. 42 to 84: a shorter release. From 85: a longer release' }),
     r('engine', 'Engine', 'Engine', 27, { ...every(31, ENGINES), relayout: true, ...RAW }), ...upTo(8).map((n) => r(`p${n + 1}`, 'Engine', `Parameter ${n + 1}`, 29 + n, RAW)),
     r('filter', 'Filter', 'Type', 37, { ...every(12, FILTERS), ...RAW }), r('cutoff', 'Filter', 'Cutoff', 38), r('reso', 'Filter', 'Resonance', 39), r('fdepth', 'Filter', 'Envelope depth', 40, CENTRE), r('ftime', 'Filter', 'Envelope time', 41),
     r('lfo', 'LFO', 'Shape', 42, every(15, LFOS)), r('delay', 'LFO', 'Delay', 43), r('rate', 'LFO', 'Rate', 44), r('lpitch', 'LFO', 'Pitch', 45), r('lfilter', 'LFO', 'Filter', 46),
@@ -43,8 +38,9 @@ const engineOf = (d, t) => { const v = live.value(d, `${t}.engine`); return v ==
 export function livePage(o) {
   const page = live.page({ ...o, sections: [{ key: 'pattern', label: 'Pattern' }, ...upTo(4).map((t) => ({ key: `t${t + 1}`, label: `Track ${t + 1}` }))], cols: 3 });
   return { ...page, params: page.params.map((p) => {
-    const m = /^(t\d)\.(engine|p(\d))$/.exec(p.key); if (!m) return p;
+    const m = /^(t\d)\.(engine|adjust|p(\d))$/.exec(p.key); if (!m) return p;
+    if (m[2] === 'adjust') return { ...p, dynamic: (d) => { const base = p.dynamic(d), voice = live.value(d, `${m[1]}.voice`); return voice === null || voice < 93 ? base : { ...base, label: 'Arpeggio', format: (v) => (v < 0 || live.value(d, p.key) === null ? '?' : ARPS[arpOf(v)]), parse: (x) => { const i = ARPS.findIndex((n) => n.toLowerCase() === String(x).trim().toLowerCase()); return i < 0 ? null : 10 * i; } }; } };
     if (m[2] === 'engine') return { ...p, after: (d) => { for (let i = 1; i <= 8; i++) live.forget(d, `${m[1]}.p${i}`); return null; } };
-    return { ...p, dynamic: (d) => { const base = p.dynamic(d), e = engineOf(d, m[1]), label = e === null ? null : KNOBS[e][m[3] - 1]; return e === null ? base : label ? { ...base, label } : { hidden: true }; } };
+    return { ...p, dynamic: (d) => { const base = p.dynamic(d), e = engineOf(d, m[1]), k = e === null ? null : engineKnob(e, m[3] - 1); return e === null ? base : k ? { ...base, label: k.label, format: (v) => (v < 0 || live.value(d, p.key) === null ? '?' : knobText(k, v)), parse: knobParse(k) } : { hidden: true }; } };
   }) };
 }

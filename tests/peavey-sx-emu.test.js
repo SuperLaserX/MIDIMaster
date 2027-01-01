@@ -2,6 +2,7 @@
 // the program file or the processor core.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { asContext } from './helpers/context.js';
 import { existsSync } from 'node:fs';
 import { installFakeDom } from './helpers/fakedom.js';
 import def, { _test as T } from '../js/devices/defs/peavey-sx.js';
@@ -19,7 +20,7 @@ function unit(options) {
   const go = (m) => { b.take(); b.send([...m]); b.run(m.length * 0.32 + 5); let r = b.take(); for (let i = 0; i < 60 && (r.length ? r.at(-1) !== 0xf7 : i < 12); i++) { b.run(5); r = r.concat(b.take()); } b.run(def.gapAfter(Uint8Array.from(m))); return split(r.concat(b.take())); };
   const transport = { output: { name: 'MIDI' }, input: { name: 'MIDI' }, connected: true, on: (_e, f) => { subs.push(f); return () => subs.splice(subs.indexOf(f), 1); }, send: (m) => { for (const r of go(m)) setTimeout(() => { for (const f of subs.slice()) f(r); }, 0); } };
   const client = { hold: null, drain: async () => {}, send: async (m) => { go(m); }, request: async (m, q) => { const r = go(m).find((x) => q.match(null, x)); if (!r) throw new Error('no answer'); return { raw: r }; } };
-  const g = { client, transport, objectData: {}, entry: { id: 'peavey-sx', model: 'DPM SX' }, job: null, emit() {}, on: () => () => {}, setBusy() {}, error: (e) => errors.push(e.message), toast: (t) => toasts.push(t), ctx: {}, def };
+  const g = asContext({ client, transport, objectData: {}, entry: { id: 'peavey-sx', model: 'DPM SX' }, job: null, emit() {}, on: () => () => {}, setBusy() {}, error: (e) => errors.push(e.message), toast: (t) => toasts.push(t), ctx: {}, def });
   return { b, g, go, toasts, errors };
 }
 const record = (x, ms) => { x.go(M.arm()); assert.equal(x.b.state, 1); x.go(M.start()); assert.equal(x.b.state, 2); x.b.run(ms); const r = x.go(M.stop()); x.b.run(1500); assert.equal(x.b.state, 0); return r; };

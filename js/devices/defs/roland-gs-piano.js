@@ -13,6 +13,7 @@
 //     resetMessages(set, reset)  the messages of the GS reset button
 //     effectStays                a GS reset leaves the insertion effect as it is
 //     startEffect                the bytes 40 03 00-1E after power on
+//     insertion                  false: the unit has no insertion effect
 //     freeMap                    see roland-gs-oneway.js
 //   })
 import { dt1, parseDt1 } from '../../core/midi/roland.js';
@@ -24,7 +25,7 @@ import { insertionEffects } from './roland-sc88pro-efx.js';
 
 const DEV = 0x10, OFFON = [[0, 'Off'], [1, 'On']], upTo = (n) => Array.from({ length: n }, (_, i) => i);
 
-export function gsPiano({ name, family, SC, MIDI_TONES, EFFECTS, EFX_TEXTS, lastCc = 95, firstDrums = null, resetMessages: resetWith, effectStays = true, startEffect = [], freeMap = null }) {
+export function gsPiano({ name, family, SC, MIDI_TONES, EFFECTS, EFX_TEXTS, lastCc = 95, firstDrums = null, resetMessages: resetWith, insertion = true, effectStays = true, startEffect = [], freeMap = null }) {
   const { GS } = SC, TONE_RUN = [0x30, 0x37];
   for (const p of GS.PARTS) {
     if (p.mid !== 0x10) continue;
@@ -74,7 +75,7 @@ export function gsPiano({ name, family, SC, MIDI_TONES, EFFECTS, EFX_TEXTS, last
   BLOCK_OF_PART.forEach((b, i) => FX_PARAMS.push({ key: `part${i + 1}`, label: `Part ${i + 1}`, group: 'Parts through the effect', offset: FX + b, options: OFFON, control: 'switch', send: (_v, _ctx, d) => joined(d, b) }));
   const firstEffect = () => { const d = new Uint8Array(FX_SIZE); d.set(startEffect); return d; };
   const effectMessages = (d) => [set([0x40, 3, 0], d.subarray(0, 2)), set([0x40, 3, 3], d.subarray(3, 0x17)), set([0x40, 3, 0x17], d.subarray(0x17, 0x19)), set([0x40, 3, 0x1b], d.subarray(0x1b, 0x1f)), ...upTo(16).map((b) => joined(d, b))];
-  const isFx = (raw) => { const x = parseDt1(raw, GS_MODEL, 3); return x?.ok && x.addr[0] === 0x40 && (x.addr[1] === 3 || ((x.addr[1] & 0xf0) === 0x40 && x.addr[2] === 0x23)) ? x : null; };
+  const isFx = (raw) => { if (!insertion) return null; const x = parseDt1(raw, GS_MODEL, 3); return x?.ok && x.addr[0] === 0x40 && (x.addr[1] === 3 || ((x.addr[1] & 0xf0) === 0x40 && x.addr[2] === 0x23)) ? x : null; };
   /** An effect message into the 48 bytes, as the unit does it; `types`: the type each part was last given. */
   function putFx(d, x, types) {
     if (x.addr[1] !== 3) { const b = x.addr[1] & 15; if (x.data.length < 2) return; types[b] = x.data[0] * 256 + x.data[1]; } else {
@@ -99,7 +100,7 @@ export function gsPiano({ name, family, SC, MIDI_TONES, EFFECTS, EFX_TEXTS, last
       return { data: d, report: tidy(r) };
     },
   };
-  const everything = (g) => [...ONE.everything(g), ...effectMessages(g.objectData.gsEffect ?? firstEffect())];
+  const everything = (g) => [...ONE.everything(g), ...(insertion ? effectMessages(g.objectData.gsEffect ?? firstEffect()) : [])];
   const ALL = { label: 'Send everything', title: 'The four GS pages, for example after switching the unit on', sends: true, run: async (api) => { api.send(everything(api.g)); return true; } };
   const LIST = MIDI_TONES.map(([pc, msb, lsb, name], i) => ({ value: String(i), label: `${String(pc + 1).padStart(3, '0')} ${name}`, msb, lsb, pc }));
   const MIDI_TONE = {
@@ -115,8 +116,8 @@ export function gsPiano({ name, family, SC, MIDI_TONES, EFFECTS, EFX_TEXTS, last
   };
   const resetMessages = (ctx) => resetWith(set, GS.reset(ctx));
   const RESET = { ...ONE.def.objects[0].actions[0], run: async (api) => {
-    if (!(await api.confirm('GS reset', `Every part, drum map, reverb and chorus of the ${name} goes back to its starting value. The insertion effect ${effectStays ? 'stays' : 'goes off'}. The pages here follow.`, 'Reset'))) return false;
-    api.send(resetMessages(api.ctx)); if (!effectStays) api.g.setObjectData('gsEffect', firstEffect()); return true;
+    if (!(await api.confirm('GS reset', `Every part, drum map, reverb and chorus of the ${name} goes back to its starting value.${insertion ? ` The insertion effect ${effectStays ? 'stays' : 'goes off'}.` : ''} The pages here follow.`, 'Reset'))) return false;
+    api.send(resetMessages(api.ctx)); if (insertion && !effectStays) api.g.setObjectData('gsEffect', firstEffect()); return true;
   } };
   const NOTE = `Send only: the ${name} cannot send its GS settings. Click GS reset to start with the values shown here.`;
   if (firstDrums) { const o = ONE.def.objects.find((x) => x.key === 'gsDrums'), standard = o.init; o.init = () => firstDrums(standard()); }
@@ -137,5 +138,5 @@ export function gsPiano({ name, family, SC, MIDI_TONES, EFFECTS, EFX_TEXTS, last
   const describe = (raw) => (isFx(raw) ? 'GS insertion effect' : GS.describe(raw));
   /** The effect of a demo unit: `take(raw)` is true for a message of the effect. */
   const demoEffect = () => { const x = { effect: firstEffect(), types: Array(16).fill(0) }; return { x, take: (raw) => { const f = isFx(raw); if (f) putFx(x.effect, f, x.types); return !!f; } }; };
-  return { ONE, GS, objects: [...ONE.def.objects, effectPage], effectPage, partsMessages, partsSysex, drumsMessages, effectMessages, firstEffect, sendPart, everything, resetMessages, recognise, libraryItems, describe, isFx, demoEffect };
+  return { ONE, GS, objects: [...ONE.def.objects, ...(insertion ? [effectPage] : [])], effectPage, partsMessages, partsSysex, drumsMessages, effectMessages, firstEffect, sendPart, everything, resetMessages, recognise, libraryItems, describe, isFx, demoEffect };
 }

@@ -239,7 +239,7 @@ export function makeDsp(o) {
         toSyx: (data) => mark(EDIT, data), fromSyx, actions: [putBack],
         slots: {
           label: 'Presets', banks, count: M.count, slotLabel: (_b, n) => slotLabel(n), note: o.slotsNote,
-          writable: (b) => b === 1, name: S.name, fetch: readSlot, recall,
+          writable: (b) => b === 1, name: S.name, fetch: readSlot, recall, namesSwitch: (b) => !M.requests && b === 1,
           ...(M.requests ? { scanBank: async (api, b, onName) => { if (!b) { if (fw?.whole()) for (let n = 0; n < M.count; n++) onName(n, S.name(romPreset(n))); return; } const mem = await memory(api); for (let n = 0; n < M.count; n++) onName(n, S.name(prepare(M.get(mem, n)))); } } : {}),
           store: (_b, n, ctx, data) => storeOut(ctx, n, data),
         },

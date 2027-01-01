@@ -1,6 +1,7 @@
-// Yamaha portable keyboards with a small part of XG (PSR-230 of 1996, PSR-280, PSR-350): 16 MIDI channels and their effects. MIDI can set these, not
-// ask for them. From the manuals and from the units' own programs, run in emulators (docs/devices/yamaha-psr280.md, yamaha-psr230.md).
+// Yamaha portable keyboards with a small part of XG (PSR-230 of 1996, PSR-280, PSR-350): 16 MIDI channels and their effects. The PSR-230 can only be
+// told them; the other two answer a memory read (yamaha-portable-read.js). From the manuals and from the units' own programs, run in emulators (docs/devices/yamaha-psr280.md, yamaha-psr230.md).
 import { UNKNOWN, liveObject, range, signed } from './live-rows.js';
+import { answer, asked, describePanel, isAnswer, isPanel, memory, panelObject, panelSetup, SPECS, GATE_ON } from './yamaha-portable-read.js';
 
 const xg = (...b) => [0xf0, 0x43, 0x10, 0x4c, ...b, 0xf7], GM_ON = [0xf0, 0x7e, 0x7f, 9, 1, 0xf7], XG_ON = xg(0, 0, 0x7e, 0), XG_RESET = xg(0, 0, 0x7f, 0);
 const isXg = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x43 && (raw[2] & 0xf0) === 0x10 && raw[3] === 0x4c && raw.at(-1) === 0xf7;
@@ -72,13 +73,24 @@ const channelMessages = (r, v) => {
 };
 
 // ------------------------------------------------------------------ demo unit: what the programs do with these messages, as seen in the emulator
-function simulate(small) {
-  const u = {};
+function simulate(small, mem, name) {
+  const u = { gate: GATE_ON, style: 0, section: 5, accVolume: 100, mute: 0xff };
   const start = () => { Object.assign(u, { ...EFFECT_START, tuning: u.tuning ?? 128, parts: range(16).map((c) => ({ panel: 0, bank: c === 9 ? 127 : 0, lsb: 0, voice: c === 9 ? KIT : 0, 7: 100, 10: 64, 11: 127, 71: 64, 72: 64, 73: 64, 74: 64, 91: 40, 93: 0, 94: 0, dry: 127, rpn: [2, 64, 64], at: [127, 127] })) }); };
   start();
+  /** What a memory read finds: the settings pages, then the few bytes of the page Panel. */
+  const image = (rows, effectRows) => {
+    const m = new Map([[0x4222fe, u.gate], [0x421046, u.mute], [0x421051, u.section], [0x421055, u.style], [0x421bd2, u.accVolume]]), set = (a, v) => m.set(a, v);
+    for (const r of effectRows) mem.effects.put(set, r.key, u[r.key]);
+    for (const r of rows) { const p = u.parts[r.c]; mem.channels.put(set, r, r.what === 'voice' ? p.voice : r.what === 'dry' ? p.dry : r.what === 'cc' ? p[r.cc] : p.rpn[r.n]); }
+    return (a) => m.get(a) ?? 0;
+  };
   return {
     unit: u,
     handle(raw) {
+      if (mem) {
+        const r = asked(name, raw); if (r) return [Uint8Array.from(answer(name, r, image(mem.rows, mem.effectRows)))];
+        if (isPanel(raw)) { if (u.gate !== GATE_ON) return []; if (raw[3] === 0x57) u.style = raw[8]; else if (raw[2] === 0x7e) u.section = { 0: 8, 8: 0, 9: 5, 0x18: 2, 0x19: 6, 0x20: 9 }[raw[4]]; else if (raw[6] === 0x19) u.accVolume = raw[7]; else u.mute = raw[7] ? u.mute & ~(1 << (raw[5] - 8)) : u.mute | (1 << (raw[5] - 8)); return []; }
+      }
       if (isReset(raw)) { start(); return []; }
       if (isOrchestra(raw)) { if (small) for (const p of u.parts) p.panel = 0; return []; } if (isVoiceSet(raw)) { if (small && u.parts[raw[4]]) u.parts[raw[4]].panel = raw[5] ? PANEL_VOICE : 0; return []; }
       const e = readEffect(raw, small); if (e) { u[e[0].key] = e[1]; return []; }
@@ -91,16 +103,17 @@ function simulate(small) {
 }
 
 /** The editor of one of these units. voices: the text of its voice list; sound: it takes brightness, resonance, attack and release; identity: its family
- *  and model codes; panel: the names of the PSR-230's panel voices, which makes it the older, smaller kind (reverb only). */
-export function portable({ name, voices, sound, identity, panel }) {
+ *  and model codes; sounds: the program's number of each voice (its memory can be read); styles: the names of the PSR-350's styles; panel: the names of the PSR-230's panel voices, which makes it the older, smaller kind (reverb only). */
+export function portable({ name, voices, sound, identity, panel, sounds, styles }) {
   const small = !!panel, list = [...(panel ?? '').split('|').filter(Boolean).map((t, i) => [PANEL_VOICE | i, t]), ...voiceOptions(voices).map(([v, t]) => [v, small ? `GM ${t}` : t])], rows = channelRows(list, { sound, small });
   const effectRows = small ? EFFECT_ROWS.filter((r) => !['chorus', 'dsp'].includes(r.key)).map((r) => (r.key === 'reverb' ? { ...r, options: SMALL_REVERBS } : r)) : EFFECT_ROWS;
   const read = (raw) => { const e = readEffect(raw, small); return e && effectRows.some((r) => r.key === e[0].key) ? e : null; };
   const start = (o, value) => { const d = o.init(); for (const p of o.params) { const v = value(p.key); if (v !== undefined) { d[p.offset] = 1; p.set(d, v); } } return d; };
-  const effects = liveObject({ key: 'effects', page: 'Effects', icon: '✦', label: 'Effects and master', rows: effectRows, messages: effectMessages, read: (raw) => (isReset(raw) ? 'new' : read(raw)), unit: name, note: small ? 'The reverb type and the tuning also change the panel sounds.' : 'The effect types and the tuning also change the panel sounds.' });
+  const mem = sounds ? { ...memory(name, sounds, list, effectRows), rows, effectRows } : null, asks = mem ? { fetchOnOpen: true } : {};
+  const effects = liveObject({ ...asks, ...(mem ? { fetch: mem.fetchEffects } : {}), key: 'effects', page: 'Effects', icon: '✦', label: 'Effects and master', rows: effectRows, messages: effectMessages, read: (raw) => (isReset(raw) ? 'new' : read(raw)), unit: name, note: small ? 'The reverb type and the tuning also change the panel sounds.' : 'The effect types and the tuning also change the panel sounds.' });
   const forgetVoices = (api) => { const d = Uint8Array.from(api.data); for (const p of channels.params) if (p.key.startsWith('voice')) d.set(channels.init().subarray(p.offset, p.offset + 4), p.offset); api.setData(d); };
   const channels = liveObject({
-    key: 'channels', page: 'MIDI channels', icon: '⇶', label: 'MIDI channels', rows, messages: channelMessages, read: (raw) => (isReset(raw) ? 'new' : null), unit: name,
+    ...asks, ...(mem ? { fetch: mem.fetchChannels(rows) } : {}), key: 'channels', page: 'MIDI channels', icon: '⇶', label: 'MIDI channels', rows, messages: channelMessages, read: (raw) => (isReset(raw) ? 'new' : null), unit: name,
     note: `For use with a sequencer: the ${name} plays 16 voices, one on each channel. The panel sounds do not change. "GM on" gives every setting a known value.`,
     sections: [{ key: 'parts', label: 'All channels' }, ...range(16).map((c) => ({ key: `c${c}`, label: c === 9 ? 'Channel 10 (drums)' : `Channel ${c + 1}` }))],
     multi: {
@@ -109,9 +122,19 @@ export function portable({ name, voices, sound, identity, panel }) {
     },
     actions: [{ label: 'GM on', title: small ? 'All channels and the master volume go back to their first values, with General MIDI voices' : 'All channels, the effects and the master volume go back to their first values', run: (api) => { api.send(GM_ON); api.setData(start(channels, (k) => rows.find((r) => r.key === k).start)); } }, ...(small ? [{ label: 'Disk Orchestra', title: 'All channels play the voices of Disk Orchestra files. The voice names on this page do not fit then', run: (api) => { api.send(orchestra(true)); forgetVoices(api); } }] : [])],
   });
+  if (mem) { effects.note = 'The effect types and the tuning also change the panel sounds.'; channels.note = `For use with a sequencer: the ${name} plays 16 voices, one on each channel. The panel sounds do not change. The unit keeps levels in 64 or 94 steps, so a level read from it can be up to 4 from the one sent.`; }
+  /** Why a message must not go out: service messages of these programs that change memory, start a test or read any address. */
+  const never = (raw) => {
+    if (raw?.[0] !== 0xf0 || raw[1] !== 0x43) return null;
+    if ((raw[2] & 0xf0) === 0x10 && raw[3] === 0x47) return 'It writes to the sound chip directly.';
+    if (raw[2] !== 0x73 || isPanel(raw) && styles || (mem && asked(name, raw)) || (raw[3] === 0x12 && mem)) return null;
+    if (small) return raw[3] === 1 && raw[4] === 0x18 ? 'It goes to a second processor. What it does there is not known.' : null;
+    return raw[3] === 1 && raw[4] === 6 ? 'user songs and registrations, which replace those in the unit' : 'A service message of the unit: it can start its test program or read any memory.';
+  };
   const starts = { effects: () => start(effects, (k) => EFFECT_START[k]), channels: () => start(channels, (k) => rows.find((r) => r.key === k).start) };
   const describe = (raw) => {
     if (isReset(raw)) return `${raw[1] === 0x7e ? 'GM' : raw[1] === 0x41 ? 'GS' : 'XG'} reset: all channels to their first values`;
+    if (mem) { const r = asked(name, raw); if (r) return `${name}: asks for ${SPECS[name].panel.includes(r) ? 'the page Panel' : 'the MIDI channels and effects'}`; if (raw?.[2] === 0x73 && raw[3] === 0x12) return `${name}: ${isAnswer(name, raw, SPECS[name].settings) ? 'the MIDI channels and effects' : 'memory'}`; const p = styles && describePanel(raw, styles); if (p) return p; }
     const e = read(raw); if (e) return `${name} ${e[0].label}: ${e[0].options ? e[0].options.find(([v]) => v === e[1])[1] : e[0].format ? e[0].format(e[1]) : e[1]}`;
     if (isVoiceSet(raw)) return `${name} channel ${raw[4] + 1}: ${raw[5] ? 'panel' : 'General MIDI'} voices`; if (isOrchestra(raw)) return `Disk Orchestra ${raw[4] === 0x14 ? 'on' : 'off'}`;
     if (isXg(raw)) return raw[4] === 8 && raw[6] === 0x11 ? `${name} channel ${raw[5] + 1}, Dry: ${raw[7]}` : 'XG setting that this unit does not use';
@@ -119,11 +142,12 @@ export function portable({ name, voices, sound, identity, panel }) {
   };
   return {
     def: {
-      coverage: `Sets the 16 MIDI channels, the effects, the volume and the tuning of the ${name}, live. MIDI cannot ask for them. Mapped from its own program in an emulator, not checked on hardware. MIDI does not reach the styles, the songs and the other panel settings.`,
+      coverage: mem ? `Reads and sets the 16 MIDI channels, the effects, the volume and the tuning of the ${name}, live${styles ? '; its styles, their sections, the accompaniment volume and parts after a setting at switch-on' : ''}. Mapped from its own program in an emulator, not checked on hardware. MIDI does not reach the ${styles ? 'songs' : 'styles, the songs'} and the other panel settings.`
+        : `Sets the 16 MIDI channels, the effects, the volume and the tuning of the ${name}, live. MIDI cannot ask for them. Mapped from its own program in an emulator, not checked on hardware. MIDI does not reach the styles, the songs and the other panel settings.`,
       sysex: { manufacturer: [0x43], deviceIdDefault: 0 }, deviceId: false, identity: !identity ? false : { family: identity.slice(0, 2), model: identity.slice(2) },
-      unitSetup: small ? [{ name: 'RemoteCh', value: 'off', where: 'MIDI menu', need: 'one voice on each channel.', more: 'Messages on the remote channel play the keyboard sounds of the unit instead.' }] : [{ name: 'Bank LSB', value: 'taken', where: 'Switch the unit on without a key held', need: 'choosing its panel voices.', more: 'With the lowest key held at switch-on, the unit ignores the bank LSB and plays General MIDI voices.' }], isOwn: (raw) => isTune(raw) || (small && (isVoiceSet(raw) || isOrchestra(raw))) || (isXg(raw) && raw[4] === 2) || (isXg(raw) && raw[4] === 8 && raw[6] === 0x11), isRequest: () => false, recognise: () => false, describe,
-      skipOnSend: (raw) => (raw?.[0] === 0xf0 && raw[1] === 0x43 && raw[2] === 0x73 && raw[3] === 1 && !isOrchestra(raw) ? 'user songs and registrations, which replace those in the unit' : null),
-      requests: [], fullDump: [], objects: [channels, effects], simulate: () => simulate(small),
+      unitSetup: small ? [{ name: 'RemoteCh', value: 'off', where: 'MIDI menu', need: 'one voice on each channel.', more: 'Messages on the remote channel play the keyboard sounds of the unit instead.' }] : [{ name: 'Bank LSB', value: 'taken', where: 'Switch the unit on without the lowest key held', need: 'choosing its panel voices.', more: 'With the lowest key held at switch-on, the unit ignores the bank LSB and plays General MIDI voices.' }, ...(styles ? panelSetup : [])], isOwn: (raw) => isTune(raw) || (small && (isVoiceSet(raw) || isOrchestra(raw))) || (isXg(raw) && raw[4] === 2) || (isXg(raw) && raw[4] === 8 && raw[6] === 0x11) || !!(styles && isPanel(raw)), isRequest: (raw) => !!(mem && asked(name, raw)), recognise: () => false, describe,
+      neverSend: never, skipOnSend: (raw) => never(raw) ?? (mem && raw?.[0] === 0xf0 && raw[2] === 0x73 && (raw[3] === 0x12 || asked(name, raw)) ? 'a question to the unit or its answer' : small && raw?.[0] === 0xf0 && raw[1] === 0x43 && raw[2] === 0x73 && raw[3] === 1 && !isOrchestra(raw) ? 'a message that this editor does not know' : null),
+      requests: [], fullDump: [], objects: [channels, effects, ...(styles ? [panelObject(styles)] : [])], simulate: () => simulate(small, mem, name),
     },
     rows, effectRows, channels, effects, list, starts,
   };

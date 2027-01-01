@@ -13,7 +13,7 @@ export function nordC(k) {
   const menu = `SHIFT + ${two ? 'LIVE 1' : 'LIVE1'} (MIDI)`, change = 'change it with SHIFT + {up} or {down}';
   const speed = (label, v) => ({ label: `Rotary ${label}`, title: `Sets the rotary speaker to ${label.toLowerCase()} now. The unit does not store the speed`, run: (api) => api.send([0xb0 | ((api.ctx?.channel ?? 0) & 15), 82, v]) });
   return nordDef({
-    name, os, code, count: D.COUNT, format: D.FORMAT, placeOf: (n) => String(n + 1), channels: 3, data,
+    name, os, code, count: D.COUNT, format: D.FORMAT, placeOf: (n) => String(n + 1), channels: 3, data, sendMemory: false,
     ...(two ? {} : { wire: D.WIRE1, nameField: false, actions: [speed('Slow', 0), speed('Stop', 64), speed('Fast', 127)] }),
     ccOf: (d, id) => D.ccOf(F, d, id), toCc: (id, v) => (id === 'tempo' ? v : D.toCc(F[id], v)), ...(two ? { ccsOf: (id, v) => (id === 'rotary' ? D.speedCcs(v) : null) } : {}),
     applyController: (d, cc, v, ch) => D.applyController(F, d, cc, v, ch),

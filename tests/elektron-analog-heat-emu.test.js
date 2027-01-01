@@ -2,6 +2,7 @@
 // Skips without the emulator and the firmware (both stay on this computer).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { asContext } from './helpers/context.js';
 import { existsSync } from 'node:fs';
 import def, { itemsIn, _test } from '../js/devices/defs/elektron-analog-heat.js';
 import * as M from '../js/devices/defs/elektron-heat-data.js';
@@ -16,7 +17,7 @@ const list = (o) => (typeof o[0] === 'number' ? [o] : o), same = (a, b, what) =>
 const wrong = (h, d) => M.VALUES.filter((x) => h.value(x.place) !== M.raw(d, x)).map((x) => `${x.key}: unit ${h.value(x.place).toString(16)}, editor ${M.raw(d, x).toString(16)}`);
 /** The unit behind the editor's own requests, over USB. */
 function connect(h) {
-  const heard = new Set(), names = new Map(), g = { objectData: { sound: M.initSound() }, can: () => true, emit() {}, toast() {}, setSlotName: (_k, _b, i, n) => names.set(i + 1, n), names, transport: { on: () => () => {} } };
+  const heard = new Set(), names = new Map(), g = asContext({ objectData: { sound: M.initSound() }, can: () => true, emit() {}, toast() {}, setSlotName: (_k, _b, i, n) => names.set(i + 1, n), names, transport: { on: () => () => {} } });
   g.client = {
     send: async (m) => { h.send(m, m[0] === 0xf0 ? 3e6 : 6e6); return h.answers(); },
     request: async (m, { match }) => { h.usb.length = 0; h.send(m, 1e6); for (let i = 0; i < 40; i++) { const a = h.answers().find((r) => match(null, r)); if (a) return { raw: a }; h.b.run(1e6); if (h.usb.length && h.usb.at(-1) !== 0xf7) h.b.run(2e6); } throw new Error('no answer'); },
@@ -73,7 +74,7 @@ test('over USB: store presets (127 and 128 too), names, read back, arrange, dump
 
 test('the knobs of the unit move the editor, as controllers and as NRPN', opt, () => {
   for (const paramOut of [1, 0]) {
-    const h = new R.Heat(R.MK2), g = { objectData: { sound: M.initSound('EDIT~MARK') }, ctx }, d = g.objectData.sound; h.send(setup({ encoder: 1, paramOut }), 6e6); assert.ok(h.findEdit(M.editDump(d), 'EDIT~MARK')); h.din.length = 0;
+    const h = new R.Heat(R.MK2), g = asContext({ objectData: { sound: M.initSound('EDIT~MARK') }, ctx }), d = g.objectData.sound; h.send(setup({ encoder: 1, paramOut }), 6e6); assert.ok(h.findEdit(M.editDump(d), 'EDIT~MARK')); h.din.length = 0;
     const turn = (n, by) => { for (let i = 0; i < Math.abs(by) * 8; i++) { h.b.turn(n, Math.sign(by)); h.b.run(4e5); } h.b.run(3e6); };
     turn(0, 3); turn(1, -5); turn(2, -9); turn(3, 4); h.b.press(1, 0); h.b.run(3e6);
     assert.ok(h.din.length > 20); let m = []; for (const v of h.din) { if (v >= 0xf8) continue; if (v & 128) m = [v]; else m.push(v); if (m.length === 3) { _test.take(g, m); m = [m[0]]; } }

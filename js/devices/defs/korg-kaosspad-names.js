@@ -23,3 +23,22 @@ const KP3_PLUS = [
 const KINDS = [['filter', 0], ['eq', 20], ['modulation', 22], ['lfo', 40], ['delay', 67], ['reverb', 84], ['grain', 92], ['looper', 98], ['sampler', 118], ['crossfade', 125], ['drums', 129], ['synth', 135], ['vocoder', 145]];
 const programs = (l, kinds) => l.map((text, i) => ({ text, name: text.slice(text.indexOf(' ') + 1), kind: kinds.findLast(([, from]) => from <= i)[0] }));
 export const PLUS = programs(KP3_PLUS, KINDS);
+
+/** The programs of the KP3, from Korg's effect program list (2006). */
+const KP3 = [
+  'FLt1 LPF,FLt2 HPF,FLt3 BPF+,FLt4 72dB LPF,FLt5 LPF&Delay,FLt6 HPF&Delay,FLt7 BPF+&Delay,FLt8 LPF&Reverb,FLt9 HPF&Reverb,FL10 BPF+&Rvb,FL11 MorphFilt',
+  'FL12 RadioFilt,FL13 RadioIso,FL14 Isolator,FL15 Iso&Dist,FL16 Iso&Delay,Eq1 4bandEQ,Eq2 8bandEQ,Mod1 Jet,Mod2 ManuPhaser,Mod3 TalkFilter,Mod4 DigiTalk',
+  'Mod5 RingMod&HP,Mod6 PitchShift,Mod7 MidPitch,Mod8 Pitch&Dly,Mod9 BrokenMod,Md10 FuzzDist,Md11 Decimator,Md12 Decima&HPF,CMP1 Compressor,CMP2 LowComp',
+  'LFO1 LFO LPF,LFO2 LFO HPF,LFO3 LFO BPF+,LFO4 LFO HP&Dly,LFO5 InfinitHP+,LFO6 RandomLPF,LFO7 RandomHPF+,LFO8 Flanger,LFO9 DeepFlange,LF10 MidFlanger',
+  'LF11 Flange&LPF,LF12 Flange&Dly,LF13 InfiniFlng,LF14 Phaser,LF15 MidPhaser,LF16 Phaser&Dly,LF17 StepPhaser,LF18 AutoPan,LF19 MidAutoPan,LF20 Slicer',
+  'LF21 MidSlicer,LF22 Slicer&LPF,LF23 Slicer&HPF,LF24 Gate&LPF,LF25 Gate&HPF,dLY1 Delay,dLY2 SmoothDly,dLY3 LowCutDly,dLY4 PingPongDl,dLY5 LCR Delay',
+  'dLY6 3bandDelay,dLY7 MultiTapDl,dLY8 BPF Slide,dLY9 ReverseDly,dL10 RvsDlyMix,dL11 3bandRvsDl,dL12 GateRvbDly,dL13 Delay&Rvb,dL14 TapeEcho',
+  'dL15 DubEcho,dL16 FdbckEcho,rVb1 Reverb,rVb2 Reverb2,rVb3 SpringRvb,rVb4 GateReverb,rVb5 ReversGate,rVb6 3bandGateR,Grn1 GrainShift,Grn2 MidGrain',
+  'Grn3 MidGrain+,Grn4 Grain&HPF,Grn5 Grain&HPF+,LoP1 LooperF/R,LoP2 VinylLoop,LoP3 RewindLoop,LoP4 Looper&LPF,LoP5 Looper&HPF,LoP6 Loop&Flang',
+  'LoP7 Loop&Pitch,LoP8 Loop&Decim,LoP9 LoopIso&HP,LP10 Loop&Iso+,LP11 BassLooper,LP12 Loop&OSC,LP13 Loop&Noise,SMP1 SmplEndPnt,SMP2 SmplRoll',
+  'SMP3 SmplFw/Rvs,SMP4 SmpFastF/R,SMP5 SmplF/R&Dl,SMP6 SmplStrtch,SMP7 SmplGrain,CrS1 4smpXFader,CrS2 XFadeStrch,CrS3 XFade&LPF,CrS4 XFade&HPF',
+  'drM1 HouseBeat,drM2 BeatBox,drM3 TribalBeat,drM4 ElectrBeat,drM5 PadDrum1,drM6 PadDrum2,SYn1 SawBass,SYn2 SquBass,SYn3 SawSynth,SYn4 SquSynth',
+  'SYn5 MetalicSyn,SYn6 Siren,SYn7 LFOSin,SYn8 LFOSqu,SYn9 Noise,SY10 SynLooper,Voc1 Vocoder,Voc2 Vocoder M7,Voc3 Vocoder m7,Voc4 VocoderMix',
+].join(',').split(',');
+const KP3_KINDS = [['filter', 0], ['eq', 16], ['modulation', 18], ['compressor', 30], ['lfo', 32], ['delay', 57], ['reverb', 73], ['grain', 79], ['looper', 84], ['sampler', 97], ['crossfade', 104], ['drums', 108], ['synth', 114], ['vocoder', 124]];
+export const FIRST = programs(KP3, KP3_KINDS);

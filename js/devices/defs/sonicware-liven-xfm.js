@@ -7,6 +7,7 @@ import { h } from '../../core/ui/dom.js';
 import * as D from './sonicware-liven-xfm-data.js';
 import * as P from './sonicware-liven-xfm-params.js';
 import * as M from './sonicware-liven-xfm-control.js';
+import * as S from './sonicware-liven-xfm-steps.js';
 import { algorithmSvg } from './yamaha-dx-draw.js';
 import { simulateAll } from './cc-unknown.js';
 import { toCommon, fromCommon } from './sonicware-liven-xfm-translate.js';
@@ -30,8 +31,8 @@ function waitFor(api, what) {
 /** receive() of an object: the data of a whole transfer of its kind. */
 const receiver = (kind, decode) => { const c = D.collector(); return (raw) => { const t = c.take(raw); return t && !t.error && t.kind === kind ? decode(t.data) : null; }; };
 const first = (kind, decode) => (msgs) => { const t = D.transfers(msgs).find((x) => x.kind === kind); return t ? decode(t.data) : null; };
-const pattern = (d) => { if (!D.isPattern(d)) throw new Error('This is not a pattern of the Liven XFM.'); return Uint8Array.from(d); };
-const soundMsgs = (d) => D.frames(KIND.sound, D.encodeSound(d)), bankMsgs = (d) => D.frames(KIND.bank, D.encodeBank(d)), patternMsgs = (d) => D.frames(KIND.pattern, d);
+const pattern = D.decodePattern;
+const soundMsgs = (d) => D.frames(KIND.sound, D.encodeSound(d)), bankMsgs = (d) => D.frames(KIND.bank, D.encodeBank(d)), patternMsgs = (d) => D.frames(KIND.pattern, D.encodePattern(d));
 const nameField = (get, set) => ({ length: 7, upper: true, fit: D.fitName, allow: (c) => /[A-Z0-9 .]/.test(String.fromCharCode(c)), get, set, help: 'Four places, with a dot between them where you want one' });
 
 // ---------------------------------------------------------------- a sound
@@ -67,9 +68,11 @@ const bank = {
 
 // ---------------------------------------------------------------- a pattern
 const pat = {
-  key: 'pattern', page: 'Pattern', icon: '▦', label: 'Pattern', size: D.PATTERN, init: P.initPattern, params: P.PATTERN_PARAMS, sections: [{ key: 'pattern', label: 'Pattern' }, { key: 'tracks', label: 'Tracks' }], cols: 3, notLive: true, autoLoad: false, fetchOnOpen: false,
+  key: 'pattern', mainlib: false, page: 'Pattern', icon: '▦', label: 'Pattern', size: D.PATTERN + D.VIEW, init: P.initPattern, params: [...P.PATTERN_PARAMS, ...S.PARAMS], cols: 3,
+  sections: [{ key: 'steps', label: 'Steps' }, { key: 'pattern', label: 'Pattern' }, ...[1, 2, 3, 4].map((n) => ({ key: `t${n}`, label: `Track ${n}` }))], layout: [{ group: 'Shown' }, { group: 'Steps', wide: true }, { group: 'Pattern' }, { group: 'Effect' }, ...P.TRACK_LAYOUT],
+  groupInfo: { Steps: S.GRID, Shown: { note: 'The track and the 16 steps below.' } }, notLive: true, autoLoad: false, fetchOnOpen: false,
   name: D.patternName, setName: D.setPatternName, nameField: nameField(D.patternName, D.setPatternName),
-  note: 'The steps and the settings not shown here are kept as the unit sent them. Read the pattern before you change it.',
+  note: 'The whole pattern: its steps, its settings and those of the four tracks. Read the pattern before you change it.',
   fetch: async (api) => pattern(await waitFor(api, 'pattern')), receive: receiver(KIND.pattern, pattern), toSyx: patternMsgs, fromSyx: first(KIND.pattern, pattern),
   sendAll: { label: 'Send to the current pattern', title: 'Replaces the pattern that is chosen on the unit, steps too. The unit does not save it', memory: false, build: patternMsgs },
 };
@@ -81,8 +84,12 @@ export const demoSounds = () => [
   demoSound('BELL', 3, (d) => { P.setRatio(d, 1, 350); P.setRatio(d, 2, 141); d[0x16] = 63; d[0x1a] = 40; d.set([0, 90, 100, 90], 0x24); d.set([127, 40, 0, 0], 0x28); }),
   demoSound('B.ASS', 0, (d) => { P.setFeedback(d, 3, 250); d[0x1a] = 50; d.set([0, 60, 80, 20], 0x2c); d.set([127, 30, 0, 0], 0x30); }), demoSound('ORGN', 11, (d) => { [100, 200, 300, 400].forEach((r, i) => P.setRatio(d, i, r)); }),
 ];
+export function demoPattern() {
+  const d = D.setPatternName(P.initPattern(), 'DEMO'); [[0, 0, 36, 1], [0, 6, 36, 2], [0, 10, 43, 1], [1, 0, 60, 4], [1, 0, 64, 4], [1, 8, 62, 4], [2, 4, 72, 1], [2, 12, 74, 3]].forEach(([t, s, v, len]) => { const n = S.noteOf(d, t, s, 0) < 0 ? 0 : 1; S.setNote(d, t, s, n, v); S.setLength(d, t, s, n, len); });
+  d[S.stepAt(0, 6) + S.LOCKS + 4] = 90; return d; // (a lock: the filter cutoff)
+}
 function simulate() {
-  const cc = simulateAll({ live: M.live }), state = { ...cc.state, sound: demoSounds()[0], bank: demoSounds().reduce((b, s, i) => D.putSound(b, i, s), D.setBankName(D.initBank(), 'DEMO')), pattern: D.setPatternName(P.initPattern(), 'DEMO') }, c = D.collector();
+  const cc = simulateAll({ live: M.live }), state = { ...cc.state, sound: demoSounds()[0], bank: demoSounds().reduce((b, s, i) => D.putSound(b, i, s), D.setBankName(D.initBank(), 'DEMO')), pattern: demoPattern() }, c = D.collector();
   return { state, panel: (what) => ({ sound: () => soundMsgs(state.sound), bank: () => bankMsgs(state.bank), pattern: () => patternMsgs(state.pattern) })[what](),
     handle(m) { if (!D.isOwn(m)) return cc.handle(m); const t = c.take(m); if (t && !t.error) { if (t.kind === KIND.sound) state.sound = D.decodeSound(t.data); if (t.kind === KIND.bank) state.bank = D.decodeBank(t.data); if (t.kind === KIND.pattern) state.pattern = pattern(t.data); } return []; } };
 }
@@ -108,5 +115,5 @@ export default {
   sendQuestion: (msgs) => { const t = D.transfers(msgs); return t.some((x) => x.kind === KIND.all) ? { title: 'All user data', ok: 'Send', text: 'This replaces every sound and pattern of the Liven XFM.', more: 'The unit must wait for it: hold TRACK 4 while you switch it on, choose IMPT, then press OK.' } : t.some((x) => x.kind === KIND.pattern) ? { title: 'Pattern', ok: 'Send', text: 'This replaces the pattern that is chosen on the unit. The unit does not save it.' } : null; },
   objects: [sound, bank, pat, live],
   midiNotes: ['A program change selects a pattern when RX.PC is on and the clock source is MIDI.', 'The sounds that a track plays are the first parameters of its engine.'],
-  coverage: 'Every setting of a sound, live in the sound editing mode; banks of 16 sounds; patterns with their tempo, effect and main track settings; the controllers of the tracks, the effect and the pattern, both ways. Not covered: the steps of a pattern. Not checked on hardware: checked with its own system 3.0.46 in an emulator.',
+  coverage: 'Every setting of a sound, live in the sound editing mode; banks of 16 sounds; whole patterns: 64 steps on four tracks with six notes each, ties and parameter locks, the settings of the tracks, tempo and effect; the controllers of the tracks, the effect and the pattern, both ways. Not checked on hardware: checked with its own system 3.0.46 in an emulator.',
 };

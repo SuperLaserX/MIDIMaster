@@ -1,6 +1,7 @@
 // Analog Heat: bytes, controls, the demo unit, presets over USB, dumps, files, translator. The unit's own OS: elektron-analog-heat-emu.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { asContext } from './helpers/context.js';
 import def, { itemsIn, sendQuestion, _test } from '../js/devices/defs/elektron-analog-heat.js';
 import * as M from '../js/devices/defs/elektron-heat-data.js';
 import { toCommon, fromCommon, circuitFor } from '../js/devices/defs/elektron-heat-translate.js';
@@ -15,7 +16,7 @@ function demo({ usb = true } = {}) {
   const transport = { output: { name: 'MIDI' }, input: { name: 'MIDI' }, connected: true, on: (ev, f) => { heard[ev]?.add(f); return () => heard[ev]?.delete(f); },
     send: (raw) => { out.push(Uint8Array.from(raw)); const back = sim.handle(Uint8Array.from(raw)) || []; if (back.length) setTimeout(() => back.forEach(answer), 1); } };
   const client = new DeviceClient(transport, { deviceId: 0, minGap: 0, timeout: 100, bytesPerSecond: 1e6, replyBps: 1e6 }, { deviceName: 'Analog Heat' }); client.gapAfterFn = () => 0;
-  const g = { objectData: { sound: M.initSound(), global: M.initSettings() }, client, transport, can: (w) => usb || w !== 'reply', emit: (e, k) => drawn.push([e, k]), names: new Map(), setSlotName: (_k, _b, i, n) => g.names.set(i + 1, n), toast: () => {} };
+  const g = asContext({ objectData: { sound: M.initSound(), global: M.initSettings() }, client, transport, can: (w) => usb || w !== 'reply', emit: (e, k) => drawn.push([e, k]), names: new Map(), setSlotName: (_k, _b, i, n) => g.names.set(i + 1, n), toast: () => {} });
   const ctx = { channel: 0, data: g.objectData, loaded: new Set(), names: {}, link: { can: usb ? ['reply'] : [] } }; g.ctx = ctx;
   const api = { g, ctx, data: g.objectData.sound, setData: (d) => { api.data = d; }, toasts: [], asked: [], toast: (t) => api.toasts.push(t), confirm: async (_t, q) => { api.asked.push(q); return true; }, form: async () => api.next };
   return { sim, g, ctx, api, out, answer, drawn, send: (o) => { for (const m of list(o)) transport.send(m); } };

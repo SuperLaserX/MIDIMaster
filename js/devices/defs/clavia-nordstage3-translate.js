@@ -40,6 +40,8 @@ const KIND = ['ac-piano', 'ac-piano', 'el-piano', 'keyboards', 'keyboards', 'key
 export const programCategory = (d) => { const m = mainOf(d); return m.part === 'organ' ? 'organ' : m.part === 'piano' ? KIND[P.read(d, `type${m.s}`)] ?? 'ac-piano' : 'other-synth'; };
 const FX1 = ['auto-pan', 'tremolo', 'ring', 'wah', 'auto-wah', 'auto-wah'], FX2 = ['phaser', 'phaser', 'flanger', 'vibe', 'chorus', 'chorus'];
 
+/** What the Head Library keeps of a program: its file, name and place, not what is played now. */
+const STORED = P.size + 36;
 export function programToCommon(d, name) {
   const { s, part } = mainOf(d), g = (k) => P.read(d, k + s), me = PARTS.indexOf(part), synth = part === 'synth' ? synthToCommon(d, s) : null, x = g('organPreset') & 1 ? 'II' : 'I', model = g('organ');
   const organ = () => (model === 2 ? [{ on: true, wave: 'rom:Farf organ', coarse: 0, fine: 0, level: 1 }] : (model === 1 ? VOX : SEMIS).map((c, n) => { const v = P.read(d, `bar${n + 1}${x}${s}`); return { on: v > 0, wave: 'sine', coarse: c, fine: 0, level: v / 8 }; }));
@@ -52,15 +54,15 @@ export function programToCommon(d, name) {
   if (use('rot')) fx.rotary = { type: 'rotary', level: 1 };
   if (g('verbOn')) fx.reverb = { type: g('verb') > 3 ? 'hall' : 'room', level: unit(g('wet')) };
   if (g('compOn')) fx.compressor = { type: 'compressor', level: unit(g('comp')) };
-  return { ...(synth || { model: COMMON_MODEL, kind: 'patch' }), name, osc, voice: { ...(synth?.voice || { mode: 'poly' }), octave: g(`${part}Oct`) }, amp: { ...(synth?.amp || plain), level: unit(g(`${part}Level`)) }, effects: fx, extra: { family: FAMILY, model: FAMILY, match: hashBytes(d.slice(D.HEAD_END, P.size)), program: toBase64(d) } };
+  return { ...(synth || { model: COMMON_MODEL, kind: 'patch' }), name, osc, voice: { ...(synth?.voice || { mode: 'poly' }), octave: g(`${part}Oct`) }, amp: { ...(synth?.amp || plain), level: unit(g(`${part}Level`)) }, effects: fx, extra: { family: FAMILY, model: FAMILY, match: hashBytes(d.slice(D.HEAD_END, P.size)), program: toBase64(d.slice(0, STORED)) } };
 }
 
 const pianoOf = (w) => { const t = bare(w), same = D.PIANOS.indexOf(t); return same >= 0 ? same : ([[/clav|harpsi/i, 3], [/wur|rhod|e\.?\s*p(ia)?no|\bep\b|tine|suitcase/i, 2], [/upright/i, 1], [/piano|pno|grand/i, 0]].find(([re]) => re.test(t)) || [0, -1])[1]; };
 
-/** init(): a fresh program; withName(d, name); fits(d): a whole program of this unit. */
-export function programFromCommon(c, { base, init, withName, fits }) {
-  const r = emptyReport(), whole = c.extra?.family === FAMILY && c.extra.program ? fromBase64(c.extra.program) : null;
-  if (whole && fits(whole)) { r.mapped.push('the whole program (the same instrument)'); return { data: whole, report: tidy(r), choices: [] }; }
+/** init(): a fresh program; withName(d, name); stored(b): the program from the bytes that programToCommon keeps, or null. */
+export function programFromCommon(c, { base, init, withName, stored }) {
+  const r = emptyReport(), whole = c.extra?.family === FAMILY && c.extra.program ? stored(fromBase64(c.extra.program)) : null;
+  if (whole) { r.mapped.push('the whole program (the same instrument)'); return { data: whole, report: tidy(r), choices: [] }; }
   const d = base ? Uint8Array.from(base) : init();
   P.write(d, 'panels', 1); P.write(d, 'focus', 0); P.write(d, 'split', 0); P.write(d, 'dualKb', 0);
   const set = (id, v, what) => { if (!num(v)) return; P.write(d, `${id}A`, Math.round(v)); if (what) r.mapped.push(what); }, U = (id, v, what) => { if (num(v)) set(id, fromUnit(clamp(v, 0, 1)), what); };

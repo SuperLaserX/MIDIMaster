@@ -26,7 +26,7 @@ const BLOCKS = [
   ['extern', `externOn:1,0,1,0 externZone:4,0,10,9 externOct:4,-6,6,0 extCurve:2,0,2,1 extCh:5,0,16,0 externStick:1,0,1,0 externSust:1,0,1,1 extWheel:1,0,1,1 extTouch:1,0,1,1 extPedal:1,0,1,1 extSwell:1,0,1,1 extParam:2,0,2,2
     extCc:7,0,119,2 extVal:7,0,127,0m extCcLoad:1,0,1,0 extLsb:8,0,128,0 extMsb:8,0,128,0 extProg:7,0,127,0m extProgLoad:1,0,1,0 extVol:7,0,127,0m extVolLoad:1,0,1,0 extVolPedal:1,0,1,1`, 32],
   ['effects', `rotOn:1,0,1,0,111 rotSrc:2,0,2,0,109 fx1On:1,0,1,0,82 fx1Src:2,0,2,1,84 fx1Type:3,0,5,0,83 fx1Clk:1,0,1,0 fx1Rate:7,0,127,64,86m fx1Amt:7,0,127,64,85m fx2On:1,0,1,0,91 fx2Src:2,0,2,1,88 fx2Type:3,0,5,0,87
-    fx2Rate:7,0,127,64,90 fx2Amt:7,0,127,64,89m delOn:1,0,1,0,97 delSrc:2,0,2,1,92 delClk:1,0,1,0 delRate:14,0,16383,8192m delMix:7,0,127,64,93m pong:1,0,1,0,98 delFilter:2,0,3,0,99 delFb:7,0,127,64,95m
+    fx2Rate:7,0,127,64,90 fx2Amt:7,0,127,64,89m delOn:1,0,1,0,97 delSrc:2,0,2,1,92 delClk:1,0,1,0 delRate:14,0,16383,8192,94m delMix:7,0,127,64,93m pong:1,0,1,0,98 delFilter:2,0,3,0,99 delFb:7,0,127,64,95m
     delMode:1,0,1,0,96 ampOn:1,0,1,0,105 ampSrc:2,0,2,1,106 ampType:3,0,5,0,100 high:7,-60,60,0,104 mid:7,-60,60,0,103 low:7,-60,60,0,102 midFreq:7,0,127,64,107m ampDrive:7,0,127,0,101m verbOn:1,0,1,0,116
     verb:3,0,5,0,115 bright:1,0,1,0,112 wet:7,0,127,64,113m compOn:1,0,1,0,118 comp:7,0,127,0,117 compFast:1,0,1,0,119`, 69],
   ['mixer', `out:3,0,4,0 sub:2,0,3,0 subDest:2,0,3,1`, 33],
@@ -38,9 +38,10 @@ export const P = kindOf({ kind: 'ns3f', version: 304, layout: layoutOf(BLOCKS, [
 export const Y = kindOf({ kind: 'ns3y', version: 300, layout: layoutOf(BLOCKS, [['synth', '']]) });
 export const SYNTH = Object.keys(Y.F);
 
-/** The unit's own way from a control change to a value and back. The delay tempo has one too (94), but it reaches only the first 128 of 16384 steps: left out. */
-export const valueOf = (f, cc) => (f.plain === 'wave' ? cc : f.lo + ((cc * (f.hi - f.lo + 1)) >> 7));
-export const ccOf = (f, v) => (f.plain === 'wave' ? (v < 128 ? v : null) : Math.ceil(((v - f.lo) * 127) / (f.hi - f.lo)));
+/** The unit's own way from a control change to a value and back. The delay tempo, with 16384 steps, has its own: a control change is 128 of them. */
+const WIDE = 16383;
+export const valueOf = (f, cc) => (f.plain === 'wave' ? cc : f.hi === WIDE ? cc << 7 : f.lo + ((cc * (f.hi - f.lo + 1)) >> 7));
+export const ccOf = (f, v) => (f.plain === 'wave' ? (v < 128 ? v : null) : f.hi === WIDE ? v >> 7 : Math.ceil(((v - f.lo) * 127) / (f.hi - f.lo)));
 
 // ---- words of the display
 export const DECAY = [...FALL.slice(0, 127), 'Sustain'], MOD_RELEASE = [...FALL.slice(0, 127), 'Inf'], RELEASE = FALL;

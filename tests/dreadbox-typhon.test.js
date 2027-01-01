@@ -270,3 +270,29 @@ test('Typhon connection: USB and DIN both answer', () => {
   assert.ok(_test.link({ output: 'MIDI (OCTA-CAPTURE)' }).can.includes('reply'));
   assert.equal(obj.slots.needs, 'reply');
 });
+
+test('Typhon: Edit and Play select the preset on the unit: CC 0 the bank, then the program (all 256)', async () => {
+  const g = simEditor(), api = objectApi(g, obj), st = g.sim.state;
+  assert.deepEqual(obj.slots.recall(2, 5, { channel: 3 }), [[0xb3, 0, 2], [0xc3, 5]]);
+  const seen = new Set();
+  for (let b = 0; b < 4; b++) for (let i = 0; i < 64; i++) { for (const m of obj.slots.recall(b, i, g.ctx)) g.sim.handle(m); seen.add(st.selected); assert.equal(st.selected, b * 64 + i); }
+  assert.equal(seen.size, 256);
+  await obj.slots.fetch(api, 1, 7);
+  assert.equal(st.selected, 71, 'Edit: the unit goes to the preset');
+  await obj.slots.fetchName(api, 3, 1);
+  assert.equal(st.selected, 71, 'reading names does not');
+  g.sim.handle([0xc0, 64]);
+  assert.equal(st.selected, 71, 'a program above 63 is ignored');
+});
+
+test('Typhon device tests: a double read, and the questions to the person', async () => {
+  const { TEST_TIMES } = await import('../js/devices/defs/dreadbox-tests.js'); Object.assign(TEST_TIMES, { note: 0, gap: 0, knob: 5, step: 1 });
+  assert.deepEqual(def.selfTests.map((x) => [x.key, x.writes, !!x.effect]), [['read', false, false], ['note', false, false], ['knob', false, false], ['cutoff', true, true], ['program', true, true]]);
+  const g = simEditor(); g.transport = new Emitter();
+  const run = (key, yes = true) => def.selfTests.find((x) => x.key === key).run({ g, ctx: g.ctx, api: objectApi(g, obj), stop: () => false, ask: async () => yes });
+  assert.match((await run('read')).detail, /read twice, the same.*in range/);
+  assert.equal((await run('program')).status, 'pass'); assert.equal(g.sim.state.selected, 1);
+  assert.match((await run('program', false)).detail, /PC IN ENABLED/);
+  assert.match((await run('cutoff', false)).detail, /CC IN ENABLED/);
+  assert.match((await run('knob')).detail, /CC OUT ENABLED/);
+});

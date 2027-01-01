@@ -1,7 +1,7 @@
 // The editors of Yamaha's Clavinova CVP and PSR arranger keyboards, one factory: arrangerDevice(model) builds the definition from the model's tables
 // (yamaha-xg-arranger.js) and its own messages (yamaha-xg-arranger-own.js). From Yamaha's Data Lists only (docs/devices/yamaha-cvp-209.md).
 import { arrangerTables, insAt } from './yamaha-xg-arranger.js';
-import { isOwnMessage, panelPage, SECTIONS, voicePage } from './yamaha-xg-arranger-own.js';
+import { isOwnMessage, panelPage, SECTIONS, stopsUnit, voicePage } from './yamaha-xg-arranger-own.js';
 import { arrangerSimulator } from './yamaha-xg-arranger-sim.js';
 import { xgEditor } from './yamaha-xg-editor.js';
 import { xgTranslator } from './yamaha-xg-translate.js';
@@ -22,7 +22,7 @@ export const GENERATION = {
     wave: 'Tone Wheel', drawbars: 7, volume: 8, volumeMax: true, noFoot: "1 3/5'", depths: [], switches: true, sectionsAB: true, docPlay: true, harmonyDepths: true, harmonyParts: [[0, 'Right 1'], [1, 'Right 2'], [2, 'Left'], [3, 'Lead'], [4, 'Upper']],
   },
   psr: { offsets: false, wave: 'Tone Wheel', harmonyParts: ['Main', 'Layer', 'Left', 'Upper'], depths: [] },
-  709: { gm2: true, late: true, led: LED_309, wave: 'Vintage', wave3: 'Euro', drawbars: 8, volume: 9, harmonyParts: ['Right 1', 'Right 2', 'Left', 'Upper'], depths: [STRING, ...SAMPLES, SOFT], sections: SECTIONS_LATE, drumStart: [64, 64, 127, 0, 64, 127, 0, 127, 1, 0, 1, 64, 64, 64, 64, 64] },
+  709: { gm2: true, late: true, stops: true, led: LED_309, wave: 'Vintage', wave3: 'Euro', drawbars: 8, volume: 9, harmonyParts: ['Right 1', 'Right 2', 'Left', 'Upper'], depths: [STRING, ...SAMPLES, SOFT], sections: SECTIONS_LATE, drumStart: [64, 64, 127, 0, 64, 127, 0, 127, 1, 0, 1, 64, 64, 64, 64, 64] },
   /** Stage piano CP300: no style, chord or microphone; its own bulk dumps carry performances and voice settings. */
   cp300: { offsets: false, ownNames: true, drumEq: true, mic: false, harmony: false, panel: false, depths: DEPTHS_CP, depthNames: { page: 'Piano', label: 'Piano voices', group: 'Piano voices', note: 'For a channel that plays a piano voice of the panel. 64 is the voice\'s own value.' } },
   309: { gm2: true, led: LED_309, wave: 'Vintage', drawbars: 8, volume: 9, harmonyParts: ['Right 1', 'Right 2', 'Left', 'Upper'], depths: [STRING, ...SAMPLES, SOFT] },
@@ -44,7 +44,7 @@ function translators(X, id, name, same, sameFx) {
 
 /** model: { id, name, gen (GENERATION), data, mask, fx, insertions, fullInsertions, eq, partEq, mic, harmony, drawbars, volume, noFoot, depths, same: ids with the same voices,
  *  sameFx: ids with the same effect lists, coverage: more of the text, source: what it was made from, stays: what no message reaches, unitSetup: its own list, panel: false without style and
- *  chord messages, openBanks: number fields for the bank, for a unit whose panel voices no document lists, isDump(raw): its own bulk dumps, which can be kept and sent back, dumpLabel: their name, eqHeld: true for one that keeps its master EQ against MIDI, kitStays: true for one whose drum setups do not follow a new kit, panelParts: PANEL_PARTS } */
+ *  chord messages, openBanks: number fields for the bank, for a unit whose panel voices no document lists, isDump(raw): its own bulk dumps, which can be kept and sent back, dumpLabel: their name, eqHeld: true for one that keeps its master EQ against MIDI, kitStays: true for one whose drum setups do not follow a new kit, panelParts: PANEL_PARTS, styles: STYLES of the unit, stops: true for one with messages that stop or restart it } */
 export function arrangerDevice(m) {
   const model = { eq: true, partEq: true, mic: true, harmony: true, ...GENERATION[m.gen], ...m }, { id, name } = model, X = arrangerTables(model), T = translators(X, id, name, model.same ?? [], model.sameFx ?? []);
   const labels = { system: 'System', effects: 'Effects', parts: 'Parts 1-16', drums: 'Drum setups 1-2', ...(model.mic ? { mic: 'Microphone' } : {}) };
@@ -53,15 +53,15 @@ export function arrangerDevice(m) {
   const page = (key, o) => ({ key, label: labels[key], autoLoad: true, init: X.INIT[key], fetch: (api) => readObject(api, key), params: X.PARAMS[key], sendParam: X.sendParam, ...files(key), note: LIVE, ...o });
   const OWN = [...(model.drawbars || model.depths.length ? [voicePage(model, name)] : []), ...(model.panel === false ? [] : [panelPage(model, name)])], isDump = model.isDump ?? (() => false);
 
-  const never = (raw) => (X.isTestStart(raw) ? 'a message for a test program' : null);
+  const never = (raw) => (X.isTestStart(raw) ? 'a message for a test program' : model.stops ? stopsUnit(raw) : null);
   const skipOnSend = (raw) => never(raw) ?? (X.isXg(raw) && X.parseXg(raw)?.addr[0] === 1 ? 'the model name (read only)' : null);
   function libraryItems(msgs) {
-    const mine = msgs.filter(isOwnMessage), dumps = msgs.filter(isDump), rest = msgs.filter((x) => !isOwnMessage(x) && !isDump(x)), items = rest.length ? XG.libraryItems(rest) : [];
+    msgs = msgs.filter((x) => !never(x)); const mine = msgs.filter(isOwnMessage), dumps = msgs.filter(isDump), rest = msgs.filter((x) => !isOwnMessage(x) && !isDump(x)), items = rest.length ? XG.libraryItems(rest) : [];
     if (dumps.length) items.push({ key: 'dumps', label: model.dumpLabel, name: '', object: null, msgs: dumps });
     return mine.length ? [...items, { key: 'own', label: model.panel === false ? 'Piano voice depths' : model.drawbars ? 'Organ Flutes and panel messages' : 'Panel messages', name: '', object: null, msgs: mine }] : items;
   }
   const sections = [{ key: 'reverb', label: 'Reverb' }, { key: 'chorus', label: 'Chorus' }, { key: 'variation', label: X.dspName(-1) }, ...range(X.INSERTIONS).map((i) => ({ key: `insert${i + 1}`, label: X.dspName(i) })), ...(model.eq ? [{ key: 'eq', label: 'Master EQ' }] : [])];
-  const pieces = ['system', model.ownNames ? `reverb, chorus, variation and ${X.INSERTIONS} insertion effects` : `reverb, chorus${X.INSERTIONS ? ` and DSP ${X.DSP}-${X.DSP + X.INSERTIONS}` : ' and DSP'}`, ...(model.eq ? ['master EQ'] : []), 'the 16 parts', ...(model.mic ? [model.harmony ? 'the microphone with the vocal harmony' : 'the microphone'] : []), 'the two drum setups', ...(model.drawbars ? ['Organ Flutes'] : []), ...(model.panel === false ? ['the depths of the piano voices'] : [model.chords === false ? 'style sections and tempo' : 'style sections, tempo and chords'])];
+  const pieces = ['system', model.ownNames ? `reverb, chorus, variation and ${X.INSERTIONS} insertion effects` : `reverb, chorus${X.INSERTIONS ? ` and DSP ${X.DSP}-${X.DSP + X.INSERTIONS}` : ' and DSP'}`, ...(model.eq ? ['master EQ'] : []), 'the 16 parts', ...(model.mic ? [model.harmony ? 'the microphone with the vocal harmony' : 'the microphone'] : []), 'the two drum setups', ...(model.drawbars ? ['Organ Flutes'] : []), ...(model.panel === false ? ['the depths of the piano voices'] : [model.styles ? 'styles, their sections, tempo and chords' : model.chords === false ? 'style sections and tempo' : 'style sections, tempo and chords'])];
   return {
     fromDocs: true,
     coverage: `Edits the ${name}'s sound engine live: ${pieces.slice(0, -1).join(', ')} and ${pieces.at(-1)}. ${model.coverage ?? ''}${model.stays ?? 'Registrations, styles, songs and user voices stay on the unit: Yamaha publishes no messages for them.'} ${model.source ?? 'Made from Yamaha\'s Data List'}, not checked on a unit.`,

@@ -85,7 +85,7 @@ const kit = object('kit', {
   groupInfo: Object.fromEntries(['EQ', 'Filter', 'EG', 'Velocity', 'Output', 'Hi-hat pedal'].map((g) => [g, PLAIN])),
   note: live, sendAll: send('kit', 'the whole kit', 4),
   slots: {
-    label: 'Kit', banks: [[0, 'Preset'], [1, 'User'], [2, 'USB memory A'], [3, 'USB memory B'], [4, 'USB memory C'], [5, 'USB memory D']], count: () => KITS, slotLabel: (_b, i) => n2(i + 1), name: F.nameOf('kit'), writable: () => false, namesOnOpen: false,
+    label: 'Kit', banks: [[0, 'Preset'], [1, 'User'], [2, 'USB memory A'], [3, 'USB memory B'], [4, 'USB memory C'], [5, 'USB memory D']], count: () => KITS, slotLabel: (_b, i) => n2(i + 1), name: F.nameOf('kit'), writable: () => false, namesOnOpen: false, namesSwitch: true,
     recall: (b, i) => recallKit(b, i),
     fetch: async (api, b, i) => { await api.send(recallKit(b, i)); return read(api, 'kit'); },
     fetchName: async (api, b, i) => { await api.send(recallKit(b, i)); const d = init('kit'); await readBlock(api, F.KIND.kit.blocks[0], d); return F.nameOf('kit')(d); },

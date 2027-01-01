@@ -12,15 +12,19 @@ const LIVE = 5, PROGRAMS = 400, LETTERS = 32, NAME_AT = P.size, PLACE = NAME_AT 
 /** Programs as the display writes them: bank A to P, then page 1 to 5 and program 1 to 5. */
 export const placeOf = (i) => `${String.fromCharCode(65 + Math.floor(i / 25))}:${Math.floor((i % 25) / 5) + 1}${(i % 5) + 1}`;
 /** Not in a program: what is played now. */
-const PLAY = [[2, 'live', 'Live Mode', 2], [3, 'song', 'Song Mode', 2], [5, 'songPart', 'Song Part', 5], [1, 'wheel', 'Modulation Wheel'], [11, 'pedal', 'Control Pedal'], [64, 'sustain', 'Sustain Pedal'], [66, 'sostenuto', 'Sostenuto Pedal'], [67, 'soft', 'Soft Pedal']].map(([cc, key, label, n], i) => ({ cc, key, label, n: n ?? 0, at: EXTRA + i }));
+const PLAY = [[2, 'live', 'Live Mode', 2], [3, 'song', 'Song Mode', 2], [5, 'songPart', 'Song Part', 5], [1, 'wheel', 'Modulation Wheel'], [11, 'pedal', 'Control Pedal'], [64, 'sustain', 'Sustain Pedal'], [66, 'sostenuto', 'Sostenuto Pedal'], [67, 'soft', 'Soft Pedal'], [7, 'volume', 'Volume', 0, 127], [10, 'pan', 'Pan', 0, 64], [4, 'swell', 'Organ Swell', 0, 127]].map(([cc, key, label, n, start], i) => ({ cc, key, label, n: n ?? 0, start: start ?? 0, at: EXTRA + i }));
 const SIZE = EXTRA + PLAY.length;
+/** The play controls as the unit has them after power on. */
+const playing = (d) => { for (const p of PLAY) d[p.at] = p.start; return d; };
 
 const nameOf = (d) => { let t = ''; for (let i = 0; i < LETTERS && d[NAME_AT + i]; i++) t += String.fromCharCode(d[NAME_AT + i]); return t; };
 const withName = (d, t) => { const o = Uint8Array.from(d), s = String(t).replace(/[^ -~]/g, '').slice(0, 16); o.fill(0, NAME_AT, PLACE); for (let i = 0; i < s.length; i++) o[NAME_AT + i] = s.charCodeAt(i); return o; };
-const init = () => { const d = P.blank(SIZE - P.size); d[16] = 0x11; P.write(d, 'organOnA', 1); for (const s of SLOTS) { setPresetName(d, s, ''); for (const x of ['I', 'II']) for (let n = 4; n < 10; n++) P.write(d, `bar${n}${x}${s}`, 0); } return withName(d, 'Init'); };
+const init = () => { const d = playing(P.blank(SIZE - P.size)); d[16] = 0x11; P.write(d, 'organOnA', 1); for (const s of SLOTS) { setPresetName(d, s, ''); for (const x of ['I', 'II']) for (let n = 4; n < 10; n++) P.write(d, `bar${n}${x}${s}`, 0); } return withName(d, 'Init'); };
 /** Is it a whole program of this editor? */
 const fits = (d) => d.length === SIZE && !P.refuse(P.file(d));
-const fromFile = (b, name) => { const d = new Uint8Array(SIZE); d.set(b); const n = b[12] * 25 + b[14]; if (b[12] < 16 && b[14] < 25) { d[PLACE] = (n + 1) & 255; d[PLACE + 1] = (n + 1) >> 8; } return withName(d, base(name)); };
+/** A program of the Head Library: without the play controls, or with those of an earlier version. They start as after power on. */
+const stored = (b) => { if (b.length < EXTRA || b.length > SIZE) return null; const d = playing(new Uint8Array(SIZE)); d.set(b.subarray(0, EXTRA)); return fits(d) ? d : null; };
+const fromFile = (b, name) => { const d = playing(new Uint8Array(SIZE)); d.set(b); const n = b[12] * 25 + b[14]; if (b[12] < 16 && b[14] < 25) { d[PLACE] = (n + 1) & 255; d[PLACE + 1] = (n + 1) >> 8; } return withName(d, base(name)); };
 /** The synth of a preset file into a panel. */
 export function withSynth(d, s, y, name) {
   const o = Uint8Array.from(d); for (const k of D.SYNTH) { P.write(o, k + s, Y.read(y, k)); Y.F[k].morph.forEach((_, n) => P.setMorph(o, k + s, n, Y.morph(y, k, n))); }
@@ -118,7 +122,7 @@ const program = {
     columns: [{ label: 'On', params: ['On'], role: 'on' }, { label: 'KB Zone', params: ['KB Zone'] }, { label: 'Octave', params: ['Octave Shift'] }, { label: 'Level', params: ['Level'] }, { label: 'MIDI out channel', params: ['Channel'] }],
     on: (i, d) => (P.read(d, 'panels') & (SLOTS.indexOf(PARTS[i].slot) + 1)) > 0 && P.read(d, `${PARTS[i].id}On${PARTS[i].slot}`) === 1, note: 'Panel A, Panel B and Dual KB can have MIDI channels of their own: MIDI menu of the unit. The Extern sections play other instruments.',
   },
-  toCommon: (d) => programToCommon(d, nameOf(d)), fromCommon: (c, b) => programFromCommon(c, { base: b?.length === SIZE ? b : null, init, withName, fits }),
+  toCommon: (d) => programToCommon(d, nameOf(d)), fromCommon: (c, b) => programFromCommon(c, { base: b?.length === SIZE ? b : null, init, withName, stored }),
 };
 
 const words = (n, v) => { const x = byCc.get(n), p = PLAY.find((y) => y.cc === n); if (p) return p.label; if (!x) return null; const k = x[0] + (x[2] ? 'I' : '') + (x[1] ? 'A' : ''), q = program.params.find((y) => y.key === k), val = D.valueOf(P.F[k], v); return q ? `${q.group} ${q.label}: ${q.options ? q.options.find(([o]) => o === val)?.[1] ?? val : q.format?.(val) ?? val}` : null; };
@@ -137,7 +141,7 @@ export default {
   coverage: 'Every value of a program, from and to the files of the sound manager (OS 2.6x). Live, both ways: every setting that has a control change. Programs and Live programs by number. Not by MIDI: reading and storing, morphs, splits, zones, Extern. Not covered: songs and the menus.',
   midiNotes: [
     'The unit has no System Exclusive for its sounds. Its programs go to a computer only through the maker\'s sound manager.', 'A control change on the Global Channel reaches the panel in focus. Control change 8 changes the focus: the editor sends it before a setting of the other panel.',
-    'Fast Attack is control change 81. The manual does not list it.', 'Delay Tempo is control change 94, but the program of the unit takes its value as it is, 0 to 127 of 16384 steps: only the slowest tempo. The editor does not send it.',
+    'Fast Attack is control change 81. The manual does not list it.', 'Delay Tempo is control change 94, in 128 steps: a program has 16384.',
   ],
   _test: { init, recall, whole, change, take, nameOf, withName, fits, fromFile, SIZE, PLACE, HEAD, BODY, u32, COMMON, OWN, BAR },
 };

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import def, { placeOf, programFile, withSynth } from '../js/devices/defs/clavia-nordstage3.js';
 import * as D from '../js/devices/defs/clavia-nordstage3-data.js';
+import { toBase64, fromBase64 } from '../js/core/mainlib/format.js';
 import { crc32, getBits, setBits, soundsOf } from '../js/devices/defs/clavia-nord-cbin.js';
 import { presetName } from '../js/devices/defs/clavia-nordstage3-params.js';
 
@@ -11,7 +12,7 @@ const { P, Y } = D, { init, recall, whole, SIZE, nameOf, withName, fits, fromFil
 const par = (k) => program.params.find((p) => p.key === k), seen = (k, d) => { const p = par(k); return { ...p, ...p.dynamic?.(d) }; };
 const feed = (d, msgs, c = ctx) => msgs.reduce((x, m) => program.receive(m, x, c) ?? x, d);
 /** Every value somewhere inside its range, no two neighbours alike. */
-const mixed = (seed = 5) => { const d = init(); let n = seed; for (const f of Object.values(P.F)) { n = (n * 7919 + 13) % 104729; P.write(d, f.key, f.lo + (n % (f.hi - f.lo + 1))); f.morph.forEach((_, i) => { n = (n * 7919 + 13) % 104729; P.setMorph(d, f.key, i, (n % 9) - 4); }); } return d; };
+const mixed = (seed = 5) => { const d = init(); let n = seed; for (const f of Object.values(P.F)) { n = (n * 7919 + 13) % 104729; P.write(d, f.key, f.lo + (n % (f.hi - f.lo + 1))); if (f.plain === 'delRate') P.write(d, f.key, n & 0x3f80); f.morph.forEach((_, i) => { n = (n * 7919 + 13) % 104729; P.setMorph(d, f.key, i, (n % 9) - 4); }); } return d; };
 
 test('bits of any width, at any place', () => {
   const d = new Uint8Array(16); for (const [at, n, v] of [[3, 32, 0xfedcba98], [35, 14, 9999], [49, 1, 1], [50, 7, 77], [57, 32, 1]]) { setBits(d, at, n, v); assert.equal(getBits(d, at, n), v); } assert.equal(getBits(d, 3, 32), 0xfedcba98); assert.equal(getBits(d, 35, 14), 9999);
@@ -19,7 +20,7 @@ test('bits of any width, at any place', () => {
 });
 
 test('a program file: sizes of the unit, a sum that fits, and a refusal of all else', () => {
-  assert.deepEqual([P.size, Y.size, SIZE], [592, 102, 636]); const d = mixed(), b = programFile(d); assert.equal(b.length, 592); assert.equal(P.refuse(b), null); assert.ok(fits(d));
+  assert.deepEqual([P.size, Y.size, SIZE], [592, 102, 639]); const d = mixed(), b = programFile(d); assert.equal(b.length, 592); assert.equal(P.refuse(b), null); assert.ok(fits(d));
   const bad = Uint8Array.from(b); bad[100] ^= 1; assert.match(P.refuse(bad), /damaged/); assert.match(P.refuse(b.subarray(0, 500)), /version/); assert.match(P.refuse(new Uint8Array(592)), /not a \.ns3f/); assert.match(Y.refuse(b), /not a \.ns3y/);
   const back = fromFile(b, 'x/Two Hands.ns3f'); assert.equal(nameOf(back), 'Two Hands'); assert.deepEqual([...programFile(back)], [...b]); for (const k of Object.keys(P.F)) assert.equal(P.read(back, k), P.read(d, k), k);
 });
@@ -41,8 +42,8 @@ test('typed text finds its value', () => {
 });
 
 test('every value of a setting with a control change goes out and comes back', () => {
-  for (const f of Object.values(P.F)) if (f.cc !== null && f.cc < 128) { for (let v = f.lo; v <= Math.min(f.hi, 400); v++) { const n = D.ccOf(f, v); if (f.plain === 'wave' && v > 127) { assert.equal(n, null); continue; } assert.ok(n >= 0 && n < 128); assert.equal(D.valueOf(f, n), v, `${f.key} ${v}`); } if (f.plain !== 'wave') assert.equal(D.valueOf(f, 0), f.lo, f.key); }
-  const own = Object.values(P.F).filter((f) => f.cc !== null && f.cc < 128 && f.suffix !== 'B' && !f.suffix.startsWith('II') && f.suffix !== 'IB').map((f) => f.cc); assert.equal(new Set(own).size, own.length); assert.equal(own.length, 102);
+  for (const f of Object.values(P.F)) if (f.cc !== null && f.cc < 128) { for (let v = f.lo; v <= Math.min(f.hi, 400); v += f.plain === 'delRate' ? 128 : 1) { const n = D.ccOf(f, v); if (f.plain === 'wave' && v > 127) { assert.equal(n, null); continue; } assert.ok(n >= 0 && n < 128); assert.equal(D.valueOf(f, n), v, `${f.key} ${v}`); } if (f.plain !== 'wave') assert.equal(D.valueOf(f, 0), f.lo, f.key); }
+  const own = Object.values(P.F).filter((f) => f.cc !== null && f.cc < 128 && f.suffix !== 'B' && !f.suffix.startsWith('II') && f.suffix !== 'IB').map((f) => f.cc); assert.equal(new Set(own).size, own.length); assert.equal(own.length, 103);
 });
 
 test('Send brings another unit to the same settings', () => {
@@ -58,6 +59,8 @@ test('a setting of the other panel moves the focus first; a panel that is off ge
   assert.deepEqual(program.sendParam(par('freqB'), 64, d, ctx), [[0xb2, 59, 64]]); assert.deepEqual(program.sendParam(par('tempo'), 90, d, ctx), []); assert.deepEqual(program.sendParam(par('mWfreqB'), 5, d, ctx), []);
   P.write(d, 'panels', 1); assert.deepEqual(program.sendParam(par('freqB'), 64, d, ctx), []); assert.equal(program.receive([0xb3, 59, 9], d, ctx), null);
   const got = feed(init(), [[0xb2, 6, 127], [0xb2, 8, 127], [0xb2, 15, 40], [0xb2, 16, 0], [0xb2, 1, 9]]); assert.deepEqual([P.read(got, 'panels'), P.read(got, 'focus'), P.read(got, 'organPresetB'), P.read(got, 'bar1IIB'), P.read(got, 'bar1IB'), par('wheel').offset && got[par('wheel').offset]], [3, 1, 1, 0, 8, 9]);
+  // In the program of the unit, not in the list of its manual: volume, pan, swell.
+  assert.deepEqual(['volume', 'pan', 'swell'].map((k) => [par(k).get?.(got) ?? got[par(k).offset], ...program.sendParam(par(k), 0, got, ctx)]), [[127, [0xb2, 7, 127]], [64, [0xb2, 10, 64]], [127, [0xb2, 4, 127]]]);
 });
 
 test('programs and Live programs by number', () => {
@@ -84,4 +87,11 @@ test('Head Library: exact between two units, sensible from a foreign sound', () 
   const g = (k) => P.read(f, k); assert.deepEqual([g('synthOnA'), g('organOnA'), g('bankA'), g('waveA'), g('configA'), g('pitchA'), g('voiceA'), g('filterA'), g('freqModA'), g('ampDA'), g('lfoWaveA'), g('pongA'), g('verbA'), nameOf(f)], [1, 0, 0, 2, 4, 19, 2, 5, 30, 127, 2, 1, 4, 'Two Saws']); assert.ok(fits(f));
   const e = program.toCommon(f); assert.deepEqual([e.osc[1].coarse, e.filter.type, e.effects.delay.time > 390 && e.effects.delay.time < 410], [7, 'hpf', true]);
   const o = program.fromCommon({ kind: 'patch', name: 'Org', osc: [-12, 0, 12].map((coarse) => ({ wave: 'sine', coarse, level: 1 })) }, init()).data; assert.deepEqual([P.read(o, 'organOnA'), P.read(o, 'bar1IA'), P.read(o, 'bar2IA'), P.read(o, 'bar4IA')], [1, 8, 0, 8]);
+});
+
+test('Head Library: a program is kept without the play controls; one of an earlier version still loads', () => {
+  const d = mixed(3), c = program.toCommon(d), kept = fromBase64(c.extra.program); assert.equal(kept.length, P.size + 36); const same = [...kept];
+  // The record as it was: the same places, then 8 play controls.
+  for (const old of [Uint8Array.from([...same, ...Array(8).fill(9)]), kept]) { const got = program.fromCommon({ ...c, extra: { ...c.extra, program: toBase64(old) } }, null).data; assert.equal(got.length, SIZE); assert.deepEqual([...got.slice(0, P.size + 36)], same); assert.deepEqual(['wheel', 'volume', 'pan', 'swell'].map((k) => got[par(k).offset]), [0, 127, 64, 127]); assert.ok(fits(got)); }
+  const bad = program.fromCommon({ ...c, extra: { ...c.extra, program: toBase64(kept.subarray(0, 99)) } }, null).data; assert.ok(fits(bad));
 });

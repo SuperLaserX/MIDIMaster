@@ -88,10 +88,20 @@ export function decodeBank(d) {
 }
 
 // ---------------------------------------------------------------- a pattern: the unit's own block, kept whole
-export const PATTERN = 0x3510, TRACKS = 4;
+export const PATTERN = 0x3510, TRACKS = 4, VIEW = 2, SHOWN = PATTERN; // (VIEW: two bytes after it here, the track and the steps that the page shows)
 /** What the unit's own program was seen to write there; everything else of the block is kept as it is. */
 export const AT = { name: 0x20, tempo: 0x38, level: 0x3a, fx: 0x3b, speed: 0x3c, amount: 0x3d, lineIn: 0x3e, mode: 0x3f, tracks: 0x50, trackSize: 28, play: 0xd0, playSize: 12, steps: 0x110 };
 const PATTERN_NAME = 8;
 export const patternName = (d) => readName(d, AT.name).slice(0, PATTERN_NAME);
 export function setPatternName(d, s) { const t = cleanName(s); writeName(d, AT.name, t); d.set(word(t.length), 0x1c); return d; }
-export const isPattern = (d) => d.length === PATTERN && String.fromCharCode(...d.subarray(0, 4)) === 'LMTR' && String.fromCharCode(...d.subarray(16, 20)) === 'SEQN';
+const tagAt = (d, at) => String.fromCharCode(...d.subarray(at, at + 4)), REST = 0x28; // (where the settings start here: after a name of 8 bytes)
+export const isPattern = (d) => d.length > 0x20 && tagAt(d, 0) === 'LMTR' && tagAt(d, 16) === 'SEQN' && u32(d, 4) === d.length && d.length - 0x10 - u32(d, 0x14) === PATTERN - REST && tagAt(d, 0x10 + u32(d, 0x14)) === 'SQPS';
+/** The unit gives the name as many bytes as it needs, 0, 4 or 8. Here it always has 8, so that every setting stays at its place. */
+export function decodePattern(d) {
+  const o = new Uint8Array(PATTERN + VIEW), size = u32(d, 0x14) - 16; if (!isPattern(d) || size > NAME) throw new Error('This is not a pattern of the Liven XFM.');
+  o.set(d.subarray(0, 0x20)); o.set(word(PATTERN), 4); o.set(word(0x18), 0x14); writeName(o, AT.name, String.fromCharCode(...d.subarray(0x20, 0x20 + Math.min(size, u32(d, 0x1c))))); o.set(d.subarray(0x20 + size), REST); return o;
+}
+export function encodePattern(d) {
+  const n = patternName(d).length, size = (n + 3) & ~3, o = new Uint8Array(PATTERN - NAME + size); o.set(d.subarray(0, 0x20)); o.set(word(o.length), 4); o.set(word(16 + size), 0x14); o.set(word(n), 0x1c);
+  o.set(d.subarray(AT.name, AT.name + n), 0x20); o.set(d.subarray(REST, PATTERN), 0x20 + size); return o;
+}

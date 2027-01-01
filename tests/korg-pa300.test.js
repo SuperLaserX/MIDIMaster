@@ -1,6 +1,7 @@
 // Korg Pa300: its lists, its messages, its effect tables and the demo unit. The unit's own program: korg-pa300-emu.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { asContext } from './helpers/context.js';
 import { change } from './helpers/app-order.js';
 import { step } from './helpers/random.js';
 import { readParam, writeParam, paramRange } from '../js/core/model/memmap.js';
@@ -97,4 +98,12 @@ test('sounds of the channels go to other units and back', () => {
   const c = o.toCommon(d); assert.deepEqual([...o.fromCommon(c, o.init()).data], [...d]); delete c.extra;
   const back = o.fromCommon(c, o.init()).data; for (let i = 0; i < 16; i++) { assert.equal(T.NAMES.get(readParam(back, P.channels[`sound${i + 1}`])), T.NAMES.get(readParam(d, P.channels[`sound${i + 1}`]))); assert.equal(back[T.at(i, T.F.pan)], d[T.at(i, T.F.pan)]); }
   assert.ok(o.fromCommon({ parts: [{ name: 'Nothing', channel: 20 }] }, o.init()).report.dropped.length);
+});
+
+test('the buttons of the Control page go through the send queue of the page', async () => {
+  const { installFakeDom } = await import('./helpers/fakedom.js'); installFakeDom();
+  const o = def.objects.find((x) => x.key === 'control'), sent = [], g = asContext({ connected: true, ctx: {}, client: { send: async (b) => { sent.push(b); return { sent: true }; }, sendNow: (b) => sent.push(b) } });
+  const d = o.init(); writeParam(d, o.params.find((p) => p.key === 'channel'), 2);
+  const el = Object.values(o.groupInfo).find((x) => x.draw).draw({ data: d, g }), all = el.findAll((e) => e.tagName === 'BUTTON');
+  assert.ok(all.length > 5); for (const b of all) { const n = sent.length; b.click(); assert.ok(sent.length > n, b.textContent); }
 });

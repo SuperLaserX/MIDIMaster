@@ -68,6 +68,10 @@ export function check(t) {
     for (const [n, d] of l) { const m = read(n); assert.ok(step[n + 1].accept(m), `place ${n}`); assert.deepEqual(m, Array.from(S.store(0, n, ctx, d))); assert.equal(hex(P.fromSyx([m])), hex(d)); assert.equal(def.describe(m), `Nord ${t} program ${n + 1}`); }
     assert.equal(read(7).length, 0);
     for (const [n, d] of l) { ask(flat(S.recall(0, n, ctx)), 2e6); o.run(6e7 * o.b.perClock); assert.equal(lab.digits(o).replace('.', '').trim(), String(n + 1)); assert.equal(hex(edit()), hex(d)); }
+    // a whole program sent to the edit buffer, with a stored one chosen, changes no stored program (sendAll.memory: false)
+    const other = data.withName(any(r, 1), 'Not stored'); ask(P.sendAll.build(other), 1e6, 2e7); o.run(6e7 * o.b.perClock); assert.equal(hex(edit()), hex(other));
+    for (const [n, d] of l) assert.deepEqual(read(n), Array.from(S.store(0, n, ctx, d)), `place ${n} after a send to the edit buffer`);
+    assert.equal(read(7).length, 0);
   });
 
   test(`${t}: the version, and nothing else is ever sent from the service class`, { skip }, () => {

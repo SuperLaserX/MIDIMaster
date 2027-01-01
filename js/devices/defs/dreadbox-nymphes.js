@@ -14,12 +14,14 @@
 //   round(value * 127) (FUN_080333c4). The editor shows them as 0-127, a CC step each: a value it sets is exactly
 //   what that CC sets on the unit, and values left alone keep their full precision.
 // - Live edits go out as CCs (the CC list of the manual, checked against the firmware's CC table FUN_080345fc and
-//   the preset loader): the unit takes them with CC In on (Global settings 5). The mod source depths go as CC 30
+//   the preset loader): the unit takes them with CC In on
+//   (Global settings 5; Off after a global reset). A load frame is not behind that switch. The mod source depths go as CC 30
 //   (the source) and the depth CC. Chords have no CC: a chord change sends the whole preset as a load frame.
 // - The panel has slide potentiometers: the editor shows faders laid out as the panel (the user, 2026-12-07).
 
 import * as N from './dreadbox-nymphes-preset.js';
 import { nymphesTranslator } from './dreadbox-nymphes-translate.js';
+import { personTests, ask, withNote, wait, TEST_TIMES } from './dreadbox-tests.js';
 
 export const FACTORY_NAMES = ['LONG PAD 1', 'MOVING PAD', 'SOFT PAD 1', 'LEAD', 'ETHEREAL 1', 'BASS 1', 'ETHEREAL 2',
   'PAD 1', 'SOFT PAD 2', 'DEEP PAD 1', "NIL'S LEAD", 'PAD 2', 'SHEARING', 'THIN PAD',
@@ -212,6 +214,8 @@ export function initPreset() {
 }
 
 // ------------------------------------------------------------------ the presets of the unit (one dump)
+/** Select a preset: CC 0 = page (0 user, else factory), then program 0-48 (0x0802B008; both only with PROGRAM CHANGE In on). */
+const recall = (bank, i, ctx) => { const ch = (ctx?.channel ?? 0) & 15; return [[0xb0 | ch, 0, bank ? 1 : 0], [0xc0 | ch, i]]; };
 /** Every preset of the unit, read with one dump request: {0: user[49], 1: factory[49]} (kept as g.nymphesPresets). */
 export async function readAll(api) {
   const g = api.g;
@@ -239,13 +243,15 @@ const PRESET_SLOTS = {
     const all = api.g.nymphesPresets?.[bank]?.[i] ? api.g.nymphesPresets : await readAll(api);
     const d = all[bank][i];
     if (!d) throw new Error(`The Nymphes sent no ${bank ? 'factory' : 'user'} preset ${slotName(i)}.`);
-    api.send(N.encodeFrame(d, { flag: 0 })); // heard at once (loaded, not saved)
+    await api.send(recall(bank, i, api.ctx)); // the panel shows the preset (with PROGRAM CHANGE In on)
+    await api.send(N.encodeFrame(d, { flag: 0 })); // heard at once in any case (loaded, not saved)
     return Uint8Array.from(d);
   },
+  recall,
   store: (bank, i, ctx, data) => N.encodeFrame(data, { flag: 1, page: bank, bank: Math.floor(i / 7) + 1, preset: (i % 7) + 1 }),
   writable: (bank) => bank === 0,
   note: (bank) => (bank ? 'The factory presets as shipped (their names from the manual; a SysEx import can replace them). Edit loads one into the editor and the Nymphes.'
-    : 'User presets have no names (the Nymphes has no display). Edit loads one; Store writes the editor\'s preset to a user slot.'),
+    : 'User presets have no names: the Nymphes has no display. Edit loads one; Store writes the editor\'s preset to a user slot.'),
 };
 
 // ------------------------------------------------------------------ demo mode: a Nymphes in memory
@@ -258,7 +264,8 @@ function simulate() {
     N.setI(d, 'voice_mode', i % 6);
     return d;
   };
-  const st = { slots: { 0: Array.from({ length: 49 }, (_, i) => demo(i, 0)), 1: Array.from({ length: 49 }, (_, i) => demo(i, 1)) }, current: initPreset() };
+  const st = { slots: { 0: Array.from({ length: 49 }, (_, i) => demo(i, 0)), 1: Array.from({ length: 49 }, (_, i) => demo(i, 1)) }, current: initPreset(), selected: null };
+  let factory = 0; // CC 0
   const ccMap = new Map();
   for (const p of PARAMS) if (p.cc != null && p.control === 'fader' && p.src == null) ccMap.set(p.cc, p);
   // the LFO rate modes and key sync (their value), legato (above 63: on)
@@ -268,8 +275,13 @@ function simulate() {
   return {
     state: st,
     handle(b) {
+      if ((b[0] & 0xf0) === 0xc0) {
+        if (b[1] < 49) { st.selected = [factory, b[1]]; st.current = Uint8Array.from(st.slots[factory][b[1]]); }
+        return null;
+      }
       if ((b[0] & 0xf0) === 0xb0) {
         const [cc, v] = [b[1], b[2]];
+        if (cc === 0) { factory = v ? 1 : 0; return null; }
         if (cc === 30) { source = v & 3; return null; }
         const p = bySource.get(`${source}:${cc}`) || ccMap.get(cc);
         if (p) p.set(st.current, v);
@@ -307,12 +319,49 @@ const TR = nymphesTranslator({ PARAMS, initPreset, FACTORY_NAMES });
 const frameLabel = (f) => `${f.page ? 'Factory' : 'User'} ${slotName((f.bank - 1) * 7 + f.preset - 1)}`;
 const frameName = (f) => (f.page === 1 ? FACTORY_NAMES[(f.bank - 1) * 7 + f.preset - 1] || '' : '');
 
+// ------------------------------------------------------------------ the device tests
+const CC_IN = 'MENU, 7, then MENU with SHIFT lit, 5, LFO RATE slider (In).';
+/** One dump request: how many presets came, how fast, every CRC right. */
+async function dumpTest(t) {
+  const t0 = performance.now(), found = new Map(); let bad = 0, bytes = 0;
+  const res = await t.g.client.request(Uint8Array.from(DUMP_REQUEST), {
+    collect: (_m, raw) => N.isFrame(raw), complete: (list) => list.length >= 98 || t.stop(), timeout: 15000, quiet: 3000, resolveOnQuiet: true,
+  }).catch(() => null);
+  const ms = Math.round(performance.now() - t0);
+  for (const m of res?.messages || []) {
+    const raw = m.raw ?? m; bytes += raw.length;
+    let f = null; try { f = N.decodeFrame(raw); } catch { /* counted as bad */ }
+    if (f?.crcOk) found.set(`${f.page}:${f.bank}:${f.preset}`, f); else bad++;
+  }
+  if (!found.size && !bad) return { status: 'fail', detail: 'no answer to the dump request. Check: a USB cable (the 3.5 mm socket cannot answer), firmware 2.1 or later, and both USB ports selected here.' };
+  const data = { presets: found.size, badCrc: bad, bytes, ms };
+  return { status: found.size === 98 && !bad ? 'pass' : 'warn', detail: `${found.size} of 98 presets in ${(ms / 1000).toFixed(1)} s, ${bad} with a wrong checksum`, data };
+}
+/** The sound by a load frame, which the unit takes with CC In off too. */
+async function loadTest(t) {
+  await t.api.send(N.encodeFrame(initPreset(), { flag: 0 }));
+  await wait(TEST_TIMES.gap);
+  await withNote(t, 48, () => wait(TEST_TIMES.note * 2));
+  return await ask(t, 'Did you hear a plain, bright sound without an effect?') ? { status: 'pass', detail: 'a preset sent by the editor plays' }
+    : { status: 'fail', detail: 'the preset sent was not heard. Check the firmware (2.0 or later) and the MIDI channel.' };
+}
+const SELF_TESTS = [
+  { key: 'dump', label: 'Read all presets with one request', writes: false, run: dumpTest },
+  ...personTests({
+    unit: 'Nymphes', cutoff: SLIDER.cut[2], recall: (i, ctx) => recall(0, i, ctx), shows: 'Do the lamps of the Nymphes show the user preset A2 now?',
+    channel: 'MENU, 7, MENU. After a global reset it hears all channels.', ccIn: CC_IN, ccOut: 'MENU, 7, then MENU with SHIFT lit, 5, LFO WAVE slider (Out).', pcIn: 'MENU, 7, then MENU with SHIFT lit, 6, LFO RATE slider (In).',
+  }),
+  { key: 'load', label: 'Send a plain preset, play a note and ask if you hear it', writes: true, effect: 'The plain preset plays until you load another one. Nothing is stored.', run: loadTest },
+];
+
 export default {
   simulate,
   unitSetup: [
-    { name: 'CC In', value: 'On', where: 'MENU, 7, then MENU with SHIFT lit, 5, LFO RATE slider', need: 'live changes.' },
+    { name: 'CC In', value: 'On', where: 'MENU, 7, then MENU with SHIFT lit, 5, LFO RATE slider', need: 'live changes.', required: true, more: 'It is Off after a global reset (SHIFT and MENU held at power on). Send works without it.' },
     { name: 'PROGRAM CHANGE In', value: 'On', where: 'MENU, 7, then MENU with SHIFT lit, 6, LFO RATE slider', need: 'Play.' },
+    { name: 'Firmware', value: '2.1', where: 'The firmware update from Dreadbox', need: 'reading presets.', more: 'Before 2.0 the Nymphes has no preset messages and other controllers; the dump request came with 2.1.' },
   ],
+  selfTests: SELF_TESTS,
   coverage: 'Edits the Nymphes presets: every slider, play and LFO modes, reverb, the four modulation sources, the eight chords. Reads all 98 presets in one dump over USB; loads and stores them. Checked with its own firmware in an emulator, not on hardware.',
   sysex: { manufacturer: [0x00, 0x21, 0x35], deviceIdDefault: 0 },
   minGap: 20,
@@ -342,6 +391,7 @@ export default {
       key: 'preset', page: 'Preset', icon: '◆', label: 'Preset', size: N.MODEL_SIZE,
       init: initPreset, params: PARAMS, cols: 4, layout: LAYOUT,
       name: () => '',
+      note: 'No change on the Nymphes? Set CC In to On there (Connect page): it is Off as shipped. Send to the Nymphes works without it.',
       sections: [
         { key: 'main', label: 'Panel' }, { key: 'lfo_2', label: 'LFO 2' }, { key: 'mod_w', label: 'Mod wheel' },
         { key: 'velo', label: 'Velocity' }, { key: 'after', label: 'Aftertouch' }, { key: 'chords', label: 'Chords' },

@@ -202,8 +202,10 @@ export function makeDef(model, { id: ID, name: N, version }) {
   const wholeGlobal = Object.assign((d) => M.global(d), { key: 'global' });
   const START = { 6: 'patch', ...(SUMMIT ? { 4: 'multi' } : {}) };
   const gKnown = new Set([...GROWS.map((r) => r[0]), ...Object.keys(START).flatMap((b) => [Number(b), Number(b) + 1])]);
+  /** A stored value that no menu text of the systems we read belongs to: shown as it is, and Store settings keeps it. */
+  const unknownIn = (options, v) => (v === undefined || options.some(([x]) => x === v) ? {} : { options: [...options, [v, `Unknown (${v})`]] });
   const G_PARAMS = [
-    ...GROWS.map(([byte, unitName, group, label, spec, help]) => ({ key: `g${hex(byte)}`, offset: byte, group, label, unitName, ...(help ? { help } : {}), ...(spec.options ? { control: 'list' } : {}), ...spec, send: () => null })),
+    ...GROWS.map(([byte, unitName, group, label, spec, help]) => ({ key: `g${hex(byte)}`, offset: byte, group, label, unitName, ...(help ? { help } : {}), ...(spec.options ? { control: 'list' } : {}), ...spec, ...(unitName === 'MidiLocal' ? { dynamic: (d) => unknownIn(spec.options, d[byte]) } : {}), send: () => null })),
     ...Object.entries(START).map(([b, object]) => {
       const at = Number(b);
       return { key: `start_${object}`, offset: at, size: 2, group: 'At power on', label: object === 'patch' ? 'Patch' : 'Multi', ...programList({ object, count: 512, label: (v) => slotName((v >> 7) + 1, v & 127), slot: (v) => [(v >> 7) + 1, v & 127] }), get: (d) => ((d[at] - 1) & 3) * 128 + d[at + 1], set: (d, v) => { d[at] = (v >> 7) + 1; d[at + 1] = v & 0x7f; }, send: () => null };
@@ -420,8 +422,9 @@ export function makeDef(model, { id: ID, name: N, version }) {
   const MATRIX_NOTE = { note: 'Source A times source B times Depth is added to the destination.' };
   const groupInfo = { [MATRICES[0]]: MATRIX_NOTE, [MATRICES[1]]: MATRIX_NOTE, 'Panel knobs': { note: 'What some knobs of the panel set. No effect on the sound.' }, Animate: { envelope: false } };
   const hearPatch = listener(), hearMulti = [listener(), listener()];
-  const slotsFor = (what, { fetch, store, recall, read }) => ({
-    label: `${what[0].toUpperCase()}${what.slice(1)}`, banks: BANKS.map((b, i) => [i + 1, `Bank ${b}`]), count: () => 128, slotLabel: slotName, note: 'Store needs Protect off.', recall, fetch, store,
+  const slotsFor = (what, { fetch, store, recall, read, name }) => ({
+    label: `${what[0].toUpperCase()}${what.slice(1)}`, banks: BANKS.map((b, i) => [i + 1, `Bank ${b}`]), count: () => 128, slotLabel: slotName, note: 'Store needs Protect off.', name, recall, fetch, store,
+    fetchName: async (api, bank, i) => name(await read(api, bank, i)), // fetch also plays what it read
     stored: async (api, bank, i, d) => { const now = await read(api, bank, i), want = clean(d); return now.every((x, k) => x === (want[k] & 0x7f)); },
   });
   const patchObj = {
@@ -439,7 +442,7 @@ export function makeDef(model, { id: ID, name: N, version }) {
       return x && applyControl(o, x) ? o : null;
     },
     actions: [{ label: 'Init', title: 'Start from a basic sound (not sent until you change something or press Send)', run: (api) => api.setData(initPatch()) }, putBack],
-    slots: { ...slotsFor('patches', { read: readStored, recall: (bank, i, ctx) => select(channelOf(ctx), bank, i), fetch: async (api, bank, i) => { const d = await readStored(api, bank, i); api.send(wholePatch(d, api.ctx)); return d; }, store: (bank, i, _ctx, d) => M.store(bank, i, d) }), name: patchName },
+    slots: { ...slotsFor('patches', { name: patchName, read: readStored, recall: (bank, i, ctx) => select(channelOf(ctx), bank, i), fetch: async (api, bank, i) => { const d = await readStored(api, bank, i); api.send(wholePatch(d, api.ctx)); return d; }, store: (bank, i, _ctx, d) => M.store(bank, i, d) }) },
     generator: true, category: categoryOf, setCategory: setCategoryOf,
     toCommon: (d) => TR.toCommon(d), fromCommon: (c, base) => TR.fromCommon(c, base),
   };
@@ -470,7 +473,7 @@ export function makeDef(model, { id: ID, name: N, version }) {
       ...[0, 1].map((part) => ({ label: `Patch to part ${'AB'[part]}`, title: `The patch of the Patch page becomes part ${'AB'[part]} of this multi. Nothing is stored`, sends: true, run: async (api) => { const p = api.ctx?.data?.patch; if (!p) return false; const d = putPart(api.data, part, p); api.setData(d); await api.send(wholeMulti(d, api.ctx)); return true; } })),
       { label: 'Init', title: 'Start from two basic sounds (not sent until you change something or press Send)', run: (api) => api.setData(initMulti()) }, putBack,
     ],
-    slots: { ...slotsFor('multis', { read: readMulti, fetch: async (api, bank, i) => { const d = await readMulti(api, bank, i); api.send(wholeMulti(d, api.ctx)); return d; }, store: (bank, i, _ctx, d) => M.storeMulti(bank, i, d) }), name: multiName },
+    slots: { ...slotsFor('multis', { name: multiName, read: readMulti, fetch: async (api, bank, i) => { const d = await readMulti(api, bank, i); api.send(wholeMulti(d, api.ctx)); return d; }, store: (bank, i, _ctx, d) => M.storeMulti(bank, i, d) }) },
     category: (d) => categoryOf(d), setCategory: (d, id) => setCategoryOf(d, id),
     toCommon: (d) => {
       const parts = [0, 1].map((p) => TR.toCommon(partIn(d, p)));

@@ -1,5 +1,5 @@
-// The messages of Korg's pad units (Kaossilator Pro, Pro+, Kaoss Pad KP3+), and what an editor of one of them needs around them: reading, files,
-// the complete dump, what is sent and what is not. All of them speak the same: F0 42 3g 00 01 pp ff ... F7, data 7 bytes in 8.
+// The messages of Korg's pad units (Kaossilator Pro, Pro+, Kaoss Pad KP3+, KP3), and what an editor of one of them needs around them: reading, files,
+// the complete dump, what is sent and what is not. All of them speak the same: F0 42 3g 00 01 pp ff ... F7, data 7 bytes in 8; the KP3 has its older ID, one byte 78, in place of 00 01 pp.
 //   51, 4C and 4F are kept or heard at once: there is no edit buffer. The unit answers 21 (done) or 22 (refused).
 import { pack, unpack } from './korg-ms2000.js';
 import { korgRefusal } from './korg-refusal.js';
@@ -10,18 +10,19 @@ const MEMORIES = 8, BANKS = 4, READ = ['sysex', 'reply'], REQUESTS = new Set([0x
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]), firstOf = (take) => (msgs) => { for (const r of msgs) { const d = take(r); if (d) return d; } return null; };
 
 /**
- * U: { name, product (its byte in every message), programs }. size: of a program memory; isMemory(d), isGlobal(d): the data is whole and of this unit;
+ * U: { name, product (its byte in every message), programs, short: the ID is the product byte alone }. size: of a program memory; isMemory(d), isGlobal(d): the data is whole and of this unit;
  * noun: what a bank holds ('loop'); B: banks({ ... }) of korg-kaoss-banks.js; text(head): what a bank holds, in words
  */
-export function messages({ name, product, programs }, { size, isMemory, isGlobal, noun, B, text }) {
+export function messages({ name, product, programs, short = false }, { size, isMemory, isGlobal, noun, B, text }) {
   const Noun = noun[0].toUpperCase() + noun.slice(1);
-  const make = (channel, fn, ...x) => Uint8Array.from([0xf0, 0x42, 0x30 | channel, 0, 1, product, fn, ...x, 0xf7]);
-  const isOwn = (b) => b?.[0] === 0xf0 && b[1] === 0x42 && (b[2] & 0xf0) === 0x30 && b[3] === 0 && b[4] === 1 && b[5] === product && b[b.length - 1] === 0xf7, own = (b) => (isOwn(b) ? b[6] : null);
-  const talk = (channel) => ({ make: (fn, ...x) => make(channel, fn, ...x), own: (b) => (isOwn(b) && (b[2] & 15) === channel ? b[6] : null) });
-  const globalOf = (b) => { if (own(b) !== 0x51) return null; const d = unpack(b.subarray(7, -1)); return isGlobal(d) ? d : null; };
-  const storedOf = (b) => { if (own(b) !== 0x4c || b[7] >= MEMORIES) return null; const d = unpack(b.subarray(8, -1)).slice(0, size); return isMemory(d) ? { n: b[7], d } : null; };
+  const ID = short ? [product] : [0, 1, product], F = 3 + ID.length, X = F + 1; // the places of the function and of what follows it
+  const make = (channel, fn, ...x) => Uint8Array.from([0xf0, 0x42, 0x30 | channel, ...ID, fn, ...x, 0xf7]);
+  const isOwn = (b) => b?.[0] === 0xf0 && b[1] === 0x42 && (b[2] & 0xf0) === 0x30 && ID.every((v, i) => b[3 + i] === v) && b[b.length - 1] === 0xf7, own = (b) => (isOwn(b) ? b[F] : null);
+  const talk = (channel) => ({ make: (fn, ...x) => make(channel, fn, ...x), own: (b) => (isOwn(b) && (b[2] & 15) === channel ? b[F] : null) });
+  const globalOf = (b) => { if (own(b) !== 0x51) return null; const d = unpack(b.subarray(X, -1)); return isGlobal(d) ? d : null; };
+  const storedOf = (b) => { if (own(b) !== 0x4c || b[X] >= MEMORIES) return null; const d = unpack(b.subarray(X + 1, -1)).slice(0, size); return isMemory(d) ? { n: b[X], d } : null; };
   const M = { global: (c, d) => make(c, 0x51, ...pack(d)), memory: (c, n, d) => make(c, 0x4c, n, ...pack(d)), globalReq: (c) => make(c, 0x0e), memoryReq: (c, n) => make(c, 0x1c, n) };
-  const select = (n, c) => [[0xb0 | c, 0, 0], [0xb0 | c, 32, n >> 7], [0xc0 | c, n & 127]].map((x) => Uint8Array.from(x));
+  const select = (n, c) => [...(programs.length > 128 ? [[0xb0 | c, 0, 0], [0xb0 | c, 32, n >> 7]] : []), [0xc0 | c, n & 127]].map((x) => Uint8Array.from(x));
   const read = async (api, bytes, take) => { let d = null; await api.g.client.request(bytes, { timeout: 2500, match: (_m, raw) => !!(d = take(Uint8Array.from(raw))) }); return d; };
   const readMemory = (api, n) => read(api, M.memoryReq(ch(api.ctx), n), (raw) => { const x = storedOf(raw); return x?.n === n ? x.d : null; }), readGlobal = (api) => read(api, M.globalReq(ch(api.ctx)), globalOf);
   const memoryName = (d) => programs[d[0]]?.name ?? '';
@@ -55,8 +56,8 @@ export function messages({ name, product, programs }, { size, isMemory, isGlobal
   // ---------------------------------------------------------------- texts, files, complete dump
   const WORDS = { 0x0e: 'request global settings', 0x51: 'global settings', 0x27: 'go on', 0x21: 'done', 0x22: 'refused', 0x28: 'busy', 0x29: 'busy' };
   function describe(b) {
-    if (!isOwn(b)) return null; const f = b[6], n = b[7], s = storedOf(b); if (s) return `${name} program memory ${n + 1}: ${memoryName(s.d)}`; if (f === 0x1c) return `${name} request program memory ${n + 1}`; if (f === 0x1e) return `${name} request ${noun} ${LETTERS[n] ?? n}`;
-    if (f === 0x4e) return `${name} ${noun} ${LETTERS[n] ?? n}: ${text(unpack(b.subarray(8, -1)).slice(0, HEAD))}`; if (f === 0x4f) return `${name} sound of a ${noun}`; return `${name} ${WORDS[f] ?? `message ${f.toString(16).toUpperCase()}h`}`;
+    if (!isOwn(b)) return null; const f = b[F], n = b[X], s = storedOf(b); if (s) return `${name} program memory ${n + 1}: ${memoryName(s.d)}`; if (f === 0x1c) return `${name} request program memory ${n + 1}`; if (f === 0x1e) return `${name} request ${noun} ${LETTERS[n] ?? n}`;
+    if (f === 0x4e) return `${name} ${noun} ${LETTERS[n] ?? n}: ${text(unpack(b.subarray(X + 1, -1)).slice(0, HEAD))}`; if (f === 0x4f) return `${name} sound of a ${noun}`; return `${name} ${WORDS[f] ?? `message ${f.toString(16).toUpperCase()}h`}`;
   }
   const libraryItems = (msgs) => {
     const items = []; for (let i = 0; i < msgs.length; i++) {
@@ -76,9 +77,9 @@ export function messages({ name, product, programs }, { size, isMemory, isGlobal
       { name: 'SYSE', value: 'EnA', where: 'SHIFT + PROGRAM MEMORY 4 (MIDI), FiLt, SYSE, then WRITE', need: 'everything this editor reads and stores.', required: true },
       { name: 'Prog, CC, notE', value: 'EnA', where: 'SHIFT + PROGRAM MEMORY 4 (MIDI), FiLt, then WRITE', need: 'the page Play and selecting programs.' },
     ],
-    keyboard: false, controllers: false, sds: false, minGap: 2, gapAfter: (b) => (isOwn(b) && [0x4c, 0x51].includes(b[6]) ? 60 : (b[0] & 0xf0) === 0xc0 ? 60 : 0),
+    keyboard: false, controllers: false, sds: false, minGap: 2, gapAfter: (b) => (isOwn(b) && [0x4c, 0x51].includes(b[F]) ? 60 : (b[0] & 0xf0) === 0xc0 ? 60 : 0),
     isOwn, recognise: isOwn, isRequest: (b) => REQUESTS.has(own(b)), describe,
-    identity: (b) => b?.[0] === 0xf0 && b[1] === 0x7e && b[3] === 6 && b[4] === 2 && b[5] === 0x42 && b[6] === product && b[7] === 1, describeIdentity: (b) => (b[5] === 0x42 && b[6] === product ? `Korg ${name}` : null),
+    identity: (b) => b?.[0] === 0xf0 && b[1] === 0x7e && b[3] === 6 && b[4] === 2 && b[5] === 0x42 && b[6] === product && b[7] === (short ? 0 : 1), describeIdentity: (b) => (b[5] === 0x42 && b[6] === product && b[7] === (short ? 0 : 1) ? `Korg ${name}` : null),
     refusal: korgRefusal((raw) => (own(raw) ?? undefined), { 0x22: 'it refused the data', 0x24: null, 0x26: null, 0x28: 'it is busy', 0x29: 'it is busy' }),
     awaitOnSend: (b) => {
       const f = own(b); if (![0x4c, 0x4e, 0x4f, 0x51].includes(f)) return null; const good = f === 0x4e ? TURN : DONE;
@@ -86,7 +87,7 @@ export function messages({ name, product, programs }, { size, isMemory, isGlobal
     },
     rewriteOnSend: (b, ctx) => { if (!isOwn(b) || (b[2] & 15) === ch(ctx)) return null; const y = Uint8Array.from(b); y[2] = 0x30 | ch(ctx); return [y]; },
     neverSend: (b) => (b[0] === 0xf0 && b[1] === 0x42 && (b[2] & 0xf0) === 0x20 ? 'a service message of Korg: it could write into the program of the unit' : null),
-    skipOnSend: (b) => (b[0] !== 0xf0 || (b[1] === 0x7e && b[3] === 6) ? null : !isOwn(b) ? `not a message of the ${name}` : REQUESTS.has(b[6]) ? `requests (they ask the ${name} for data)` : known(b) || b[6] === 0x4e || b[6] === 0x4f ? null : `only program memories, global settings and ${noun}s are sent`),
+    skipOnSend: (b) => (b[0] !== 0xf0 || (b[1] === 0x7e && b[3] === 6) ? null : !isOwn(b) ? `not a message of the ${name}` : REQUESTS.has(b[F]) ? `requests (they ask the ${name} for data)` : known(b) || b[F] === 0x4e || b[F] === 0x4f ? null : `only program memories, global settings and ${noun}s are sent`),
     /** A bank goes out whole or not at all: its sound alone would be refused, its head alone would leave the unit waiting. */
     tidySend: (msgs) => msgs.filter((m, i) => (own(m) === 0x4e ? !!B.pairAt(msgs, i, own) : own(m) === 0x4f ? i > 0 && !!B.pairAt(msgs, i - 1, own) : true)),
     sendQuestion: (msgs) => {

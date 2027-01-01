@@ -44,6 +44,7 @@ export const COMPATIBLE = [
   ['roland-jx8p', 'roland-jx10', 'roland-mks70'], // the same 44 tone settings and record; patches differ (JX-10 and MKS-70 share theirs): docs/devices/roland-jx10.md
   ['korg-cx3', 'korg-bx3'], // one system program, the same programs and messages: docs/devices/korg-cx3.md
   ['korg-dw8000', 'korg-ex8000'], // the same programs and messages: docs/devices/korg-dw8000.md
+  ['roland-em20', 'roland-em30', 'roland-em50'],
   ['roland-e96', 'roland-e86'], // the same tones and address map: docs/devices/roland-e96.md
   ['roland-sc55', 'roland-sc155'], // the same tones, kits and limits: docs/devices/roland-sc55.md
   ['roland-sc88', 'roland-sc88vl'], // the same memory, tones and ranges: docs/devices/roland-sc88.md

@@ -342,6 +342,7 @@ const def = {
         label: 'Patches', banks: [[0, 'Patches']], count: () => SLOTS, slotLabel: (_b, i) => slotName(i), name: patchName,
         recall: (_bank, i, ctx) => [[0xc0 | channelOf(ctx), i]],
         fetch: async (api, _bank, i) => { const d = await readStored(api, i); api.send(M.patch(d)); return d; },
+        fetchName: async (api, _bank, i) => patchName(await readStored(api, i)), // fetch also plays what it read
         store: (_bank, i, _ctx, d) => M.store(i, d),
         stored: async (api, _bank, i, d) => { const held = await readStored(api, i), want = decodePatch(M.store(i, d)); return held.every((x, k) => x === want[k]); },
       },

@@ -45,7 +45,7 @@ export function nordDef(o) {
       const all = (o.ccsOf?.(p.id, v) ?? [o.toCc(p.id, v)]).map((x) => [0xb0 | ((chan(ctx) + more) & 15), cc, x]);
       return all.length > 1 ? all : all[0];
     },
-    sendAll: { label: 'Send to the edit buffer', title: 'Send the whole program (heard at once, not stored)', build: edit },
+    sendAll: { label: 'Send to the edit buffer', title: 'Send the whole program (heard at once, not stored)', ...(o.sendMemory === undefined ? {} : { memory: o.sendMemory }), build: edit },
     receive: (raw, data, ctx) => {
       if (raw[0] === 0xf0) return isEdit(raw) ? decode(raw) : null;
       const more = ((raw[0] & 15) - chan(ctx)) & 15;

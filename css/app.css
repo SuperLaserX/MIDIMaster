@@ -1728,6 +1728,7 @@ table.list td .badge.ram { background: none; }
 .sr-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* read out, not shown */
 .groove-main { display: flex; align-items: flex-start; gap: 14px; }
 .groove-parts { display: flex; flex-direction: column; gap: 2px; flex: 0 0 clamp(190px, 17%, 260px); min-width: 0; }
+.groove-parts.lengths { flex-basis: 236px; } /* "Sampler 128 steps" in full */
 /* the QY700's song tracks and phrases: the name (up to 12 characters) above, the voice below */
 .qy-files .gp-part { flex-wrap: wrap; gap: 0 6px; }
 .qy-files .gp-key { flex: 1 0 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1747,7 +1748,7 @@ table.list td .badge.ram { background: none; }
 .groove-scroll { overflow: auto; max-height: max(320px, calc(100vh - 56px - var(--dock-h, 0px) - 260px)); }
 @container (max-width: 760px) {
   .groove-main { flex-direction: column; align-items: stretch; }
-  .groove-parts { flex: none; flex-flow: row wrap; }
+  .groove-parts, .groove-parts.lengths { flex: none; flex-flow: row wrap; }
   .gp-part { flex: 1 1 200px; }
   .groove-editor { flex: none; --dg-label: 128px; }
 }

@@ -91,11 +91,11 @@ export function transportBar(opts) {
     if (readying) { posEl.textContent = '…'; return; }
     let beat = playingLocal ? local.beat?.() : ((now() - startedAt) / 60000) * tempo;
     if (beat == null) { if (playingLocal && !local.busy?.()) halt(); return; }
-    const loopLen = opts.loopBeats?.();
+    const all = beat, loopLen = opts.loopBeats?.();
     if (loopLen > 0) beat %= loopLen;
     const perBar = opts.barBeats?.() || beats;
     posEl.textContent = `${Math.floor(beat / perBar) + 1} : ${Math.floor(beat % perBar) + 1}`;
-    opts.onPos?.(beat);
+    opts.onPos?.(beat, all); // (all: since Play for the unit's own sequencer)
   }
   function run(kind, extra) {
     if (opts.disabled) return Promise.resolve(false);

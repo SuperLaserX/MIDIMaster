@@ -9,7 +9,8 @@
 //     knob events through `knob` (a numeric ctl is a control change), muted parts and parts without a channel left
 //     out; `start` gives messages a part sends at the top of each pass (e.g. its knobs back to the pattern's setup),
 //     in time order (offs first at one tick); `beforeNote` gives messages sent just before a note on, at its tick (a hit's
-//     own pitch or pan on a unit that takes them as controllers for the next note)
+//     own pitch or pan on a unit that takes them as controllers for the next note); `lengthOf(part)` -> ticks of a part
+//     that is shorter than the pattern: it repeats at its own length and runs on through the passes (`pass`: 0, 1, ...)
 //   songMessages(steps, { channel, knob, start, beforeNote, setup(part, pattern, ch, prev) -> messages, loop }) -> { events,
 //                length, ppq, marks }
 //     a song as one pass: steps [{ pattern, repeats, key }] in order, each pattern's messages as above; where the
@@ -17,6 +18,7 @@
 //     the first step's setup only from the second pass on (the device sets it before playing) and only when the song
 //     ends on another pattern. marks: [{ tick, step, repeat }] where each step's pass begins (the step shown).
 //   createPlayer({ now, send(bytes, at), timer, lookahead, interval }) -> player
+//     (events: a list, or (pass) -> list where the passes differ: parts with lengths of their own)
 //     player.play(events, { ppq, length, tempo, loop, onEnd }); player.update(events, length) (from the next pass
 //     on); player.swap(events, length) (at once, for Solo and Mute: the pass goes on with the new events, notes that no
 //     longer end by themselves end now, controllers that were left out get their last value; a new length still waits
@@ -32,8 +34,8 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const byTick = (a, b) => a.tick - b.tick || (b.first ? 1 : 0) - (a.first ? 1 : 0) || (b.off ? 1 : 0) - (a.off ? 1 : 0);
 
 /** The messages of one pass of a pattern, by tick (see the header). */
-export function patternMessages(p, { channel = (part) => part.channel ?? null, knob = null, start = null, beforeNote = null, loop = true } = {}) {
-  const out = [];
+export function patternMessages(p, { channel = (part) => part.channel ?? null, knob = null, start = null, beforeNote = null, loop = true, lengthOf = null, pass = 0 } = {}) {
+  const out = [], from = pass * p.length; // from: where this pass starts for the parts that run on
   const parts = new Map(p.parts.map((x) => [x.key, x]));
   for (const part of p.parts) {
     if (part.mute) continue;
@@ -46,19 +48,36 @@ export function patternMessages(p, { channel = (part) => part.channel ?? null, k
     if (!part || part.mute) continue;
     const ch = channel(part);
     if (ch == null) continue;
+    const own = lengthOf?.(part) ?? 0;
+    if (own > 0 && own < p.length) {
+      // a part of its own length: every repeat of the event that starts, or whose note ends, in this pass
+      if (e.tick >= own) continue;
+      for (let lap = Math.max(0, Math.floor(from / own) - 1) * own; lap + e.tick < from + p.length; lap += own) {
+        const on = lap + e.tick - from, starts = on >= 0;
+        if (e.note === undefined || e.ctl !== undefined) { if (starts) control(part, e, ch, on); continue; }
+        const off = Math.min(lap + e.tick + Math.max(1, e.gate ?? 1), lap + own) - from;
+        if (starts) noteOn(part, e, ch, on);
+        if ((starts || off > 0) && (off <= p.length || !loop)) noteOff(e, ch, off);
+      }
+      continue;
+    }
     if (e.note !== undefined && e.ctl === undefined) {
-      const note = e.note & 127;
-      for (const m of beforeNote?.(part, e, ch) ?? []) out.push({ tick: e.tick, msg: Array.from(m) });
-      out.push({ tick: e.tick, msg: [0x90 | ch, note, clamp(Math.round(e.vel ?? 100), 1, 127)] });
+      noteOn(part, e, ch, e.tick);
       // in a loop a note ends by the pattern's end at the latest (the next pass starts there)
       const end = e.tick + Math.max(1, e.gate ?? 1);
-      out.push({ tick: loop ? Math.min(end, p.length) : end, msg: [0x80 | ch, note, clamp(Math.round(e.offVel ?? 0), 0, 127)], off: true });
-    } else if (e.ctl !== undefined) {
-      const msgs = typeof e.ctl === 'number' ? [[0xb0 | ch, e.ctl & 127, clamp(Math.round(e.value), 0, 127)]] : knob?.(part, e.ctl, e.value, ch, e) ?? [];
-      for (const m of typeof msgs[0] === 'number' ? [msgs] : msgs) out.push({ tick: e.tick, msg: Array.from(m) }); // one bare message counts as a list of one
-    }
+      noteOff(e, ch, loop ? Math.min(end, p.length) : end);
+    } else if (e.ctl !== undefined) control(part, e, ch, e.tick);
   }
   return out.sort(byTick);
+  function noteOn(part, e, ch, tick) {
+    for (const m of beforeNote?.(part, e, ch) ?? []) out.push({ tick, msg: Array.from(m) });
+    out.push({ tick, msg: [0x90 | ch, e.note & 127, clamp(Math.round(e.vel ?? 100), 1, 127)] });
+  }
+  function noteOff(e, ch, tick) { out.push({ tick, msg: [0x80 | ch, e.note & 127, clamp(Math.round(e.offVel ?? 0), 0, 127)], off: true }); }
+  function control(part, e, ch, tick) {
+    const msgs = typeof e.ctl === 'number' ? [[0xb0 | ch, e.ctl & 127, clamp(Math.round(e.value), 0, 127)]] : knob?.(part, e.ctl, e.value, ch, e) ?? [];
+    for (const m of typeof msgs[0] === 'number' ? [msgs] : msgs) out.push({ tick, msg: Array.from(m) }); // one bare message counts as a list of one
+  }
 }
 
 /** A song as one pass for the player (see the header). */
@@ -95,6 +114,8 @@ export function songMessages(steps, { channel = (part) => part.channel ?? null, 
 }
 
 export function createPlayer({ now = () => performance.now(), send, timer = { set: (f, ms) => setInterval(f, ms), clear: (id) => clearInterval(id) }, lookahead = 100, interval = 20 } = {}) {
+  let source = null; // what was given to play: a list, or (pass) -> list
+  const listOf = (x) => (typeof x === 'function' ? x(pass) : x);
   let events = [], next = null, nextLen = null, ppq = 96, length = 384, tempo = 120, loop = true, onEnd = null;
   let playing = false, id = null;
   let t0 = 0, tick0 = 0; // the time and the absolute tick the tempo is counted from
@@ -121,7 +142,9 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
         // the next pass begins when this one ends: not before it is due
         if (timeOf(passStart + length) > until) return;
         passStart += length; pass++; idx = 0;
-        if (next) { events = next; next = null; if (nextLen) length = nextLen; nextLen = null; }
+        const changed = !!next;
+        if (next) { source = next; next = null; if (nextLen) length = nextLen; nextLen = null; }
+        if (changed || typeof source === 'function') events = listOf(source);
         passes.push({ start: passStart, length });
         if (passes.length > 4) passes = passes.slice(-4);
         continue;
@@ -142,7 +165,8 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
   const keyOf = (m) => `${m[0] & 15}:${m[1]}`, isOn = (m) => (m[0] & 0xf0) === 0x90, isOff = (m) => (m[0] & 0xf0) === 0x80;
   /** The setting a message makes: a controller or a key's pressure by its number, the others by their status. */
   const settingOf = (m) => ((m[0] & 0xf0) === 0xb0 || (m[0] & 0xf0) === 0xa0 ? `${m[0]}:${m[1]}` : m[0] < 0xf0 ? `${m[0]}` : m.join(','));
-  function swap(list, len = null) {
+  function swap(given, len = null) {
+    const list = listOf(given);
     const at = now(), sent = (e) => passStart + e.tick <= sentTo;
     const longer = len > 0 && len !== length;
     // (a pattern of another length: what fits into the pass that plays, the whole of it from the next one)
@@ -152,7 +176,7 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
     // SysEx only when it belongs to the start of the pass
     for (const e of all) if (sent(e) && !isOn(e.msg) && !isOff(e.msg) && (e.msg[0] < 0xf0 || e.first) && !(e.again && pass === 0)) { const k = settingOf(e.msg); late.delete(k); late.set(k, e.msg); }
     for (const m of late.values()) if (!had.has(m.join(','))) send(m, at);
-    events = all; next = longer ? list : null; nextLen = longer ? len : null;
+    events = all; source = given; next = longer ? given : null; nextLen = longer ? len : null;
     idx = events.findIndex((e) => !sent(e)); if (idx < 0) idx = events.length;
     // a note that sounds and has no end of its own any more
     for (const [key, on] of [...sounding]) {
@@ -170,15 +194,15 @@ export function createPlayer({ now = () => performance.now(), send, timer = { se
     get playing() { return playing; },
     play(list, opts = {}) {
       if (playing) this.stop();
-      events = list; next = null; nextLen = null;
       ppq = opts.ppq ?? 96; length = Math.max(1, opts.length ?? 384); tempo = opts.tempo ?? 120; loop = opts.loop !== false; onEnd = opts.onEnd ?? null;
-      pass = 0; idx = 0; passStart = 0; sentTo = -Infinity; passes = [{ start: 0, length }]; tick0 = 0; t0 = now() + (opts.delay ?? 30);
+      pass = 0; source = list; events = listOf(list); next = null; nextLen = null;
+      idx = 0; passStart = 0; sentTo = -Infinity; passes = [{ start: 0, length }]; tick0 = 0; t0 = now() + (opts.delay ?? 30);
       playing = true;
       pump();
       id = timer.set(pump, interval);
     },
     /** New events (and length) from the next pass on (an edit while playing). */
-    update(list, len = null) { if (playing) { next = list; nextLen = len > 0 ? len : null; } else { events = list; if (len > 0) length = len; } },
+    update(list, len = null) { if (playing) { next = list; nextLen = len > 0 ? len : null; } else { source = list; events = listOf(list); if (len > 0) length = len; } },
     /** New events at once, in the middle of the pass (Solo, Mute). */
     swap(list, len = null) { if (playing) swap(list, len); else this.update(list, len); },
     setLoop(v) { loop = !!v; },

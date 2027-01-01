@@ -1175,7 +1175,7 @@ export function soundCanvas88(cfg) {
       if (!r) return;
       api.send(storePatch(Number(r.n), api.ctx));
       api.g.loadedKeys?.delete?.('gsUserPatch');
-      api.toast?.(`Stored as user patch ${Number(r.n) + 1}.`);
+      api.toast?.(`Sent to user patch ${Number(r.n) + 1}.`);
     } },
     { label: 'Store as user effect', title: 'The unit stores the insertion effect with its settings', run: async (api) => {
       const r = await api.form('Store as user effect', [{ key: 'n', label: 'User effect', type: 'select', value: 0, options: Array.from({ length: 64 }, (_, i) => [i, effectLabel(i)]) }], 'Store', `The effect is overwritten in the ${name}'s memory.`);
@@ -1183,7 +1183,7 @@ export function soundCanvas88(cfg) {
       api.send(storeEffect(Number(r.n), api.ctx));
       api.g.loadedKeys?.delete?.('gsUserEffect');
       fxs.known.read = false;
-      api.toast?.(`Stored as user effect ${Number(r.n) + 1}.`);
+      api.toast?.(`Sent to user effect ${Number(r.n) + 1}.`);
     } });
   const effectLabel = (i) => `${String(i + 1).padStart(2, '0')} ${effectName(fxs.userEffect(i))}`;
   const PART_LIST = GROUPS.flatMap((m) => BLOCK_OF_PART.map((b) => ({ m, b, key: `${'abcd'[m]}${b.toString(16)}` })));

@@ -1,6 +1,7 @@
 // The page Panel of the Ketron SD7, SD9, SD40, SD60 and SD90: buttons (F0 26 7C 03), foot switch functions (F0 26 79 05), styles, voices
 // and registrations. Buttons that can save, delete, format or record are left out (NO_BUTTON and NO_FOOT in ketron-sd-codec.js).
 import { h } from '../../core/ui/dom.js';
+import { sendOut } from '../generic/objects.js';
 import { BUTTONS as AUDYA } from './ketron-audya-panel.js';
 import { button, foot, MIDI_RESET, NO_BUTTON, programMessages, registrationMessages } from './ketron-sd-codec.js';
 import { FOLDERS, KEYBOARD, setOf, upTo } from './ketron-sd-params.js';
@@ -24,7 +25,7 @@ const RIGHT = KEYBOARD.findIndex((p) => p.title === 'Right');
 
 export const panelPage = (unit) => (root, g) => {
   const { PAGES } = setOf(unit);
-  const send = (l) => { if (!g.connected) { g.toast?.(`Connect the ${unit} first`, 'info'); return; } for (const m of l) g.send(m); };
+  const send = (l) => { if (!g.connected) { g.toast?.(`Connect the ${unit} first`, 'info'); return; } sendOut(g, l); };
   const key = (press, name) => h('button.btn', { type: 'button', onclick: () => send([press(true), press(false)]) }, name);
   const groups = (l, make) => l.map(([title, x]) => h('div.col', h('h3', title), h('div.row', x.map(([n, name]) => key((on) => make(n, on), name)))));
   const pick = (label, options) => { const s = h('select', { 'aria-label': label }, options.map(([v, t]) => h('option', { value: v }, t))); return { el: h('label.row', label, s), get value() { return Number(s.value); } }; };

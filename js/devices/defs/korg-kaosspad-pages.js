@@ -18,13 +18,14 @@ async function ask(sound, title, name) {
   const r = await formDialog(`Send ${title} to ${name}`, [{ key: 'beats', label: 'Plays as', type: 'select', value: String(one && !likely ? 0 : likely), options: beats }, { key: 'mode', label: 'Button', type: 'select', value: '2', options: PLAY_MODES.map((label, i) => ({ value: String(i), label })) }], 'Next', 'The unit fits a loop to its tempo by its length in beats. A one-shot sample always starts at its start.');
   if (!r) return null; const b = Number(r.beats), m = Number(r.mode); return S.soundSample(sound, { beats: b, mode: b ? m : m | 2 });
 }
-export const SAMPLES = {
-  page: 'Samples', name: 'Sample', noun: 'sample', plural: 'samples', toWav: S.toWav, fromWav: S.fromWav, readBankHead: S.readBankHead, readBank: S.readBank, writeBank: S.writeBank, ask,
+/** B: the messages of the banks (korg-kaosspad-sample.js). */
+export const samplesOf = (B) => ({
+  page: 'Samples', name: 'Sample', noun: 'sample', plural: 'samples', toWav: B.toWav, fromWav: B.fromWav, readBankHead: B.readBankHead, readBank: B.readBank, writeBank: B.writeBank, ask,
   about: 'The four sample banks: save them as WAV files, send sounds into them. The unit forgets its samples when it is switched off.',
   readTitle: 'Read what the four banks hold: length and tempo', saveTitle: 'Save the sample as a WAV file. It keeps the tempo, length and button setting, so the same sample can go back',
   columns: [['Sample', (d) => S.headText(S.readHead(d))], ['Button', (d) => { const x = S.readHead(d); return PLAY_MODES[x.loop ? x.mode : x.mode | 2]; }], ['Level', (d) => String(S.readHead(d).level)]],
   facts: (d) => { const x = S.readHead(d); return { play: x.play, loop: x.loop, title: x.loop ? `${x.bpm.toFixed(1)} BPM` : 'One shot', category: x.loop ? 'beat-groove' : 'none', settings: { Sample: { Type: x.loop ? 'Loop' : 'One shot', Length: `${x.loop ? `${x.beats} beats, ` : ''}${(x.play / RATE).toFixed(2)} s`, ...(x.loop ? { Tempo: `${x.bpm.toFixed(1)} BPM` } : {}) } } }; },
-};
+});
 
 const SVG = 'http://www.w3.org/2000/svg', svg = (tag, at) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(at)) e.setAttribute(k, v); return e; };
 /** Other points in the memory that is open: a change that Undo takes back, not a load. */

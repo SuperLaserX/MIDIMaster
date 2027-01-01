@@ -329,7 +329,8 @@ export async function confirmDialog(title, message, okLabel = 'OK', danger = fal
   ], { cls: 'confirm' }));
 }
 
-/** fields: [{key, label, type:'text'|'number', value, min, max}] -> object or null */
+/** fields: [{key, label, type:'text'|'number'|'select', value, min, max, options: [[value, label]] or [{value, label}]}] -> object or null
+ *  (a select's answer is a text) */
 export async function formDialog(title, fields, okLabel = 'OK', note = null) {
   const inputs = {};
   // two columns: a number or a list takes one, a text (or the only field) both
@@ -338,7 +339,7 @@ export async function formDialog(title, fields, okLabel = 'OK', note = null) {
     note ? h('p.muted.small', note) : null,
     h('div.form-grid', fields.map((f) => {
       const inp = f.type === 'select'
-        ? h('select', f.options.map((o) => h('option', { value: o.value, selected: o.value === f.value }, o.label)))
+        ? h('select', f.options.map((x) => (Array.isArray(x) ? { value: x[0], label: x[1] } : x)).map((o) => h('option', { value: o.value, selected: String(o.value) === String(f.value) }, o.label)))
         : h('input', { type: f.type || 'text', value: f.value ?? '', min: f.min, max: f.max, maxlength: f.maxlength });
       inputs[f.key] = inp;
       return h('label.field' + (both(f) ? '.both' : ''), f.label, inp);

@@ -1,6 +1,7 @@
 // The Peavey DPM SX editor: its messages, the settings, files, and the demo unit. Against the unit's own program: peavey-sx-emu.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { asContext } from './helpers/context.js';
 import { installFakeDom } from './helpers/fakedom.js';
 import def, { _test as T } from '../js/devices/defs/peavey-sx.js';
 import * as D from '../js/devices/defs/peavey-sx-data.js';
@@ -28,7 +29,7 @@ test('files: what records, tests of the factory, sounds and answers do not go ou
 test('the demo unit: settings, and its recording as a WAV file, also in parts', async () => {
   const s = def.simulate(), subs = [], toasts = [], errors = [], hear = (l) => { for (const r of l) setTimeout(() => { for (const f of subs.slice()) f(r); }, 0); };
   const transport = { output: { name: 'MIDI' }, input: { name: 'MIDI' }, connected: true, on: (_e, f) => { subs.push(f); return () => subs.splice(subs.indexOf(f), 1); }, send: (m) => hear(s.handle(Uint8Array.from(m))) };
-  const g = { client: { drain: async () => {}, hold: null, send: async (m) => transport.send(m) }, transport, objectData: {}, entry: { id: 'peavey-sx', model: 'DPM SX' }, job: null, emit() {}, on: () => () => {}, setBusy() {}, error: (e) => errors.push(e.message), toast: (t) => toasts.push(t), ctx: {}, def };
+  const g = asContext({ client: { drain: async () => {}, hold: null, send: async (m) => transport.send(m) }, transport, objectData: {}, entry: { id: 'peavey-sx', model: 'DPM SX' }, job: null, emit() {}, on: () => () => {}, setBusy() {}, error: (e) => errors.push(e.message), toast: (t) => toasts.push(t), ctx: {}, def });
   const tools = P.recordingTools(); let file; const r = await tools.save(g, { save: (b, n) => { file = [b, n]; } }); assert.deepEqual(errors, []); same(r.values, s.state.sound); assert.equal(r.rate, 44100); assert.equal(file[1], 'sx-recording.wav'); assert.equal(file[0].length > 8000, true);
   D.put7(s.state.d, 8, 3, 1000); s.state.d[15] = 1; const q = await startTransfer(g, { title: 'x', done: () => null, run: tools.read }); assert.deepEqual(errors, []); same(q.values, s.state.sound); assert.equal(s.state.d[15], 1, 'the part is set again');
   assert.equal(P.levelText({ db: 0 }), 'full: too loud'); assert.match(P.clipText(0x3fff), /no count/); assert.equal(T.params.length, o.params.length);

@@ -138,6 +138,8 @@ function controls(pattern, part) {
   return DRUM_LOCKS.map((l) => [l, lane(l)]).filter(([l, x]) => !x.label.startsWith(NO_NAME) || used.has(x.key) || (!settings && l.id < 25)).map(([, x]) => x);
 }
 
+const LENGTHS = range(G.STEPS).map((i) => [(i + 1) * G.STEP, `${i + 1} step${i ? 's' : ''}`]), lengthCache = new WeakMap();
+const trackLength = (p, key) => { if (!p?.lengths) return p?.length ?? 0; if (!lengthCache.has(p)) lengthCache.set(p, G.lengthsOf(p)); return lengthCache.get(p)[Number(key.slice(1))] * G.STEP; };
 const PROJECTS = range(C.PROJECTS).map((i) => [i, `Project ${i + 1}`]);
 const noteFields = [
   { key: 'repeats', label: 'Repeats', min: 0, max: 4, default: 0, options: [[0, '1 hit'], [1, '2 hits'], [2, '3 hits'], [3, '4 hits'], [4, '3 in 2 steps']], help: 'Drum tracks: hits in this step' },
@@ -178,7 +180,8 @@ export const groove = {
     empty: (b) => ({ ...G.emptyPattern(), slot: b }), writable: () => true, play,
     write: async (api, b, i, p) => writeProject(api, b, `pattern ${i + 1} of project ${b + 1}`, (now) => G.putModel(now, i, p)),
     grids: [[120, '1/16'], [60, '1/32'], [240, '1/8'], [160, '1/8 triplet'], [80, '1/16 triplet'], [30, '1/64']],
-    lengthTicks: true, lengths: range(G.STEPS).map((i) => [(i + 1) * G.STEP, `${i + 1} steps`]),
+    lengthTicks: true, lengths: LENGTHS,
+    partLength: { get: trackLength, set: (p, key, ticks) => G.setTrackLength(p, Number(key.slice(1)), ticks / G.STEP), options: LENGTHS, words: (ticks) => `${ticks / G.STEP} steps` },
     limits: { grid: 1, length: G.STEPS * G.STEP, velocity: [1, 127], maxGate: 65535 }, noteFields,
     getTitle: () => 'Read this project from the unit. The unit stops playing. A project with many recordings takes about a minute',
     note: () => `The patterns of the projects stored in the ${UNIT}: save the open project on the unit first to see its patterns. A drum track plays one hit for each step, up to half a step early or late. Each track repeats at its own length; a track of full length follows the length of the pattern. Repeats and probability: Events view.`,

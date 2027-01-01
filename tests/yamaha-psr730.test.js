@@ -55,6 +55,6 @@ test('PSR-730: the demo unit takes and gives every page', async () => {
 });
 
 test('PSR-730: messages that stop the unit never go out', () => {
-  for (const m of ['f0 43 73 01 60 00 f7', 'f0 43 73 01 04 f7', 'f0 43 73 01 61 00 f7', 'f0 43 73 4b 1d f7', 'f0 43 73 01 1d f7', 'f0 43 73 01 18 f7', 'f0 43 73 01 11 00 40 00 f7', 'f0 43 7e 02 31 00 7f 7f f7', 'f0 43 7e 00 40 7f f7', 'f0 43 73 4b 06 05 00 f7']) assert.ok(def.neverSend(own(m)), m);
+  for (const m of ['f0 43 73 01 60 00 f7', 'f0 43 73 01 04 f7', 'f0 43 73 01 61 00 f7', 'f0 43 73 4b 1d f7', 'f0 43 73 01 1d f7', 'f0 43 73 01 18 f7', 'f0 43 73 01 11 00 40 00 f7', 'f0 43 7e 02 31 00 7f 7f f7', 'f0 43 7e 00 40 7f f7', 'f0 43 73 4b 06 05 00 f7', 'f0 43 10 47 00 00 00 f7']) assert.ok(def.neverSend(own(m)), m);
   for (const m of ['f0 43 73 01 02 f7', 'f0 43 73 01 13 f7', 'f0 43 7e 00 21 7f f7', 'f0 43 10 4c 00 00 7e 00 f7', 'f0 7e 7f 09 01 f7', 'c0 05']) assert.equal(def.neverSend(own(m)), null, m);
 });

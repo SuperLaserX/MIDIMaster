@@ -216,6 +216,9 @@ export class GenericContext extends Emitter {
     toast(`${ch.length} name${ch.length > 1 ? 's' : ''} changed on the ${this.entry.model} since last time: ${list}${ch.length > 6 ? '; ...' : ''}`, 'info', 8000);
   }
 
+  /** A message in the corner, for the pages that definitions draw themselves (core/ui/dom.js). */
+  toast(message, kind, ms) { return toast(message, kind, ms); }
+
   // a request dropped on purpose (Panic, leaving the device: DeviceClient.cancelWhere) is not an error to show
   /** An error: said by the shell (a message that stays until closed). Pages hear it first ('error', {err, context}):
    *  one that shows it in its own head (the editor's banner, views/editor.js) sets `banner`, and the corner message

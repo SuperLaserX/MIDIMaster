@@ -77,7 +77,7 @@ const send = (key, what, seconds) => ({ label: 'Send to DTX502', title: `Send ${
 function slots(key, label, { banks, count, first, text, names, user }) {
   const no = (b, i) => first(b, i);
   return {
-    label, banks, count, slotLabel: (b, i) => text(no(b, i)), name: nameOf(key), namesOnOpen: false, writable: (b) => b === user,
+    label, banks, count, slotLabel: (b, i) => text(no(b, i)), name: nameOf(key), namesOnOpen: false, namesSwitch: true, writable: (b) => b === user,
     ...(names ? { names: (b) => (b === user ? null : names) } : {}), // (those of the presets are known: reading them would select each one)
     recall: (b, i) => [select[key](no(b, i))],
     fetch: async (api, b, i) => { await api.send([select[key](no(b, i))]); return read(api, key); },

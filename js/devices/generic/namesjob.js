@@ -9,7 +9,8 @@
 //   namesOnOpen: true | false       a bank's names are read the first time it is shown. Default: on when its names come
 //                                   from a dump of the bank (scanBank) or a name-only read (fetchName) that asks no
 //                                   question first (no scanNote); a per-slot `fetch` alone (it may select the sound on
-//                                   the device) only when the definition says true. (bank) -> bool: per bank
+//                                   the device) only when the definition says true. (bank) -> bool: per bank. Never for
+//                                   a bank whose read switches the sound of the unit (slots.namesSwitch, objects.js)
 //   bySlot(ctx) -> bool             the read goes slot by slot with fetchName instead of the bank's dump (e.g. DIN MIDI:
 //                                   one bank dump would hold the request queue for tens of seconds)
 //
@@ -18,11 +19,11 @@
 // in this session (a stopped slot-by-slot read goes on from there).
 
 import { toast } from '../../core/ui/dom.js';
-import { readBankNames, canScan } from './objects.js';
+import { readBankNames, canScan, namesSwitch } from './objects.js';
 
 /** True when a bank's names are read the first time it is shown (slots.namesOnOpen, or its default). */
-export function autoNamesOn(slots, bank) {
-  if (!slots) return false;
+export function autoNamesOn(slots, bank, ctx) {
+  if (!slots || namesSwitch({ slots }, bank, ctx)) return false;
   if (typeof slots.namesOnOpen === 'function') return !!slots.namesOnOpen(bank);
   if (slots.namesOnOpen !== undefined) return !!slots.namesOnOpen;
   return !!(slots.scanBank || slots.fetchName) && !slots.scanNote;

@@ -17,9 +17,10 @@ export const base = (name) => String(name ?? '').replace(/^.*[\\/]/, '').replace
 export function getBits(d, at, n) { let v = 0; for (let i = 0; i < n;) { const p = at + i, take = Math.min(n - i, 8 - (p & 7)); v = v * 2 ** take + ((d[p >> 3] >> (8 - (p & 7) - take)) & ((1 << take) - 1)); i += take; } return v; }
 export function setBits(d, at, n, v) { for (let i = n; i > 0;) { const p = at + i, take = Math.min(i, ((p - 1) & 7) + 1), sh = (8 - (p & 7)) & 7, mask = ((1 << take) - 1) << sh; d[(p - 1) >> 3] = (d[(p - 1) >> 3] & ~mask) | (((v % 2 ** take) << sh) & mask); v = Math.floor(v / 2 ** take); i -= take; } }
 
-/** "name:bits,lowest,highest,start[,controller][m]": m = three morph amounts follow, one bit wider.
+/** "name:bits,lowest,highest,start[,controller][m][s]": m = three morph amounts follow, one bit wider; s = a signed value, stored as it is
+ * (two's complement) instead of counted from the lowest one. A controller from 256 on is an NRPN number.
  * An amount goes up and down as far as the highest value: the unit makes 0 of more. */
-const parse = (t) => t.trim().split(/\s+/).map((x) => { const [key, rest] = x.split(':'), m = rest.endsWith('m'), [bits, lo, hi, start, cc] = rest.replace('m', '').split(',').map(Number); return { key, bits, lo, hi, start, cc: cc ?? null, m }; });
+const parse = (t) => t.trim().split(/\s+/).map((x) => { const [key, rest] = x.split(':'), m = rest.includes('m'), sg = rest.includes('s'), [bits, lo, hi, start, cc] = rest.replace(/[ms]/g, '').split(',').map(Number); return { key, bits, lo, hi, start, cc: cc ?? null, m, sg }; });
 
 /** blocks: [[name, values, spare bits]], order: [[name, suffix for the keys]]. */
 export function layoutOf(blocks, order) {
@@ -36,11 +37,11 @@ export function layoutOf(blocks, order) {
   return { F, blocks: starts, size: at / 8 };
 }
 
-/** Reads and writes the values of one kind of file. */
-export function kindOf({ kind, version, layout }) {
-  const { F, blocks, size } = layout;
-  const read = (d, k) => { const f = F[k]; return getBits(d, f.at, f.bits) + f.lo; };
-  const write = (d, k, v) => { const f = F[k]; setBits(d, f.at, f.bits, Math.max(f.lo, Math.min(f.hi, v)) - f.lo); };
+/** Reads and writes the values of one kind of file. A kind of three letters has a 0 as its fourth. also: other version numbers with the same form. */
+export function kindOf({ kind, version, also = [], layout }) {
+  const { F, blocks, size } = layout, ending = kind.replace(/\0/g, ''), known = [version, ...also];
+  const read = (d, k) => { const f = F[k], v = getBits(d, f.at, f.bits); return f.sg ? (v >= 2 ** (f.bits - 1) ? v - 2 ** f.bits : v) : v + f.lo; };
+  const write = (d, k, v) => { const f = F[k]; setBits(d, f.at, f.bits, Math.max(f.lo, Math.min(f.hi, v)) - (f.sg ? 0 : f.lo)); };
   const morph = (d, k, n) => { const m = F[k].morph[n]; return getBits(d, m.at, m.bits) - m.off; };
   const setMorph = (d, k, n, v) => { const m = F[k].morph[n]; setBits(d, m.at, m.bits, Math.max(-m.top, Math.min(m.top, v)) + m.off); };
   /** The values at their start, without a sound's name. */
@@ -53,12 +54,12 @@ export function kindOf({ kind, version, layout }) {
   };
   /** Why a file is not one that this editor reads, or null. */
   const refuse = (b) => {
-    if (b.length < BODY || text(b, 0, 4) !== 'CBIN' || text(b, 8, 4) !== kind) return `It is not a .${kind} file.`;
-    if (b.length !== size || ((b[46] << 8) | b[47]) !== version || blocks.some((x) => b[x.at >> 3] !== x.bytes)) return 'It has the form of another system version. Load it into the unit or its sound manager and save it again.';
+    if (b.length < BODY || text(b, 0, 4) !== 'CBIN' || text(b, 8, 4) !== kind) return `It is not a .${ending} file.`;
+    if (b.length !== size || !known.includes((b[46] << 8) | b[47]) || blocks.some((x) => b[x.at >> 3] !== x.bytes)) return 'It has the form of another system version. Load it into the unit or its sound manager and save it again.';
     return u32(b, 24) === crc32(b.subarray(HEAD)) ? null : 'The file is damaged: its check sum is wrong.';
   };
   const file = (d) => { const b = d.slice(0, size); put32(b, 24, crc32(b.subarray(HEAD))); return b; };
-  return { kind, F, size, blocks, read, write, morph, setMorph, blank, refuse, file };
+  return { kind, ending, F, size, blocks, read, write, morph, setMorph, blank, refuse, file };
 }
 
 /** The sounds of chosen files, also in a zip or a bundle of the sound manager: [{ name, bytes() }]. Only what is opened is read. */

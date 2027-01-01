@@ -11,7 +11,7 @@ const NAMES = { 0x10: 'Upper 1', 0x13: 'Upper 2', 0x11: 'Lower', 0x1a: 'Acc. Dru
 export const PART_SWITCHES = [...SWITCHES.filter(([, , n]) => n <= 0x20).map(([l, g, n]) => [NAMES[n] ?? l.replace('Accomp', 'Acc.'), n === 0x20 ? 'Style parts' : g, n]), ...EXTRA].sort((a, b) => a[2] - b[2]).map(([l, g, n]) => [l, g, n]);
 
 const STYLE_CH = 0, BASIC_CH = 1, STYLE = 2, SECTION = 3, PROGRAM = 4, SWITCH = 5, CHANNELS = Array.from({ length: 16 }, (_, i) => [i, String(i + 1)]);
-export function arrangerPage({ name, styles, switches = [], programs = null }) {
+export function arrangerPage({ name, styles, switches = [], programs = null, basic = 13 }) {
   const section = (d) => [0xc0 | d[STYLE_CH], SECTIONS[d[SECTION]][1]], style = (d) => { const [, msb, lsb] = styles[d[STYLE]], ch = 0xb0 | d[STYLE_CH]; return [[ch, 0, msb], [ch, 0x20, lsb], section(d)]; };
   const program = (d) => { const v = d[PROGRAM], ch = 0xb0 | d[BASIC_CH]; return [[ch, 0, v ? 0x78 : 0x7f], [ch, 0x20, 0], [0xc0 | d[BASIC_CH], v ? v - 1 : 0]]; };
   const setOf = (d, i, on) => { const n = switchMessage(d[BASIC_CH], switches[i][2], on), st = n[0]; return Array.from({ length: (n.length - 1) / 2 }, (_, k) => [st, n[1 + 2 * k], n[2 + 2 * k]]); };
@@ -36,7 +36,7 @@ export function arrangerPage({ name, styles, switches = [], programs = null }) {
   const button = (label, title, f) => ({ label, title, run: (api) => f(api.data).forEach((m) => api.send(m)) });
   return {
     key: 'arranger', page: 'Arranger', icon: '♫', label: 'Arranger', size, cols: 3, mainlib: false, generator: false, autoLoad: false, fetchOnOpen: false, name: () => '', params, receive,
-    init: () => { const d = new Uint8Array(size).fill(1); d.set([9, 13, 0, 0, 0]); return d; },
+    init: () => { const d = new Uint8Array(size).fill(1); d.set([9, basic, 0, 0, 0]); return d; },
     actions: [button('Send style', 'Sends the style and its section again', style), button('Start', 'Starts the style (Start message)', () => [[0xfa]]), button('Stop', 'Stops the style (Stop message)', () => [[0xfc]])],
     note: `The ${name} cannot be asked for these: the page shows what was set here or on the unit since.`,
     _style: style, _program: program,

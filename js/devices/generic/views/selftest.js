@@ -76,9 +76,9 @@ async function start(g) {
   const go = await dialog('Device tests', h('div.col',
     h('ul.small', plan.map((t) => h('li', t.label, t.writes ? h('span.muted', ' (writes)') : null,
       t.button ? h('span.muted', { title: `Needs ${t.button}: the tests do not wait for it.` }, ' (skipped: needs a button on the unit)') : null))),
-    writes ? h('label.setting-row', { title: 'The tests change only the edit buffer, one setting at a time, and put it back. MIDIMaster asks before each one. The tests never store into memory slots.' },
+    writes ? h('label.setting-row', { title: 'The tests change only the edit buffer, one setting at a time, and put it back, unless the question of a test says otherwise. MIDIMaster asks before each one. The tests never store into memory slots.' },
       h('div.grow', h('div', 'Also run the write tests'), h('div.small.muted', 'Asked before each one. Needed to confirm the editor on hardware.')), sw) : null,
-    h('div.small.muted', 'Do not play or edit on the unit while the tests run.')),
+    h('div.small.muted', 'Do not play or edit on the unit while the tests run, unless a test asks for it.')),
   [{ label: 'Cancel', value: false }, { label: 'Run tests', value: true, primary: true }]);
   if (!go) return;
   await run(g, { writes: !!sw?.checked, writesOffered: writes });
@@ -116,7 +116,7 @@ async function run(g, { writes, writesOffered = false }) {
       writes,
       app: { name: 'MIDIMaster', version: await version() },
       shouldStop: () => stop,
-      confirm: (t) => confirmDialog('Write test', `${t.label}? Only the edit buffer changes, and the test puts it back. Nothing is stored into memory slots.`, 'Run it'),
+      confirm: (t) => confirmDialog('Write test', `${t.label}? ${t.effect || 'Only the edit buffer changes, and the test puts it back.'} Nothing is stored into memory slots.`, 'Run it'),
       onStep: (s) => {
         bar.value = Math.round(((s.index + (s.result ? 1 : 0)) / s.count) * 100);
         if (!s.result) {

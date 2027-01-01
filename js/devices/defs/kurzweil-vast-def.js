@@ -208,7 +208,7 @@ const common = (key) => {
     ...(key === 'program' || key === 'setup' ? { sendAll: { label: 'Send', memory: false, title: `Into the unit's edit buffer: ${key === 'program' ? 'heard at once on the channel set here' : `heard in ${Setup} mode`}. Nothing is stored.`, build: (d, ctx) => { const out = wholeMsgs(key, d, ctx); setLive(key, idOf(d), d); return out; } } } : {}),
   };
 };
-const initAction = (key, make = NEW[key], text = 'Init') => ({ label: text, title: `A new ${text === 'Init' ? KINDS[key].label.toLowerCase() : 'KB3 organ program'} into the editor`, run: async (api) => { Object.assign(view, { layer: 0, zone: 0, box: 0 }); api.setData(make()); } });
+const initAction = (key, make = () => NEW[key](), text = 'Init') => ({ label: text, title: `A new ${text === 'Init' ? KINDS[key].label.toLowerCase() : 'KB3 organ program'} into the editor`, run: async (api) => { Object.assign(view, { layer: 0, zone: 0, box: 0 }); api.setData(make()); } });
 
 // ------------------------------------------------------------------ layers, zones and boxes: add one, take one away
 /** kind: {count(d), max, at(n), size, put(d, n), show, set(n), word, last} */

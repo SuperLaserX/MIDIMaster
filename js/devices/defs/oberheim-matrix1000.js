@@ -413,6 +413,7 @@ export default {
         slotLabel: (bank, i) => `${bank}${String(i).padStart(2, '0')}`,
         note: 'Banks 0-1 are RAM, 2-9 are the factory ROM. Play selects the bank (and locks it) and sends a program change on the module channel.',
         writable: (bank) => bank < 2,
+        scannable: () => false, // it keeps no names; and Set bank puts the first patch of the bank into the edit buffer (seen in its own OS)
         name: patchName,
         recall: (bank, i, ctx) => [msg.setBank(bank), [0xc0 | ctx.channel, i]],
         fetch: async (api, bank, i) => {
