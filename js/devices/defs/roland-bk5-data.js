@@ -6,6 +6,7 @@ import { readText } from '../../core/model/memmap.js';
 import { noteName } from './roland-vsynthxt.js';
 import { MFX, REVERB, CHORUS, MFXORDER, valueUi, REVORDER, CHOORDER, setReverb, setChorus, setMfx } from './roland-g70-data.js';
 import { TONES, DRUMS, RHYTHMS, MITONES, PLACES, INIT } from './roland-bk5-fw.js';
+import { SWITCHES as REMOTE, switchMessage } from './roland-arranger-remote.js';
 
 export { MFX, MFXORDER, REVERB, CHORUS };
 export const REVENGINE = REVERB.map((_r, t) => { const d = new Uint8Array(0x200); setReverb(d, t); return d[0x100]; }), CHOENGINE = CHORUS.map((_c, t) => { const d = new Uint8Array(0x200); setChorus(d, t); return d[0x12c]; });
@@ -57,6 +58,8 @@ export const PARTS = [
   { key: 'u1', label: 'Upper 1', i: 0, n: 0, ch: 3, on: 0, tone: 0x77 }, { key: 'u2', label: 'Upper 2', i: 1, n: 1, ch: 5, on: 1, tone: 0x7a },
   { key: 'lw', label: 'Lower', i: 3, n: 3, ch: 10, on: 3, tone: 0x80 }, { key: 'mi', label: 'Melody Intelligence', i: 7, n: 7, ch: 14, on: 7, tone: 0x8c },
 ];
+/** The Basic channel from the factory, 13. */
+const BASIC = 12;
 export const STYLEPARTS = [['Acc. Drums', 9], ['Acc. Bass', 1], ['Accomp 1', 0], ['Accomp 2', 2], ['Accomp 3', 4], ['Accomp 4', 6], ['Accomp 5', 7], ['Accomp 6', 8]];
 export const isDrums = (cc0) => cc0 === 111 || cc0 === 120, known = (a, b, c) => toneIndex.has(toneKey(a, b, c));
 export const toneAt = (d, at) => toneIndex.get(toneKey(d[at] & 127, d[at + 1] & 127, d[at + 2] & 127)) ?? -1, toneName = (d, at) => FLAT[toneAt(d, at)]?.[0] ?? OLD.get(toneKey(d[at] & 127, d[at + 1] & 127, d[at + 2] & 127)) ?? `Tone ${d[at] & 127}/${d[at + 1]}/${d[at + 2] + 1}`;
@@ -140,7 +143,7 @@ add(S, 'Arranger', 'arrType', 'Type', 0x1f1, { options: list('Standard|Pianist 1
 bit(S, 'Arranger', 'arrHold', 'Arranger Hold', 0x1f1, 1); bit(S, 'Arranger', 'bassInv', 'Bass Inversion', 0x1f3, 3);
 add(S, 'Arranger', 'accel', 'Accel / Ritard', 0x1e6, { min: 5, max: 92, unit: ' %', help: 'How far the tempo changes' }); add(S, 'Arranger', 'cpt', 'CPT', 0x1e7, { min: 0, max: 255, format: (v) => String(15 * v), help: 'How long a tempo change takes, in clocks' });
 bit(S, 'Fill in', 'autoFill', 'Auto Fill In', 0x339, 0); bit(S, 'Fill in', 'halfBar', 'Half Bar', 0x1f5, 3); bit(S, 'Fill in', 'fillRit', 'Fill Ritardando', 0x1f3, 2, { keepNext: true }); add(S, 'Fill in', 'fillAmt', 'Amount', 0x1e5, { min: 5, max: 92, unit: ' %' });
-STYLEPARTS.forEach(([t, ch], i) => { const f = 0x44 + 2 * i; bit('sparts', t, `s${i}on`, 'On', 0x5e + i, 7, off(0x5e + i, 7)); add('sparts', t, `s${i}vol`, 'Volume', 8 + i, { ...L7, send: (v) => [[0xb0 | ch, 7, v]] }); bit('sparts', t, `s${i}ped`, 'Expression Pedal', f, 7, off(f, 7)); });
+STYLEPARTS.forEach(([t, ch], i) => { const f = 0x44 + 2 * i; bit('sparts', t, `s${i}on`, 'On', 0x5e + i, 7, { ...off(0x5e + i, 7), help: 'Reaches the unit by MIDI when its Basic channel receives (MENU, MIDI, Edit System, Basic: Rx On)', send: (v) => [switchMessage(BASIC, REMOTE.find(([n]) => n === t)[2], v)] }); add('sparts', t, `s${i}vol`, 'Volume', 8 + i, { ...L7, send: (v) => [[0xb0 | ch, 7, v]] }); bit('sparts', t, `s${i}ped`, 'Expression Pedal', f, 7, off(f, 7)); });
 
 // ---- effects: a new type starts with its usual settings, as on the unit
 // some files hold a value that the type does not have: it shows as it is

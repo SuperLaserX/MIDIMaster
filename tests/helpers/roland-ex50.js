@@ -8,4 +8,5 @@ export function mixed(seed) {
   const rnd = random(seed), d = fill(D.PARAMS.filter((p) => !/group$|tone$/.test(p.key)), D.init(), rnd), kits = D.FLAT.map((t, i) => [t, i]).filter(([t]) => t[5]).map(([, i]) => i);
   for (const { n } of D.PARTS) D.putTone(d, n, n === 9 || !rnd(6) ? kits[rnd(kits.length)] : rnd(D.FLAT.length)); return d;
 }
+export const mixedMic = (seed) => fill(D.MIC, D.micInit(), random(seed));
 export const mixedDrums = (seed) => fill(D.DRUMPARAMS, D.initDrums(), random(seed));

@@ -1,6 +1,7 @@
 // The Clavinova and PSR units' own messages (F0 43 73 01 and F0 43 7E) beside XG: Organ Flutes and Natural Voice settings of a channel, the parts of the
 // vocal harmony, style sections, chords and the clock. The unit takes them and sends some from its panel; none can be asked for.
 import { checksum } from './yamaha-xg-core.js';
+import { lateSettings } from './yamaha-xg-arranger-late.js';
 
 const range = (n) => Array.from({ length: n }, (_, i) => i), CH = range(16).map((c) => [c, `Channel ${c + 1}`]);
 const own = (...bytes) => [0xf0, 0x43, 0x73, 1, ...bytes, 0xf7];
@@ -8,9 +9,12 @@ export const isOwnMessage = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x43 && ((r
 
 /** Messages of the late units (their programs, docs/devices/yamaha-psr-s950.md) that must never go out: why, or null. The model byte can have 7F before it. */
 export function stopsUnit(raw) {
+  if (raw?.[0] === 0xf0 && raw[1] === 0x43 && (raw[2] & 0xf0) === 0x10 && raw[3] === 0x47) return 'a message that writes tables in the unit\'s memory without a check of their length';
   if (raw?.[0] !== 0xf0 || raw[1] !== 0x43 || raw[2] !== 0x73) return null;
   let i = 3; while (raw[i] === 0x7f) i++;
   if (raw[i + 1] === 0x60) return 'the message that restarts the unit';
+  if (raw[i + 1] === 0x52) return 'a message of the unit\'s key exchange';
+  if (raw[i + 1] === 0x51 && raw[i + 2] === 9) return 'a maker\'s test that writes files on the unit\'s drive';
   return raw[i + 1] === 0x50 && raw[i + 2] === 0x16 ? 'a message that stops the unit with an error' : null;
 }
 
@@ -66,11 +70,33 @@ const AT = { section: 0, root: 1, type: 2, bass: 3, bassType: 4, clock: 5, note:
 /** The PSR-8000 has two of each section and fill-ins between them. */
 const SECTIONS_AB = [[127, 'None yet'], ...['Intro', 'Main'].flatMap((n, i) => ['A', 'B'].map((l, k) => [i * 8 + k, `${n} ${l}`])), [16, 'Fill In AA'], [17, 'Fill In BB'], [24, 'Fill In AB'], [25, 'Fill In BA'], [32, 'Ending A'], [33, 'Ending B']];
 const MICROS = 60000000, tempoBytes = (bpm) => { const t = Math.min(0xffffff, Math.round(MICROS / bpm)); return [(t >> 21) & 7, (t >> 14) & 127, (t >> 7) & 127, t & 127]; };
+/** Harmony/Echo of the late units (F0 43 73 01 50 04 and 51 04, in no document), the names as the units write them. Each type: [MSB, LSB, name]; the last three have a speed in the LSB. */
+const HE_TYPES = [[0, 0, 'STANDARD DUET'], [1, 0, 'STANDARD TRIO'], [2, 0, 'FULL CHORD'], [0, 1, 'ROCK DUET'], [0, 2, 'COUNTRY DUET'], [1, 1, 'COUNTRY TRIO'], [3, 0, 'BLOCK'], [4, 0, '4-WAY CLOSE1'], [4, 1, '4-WAY CLOSE2'], [5, 0, '4-WAY OPEN'], [6, 0, '1+5'], [7, 0, 'OCTAVE'], [8, 0, 'STRUM'], [9, 0, 'MULTI ASSIGN'], [10, 0, 'ECHO', [4, 6, 8, 12]], [11, 0, 'TREMOLO', [8, 12, 16, 32]], [12, 0, 'TRILL', [12, 16, 24, 32]]];
+const HE = { on: 31, type: 32, speed: 33, volume: 34, assign: 35, chordOnly: 36, touch: 37, size: 38 }, HE_BYTES = { 0: 'on', 2: 'assign', 3: 'chordOnly', 4: 'touch', 5: 'volume' }, MULTI_ASSIGN = 13;
+function harmonyEcho(p) {
+  const at = (key, label, extra, send) => p(`he${key}`, label, 'Harmony/Echo', { offset: HE[key], ...extra }, send), set = (n) => (v) => own(0x50, 4, 0, n, v), type = (_v, _c, d) => { const [m, l, , speeds] = HE_TYPES[d[HE.type]]; return own(0x51, 4, 0, 0, 2, m, speeds ? d[HE.speed] : l); };
+  const yes = [[0, 'Off'], [127, 'On']];
+  return [
+    at('on', 'Harmony/Echo', { options: yes, control: 'switch', help: 'The same as the button on the unit.' }, set(0)), at('type', 'Type', { options: HE_TYPES.map(([, , t], i) => [i, t]) }, type),
+    at('speed', 'Speed', { max: 3, options: range(4).map((i) => [i, String(i + 1)]), dynamic: (d) => { const s = HE_TYPES[d[HE.type]]?.[3]; return s ? { options: s.map((x, i) => [i, String(x)]) } : { hidden: true }; }, help: 'The note length: 8 = an eighth note.' }, type),
+    at('volume', 'Volume', { control: undefined }, set(5)), at('assign', 'Assign', { options: [[16, 'AUTO'], [17, 'MULTI'], [0, 'R1'], [1, 'R2']], dynamic: (d) => (d[HE.type] === MULTI_ASSIGN ? { hidden: true } : {}), help: 'The keyboard part that plays the added notes.' }, set(2)),
+    at('chordOnly', 'Chord Note Only', { options: yes, control: 'switch', dynamic: (d) => (d[HE.type] >= MULTI_ASSIGN ? { hidden: true } : {}), help: 'Only a note of the chord gets the added notes.' }, set(3)), at('touch', 'Touch Limit', { control: undefined, help: 'The effect works from this key velocity on.' }, set(4)),
+  ];
+}
+/** What a message says about Harmony/Echo: d with it, or null. */
+function readHarmonyEcho(b, d) {
+  if (b[0] === 0x50) { const k = HE_BYTES[b[3]]; if (b.length !== 5 || b[2] || !k || (k === 'assign' && ![0, 1, 16, 17].includes(b[4]))) return null; d[HE[k]] = k === 'on' || k === 'chordOnly' ? (b[4] ? 127 : 0) : b[4]; return d; }
+  if (b[2] || b[3] || b[4] !== 2 || b.length !== 7) return null;
+  const i = HE_TYPES.findIndex(([m, l, , s]) => m === b[5] && (s ? b[6] < 4 : l === b[6])); if (i < 0) return null;
+  d[HE.type] = i; if (HE_TYPES[i][3]) d[HE.speed] = b[6]; return d;
+}
 /** The page's settings; spec: { harmony, led: true where it has key lights, natural: the CVP-209 generation's Natural Voice effects, chords: false for a unit
  *  that takes no chords, clock: false for one without a message for its clock, sections: its own list of style sections, volumeMode: true for one that has the realtime control of a channel's volume and no other settings of a channel,
  *  styles: [[folder, names]...] of the program's styles in the order of its numbers (43 73 01 11 0n 16, in no document),
- *  panelParts: [[number, name, true for one that is always on]...] the keyboard parts whose switch and octave it takes (F0 43 73 01 50 08, in no document) } */
+ *  panelParts: [[number, name, true for one that is always on]...] the keyboard parts whose switch and octave it takes (F0 43 73 01 50 08, in no document),
+ *  harmonyEcho: true for one that takes the Harmony/Echo settings, panelMore: the unit's facts for the other settings of the late units (yamaha-xg-arranger-late.js), only with harmonyEcho } */
 export function panelPage(spec, name) {
+  const late = spec.panelMore ? lateSettings(spec.panelMore) : null;
   const p = (key, label, group, extra, send) => ({ key, label, group, offset: AT[key], min: 0, max: 127, control: 'list', send, ...extra });
   const chord = (_v, _c, d) => [0xf0, 0x43, 0x7e, 2, d[AT.root], d[AT.type], d[AT.bass], d[AT.bassType], 0xf7], clock = [[0, 'Not set'], [2, 'Internal'], [3, 'External (MIDI)']];
   const STYLE = (spec.styles ?? []).flatMap(([, names], g) => names.map((n) => [g, n])).map(([g, n], i) => ({ group: g, option: [i + 1, `${String(i + 1).padStart(3, '0')} ${n}`] })), NONE = [0, 'None yet'];
@@ -98,6 +124,8 @@ export function panelPage(spec, name) {
       p(`part${n}`, l, 'Keyboard parts', { offset: AT.partOn + i, options: [[0, 'Off'], [127, 'On']], control: 'switch', help: 'The same as the button of this part.' }, (v) => own(0x50, 8, n, 0, v))])),
     ...(spec.panelParts ?? []).map(([n, l], i) =>
       p(`octave${n}`, `${l} Octave`, 'Keyboard parts', { offset: AT.octave + i, options: range(5).map((k) => [0x3e + k, k > 2 ? `+${k - 2}` : String(k - 2)]) }, (v) => own(0x50, 8, n, 3, v))),
+    ...(spec.harmonyEcho ? harmonyEcho(p) : []),
+    ...(late?.params ?? []),
     ...(spec.volumeMode ? [
       p('ledChannel', 'Channel', 'Volume of a held note', { max: 15, options: CH }, (_v, _c, d) => own(0x11, d[AT.ledChannel], 0x45, d[AT.led])),
       p('led', 'Volume, Expression, Pan', 'Volume of a held note', { options: [[127, 'At once'], [0, 'From the next note']], help: 'When this channel plays a change of these three.' }, (v, _c, d) => own(0x11, d[AT.ledChannel], 0x45, v)),
@@ -107,8 +135,8 @@ export function panelPage(spec, name) {
       p('led', 'Mode', 'Key lights', { options: spec.led.map((t, i) => [i, t]), help: 'The notes that this channel receives turn the key lights on and off.' }, (v, _c, d) => own(0x11, d[AT.ledChannel], 0x47, v)),
     ] : []),
   ];
-  const size = spec.styles ? 31 : spec.panelParts ? 28 : AT.size;
-  const init = () => { const d = new Uint8Array(size); if (spec.panelParts) { d[AT.partOn] = 127; d.fill(0x40, AT.octave, 28); } d[AT.section] = 127; d[AT.root] = 0x31; d[AT.bass] = 127; d[AT.bassType] = 127; d[AT.variation] = 12; d[AT.tempo + 1] = 120; if (spec.volumeMode) d[AT.led] = 127; return d; };
+  const size = late ? late.size : spec.harmonyEcho ? HE.size : spec.styles ? 31 : spec.panelParts ? 28 : AT.size;
+  const init = () => { const d = new Uint8Array(size); if (spec.panelParts) { d[AT.partOn] = 127; d.fill(0x40, AT.octave, 28); } d[AT.section] = 127; d[AT.root] = 0x31; d[AT.bass] = 127; d[AT.bassType] = 127; d[AT.variation] = 12; d[AT.tempo + 1] = 120; if (spec.volumeMode) d[AT.led] = 127; if (spec.harmonyEcho) { d[HE.volume] = 100; d[HE.assign] = 16; } late?.init(d); return d; };
   function receive(raw, base) {
     if (!isOwnMessage(raw)) return null;
     const d = Uint8Array.from(base), b = Array.from(raw.slice(raw[2] === 0x7e ? 3 : 4, -1)), set = (k, v) => { d[AT[k]] = v; return d; };
@@ -118,6 +146,8 @@ export function panelPage(spec, name) {
     if (b[0] === 0x11 && b[2] === 0x16 && spec.styles) { const i = (b[3] * 128 + b[4]) >> 1; if (!STYLE[i]) return null; d[AT.style] = (i + 1) >> 7; d[AT.style + 1] = (i + 1) & 127; d[AT.styleGroup] = STYLE[i].group; return d; }
     if (b[0] === 0x11 && b[2] === 0x50) { const k = { 0: 'note', 1: 'notePart', 16: 'vocoder', ...(spec.harmonyDepths ? { 17: 'vhReverb', 18: 'vhChorus' } : {}) }[b[3]]; return k && spec.harmony ? set(k, b[4]) : null; }
     if (spec.volumeMode && b[0] === 0x11 && b[2] === 0x45) { d[AT.ledChannel] = b[1] & 15; d[AT.led] = b[3] ? 127 : 0; return d; }
+    if (spec.harmonyEcho && (b[0] === 0x50 || b[0] === 0x51) && b[1] === 4) return readHarmonyEcho(b, d);
+    if (late && (b[0] === 0x50 || b[0] === 0x51) && b[1] !== 8) return late.read(b, d);
     if (b[0] === 0x50 && b[1] === 8 && spec.panelParts) { const i = spec.panelParts.findIndex(([n]) => n === b[2]); if (i < 0 || (b[3] !== 0 && b[3] !== 3)) return null; d[(b[3] ? AT.octave : AT.partOn) + i] = b[3] ? b[4] : b[4] ? 127 : 0; return d; }
     if (b[0] === 0x31) { const k = { 0: 'reverb', 1: 'chorus', 2: 'variation', 8: 'rotor' }[b[2]]; return k && spec.natural ? set(k, b[3]) : null; }
     return null;
@@ -127,4 +157,4 @@ export function panelPage(spec, name) {
     note: `Live over MIDI. The ${name} does not tell these settings: the page shows what was set here or came from its panel.`,
   };
 }
-export const _test = { organBulk };
+export const _test = { organBulk, HE_TYPES };

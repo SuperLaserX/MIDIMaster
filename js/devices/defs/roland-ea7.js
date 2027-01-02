@@ -12,6 +12,7 @@ import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, clamp, tidy, nearestName } from './translate-helpers.js';
 import * as D from './roland-ea7-data.js';
 import { listPage } from './roland-ea7-page.js';
+import { STYLES, STYLEBANKS } from './roland-ea7-fw.js';
 import { ea7Remote, describeEa7, isScale } from './roland-arranger-remote.js';
 
 const ID = 'roland-ea7', N = 'E-A7', { PARTS, byKey } = D, get = (d, key) => readParam(d, byKey.get(key)), put = (d, key, v) => writeParam(d, byKey.get(key), v);
@@ -122,11 +123,12 @@ export function simulate() {
 export default {
   id: ID, name: N, defaultChannel: PARTS[0].ch, // Upper 1
   unitSetup: [{ name: 'MIDI channels', value: 'the channels from the factory', required: true, need: 'tones, levels and effects from here.', where: 'MENU, MIDI, Edit Tone Parts', more: 'Upper 1 = 4, Upper 2 = 6, Upper 3 = 13, Lower = 11, Melody Intelligent = 15.' },
-    { name: 'RX SYSEX', value: 'On', need: 'the scale tune from here.', where: 'MENU, MIDI, Edit System, Param' }],
-  coverage: 'Edits all of a User Program: keyboard parts with equalizers, style and arranger, Melody Intelligent, 84 multi effects, reverb and chorus, scale tune, six pads, pedals and switches. Opens, changes and saves the UPG Lists of the unit (.UPS). Tones, levels, tuning, scale tune and effects sound at once by MIDI, and the page Remote switches parts on and off; the unit sends no data back. From its own OS 2.02 in an emulator; scale tune by MIDI and the page Remote from the MIDI Implementation: no unit was connected.',
+    { name: 'Rx of Basic and Style', value: 'On', need: 'the page Remote and the switches of the style parts.', where: 'MENU, MIDI, Edit System, Basic; MENU, MIDI, Edit System, Style', more: 'Both are off from the factory. Channels from the factory: Basic 13, Style 10. Style volume also needs Volume Rx = On.' },
+    { name: 'Rx Sysex', value: 'On', need: 'the scale tune from here.', where: 'MENU, MIDI, Edit System, Parameters', more: 'It is on from the factory.' }],
+  coverage: 'Edits all of a User Program: keyboard parts with equalizers, style and arranger, Melody Intelligent, 84 multi effects, reverb and chorus, scale tune, six pads, pedals and switches. Opens, changes and saves the UPG Lists of the unit (.UPS). Tones, levels, tuning, scale tune and effects sound at once by MIDI, and the page Remote chooses styles, their sections and User Programs and switches parts; the unit sends no data back. From its own OS 2.02 in an emulator: no unit was connected.',
   minGap: 4, link: ({ output = '' } = {}) => ({ key: 'midi', label: `MIDI ("${output}")`, short: 'MIDI', can: ['sysex', 'cc', 'nrpn', 'pc', 'notes', 'bend'], note: `The ${N} answers no request for data: the editor sends, nothing comes back. User Programs go in and out as files.` }),
   linkNeeds: { reply: `an answer, which the ${N} does not give` }, identity: { family: [0x1f, 3], model: [0, 0] }, ports: { output: /\bE-?A7\b/i }, sds: false, simulate, describe, isOwn, recognise: () => false,
   libraryItems: (msgs) => msgs.map((m, i) => ({ key: String(i), label: describe(m) ?? `Message ${i + 1}`, object: null, name: '', msgs: [m] })),
   readFile: (_name, bytes) => { const all = D.readFile(bytes); return all?.length ? all.map((d, i) => ({ key: `program${i}`, object: 'program', label: `User Program ${i + 1}`, name: D.nameOf(d), data: d })) : null; },
-  objects: [programObject, ea7Remote], pages: [listPage], midiNotes: [`The ${N} answers no request for data by MIDI. Its User Programs go in and out as files.`, 'Each keyboard part has its own MIDI channel: see the tab Parts.'], _test: { toneFor },
+  objects: [programObject, ea7Remote(STYLES.split('|'), STYLEBANKS)], pages: [listPage], midiNotes: [`The ${N} answers no request for data by MIDI. Its User Programs go in and out as files.`, 'Each keyboard part has its own MIDI channel: see the tab Parts.'], _test: { toneFor },
 };

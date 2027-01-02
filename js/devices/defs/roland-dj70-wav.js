@@ -13,7 +13,7 @@ import { SampleDump, sdsTransferSeconds } from '../../core/midi/sds.js';
 import { zipBytes } from '../../core/disk/zipwrite.js';
 import { pickFiles, downloadBlob, safeFileName } from '../../core/ui/dom.js';
 import { startTransfer } from '../generic/dumpjob.js';
-import { SAMPLE, SAMPLES, SEGMENT, RATES, AFTER_END, REGION, WAVE_AT, sampleKit, nameOf, putName, isEmpty, segsOf, segOf, wordsOf, rateOf, segmentsFor } from './roland-dj70-data.js';
+import { SAMPLE, SAMPLES, SEGMENT, AFTER_END, REGION, WAVE_AT, sampleKit, nameOf, putName, isEmpty, segsOf, segOf, wordsOf, segmentsFor } from './roland-dj70-data.js';
 
 export const FORMAT = 'roland-dj70-sample', FAMILY = 'roland-dj70', MOST = 0x1fffff, NEW = /^MIDI Samp/;
 const OWN = sampleKit(WAVE_AT), PANEL = 'Check System Exclusive and Unit Number on its page MIDI Config.'; // (the SP-700 gives its own: M.kit, M.family, M.panel)
@@ -23,7 +23,7 @@ const MID = 0x8000, sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 export function trimmed(values, d, { pointOf } = OWN) { let n = values.length; const least = Math.min(n, Math.max(1, pointOf(d, 'end'), pointOf(d, 'end2'))); while (n > least && values[n - 1] === MID) n--; return values.subarray(0, n); }
 /** The WAV file and its JSON file. values: all words of the sample, unsigned; d: its record. */
 export function sampleFiles(values, d, { model, name, family = FAMILY, kit = OWN }) {
-  const v = trimmed(values, d, kit), rate = rateOf(d), l = kit.loopOf(d), loop = l && l.end < v.length ? l : null;
+  const v = trimmed(values, d, kit), rate = kit.rateOf(d), l = kit.loopOf(d), loop = l && l.end < v.length ? l : null;
   const side = { format: FORMAT, version: 1, about: `A sample of a Roland ${model}. Keep this file with the WAV file: with it the WAV file makes the same sample again.`, family, model, file: `${name}.wav`, rate, bits: 16, words: v.length, total: values.length, check: checkOf(v), settings: toB64(d) };
   return [{ name: side.file, bytes: wavOf(v, rate, loop, 16) }, { name: `${name}.json`, bytes: new TextEncoder().encode(`${JSON.stringify(side, null, 1)}\n`) }];
 }
@@ -40,7 +40,7 @@ export function withTail(values, loop) {
 
 /** The two actions of the Sample page. */
 export function sampleWav({ M, R, cur, keep, stateOf, devOf, objectMsgs, names }) {
-  const { model, family = FAMILY, kit = OWN, panel = PANEL } = M, { initSample, moveSample, pointOf } = kit, time = (words) => { const s = sdsTransferSeconds(words) * 1.2; return s < 90 ? `about ${Math.max(1, Math.round(s))} seconds` : `about ${Math.round(s / 60)} minutes`; };
+  const { model, family = FAMILY, kit = OWN, panel = PANEL } = M, { initSample, moveSample, pointOf, rates, rateOf } = kit, time = (words) => { const s = sdsTransferSeconds(words) * 1.2; return s < 90 ? `about ${Math.max(1, Math.round(s))} seconds` : `about ${Math.round(s / 60)} minutes`; };
   const SILENT = `The ${model} did not answer. ${panel}`, record = (api, i) => R.read(api, REGION.sample.at + i * SAMPLE, SAMPLE);
   /** Runs fn(dump, progress) with the port to itself. -> what fn gives, or null: stopped, or failed and told. */
   async function transfer(api, title, direction, fn) {
@@ -72,7 +72,7 @@ export function sampleWav({ M, R, cur, keep, stateOf, devOf, objectMsgs, names }
     const most = Math.min(MOST, M.words) - AFTER_END, r = await openOne(picked, { readSide, mine: (s) => s.family === family, words: most, bits: 16 }), not = r.ignored.length ? ` Not used: ${r.ignored.join(', ')}.` : ''; let values, d, text, head;
     if (r.values) { values = new Uint16Array(r.side.total).fill(MID); values.set(r.values); d = r.side.settings; head = { start: 1, end: values.length - 2 * AFTER_END }; // (a loop end nearer to the end takes a block more; its settings follow)
       text = r.changed ? 'The changed sample, with the settings it was saved with.' : 'The same sample as the one that was saved, with its settings.'; } else {
-      const own = r.sound.rate, x = await askNew(api, r, { model, words: most, rates: [...RATES].sort((a, b) => b - a).map((hz) => ({ hz, text: time })), bits: 16 }); if (!x) return;
+      const own = r.sound.rate, x = await askNew(api, r, { model, words: most, rates: [...rates].sort((a, b) => b - a).map((hz) => ({ hz, text: time })), bits: 16 }); if (!x) return;
       const loop = x.loop && x.loop.end - x.loop.start > 3 ? x.loop : null; values = withTail(x.values, loop); d = initSample(r.name, values.length, { rate: x.rate.hz, loop }); if (!loop) { d = initSample(r.name, x.values.length, { rate: x.rate.hz }); d[0x2a] = segmentsFor(values.length) & 255; d[0x2b] = segmentsFor(values.length) >> 8; }
       head = { start: (loop?.start ?? 0) + 1, end: pointOf(d, 'end') }; text = x.text + (x.loop && !loop ? ' Its loop is too short and is left out.' : '') + (own === x.rate.hz ? '' : '');
     }
@@ -107,7 +107,7 @@ export function sampleWav({ M, R, cur, keep, stateOf, devOf, objectMsgs, names }
 // ------------------------------------------------------------------ the unit's side, for demo mode
 /** records: { get(i), set(i, record) }; first: the words of the samples there; segments: the size of its memory; early: how much less than sent the loop start is kept. */
 export function simulateDumps(records, first, { dev, segments, kit = OWN, early = 1, strict = true }) {
-  const { initSample, pointOf } = kit;
+  const { initSample, pointOf, rates, rateOf } = kit;
   const sound = new Map(first.map((v, i) => [i, v])), three = (b, i) => b[i] | (b[i + 1] << 7) | (b[i + 2] << 14), to3 = (v) => [v & 127, (v >> 7) & 127, (v >> 14) & 127], reply = (sub, ...l) => Uint8Array.from([0xf0, 0x7e, dev, sub, ...l, 0xf7]); let out = null, into = null, count = first.length;
   const packet = () => { if (out.at >= out.n) { out = null; return []; } const b = [0x7e, dev, 2, out.k++ & 127]; for (let i = 0; i < 40; i++) { const v = out.at + i < out.n ? out.words[out.at + i] ?? MID : MID; b.push(v >> 9, (v >> 2) & 127, (v & 3) << 5); } out.at += 40; return [Uint8Array.from([0xf0, ...b, b.reduce((x, y) => x ^ y, 0) & 127, 0xf7])]; };
   const free = (n) => { const used = []; for (let i = 0; i < SAMPLES; i++) { const d = records.get(i); if (segsOf(d)) used.push([segOf(d), segsOf(d)]); } let at = 0; for (const [s, k] of used.sort((a, b) => a[0] - b[0])) { if (s - at >= n) break; at = s + k; } return at + n <= segments ? at : -1; };
@@ -117,7 +117,7 @@ export function simulateDumps(records, first, { dev, segments, kit = OWN, early 
     if (b[3] === 1) { let i = 0; while (i < SAMPLES && segsOf(records.get(i))) i++; const n = three(b, 10), k = segmentsFor(Math.max(n, three(b, 16) + 15)), seg = i < SAMPLES ? free(k) : -1; if (seg < 0 || (strict && (three(b, 16) > n - 2 || b[6] !== 16))) return [reply(0x7d, 0)]; into = { i, seg, k, words: new Uint16Array(n), at: 0, hz: 1e9 / three(b, 7), start: three(b, 13), end: three(b, 16), type: b[19] }; return [reply(0x7f, 0x7f)]; }
     if (b[3] === 2 && into) {
       for (let i = 0; i < 40 && into.at < into.words.length; i++) into.words[into.at++] = (b[5 + 3 * i] << 9) | (b[6 + 3 * i] << 2) | (b[7 + 3 * i] >> 5);
-      if (into.at >= into.words.length) { const near = [...RATES].sort((a, c) => Math.abs(a - into.hz) - Math.abs(c - into.hz))[0], d = initSample(`MIDI Samp${String(++count).padStart(3)}`, into.words.length, { seg: into.seg, rate: near, loop: { start: Math.max(0, into.start - early), end: into.end - 1 } }); d[0x24] = { 0: 0, 1: 3 }[into.type] ?? 2; d[0x2a] = into.k & 255; d[0x2b] = into.k >> 8; records.set(into.i, d); sound.set(into.i, into.words); into = null; }
+      if (into.at >= into.words.length) { const near = [...rates].sort((a, c) => Math.abs(a - into.hz) - Math.abs(c - into.hz))[0], d = initSample(`MIDI Samp${String(++count).padStart(3)}`, into.words.length, { seg: into.seg, rate: near, loop: { start: Math.max(0, into.start - early), end: into.end - 1 } }); d[0x24] = { 0: 0, 1: 3 }[into.type] ?? 2; d[0x2a] = into.k & 255; d[0x2b] = into.k >> 8; records.set(into.i, d); sound.set(into.i, into.words); into = null; }
       return [reply(0x7f, b[4])];
     }
     if (b[3] === 0x7f && out) return packet(); if (b[3] === 0x7d) out = into = null; return [];

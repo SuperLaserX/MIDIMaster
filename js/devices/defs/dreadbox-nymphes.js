@@ -357,8 +357,9 @@ const SELF_TESTS = [
 export default {
   simulate,
   unitSetup: [
-    { name: 'CC In', value: 'On', where: 'MENU, 7, then MENU with SHIFT lit, 5, LFO RATE slider', need: 'live changes.', required: true, more: 'It is Off after a global reset (SHIFT and MENU held at power on). Send works without it.' },
-    { name: 'PROGRAM CHANGE In', value: 'On', where: 'MENU, 7, then MENU with SHIFT lit, 6, LFO RATE slider', need: 'Play.' },
+    { name: 'CC In', value: 'On', where: 'Press MENU, 7, then MENU again with SHIFT lit, then 5. Move the LFO RATE slider', need: 'live changes.', required: true, more: 'It is Off after a global reset (SHIFT and MENU held at power on). Send works without it.' },
+    { name: 'PROGRAM CHANGE In', value: 'On', where: 'Press MENU, 7, then MENU again with SHIFT lit, then 6. Move the LFO RATE slider', need: 'selecting a preset.', required: true, more: 'Play, and a double-click in the list, send a program change. The Nymphes ignores it when this is Off.' },
+    { name: 'MIDI channel', value: 'The channel selected here, or OMNI', need: 'live changes, selecting a preset.', required: true, more: 'After a global reset the Nymphes is on OMNI: it takes every channel.' },
     { name: 'Firmware', value: '2.1', where: 'The firmware update from Dreadbox', need: 'reading presets.', more: 'Before 2.0 the Nymphes has no preset messages and other controllers; the dump request came with 2.1.' },
   ],
   selfTests: SELF_TESTS,

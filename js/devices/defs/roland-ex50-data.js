@@ -1,8 +1,9 @@
 // Roland E-X50 (OS 1.09): what its sound engine takes from MIDI, as two pages: the 16 MIDI parts with the system settings, and the drum
 // instruments of part 10. Every message here was run through the unit's own OS (tools/roland/arr/ex50.py, tests/roland-ex50-emu.test.js).
-// Messages: control changes, NRPN, RPN and program changes on the channel of the part; GS settings one by one (F0 41 10 42 12 40 ..); reverb and
-// chorus types in the messages that the OS uses itself (F0 00 20 2B 00 05 ..). docs/devices/roland-ex50.md
+// Messages: control changes, NRPN, RPN and program changes on the channel of the part; GS settings one by one (F0 41 10 42 12 40 ..); reverb,
+// chorus and equalizer in the messages that the OS uses itself (F0 00 20 2B 00 05 ..). docs/devices/roland-ex50.md
 import { GROUPS, TONES, UNLISTED, REVERB_TIMES } from './roland-ex50-tones.js';
+import { fx, fxValue, EQ_NAMES, EQ_CURVES, eqMessages, MIC, micInit, micMessages, takeMic } from './roland-ex50-fx.js';
 
 const range = (n, f) => Array.from({ length: n }, (_, i) => f(i)), sg = (v) => (v > 0 ? `+${v}` : String(v)), DRUMGROUP = GROUPS.length - 1, OTHERS = GROUPS.length;
 export const noteName = (n) => `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][n % 12]}${Math.floor(n / 12) - 1}`;
@@ -20,7 +21,7 @@ export const SYSTEM = 16, PART = 72, SIZE = SYSTEM + 16 * PART, LOW = 21, KEYS =
 const block = (n) => 0x10 | (n === 9 ? 0 : n < 9 ? n + 1 : n);
 /** One GS setting: the unit takes one address in each message. */
 export const gs = (mid, low, ...v) => { const b = [0x40, mid, low, ...v]; return [0xf0, 0x41, 0x10, 0x42, 0x12, ...b, (128 - (b.reduce((x, y) => x + y, 0) % 128)) & 127, 0xf7]; };
-const fx = (...b) => [0xf0, 0, 0x20, 0x2b, 0, 5, ...b, 0xf7], cc = (n, c, v) => [0xb0 | n, c, v];
+const cc = (n, c, v) => [0xb0 | n, c, v];
 export const nrpn = (n, hi, lo, v) => [cc(n, 99, hi), cc(n, 98, lo), cc(n, 6, v)], rpn = (n, lo, v) => [cc(n, 101, 0), cc(n, 100, lo), cc(n, 6, v), cc(n, 101, 127), cc(n, 100, 127)];
 export const RESET = gs(0, 0x7f, 0), TIME_STEP = 50;
 
@@ -33,8 +34,10 @@ const MENU_REVERBS = 'Hall 1|Hall 2|Hall 3|Hall 4|Piano Hall|Room 1|Room 2|Room 
 const REVERBS = [...'basic hall|ballad hall|light hall|piano hall|hall 1|hall 2|hall 3|hall 4|stage 1|stage 2|plate 1|plate 2|room 1|room 2|tunnel|drum theater|drum studio|drum garage|M basic hall|M ballad hall|M stage|M hall 1|M hall 2|M hall 3|M opera house|M room 1|M room 2|M room 3|M church|M cave|M garage'.split('|').map((t) => `${title(t)} (hidden)`), ...MENU_REVERBS];
 const CHORUSES = [...'Chorus 1|Chorus 2|Chorus 3|Chorus 4|Chorus 5|Chorus 6|GM Chorus 1|GM Chorus 2|Celeste 1|Celeste 2|Symphonic 1|Symphonic 2|Flanger 1|Flanger 2|Flanger 3|Flanger 4|Flanger 5|GM Flanger|GM Rotary 1|GM Rotary 2'.split('|').map((t) => `${t} (hidden)`), 'Chorus 1', 'Chorus 2', 'Chorus 3', 'Chorus 4', 'GM Chorus 1', 'GM Chorus 2', 'Celeste 1', 'Celeste 2', 'Symphonic 1', 'Symphonic 2', 'Delay 1', 'Delay 2', 'Flanger (hidden)'];
 const menuFirst = (names, from, count) => { const o = names.map((t, i) => [i, t]), menu = o.slice(from, from + count); return [...menu, ...o.filter((x) => !menu.includes(x))]; };
-const HIDDEN = 'The menu of the unit does not show the types marked hidden: they are in its OS';
-export const reverbMessages = (d) => [fx(0, 0, 0, 0, d[6]), ...(d[7] ? [fx(1, 0, 0, 3, (d[7] * TIME_STEP) >> 7, (d[7] * TIME_STEP) & 127)] : []), ...(d[8] ? [fx(1, 0, 0, 1, d[8] >> 7, d[8] & 127)] : [])];
+const LEVEL_HELP = '127 is 32 on the unit', HIDDEN = 'The menu of the unit does not show the types marked hidden: they are in its OS';
+// a type comes with level 0 and with its own time and pre-delay: the level always goes after it, as from the panel of the unit
+export const reverbMessages = (d) => [fx(0, 0, 0, 0, d[6]), fxValue(0, 0, 1, d[8]), ...(d[7] ? [fxValue(0, 0, 3, d[7] * TIME_STEP)] : []), ...(d[10] ? [fxValue(0, 0, 5, d[10])] : [])];
+export const chorusMessages = (d) => [fx(0, 1, 0, 6, d[9]), fxValue(1, 0, 1, d[11])];
 // the unit keeps the upper 7 bits of the tune: 100/64 cents each
 const tune = (d) => { const v = d[0] * 16 + 8; return gs(0, 0, v >> 12, (v >> 8) & 15, (v >> 4) & 15, v & 15); }, S = 'system';
 add(S, 'Master', 'tune', 'Master Tune', 0, { min: -63, max: 62, bias: 64, format: (v) => `${v > 0 ? '+' : ''}${(v * 100 / 64).toFixed(1)} cents`, parse: (t) => { const v = parseFloat(String(t).replace('−', '-')); return Number.isFinite(v) ? Math.round(v * 64 / 100) : null; }, send: (_v, _c, d) => [tune(d)] });
@@ -43,8 +46,11 @@ add(S, 'Master', 'shift', 'Key Shift', 3, { min: -24, max: 24, bias: 64, format:
 add(S, 'Master', 'mpan', 'Master Pan', 4, { ...PAN, send: (v) => [gs(0, 6, v)] });
 add(S, 'Reverb', 'reverb', 'Reverb Type', 6, { options: menuFirst(REVERBS, FIRST, MENU_REVERBS.length), help: HIDDEN, send: (_v, _c, d) => reverbMessages(d) });
 add(S, 'Reverb', 'time', 'Reverb Time', 7, { min: 0, max: 80, dynamic: (d) => ({ format: (v) => (v ? `${v * TIME_STEP} ms` : `${REVERB_TIMES[d[6]] ?? '?'} ms (type)`) }), format: (v) => (v ? `${v * TIME_STEP} ms` : 'Type'), parse: (t) => { const v = parseFloat(t); return Number.isFinite(v) ? Math.round(v / TIME_STEP) : /type/i.test(t) ? 0 : null; }, help: '0: the time of the type. The unit has no page for this', send: (_v, _c, d) => reverbMessages(d) });
-add(S, 'Reverb', 'pre', 'Pre-Delay', 8, { ...L, format: (v) => `${v} ms`, help: 'The unit has no page for this', send: (_v, _c, d) => reverbMessages(d) });
-add(S, 'Chorus', 'chorus', 'Chorus Type', 9, { options: menuFirst(CHORUSES, 20, 12), help: HIDDEN, send: (v) => [fx(0, 1, 0, 6, v)] });
+add(S, 'Reverb', 'rlev', 'Reverb Level', 8, { ...L, help: LEVEL_HELP, send: (v) => [fxValue(0, 0, 1, v)] });
+add(S, 'Reverb', 'pre', 'Pre-Delay', 10, { min: 0, max: 100, format: (v) => (v ? `${v} ms` : 'Type'), parse: (t) => { const v = parseFloat(t); return Number.isFinite(v) ? Math.round(v) : /type/i.test(t) ? 0 : null; }, help: '0: the pre-delay of the type. The unit has no page for this', send: (_v, _c, d) => reverbMessages(d) });
+add(S, 'Chorus', 'chorus', 'Chorus Type', 9, { options: menuFirst(CHORUSES, 20, 12), help: HIDDEN, send: (_v, _c, d) => chorusMessages(d) });
+add(S, 'Chorus', 'clev', 'Chorus Level', 11, { ...L, help: `${LEVEL_HELP}. It is 0 when the unit is switched on`, send: (v) => [fxValue(1, 0, 1, v)] });
+add(S, 'Equalizer', 'eq', 'Equalizer', 12, { options: EQ_NAMES.map((t, i) => [i, t]), send: (v) => eqMessages(v) });
 
 // ------------------------------------------------------------------ parts
 export const PARTS = range(16, (n) => ({ n, key: `p${n + 1}`, label: `Part ${n + 1}` }));
@@ -77,11 +83,15 @@ for (const { n, key: s } of PARTS) {
   SOURCES.forEach(([k, g, first], i) => TARGETS.forEach(([t, text, a, more], j) => (k !== 'bnd' || j < 4) && p(g, k + t, text, MATRIX + 6 * i + j, { ...more, ...(k === 'bnd' && !a ? { label: 'Bend Range' } : {}), send: (_v, _c, d) => (k === 'bnd' && (j === 1 || j === 2) ? [[3, 0], [j], [3]] : [[j]]).map(([q, v]) => gs(block(n) + 0x10, first + TARGETS[q][2], v ?? d[o + MATRIX + 6 * i + q])) })));
   range(12, (i) => p('Scale Tune', `sc${i}`, noteName(i).slice(0, -2), SCALE + i, { ...C, joined: i > 0, format: (v) => `${sg(v)} cents`, send: (_v, _c, d) => [gs(block(n), 0x40, ...d.subarray(o + SCALE, o + SCALE + 12))] }));
 }
+export { MIC, micInit, micMessages };
 export const PARAMS = P, SECTIONS = [['parts', 'Parts'], [S, 'System'], ...PARTS.map((p) => [p.key, p.label])].map(([key, l]) => ({ key, label: l })), byKey = new Map(P.map((p) => [p.key, p]));
 
+/** In byte 15: byte 8 is the reverb level. Setups from before had it as a pre-delay that was 0 when it was not sent. */
+const LAYOUT = 1;
+export const updated = (b) => { const d = Uint8Array.from(b); if (d[15] !== LAYOUT) { if (!d[8]) d[8] = 112; d[15] = LAYOUT; } return d; };
 /** What the unit holds after a GS reset (system: after it is switched on). */
 export function init() {
-  const d = new Uint8Array(SIZE); d.set([64, 0, 103, 64, 64, 0, 41, 0, 0, 31]);
+  const d = new Uint8Array(SIZE); d.set([64, 0, 103, 64, 64, 0, 41, 0, 112, 31, 0, 0, 0, 0, 0, LAYOUT]);
   for (const { n } of PARTS) {
     const o = at(n); d.fill(64, o + 8, o + 16); d.set([0, 0, 0, 0, 100, 64, 40, 0], o); if (n === 9) d[o + 3] = 1; d.set([0, 1, 0, 64, 64, 64, 64, 30, 31], o + 16); d.fill(64, o + SCALE, o + SCALE + 12);
     SOURCES.forEach((_s, i) => d.set([i === 1 ? 66 : 64, 64, 64, i ? 0 : 16, 0, 0], o + MATRIX + 6 * i));
@@ -91,7 +101,7 @@ export function init() {
 /** The messages of these settings; `joined`: another one sends it too. */
 const once = (list, d) => list.filter((p) => !p.joined).flatMap((p) => p.send(p.get ? p.get(d) : d[p.offset] - (p.bias ?? 0), {}, d));
 export const partMessages = (d, n) => { const tones = new Set([`p${n + 1}group`, `p${n + 1}tone`]); return [...toneMessages(d, n), ...once(P.filter((p) => p.section === `p${n + 1}` && !tones.has(p.key)), d)]; };
-export const systemMessages = (d) => [...once(P.filter((p) => p.section === S && p.group === 'Master'), d), ...reverbMessages(d), fx(0, 1, 0, 6, d[9])];
+export const systemMessages = (d) => [...once(P.filter((p) => p.section === S && p.group === 'Master'), d), ...reverbMessages(d), ...chorusMessages(d), ...eqMessages(d[12])];
 /** Places in a part that a GS reset leaves as they are: scale tune, and what the controllers do except pitch and LFO to pitch. */
 const KEPT = [...range(12, (i) => SCALE + i), ...range(30, (i) => i).filter((i) => i % 6 !== 0 && i % 6 !== 3).map((i) => MATRIX + i)];
 export const resetMessages = () => { const d = init(); return [RESET, ...systemMessages(d), ...once(P.filter((p) => p.section !== S && KEPT.includes((p.offset - SYSTEM) % PART)), d)]; };
@@ -108,7 +118,7 @@ export const drumMessages = (d) => DRUMPARAMS.flatMap((p) => p.send(d[p.offset] 
 // ------------------------------------------------------------------ what a message does to the pages (demo unit, and following what was sent)
 const byCc = { 7: 4, 10: 5, 91: 6, 93: 7, 5: 17, ...Object.fromEntries(EDITS.map(([, , n], i) => [n, 8 + i])) };
 export function memory() {
-  const st = { setup: init(), drums: initDrums(), bank: range(16, () => [0, 0]), sel: range(16, () => null), changed: new Set() };
+  const st = { setup: init(), drums: initDrums(), bank: range(16, () => [0, 0]), sel: range(16, () => null), mic: micInit(), eq: [...EQ_CURVES[0]], changed: new Set() };
   const kind = (n, on) => { st.setup[at(n) + 3] = on; };
   function control(n, c, v) {
     const d = st.setup, o = at(n); if (c === d[o + 23] || c === d[o + 24]) return; if (byCc[c] !== undefined) { d[o + byCc[c]] = c === 10 ? Math.max(1, v) : v; st.changed.add('setup'); return; }
@@ -126,7 +136,12 @@ export function memory() {
     if (h === 0x10) { if (low === 0x15) kind(n, v[0] ? 1 : 0); else if (low === 0x1a || low === 0x1b) d[o + low - 5] = v[0]; else if (low === 0x1f || low === 0x20) d[o + low - 8] = v[0]; else if (low === 0x40) d.set(v.slice(0, 12), o + SCALE); }
     else if (h === 0x20) { const i = SOURCES.findIndex((s) => s[2] === (low & 0xf0)), j = TARGETS.findIndex((t) => t[2] === (low & 15)); if (i >= 0 && j >= 0) { const m = o + MATRIX + 6 * i; if (i !== 1 || j < 4) d[m + j] = v[0]; else d[m + j - 3] = 64 + Math.trunc((d[m] - 64) / 2); } }
   }
-  function effect(b) { const d = st.setup; st.changed.add('setup'); if (!b[0]) { if (!b[1]) { d[6] = Math.min(41, b[4]); d[7] = 0; d[8] = 0; } else if (b[1] === 1 && b[3] === 6) d[9] = Math.min(32, b[4]); } else if (b[0] === 1 && !b[1]) { const v = b[4] * 128 + b[5]; if (b[3] === 3) d[7] = Math.round(v / TIME_STEP); if (b[3] === 1) d[8] = v; } }
+  function effect(b) {
+    if (takeMic(st.mic, b)) { st.changed.add('mic'); return; } const d = st.setup, v = b[4] * 128 + b[5]; st.changed.add('setup');
+    if (!b[0]) { if (!b[1]) { d[6] = Math.min(41, b[4]); d[7] = d[8] = d[10] = 0; } else if (b[1] === 1 && b[3] === 6) { d[9] = Math.min(32, b[4]); d[11] = 0; } return; }
+    if (b[0] !== 1) return; if (!b[1]) { if (b[3] === 1) d[8] = Math.min(127, v); if (b[3] === 3) d[7] = Math.round(v / TIME_STEP); if (b[3] === 5) d[10] = Math.min(100, v); }
+    else if (b[1] === 1 && b[3] === 1) d[11] = Math.min(127, v); else if (b[1] === 2 && b[3] > 1 && b[3] < 21) { st.eq[b[3] - 2] = v; const i = EQ_CURVES.findIndex((c) => c.every((x, k) => x === st.eq[k])); if (i >= 0) d[12] = i; }
+  }
   st.take = (m) => {
     const b = Array.from(m), n = b[0] & 15; if (b[0] === 0xf0) { if (isGs(b)) set(b[6], b[7], b.slice(8, -2)); else if (isFx(b) && b[5] === 5) effect(b.slice(6, -1)); return; }
     if ((b[0] & 0xf0) === 0xb0) for (let i = 1; i + 1 < b.length; i += 2) control(n, b[i], b[i + 1]); else if ((b[0] & 0xf0) === 0xc0) program(n, b[1]);

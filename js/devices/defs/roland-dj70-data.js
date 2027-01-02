@@ -128,8 +128,11 @@ export const POINTS = { start: 0x10, loop: 0x14, end: 0x18, loop2: 0x1c, end2: 0
 export const segOf = (d) => d[0x28] | (d[0x29] << 8), segsOf = (d) => d[0x2a] | (d[0x2b] << 8), wordsOf = (d) => segsOf(d) * SEGMENT;
 export const RATES = [48000, 44100, 24000, 22050, 30000, 15000];
 export const rateOf = (d) => RATES[d[0x2c]] ?? 44100;
-/** The points of a sample record. from: the address of the first word of wave memory; key and last: what a new record holds. */
-export function sampleKit(from, { key: ownKey = 65, last = [0xb0, 4] } = {}) {
+/** The two rates more of an S-760. */
+export const MORE_RATES = [...RATES, 32000, 16000];
+/** The points of a sample record. from: the address of the first word of wave memory; key and last: what a new record holds; rates: by the code in it. */
+export function sampleKit(from, { key: ownKey = 65, last = [0xb0, 4], rates = RATES } = {}) {
+  const rateOf = (d) => rates[d[0x2c]] ?? 44100;
   const waveAt = (d) => from + segOf(d) * SEGMENT, pointOf = (d, k) => w24(d, POINTS[k] + 1) - waveAt(d), putPoint = (d, k, v) => put24(d, POINTS[k] + 1, waveAt(d) + v);
   /** The record for a sample at another place in wave memory: its points move with it. */
   function moveSample(d, unit) { const o = Uint8Array.from(d), p = Object.keys(POINTS).map((k) => [k, pointOf(d, k)]); o.set(unit.subarray(0x28, 0x2d), 0x28); for (const [k, v] of p) putPoint(o, k, v); return o; }
@@ -138,16 +141,16 @@ export function sampleKit(from, { key: ownKey = 65, last = [0xb0, 4] } = {}) {
    * the word after the last one; the loop after the key is let go lies 10 words later, in silence. Without a loop: OneShot.
    */
   function initSample(name = 'INIT SAMPLE', words = SEGMENT, { seg = 0, rate = 44100, loop = null, key = ownKey } = {}) {
-    const d = rec(SAMPLE, name), n = segmentsFor(words), code = RATES.indexOf(rate), end = loop ? loop.end + 1 : words; d[0x28] = seg & 255; d[0x29] = seg >> 8; d[0x2a] = n & 255; d[0x2b] = n >> 8; d[0x2c] = code < 0 ? 1 : code; d[0x2d] = key; d.set(last, 0x2e);
+    const d = rec(SAMPLE, name), n = segmentsFor(words), code = rates.indexOf(rate), end = loop ? loop.end + 1 : words; d[0x28] = seg & 255; d[0x29] = seg >> 8; d[0x2a] = n & 255; d[0x2b] = n >> 8; d[0x2c] = code < 0 ? 1 : code; d[0x2d] = key; d.set(last, 0x2e);
     putPoint(d, 'start', 0); putPoint(d, 'loop', loop ? loop.start : 0); putPoint(d, 'end', end); putPoint(d, 'loop2', end + 10); putPoint(d, 'end2', end + 14); d[0x24] = loop ? (loop.alternate ? 4 : 0) : 2; return d;
   }
   /** Its first loop for a WAV file, or null. The words it plays. */
   function loopOf(d) { const start = pointOf(d, 'loop'), end = pointOf(d, 'end') - 1; return [0, 1, 3, 4].includes(d[0x24]) && start >= 0 && end > start && end < wordsOf(d) ? { start, end, ...(d[0x24] === 4 ? { alternate: true } : {}) } : null; }
-  return { waveAt, pointOf, putPoint, moveSample, initSample, loopOf };
+  return { waveAt, pointOf, putPoint, moveSample, initSample, loopOf, rates, rateOf };
 }
 const OWN = sampleKit(WAVE_AT);
-export const { waveAt, pointOf, putPoint, moveSample, initSample, loopOf } = OWN;
-export function sampleParams(bpm, { pointOf, putPoint } = OWN) {
+export const { waveAt, pointOf, putPoint, moveSample, initSample, loopOf, rates } = OWN;
+export function sampleParams(bpm, { pointOf, putPoint, rateOf } = OWN) {
   const S = make(null), G = 'Points', point = (k, label, t) => S(G, POINTS[k] + 1, k, label, { max: 0x1fffff, input: 'number', size: 1, get: (d) => pointOf(d, k), set: (d, v) => putPoint(d, k, Math.max(0, Math.min(Math.max(0, wordsOf(d) - 1), v))), bytes: [POINTS[k] + 1, 3], ...help(t) }), fine = (k, key, label) => S(G, POINTS[k], key, label, { max: 255 });
   const fact = (key, label, f, t) => S('Sample', 0, key, label, { readOnly: true, get: () => 0, set: () => {}, options: [[0, '']], dynamic: (d) => ({ options: [[0, isEmpty(d) ? '-' : f(d)]] }), ...help(t) });
   return [

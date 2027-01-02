@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import * as D from '../js/devices/defs/roland-ex50-data.js';
-import { mixed, mixedDrums, random } from './helpers/roland-ex50.js';
+import { mixed, mixedDrums, mixedMic, random } from './helpers/roland-ex50.js';
 import { wrongHeaders } from './helpers/roland-header.js';
 
 const TOOL = 'tools/roland/arr/ex50.py', have = fs.existsSync(TOOL) && fs.existsSync('re/roland/arr/ex50.snap') && fs.existsSync('re/roland/arr/dl/e-x50_sys_v109') && !spawnSync('python', ['-I', '-c', 'import unicorn']).status, skip = have ? false : 'no image of the OS';
@@ -53,9 +53,33 @@ test('every tone and drum kit of the lists is found by the engine, on a tone par
 });
 
 test('every reverb and chorus type, reverb time and pre-delay reaches the effects', { skip }, () => {
-  const d = D.init(), steps = [{ effects: true }]; for (let v = 0; v < 42; v++) { d[6] = v; steps.push(...D.reverbMessages(d).map(say), { effects: true }); } for (let v = 0; v < 33; v++) { d[9] = v; steps.push(say(D.systemMessages(d).at(-1)), { effects: true }); }
+  const d = D.init(), steps = [{ effects: true }]; for (let v = 0; v < 42; v++) { d[6] = v; steps.push(...D.reverbMessages(d).map(say), { effects: true }); } for (let v = 0; v < 33; v++) { d[9] = v; steps.push(...D.chorusMessages(d).map(say), { effects: true }); }
   const got = run(steps).slice(1), used = (g) => g.presets.map(([t, i]) => `${t}/${i}`); for (let v = 0; v < 42; v++) assert.ok(used(got[v]).includes(`0/${v}`), `reverb ${v}: ${used(got[v])}`); const names = got.slice(42).map((g, v) => { const m = g.presets.find(([t, i]) => t === 12 && i === v); assert.ok(m, `chorus ${v}: ${used(g)}`); return m[2]; }); assert.equal(names.length, 33);
-  const sent = (time, pre) => { const e = D.init(); e[7] = time; e[8] = pre; return JSON.stringify(run([{ effects: true }, ...D.reverbMessages(e).map(say), { effects: true }])[1].dsp); }; const all = [sent(0, 0), sent(10, 0), sent(80, 0), sent(0, 100), sent(10, 100)]; assert.equal(new Set(all).size, 5);
+  const sent = (time, pre) => { const e = D.init(); e[7] = time; e[10] = pre; return JSON.stringify(run([{ effects: true }, ...D.reverbMessages(e).map(say), { effects: true }])[1].dsp); }; const all = [sent(0, 0), sent(10, 0), sent(80, 0), sent(0, 100), sent(10, 100)]; assert.equal(new Set(all).size, 5);
+});
+
+test('the effects menu of the unit: its names, and it sends its engine what the editor sends', { skip }, () => {
+  const text = (p, v) => p.options.find(([x]) => x === v)[1], plain = (s) => s.toLowerCase().replace(/[^a-z0-9&]/g, ''), hex = (ms) => ms.map((m) => Buffer.from(m).toString('hex')), sys = (k) => D.byKey.get(k), mic = (k) => D.MIC.find((p) => p.key === k);
+  // items with a list: [menu item, setting, first value, last, number of the first on the display or null, the unit's shorter words]
+  const SHORT = { gmcho1: 'gmchorus1', gmcho2: 'gmchorus2', symphonic: 'symphonic', mchrdoub: 'delay1', mchrstd: 'delay2', mdist: 'distortion', movdr: 'overdrive', mpandly: 'pandelay', mdelay: 'delay' }, MIC = { mrevhal: 'hall', mrevpnoh: 'pianohall', mrevrom: 'room', mrevchrh: 'church', mrevgrg: 'garage', mrevstdh: 'stdhall', mchrgmc: 'gmchorus', mchrcel: 'celeste', mchrsym: 'symphonic' };
+  const own = (t) => { let s = plain(t); if (SHORT[s]) return SHORT[s]; for (const [a, b] of Object.entries(MIC)) if (s.startsWith(a)) return b + s.slice(a.length); if (/^m(chorus|wah|phaser|pan)/.test(s)) s = s.slice(1); return s; };
+  const lists = [[11, sys('reverb'), 31, 41, 1], [17, sys('chorus'), 20, 31, 1], [16, sys('eq'), 0, 5, 1], [22, mic('mrev'), 0, 10, null], [24, mic('mfx'), 20, 36, null], [26, mic('mdly'), 0, 1, null]], steps = [], want = [];
+  for (const [item, p, lo, hi, no] of lists) for (let v = lo; v <= hi; v++) { steps.push({ menu: [item, v] }); want.push([p, v, no === null ? null : no + v - lo]); }
+  run(steps).forEach((r, i) => {
+    const [p, v, no] = want[i]; if (no !== null) assert.equal(r.number, no); const t = own(r.text[p.key === 'eq' ? 0 : 1]); assert.ok(plain(text(p, v)).startsWith(t), `${p.key} ${v}: ${r.text}`);
+    const d = p.key[0] === 'm' ? D.micInit() : D.init(); d[p.offset] = v; const sent = hex(p.send(v, {}, d)), first = r.messages[0]; assert.ok(p.key === 'eq' ? JSON.stringify([...r.messages].sort()) === JSON.stringify([...sent].sort()) : sent[0] === first, `${p.key} ${v}: ${r.messages} / ${sent}`);
+  });
+  // items with a value: the unit has 33 steps of 4 for a level, 21 for a gain
+  const values = [[12, sys('rlev'), 1], [18, sys('clev'), 1], [23, mic('mrevlev'), 1], [25, mic('mfxlev'), 1], [29, mic('mdlylev'), 1], [19, mic('miclow'), 0], [20, mic('micmid'), 0], [21, mic('michigh'), 0], [27, mic('mdlytime'), 2], [28, mic('mdlyfb'), 2]], s2 = [], w2 = [];
+  for (const [item, p, kind] of values) for (const v of kind === 0 ? [-10, -3, 0, 10] : [0, 1, 7, 19, 29, ...(item === 27 ? [] : [31, 32])]) { s2.push({ menu: [item, v] }); w2.push([p, kind === 1 ? Math.min(127, 4 * v) : v]); }
+  run(s2).forEach((r, i) => { const [p, v] = w2[i], d = p.key[0] === 'm' ? D.micInit() : D.init(); d[p.offset] = v + (p.bias ?? 0); assert.deepEqual(hex(p.send(v, {}, d)), r.messages, `${p.key} ${v}`); });
+});
+
+test('levels, equalizer, pre-delay and the microphone settings change what the effects get', { skip }, () => {
+  const one = (ms) => run([...D.systemMessages(D.init()).map(say), ...D.micMessages(D.micInit()).map(say), { effects: true }, ...ms.map(say), { effects: true }])[1].dsp, d = D.init();
+  assert.deepEqual(one([D.byKey.get('pre')].map((p) => p.send(5, {}, Object.assign(D.init(), { 10: 5 })).at(-1))), [['118', 1, [220]]]); // 5 ms at 44.1 kHz
+  for (const [k, v] of [['rlev', 50], ['clev', 50], ['eq', 3]]) { const e = Uint8Array.from(d); e[D.byKey.get(k).offset] = v; assert.ok(one(D.byKey.get(k).send(v, {}, e)).length, k); }
+  const m = mixedMic(2); for (const p of D.MIC) { const e = D.micInit(); e[p.offset] = m[p.offset]; assert.ok(one(p.send(m[p.offset] - (p.bias ?? 0), {}, e)).length, p.key); }
 });
 
 test('whole messages: which GS messages the unit takes', { skip }, () => {

@@ -30,6 +30,8 @@ const NONE = new Set([
   'alesis-d4', 'alesis-dm5', 'alesis-dmpro', 'alesis-wedge', 'alesis-midiverb4', 'alesis-microverb4', 'alesis-midiverb3',
   'art-multiverb-alpha2', 'art-multiverb-alpha2-se', 'art-multiverb-alpha-se',
   'arturia-microfreak', // its settings that matter (channels, Knob Send CCs) travel over MIDI
+  'fractal-ax8', // its program has no switch for SysEx and no device ID, and presets are chosen by SysEx
+  'boss-sl2', // its program has no switch for SysEx, and the device ID comes with the identity reply
   'boss-es8', // answers every device ID (7F), with every Link and Thru setting
   'boss-gx100', 'boss-gx10', // Roland's document fixes the device ID and names no switch for SysEx
   'waldorf-microq', 'waldorf-q', 'waldorf-qplus', // takes changes whatever its Ctl. receive says; every setting is on the Global page
@@ -37,7 +39,7 @@ const NONE = new Set([
   'waldorf-pulse', 'waldorf-pulse-plus', 'waldorf-streichfett', // answer to every device ID (7F), nothing to switch on
   'yamaha-db50xg', 'yamaha-db60xg', // boards without a panel
   'ketron-sd2', // a box without a panel; it only receives
-  'casio-ctk-6000', 'casio-ctk-7000', 'casio-ctk-6200', 'casio-ctk-7200', 'casio-at-3', 'casio-wk-3800', 'casio-px-575r', 'casio-mz-2000', 'casio-ctk-4000', 'casio-ctk-4200', // a fixed device ID; their documents name no switch for SysEx
+  'casio-ctk-6000', 'casio-ctk-7000', 'casio-ctk-6200', 'casio-ctk-7200', 'casio-at-3', 'casio-wk-3800', 'casio-px-575r', 'casio-mz-2000', 'casio-mz-x500', 'casio-ctk-4000', 'casio-ctk-4200', // a fixed device ID; their documents name no switch for SysEx
   'yamaha-seqtrak', // answers whatever its settings in its OS; every setting is on the Settings page
   'emu-proteus1000', 'emu-b3', 'emu-b3-128', 'emu-xtremelead1', 'emu-xtremelead1-128', 'emu-mophatt',
   'emu-mophatt-128', 'emu-planetearth', 'emu-planetearth-128', 'emu-virtuoso2000', 'emu-orbit3', 'emu-vintagepro',

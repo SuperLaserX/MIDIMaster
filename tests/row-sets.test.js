@@ -22,6 +22,11 @@ test('cards with the same names but for their numbers, and the same settings, ar
   assert.equal(findRowSets(cards(16, (i) => `PGM #${i}`, ['Bank', 'Number']))[0].title, null);
 });
 
+test('the title of a table is the plural of its cards', () => {
+  const title = (word) => findRowSets(cards(16, (i) => `${word} ${i}`, ['Level', 'Pan']))[0].title;
+  assert.deepEqual(['Switch', 'Brush', 'Bypass', 'Matrix', 'Bus', 'Aux Bus', 'Notes', 'Controllers', 'Entry', 'Key', 'Pad'].map(title), ['Switches', 'Brushes', 'Bypasses', 'Matrixes', 'Buses', 'Aux Buses', 'Notes', 'Controllers', 'Entries', 'Keys', 'Pads']);
+});
+
 test('scales of twelve notes are a table from five cards on, with the words of one of them', () => {
   const notes = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'], scales = cards(9, (i) => `User${i}`, notes);
   scales[0].info = { note: 'In the key of C.' };

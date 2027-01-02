@@ -12,7 +12,7 @@ const ms = (t, bpm) => { const m = /^BPM (\d+)\/(\d+)([.T]?)$/.exec(t); return m
 const msOf = (e) => (num(e.ms) ? e.ms : num(e.time) && e.time <= 1 ? 1000 * e.time : NaN);
 
 /** What both have: settings by their offset, the exact patch of the same unit, the parts nobody took. */
-function tools({ family, params, init, size, textOf }) {
+export function tools({ family, params, init, size, textOf }) {
   const at = new Map(); for (const p of params) if (!at.has(p.offset)) at.set(p.offset, p);
   const get = (d, o) => readParam(d, at.get(o)), text = (d, o) => textOf(at.get(o), get(d, o)), pct = (d, o, full = 100) => clamp01(get(d, o) / full);
   const put = (d, o, v) => { const p = at.get(o); if (num(v)) writeParam(d, p, Math.max(p.min, Math.min(p.max, Math.round(v)))); };

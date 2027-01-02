@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import def, { simulate } from '../js/devices/defs/roland-ex50.js';
 import * as D from '../js/devices/defs/roland-ex50-data.js';
 import { readParam, writeParam, formatParam, paramRange } from '../js/core/model/memmap.js';
-import { mixed, mixedDrums } from './helpers/roland-ex50.js';
+import { mixed, mixedDrums, mixedMic } from './helpers/roland-ex50.js';
 
-const [setup, drums] = def.objects, P = (k) => D.byKey.get(k), get = (d, k) => readParam(d, P(k)), put = (d, k, v) => writeParam(d, P(k), v), view = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p), shown = (k, d) => formatParam(view(P(k), d), get(d, k), d);
+const [setup, drums, mic] = def.objects, P = (k) => D.byKey.get(k), get = (d, k) => readParam(d, P(k)), put = (d, k, v) => writeParam(d, P(k), v), view = (p, d) => (p.dynamic ? { ...p, ...p.dynamic(d, {}) } : p), shown = (k, d) => formatParam(view(P(k), d), get(d, k), d);
 
 test('the lists: 719 tones and kits of the unit, 69 more; each is found again by its bank and program', () => {
   assert.equal(D.FLAT.length, 788); const seen = new Set(D.FLAT.map((t) => [t[1], t[5] ? 0 : t[2], t[3], t[5]].join())); assert.equal(seen.size, 784); // the unit lists four tones twice, in two groups
@@ -25,6 +25,15 @@ test('messages: only what the unit takes, one GS address each, bytes in range; t
   assert.deepEqual(sim.state.setup, d); assert.deepEqual(sim.state.drums, e); assert.deepEqual([setup.sendAll.memory, drums.sendAll.memory], [false, false]);
   assert.deepEqual(P('p1vol').send(90, {}, d), [[0xb0, 7, d[D.at(0) + 4]]]); assert.deepEqual(P('p10vdepth').send(3, {}, d), [D.gs(0x10, 0x1a, 67)]); assert.deepEqual(P('p11vdepth').send(3, {}, d), [D.gs(0x1a, 0x1a, 67)]); assert.deepEqual(D.gs(0, 0x7f, 0), [0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0, 0x7f, 0, 0x41, 0xf7]);
   const free = P('p1cc1n').options.map(([v]) => v); for (const c of [0, 5, 7, 10, 32, 65, 74, 91, 93]) assert.ok(!free.includes(c), `CC ${c} keeps its function`);
+});
+
+test('effects: levels, equalizer and microphone; a type is followed by its level, which the unit would set to 0', () => {
+  const d = D.init(), last = (k, v, e = d) => { put(e, k, v); return P(k).send(v, {}, e); }, head = [0xf0, 0, 0x20, 0x2b, 0, 5];
+  assert.deepEqual([shown('rlev', d), shown('clev', d), shown('eq', d), shown('pre', d)], ['112', '0', 'Piano', 'Type']);
+  assert.deepEqual(last('reverb', 33), [[...head, 0, 0, 0, 0, 33, 0xf7], [...head, 1, 0, 0, 1, 0, 112, 0xf7]]); assert.deepEqual(last('pre', 20).at(-1), [...head, 1, 0, 0, 5, 0, 20, 0xf7]); assert.deepEqual(last('clev', 64), [[...head, 1, 1, 0, 1, 0, 64, 0xf7]]); assert.equal(last('eq', 2).length, 19);
+  assert.equal(new Set(mic.params.map((p) => p.key)).size, mic.params.length); const time = mic.params.find((p) => p.key === 'mdlytime'); assert.deepEqual([time.format(5), time.parse('1.1 s'), time.parse('640'), time.parse('x')], ['1000 ms', 5, 3, null]);
+  for (const seed of [1, 2, 3]) { const m = mixedMic(seed), sim = simulate(); for (const p of mic.params) { const v = readParam(m, p); if (p.options) assert.ok(p.options.some(([x]) => x === v)); } for (const b of mic.sendAll.build(m, {})) { assert.ok(b.slice(1, -1).every((x) => x >= 0 && x < 128)); sim.handle(Uint8Array.from(b)); } assert.deepEqual(sim.state.mic, m); assert.deepEqual(sim.state.setup, D.init()); }
+  const old = D.init(); old[8] = 0; old[15] = 0; assert.equal(D.updated(old)[8], 112); old[8] = 30; assert.equal(D.updated(old)[8], 30); const now = D.init(); now[8] = 0; assert.equal(D.updated(now)[8], 0);
 });
 
 test('GS reset: the pages and the unit have the same values after it; a new kit and a reset set the drum page back', async () => {

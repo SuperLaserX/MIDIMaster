@@ -86,3 +86,8 @@ test('SP-700: samples as WAV files both ways', async () => {
     api.pick = async () => [file('My loop.wav', 6000, { start: 1000, end: 5999 }, 30000)]; api.form = async (_t, f) => Object.fromEntries(f.map((q) => [q.key, q.key === 'check' ? 'yes' : q.value])); await load.run(api); const d = x.sim.records.get(4); assert.equal(B.nameOf(d), 'My loop'); assert.equal(B.rateOf(d), 30000); assert.deepEqual(D.KIT.loopOf(d), { start: 1000, end: 5999 });
   });
 });
+
+test('SP-700: MIDI filters of two bits show what the unit shows, and write its bytes', () => {
+  const o = def.objects.find((x) => x.key === 'perf'), p = (k) => o.params.find((q) => q.key === k), d = o.init();
+  for (const [k, a, b, l] of [['at_10', 0xed, 0xef, [2, 0, 1, 2]], ['fpan_10', D.MAIN + 0x61, D.MAIN + 0x63, [0, 2, 1, 2]]]) l.forEach((v, i) => { d[a] = i & 2; d[b] = (i & 1) << 1; assert.equal(readParam(d, p(k)), v, `${k} ${i}`); });
+});

@@ -3,13 +3,19 @@
 // on hardware. Shared with the TD-10, TD-6 and TD-5: roland-td-early.js.
 import * as P from './roland-td7-model.js';
 import { tdEditor, soundTable, upTo } from './roland-td-early.js';
+import { panelWay } from './roland-td7-panel.js';
 import { tdTranslate } from './roland-td-early-translate.js';
 import { byteName } from '../generic/namefield.js';
 import { writeParam, readParam } from '../../core/model/memmap.js';
 import { clamp } from './translate-helpers.js';
 
 const { M, I, NOTES, OFF } = P, dev = (ctx) => (ctx?.deviceId ?? 0x10) & 31;
-const U = tdEditor({ M, dev, named: { patch: P.patchName.get, inst: P.instLabel }, WHERE: { patch: (n) => `Patch ${n + 1}`, inst: (n) => `Instrument ${n + 1}` } });
+/** Bulk Dump of the panel (manual p. 122). */
+const W = panelWay({
+  M, unit: 'TD-7', how: 'stop its sequencer, press SYSTEM, select MIDI, ENTER, select Bulk Dump, choose ALL, then press ENTER twice',
+  seen: (g, key, n, d) => { if (key === 'patch') programsOf(g.ctx).set(n, d.slice(0, 2)); U.seen(g, key, n, d); },
+});
+const U = tdEditor({ M, dev, panel: W, named: { patch: P.patchName.get, inst: P.instLabel }, WHERE: { patch: (n) => `Patch ${n + 1}`, inst: (n) => `Instrument ${n + 1}` } });
 const { stateOf } = U;
 /** A channel of the system page once it was read, else the one of a new unit. */
 const channel = (ctx, at) => (stateOf(ctx).setup?.[at] ?? 9) & 15;
@@ -41,10 +47,13 @@ function fromCommon(c, base) {
 const programs = new WeakMap(), programsOf = (ctx) => { const st = stateOf(ctx); if (!programs.has(st)) programs.set(st, new Map()); return programs.get(st); };
 const programOf = (ctx, i) => { const L = stateOf(ctx).live.patch, d = L?.n === i ? L.d : programsOf(ctx).get(i) ?? [64 + i, 0]; return d[1] ? null : d[0]; };
 async function patchHead(g, i) {
+  const from = (d) => { const name = P.patchName.get(d); programsOf(g.ctx).set(i, d.slice(0, 2)); stateOf(g).names.patch.set(i, name); return name || '(no name)'; };
+  const known = W.before(g, 'patch', i); if (known) return from(known);
+  try { const d = await askHead(g, i); W.answered(g); return from(d); } catch (err) { return from(W.instead(g, 'patch', i, err)); }
+}
+async function askHead(g, i) {
   const r = await g.client.request(M.ask(dev(g.ctx), [0, i, 0, 0], 8), { match: (_m, raw) => { const p = M.parse(Uint8Array.from(raw.raw ?? raw)); return p?.key === 'patch' && p.n === i && p.at === 0; }, timeout: 2000 });
-  const { data } = M.parse(Uint8Array.from(r.raw ?? r)), name = P.patchName.get(data);
-  programsOf(g.ctx).set(i, data.slice(0, 2)); stateOf(g).names.patch.set(i, name);
-  return name || '(no name)';
+  return M.parse(Uint8Array.from(r.raw ?? r)).data;
 }
 const patch = U.memoryObject('patch', {
   label: 'Patches', slotLabel: (_b, i) => String(i + 1), namesOnOpen: true, fetchName: (api, _b, i) => patchHead(api.g, i),
@@ -94,7 +103,8 @@ export function simulate() {
 }
 const MIDI_PAGE = 'SYSTEM, then MIDI, ENTER';
 export const def = {
-  simulate, fromDocs: true,
+  simulate, fromDocs: true, opened: W.opened, completeDump: W.completeDump, beforeMissing: () => {},
+  completeDumpTitle: 'Read everything into the Branch Library: by request, or by the Bulk Dump of the panel',
   coverage: 'Edits the TD-7\'s 32 patches, 512 instruments, performance sections, chains and system as you change them; saves its sequences and sends them back. Built from its manual, not checked on a unit.',
   sysex: { manufacturer: [0x41], model: M.model, deviceIdDefault: 0x10 }, defaultChannel: 9, identity: false,
   gapAfter: (raw) => (!M.isOwn(raw) ? 0 : 45),
@@ -111,7 +121,8 @@ export const def = {
     'A program change selects the patch that has this number. On a new TD-7 patch 1 is program 65, patch 17 is 81.',
     'The notes play on the channel of the instrument section, 10 on a new unit; the performance sections have 11 to 13.',
     'The TD-7 has no edit buffer: what is changed here is changed in its memory.',
+    'If the TD-7 does not answer, start Bulk Dump on it (SYSTEM, MIDI): the pages take what comes. Complete dump also saves it. The manual is not clear about requests.',
   ],
 };
 export default def;
-export const _test = { U, programOf };
+export const _test = { U, W, programOf };

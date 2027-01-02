@@ -1,9 +1,20 @@
 // SysEx console: send any message, see every reply, decoded.
 
-import { h, clear } from '../../../core/ui/dom.js';
+import { h, clear, confirmDialog } from '../../../core/ui/dom.js';
 import { fieldError } from '../../../core/ui/states.js';
 import { describeMessage } from '../../../core/midi/describe.js';
 import { hex } from '../../../core/bits.js';
+
+const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** True when a typed message needs a question first: a SysEx message that the editor does not know as a request or one of its own
+ *  templates, on an editor without a list of dangerous messages (neverSend). Others can erase a memory or start an update. */
+export function askBeforeSend(def, bytes, templates = [], ctx = {}) {
+  if (bytes[0] !== 0xf0 || def?.neverSend) return false;
+  if (bytes[1] === 0x7e && bytes[3] === 0x06 && bytes[4] === 0x01) return false;
+  if (templates.some((t) => { try { return same([...t.bytes(ctx)], [...bytes]); } catch { return false; } })) return false;
+  try { return !def?.isRequest?.(Uint8Array.from(bytes)); } catch { return true; }
+}
 
 export function consoleView(root, g) {
   const templates = [
@@ -38,6 +49,7 @@ export function consoleView(root, g) {
     const bytes = words.map((x) => parseInt(x, 16));
     const never = g.def?.neverSend?.(Uint8Array.from(bytes)); // (opt-in) messages a definition never lets out: a text why
     if (never) { g.error(new Error(`Not sent: ${never}.`), 'Console'); return; }
+    if (askBeforeSend(g.def, bytes, templates, g.ctx) && !(await confirmDialog('Send this message?', `The editor does not know this message. Some messages erase the memory of the ${g.entry.model} or start a firmware update.`, 'Send', true))) return;
     try {
       if (bytes[0] === 0xf0) await g.client.send(Uint8Array.from(bytes)); else g.client.sendNow(bytes);
       line('out', Uint8Array.from(bytes));

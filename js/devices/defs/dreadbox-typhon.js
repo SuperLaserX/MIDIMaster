@@ -468,9 +468,9 @@ async function readTwice(t) {
 export default {
   simulate,
   unitSetup: [
-    { name: 'CC IN', value: 'ENABLED', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI CC', need: 'live changes.', more: 'On firmware 3: menu, MIDI CC, CC ENABLED (it covers the program changes too).' },
+    { name: 'CC IN', value: 'ENABLED', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI CC', need: 'live changes.', required: true, more: 'On firmware 3: menu, MIDI CC, CC ENABLED (it covers the program changes too).' },
     { name: 'PC IN', value: 'ENABLED', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI PC', need: 'selecting presets.', required: true, more: 'Play, and a double-click in the list, send the bank and a program change. The Typhon ignores them when PC IN is off.' },
-    { name: 'MIDI CHANNELS INPUT', value: 'The channel selected here, or ALL', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI CHANNELS', need: 'live changes, Play.' },
+    { name: 'MIDI CHANNELS INPUT', value: 'The channel selected here, or ALL', where: 'Push the encoder (menu), GLOBAL SETTINGS, MIDI CHANNELS', need: 'live changes, selecting presets.', required: true },
   ],
   selfTests: [
     { key: 'read', label: 'Read preset A1 twice and compare', writes: false, run: readTwice },

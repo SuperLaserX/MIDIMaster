@@ -653,7 +653,7 @@ export const FULL = {
   'line6-podpro': 'every program setting live, 36 programs read, stored and loaded; effect and cabinet names from Line 6\'s published list: checked with its own OS 1.2 in an emulator, not on hardware',
   'line6-basspod': 'every program setting live, 36 programs read, stored and loaded; some effect and cabinet names are the editor\'s own: checked with its own OS 1.0 in an emulator, not on hardware',
   'roland-r880': 'every setting with free connections, its unit page, and the GC-8\'s program change table and clock; the R-880 cannot send its program: checked with both units\' own programs in emulators, not on hardware',
-  'roland-bk5': 'every setting of a Performance (parts, equalizers, rhythm and arranger, Melody Intelligence, 84 multi effects, reverb, chorus) in its Performance Lists, opened and saved; sounds and effects live over MIDI, the unit sends nothing back: checked with its own OS 1.05 in an emulator, not on hardware; choosing rhythms, sections and performances (page Remote) is from the manual only',
+  'roland-bk5': 'every setting of a Performance (parts, equalizers, rhythm and arranger, Melody Intelligence, 84 multi effects, reverb, chorus) in its Performance Lists, opened and saved; sounds and effects live over MIDI, the unit sends nothing back: checked with its own OS 1.05 in an emulator, not on hardware; choosing rhythms, sections and performances, part switches and scale tune tried in the same OS; rhythm files are not in the update, so no rhythm was heard',
   'roland-gaia-sh01': 'the patch with three tones, four effects and the arpeggio pattern, all system settings, the 64 user patches with a store, and the patch files of its USB memory: checked with its own OS 1.04 in an emulator, not on hardware',
   'roland-rd700sx': 'the setup that plays (zones, 16 parts, tone wheels with drawbars, all 126 effects, rhythm, arpeggio), reading and storing all 100 setups, system, One Touch, favorites, MIDI channels: checked with its own OS 1.07 in an emulator, not on hardware',
   'roland-vpiano': 'the tone that plays with all 88 keys, tuning curve and tone EQ, 28 presets, storing 100 user tones, the setup that plays, system, favorites, V-LINK, with settings that are not in the manual; stored setups have no MIDI access: checked with its own OS 2.10 in an emulator, not on hardware',
@@ -943,6 +943,30 @@ export const FULL = {
   'tchelicon-voicetone-correct-xt': 'every setting that its program uses, live changes, the whole setup, filter reset and feedback search; it has no presets; texts from its manual and its program; checked with its own OS 1.2.01 in an emulator, not on hardware',
   'roland-vt4': 'every value of its OS, live changes, scenes and the settings page; CUE MODE (F# on that page) opens or closes one level of the output section, its audible effect is not known; robot names have no MIDI access; checked with its own OS 1.03 in an emulator, not on hardware',
   'sonicware-liven-xfm': 'sounds with every setting, sound banks, whole patterns with steps, ties and parameter locks, and the controllers of tracks and effect: checked with its own system 3.0.46 in an emulator, not on hardware; the unit sends only from its own panel',
+  'tchelicon-voicetone-c1': 'every value that its program uses, live changes and the whole sound; it has no presets; checked with its own OS 1.0.04 in an emulator, not on hardware',
+  'tchelicon-voicetone-d1': 'every value that its program uses, live changes and the whole sound; it has no presets; checked with its own OS 1.0.03 in an emulator, not on hardware',
+  'tchelicon-voicetone-e1': 'every value that its program uses, live changes and the whole sound; it has no presets; the values that stop its program are blocked; no manual was at hand, so a few knob positions are numbers; checked with its own OS 1.0.02 in an emulator, not on hardware',
+  'tchelicon-voicetone-h1': 'every value that its program uses, live changes and the whole sound; it has no presets; the values that stop its program are blocked; checked with its own OS 1.0.00 in an emulator, not on hardware',
+  'tchelicon-voicetone-r1': 'every value that its program uses, live changes and the whole sound; it has no presets; checked with its own OS 1.0.06 in an emulator, not on hardware',
+  'tchelicon-voicetone-t1': 'every value that its program uses, live changes and the whole sound; it has no presets; checked with its own OS 1.0.06 in an emulator, not on hardware',
+  'tchelicon-voicetone-x1': 'every value that its program uses, live changes and the whole sound; it has no presets; checked with its own OS 1.0.00 in an emulator, not on hardware',
+  'tchelicon-harmony-singer': 'every value that its program uses, live changes and the whole sound; it has no presets; the values that stop its program are blocked; checked with its own OS 1.0.03 in an emulator, not on hardware',
+  'tchelicon-harmony-singer-2': 'every value that its program uses, live changes and the whole sound; it has no presets; the values that stop its program are blocked; checked with its own OS 1.0.04 in an emulator, not on hardware',
+  'tchelicon-mic-mechanic': 'every value that its program uses, live changes and the whole sound; it has no presets; the values that stop its program are blocked; the order of four mixer levels is from the VoiceLive 2; checked with its own OS 1.0.03 in an emulator, not on hardware',
+  'tchelicon-mic-mechanic-2': 'every value that its program uses, live changes and the whole sound; it has no presets; the values that stop its program are blocked; the order of four mixer levels is from the VoiceLive 2; checked with its own OS 1.0.05 in an emulator, not on hardware',
+  'tchelicon-duplicator': 'every value that its program uses, live changes and the whole sound; it has no presets; the values that stop its program are blocked; checked with its own OS 1.1.00 in an emulator, not on hardware',
+  'tchelicon-critical-mass': 'every value that its program uses, live changes and the whole sound; it has no presets; checked with its own OS 1.1.01 in an emulator, not on hardware',
+  'tchelicon-talkbox-synth': 'every value that its program uses, live changes and the whole sound; it has no presets; three oscillator names come from the calculation only; checked with its own OS 1.0.01 in an emulator, not on hardware',
+  'roland-s760': 'every performance, patch, partial and sample setting, samples and disks as WAV files both ways; templates, volume IDs, quick load lists and page marks after a SysDump started on the unit; preset templates read only; System pages, EQ On and its mode, and sampling are on the unit only; checked with its own system in an emulator, not on hardware',
+  'yamaha-psr280': 'the 16 MIDI channels, the effects, the volume and the tuning, live and read from the unit; the Bulk Dump of songs and registrations, started on the unit, is kept and goes back as a whole; styles and the other panel settings have no messages; checked with its own program in an emulator, not on hardware',
+  'yamaha-psr350': 'the 16 MIDI channels, the effects, the volume and the tuning, live and read from the unit; styles, sections, accompaniment and chord after a key combination at switch-on; no way over MIDI to songs and registrations was found; checked with its own program in an emulator, not on hardware',
+  'yamaha-psr-s950': 'settings, effects, vocal harmony, Organ Flutes, keyboard parts, tempo, chord and sections, Harmony/Echo, split points, tap sound, style channels and Multi Pad bank, with the texts of its screen; no message for registrations, songs or style files was found; a few messages without a visible effect are left out; checked with its own program 1.04 in an emulator, which makes no sound, not on hardware',
+  'yamaha-cvp-609': 'every setting that Yamaha\'s document gives, with the texts of its screen; its own messages for Harmony/Echo, split points, tap sound, style channels, speaker and Master Compressor; three offsets of the Master Compressor have no name in its program (Offset 7, 8, 9); no message for registrations, songs or style files was found; a few messages without a visible effect are left out; checked with its own program 1.23 in an emulator, which makes no sound, not on hardware',
+  'yamaha-cvp-709': 'every setting that Yamaha\'s document gives, with the texts of its screen; its own messages for Harmony/Echo, split points, tap sound, style channels, speaker and Master Compressor; three offsets of the Master Compressor have no name in its program (Offset 7, 8, 9); no message for registrations, songs or style files was found; a few messages without a visible effect are left out; checked with its own program 1.03 in an emulator, which makes no sound, not on hardware',
+  'clavia-nordpiano': 'every setting of a program live, all 120 programs read and stored, program files opened and saved; pianos by number; checked with its own program 1.50 in an emulator, not on hardware',
+  'clavia-nordpiano2': 'every setting of a program live, all 240 programs read, the first 128 stored (its messages reach no more), program files opened and saved; pianos and samples by number; checked with its own program 1.22 in an emulator, not on hardware',
+  'clavia-nordpiano3': 'every setting of a program that its panel has, live, all 200 programs read, the first 128 stored (its messages reach no more), program files opened and saved; pianos and samples by number; checked with its own program 2.04 in an emulator, not on hardware',
+  'electro-harmonix-45000': 'everything in the files of the 45000 (update 24): 100 loops with settings, four tracks and a mix down as WAV, on its own SD card; all faders and buttons over MIDI; it sends no settings, so a complete dump over MIDI is not possible; Quantize and Stereo in the loop file are information only; its own program run in an emulator took the files and wrote the settings back the same; not on hardware',
 };
 
 /** What each editor that is not full still lacks. */
@@ -1132,7 +1156,7 @@ export const MISSING = {
   'roland-ea7': [
     'the contents of user tones and user kits: their files (UST, UDK) cannot be read, the editor picks them by number',
     'samples: the unit imports WAV files from its USB memory itself',
-    'a real unit: checked with its own OS 2.02 in an emulator, not on hardware; scale tune by MIDI and the part switches (page Remote) are from the MIDI document only',
+    'a real unit: checked with its own OS 2.02 in an emulator, not on hardware',
   ],
   'roland-ex50': [
     'the panel sounds, styles and songs: the unit has no MIDI messages for them',
@@ -1557,6 +1581,16 @@ export const MISSING = {
     'tones, rhythms and DSPs go by number: tone and DSP names can be read from the unit',
     'the type of a DSP cannot be changed by MIDI',
     'stored drum sets, waves, rhythms, songs and registrations are copied whole: no layout in the document',
+  ],
+  'korg-kronos': [
+    'built from Korg\'s MIDI implementation and manuals; its own program is encrypted, and no unit was tried',
+    'some lists have numbers in the middle (Bus n, Table n): the documents give no names there',
+    'drum kits and wave sequences are only saved and sent back; songs are in no document',
+  ],
+  'casio-mz-x500': [
+    'from Casio\'s document only, not on hardware; its update file is encrypted',
+    'user memory goes by number: the document does not say how many sets there are or how the display numbers them',
+    'not in the document: waves of a tone, drum instruments, songs, rhythms, registrations, contents of stage setups',
   ],
   'casio-mz-2000': [
     'from Casio\'s document only, not on hardware',
@@ -2631,6 +2665,11 @@ export const MISSING = {
     'the part of its program that answers MIDI is encrypted: addresses and answers could not be tried',
     'organ and model tones of later versions have no published address; vocoder presets and rhythm patterns are plain numbers',
   ],
+  'boss-sl2': [
+    'built from the address map of Boss\'s own editor program and the manual; no unit was tried, and its firmware is not published',
+    'the start phases, the modes of the divider and the beat are plain numbers; some texts are those of the GT-1000 and MD-500',
+    'which settings a slice pattern P1-H20 uses is not known: USER uses the steps',
+  ],
   'boss-vg800': [
     'built from Roland\'s MIDI implementation 1.50; the setting tables in the readable part of the OS agree with it (the main program is encrypted), not in an emulator, not on hardware',
     'LCD CONTRAST, the bass GK TRACKING MODE and user impulse responses: not in the MIDI document, on the unit only',
@@ -2757,16 +2796,6 @@ export const MISSING = {
     'not live: morphs, splits, zones, Extern and arpeggiator patterns; the unit cannot be read or stored over MIDI; a piano or sample is chosen by its ID number, not by name',
     'checked with parts of its own program 1.66 in an emulator, not on hardware',
   ],
-  'yamaha-cvp-609': [
-    'every setting that Yamaha\'s document gives, with the texts of its screen',
-    'not here yet: some of its own messages are not traced, so it is open whether registrations and songs can be reached',
-    'checked with its own program 1.23 in an emulator, which makes no sound, not on hardware',
-  ],
-  'yamaha-cvp-709': [
-    'every setting that Yamaha\'s document gives, with the texts of its screen',
-    'not here yet: some of its own messages are not traced, so it is open whether registrations and songs can be reached',
-    'checked with its own program 1.03 in an emulator, which makes no sound, not on hardware',
-  ],
   'roland-eg101': [
     '16 parts, reverb, chorus, master settings, drum instruments, 448 tones, 12 drum sets, 64 styles and the sample pads, one way: the unit does not send them',
     'Style User Programs, RPS sets, samples and songs go only as dumps from its panel, in a format that the manuals do not give',
@@ -2782,11 +2811,6 @@ export const MISSING = {
     'every value of a program, from and to the unit\'s program files; every setting with a control change live, the piano and the sample by number',
     'the unit cannot be read or stored over MIDI; the System and Sound menus are not here',
     'checked with parts of its own program 2.66 in an emulator, not on hardware',
-  ],
-  'yamaha-psr-s950': [
-    'settings, effects, vocal harmony, Organ Flutes, keyboard parts, tempo, chord and sections, with the texts of its screen',
-    'not here yet: some of its own messages are not traced, so it is open whether registrations and songs can be reached',
-    'checked with its own program 1.04 in an emulator, which makes no sound, not on hardware',
   ],
   'roland-e500': [
     'the sound source behind MIDI IN: 16 GS parts, drum maps, reverb, chorus, 40 insertion effects and Thru, tone remain; send only, the unit cannot send its settings, so there is no dump',
@@ -2891,16 +2915,6 @@ export const MISSING = {
     'every value of a program, from and to its program files; every setting with a control change live; the piano and the sample by number',
     'checked with parts of its own program 1.68 in an emulator, not on hardware; no file from a real unit was at hand',
   ],
-  'yamaha-psr350': [
-    'the 16 MIDI channels, the effects, the volume and the tuning, live and read from the unit; styles, sections and accompaniment after a key combination at switch-on',
-    'not here yet: chords, and the dump of songs and registrations',
-    'checked with its own program in an emulator, not on hardware',
-  ],
-  'yamaha-psr280': [
-    'the 16 MIDI channels, the effects, the volume and the tuning, live and read from the unit',
-    'not here yet: the dump of songs and registrations, which is started on the unit',
-    'checked with its own program in an emulator, not on hardware',
-  ],
   'clavia-nordpiano5': [
     'every value of a program, from and to its program files; every setting with a control change live, for all four layers; the pianos and the samples by number',
     'checked with parts of its own program 1.34 in an emulator, not on hardware',
@@ -2909,6 +2923,26 @@ export const MISSING = {
     'every value of a program, from and to its program files; every setting with a control change live, on the three channels of the manuals and the pedals',
     'the System and Sound menus and the drawbar presets 1 to 3 are not here; the unit cannot be stored to over MIDI',
     'checked with parts of its own program 1.00 in an emulator, not on hardware; no file from a real unit was at hand',
+  ],
+  'korg-kaoss-pad-kp3': [
+    'built from Korg\'s MIDI implementation and effect list; nothing was compared with its own program or a unit',
+    'settings that these documents do not name are not here',
+  ],
+  'clavia-nordgrand2': [
+    'every value of a program, from and to its program files; every setting with a control change live, for all four layers; the pianos and the samples by number',
+    'checked with parts of its own program 1.22 in an emulator, not on hardware; no program file of the maker was at hand',
+  ],
+  'kawai-ksp10': [
+    'every setting the unit takes by MIDI; it has no dump and cannot be asked, so settings start as "?" until they change; checked with its own program in an emulator, not on hardware',
+    'the names Chord mode, Harmony, Automatic fill-in and Settings of the style come from what its program does; the labels on the panel can differ',
+  ],
+  'arturia-matrixbrute': [
+    'built from the maker\'s manual 2.0 only; its update is scrambled, and no unit was tried',
+    'not on MIDI, so not here: the modulation matrix, switches such as the filter modes, sequences and presets; the unit cannot be read',
+  ],
+  'fractal-ax8': [
+    'presets with grid, 27 kinds of block, X / Y, scenes, modifiers, footswitches and scene MIDI, the 512 stored presets, both output equalizers and the function keys',
+    'checked with its own program 10.01 in an emulator, not on hardware; the amp is computed on a second processor that is not emulated, so only the message to it is compared',
   ],
 };
 
@@ -2943,6 +2977,8 @@ export const FIRMWARE_NEEDED = {
   'roland-mc101': ['Firmware Encrypted', 'Built from Roland\'s documents, published tests and the readable data files of its update. Its own program is encrypted.'],
   'roland-rd88': ['Firmware Encrypted', 'Built from Roland\'s MIDI document. Its own program is encrypted.'],
   'roland-ax-edge': ['Firmware Encrypted', 'Built from Roland\'s MIDI documents and the readable data files of its update. Its own program is encrypted.'],
+  'korg-kronos': ['Firmware Encrypted', 'Built from Korg\'s MIDI documents and manuals. Its own program is encrypted.'],
+  'casio-mz-x500': ['Firmware Encrypted', 'Built from Casio\'s document. Its own program is encrypted.'],
   'korg-drumlogue': ['Firmware Encrypted', 'Built from Korg\'s documents. Its system program is encrypted.'],
   'roland-gaia-2': ['Firmware Encrypted', 'Built from Roland\'s MIDI documents and the readable data files of its update. Its own program is encrypted.'],
   'roland-fantom-0': ['Firmware Encrypted', 'Built from Roland\'s MIDI document and the readable half of its update. The program that answers MIDI is encrypted.'],
@@ -2951,6 +2987,7 @@ export const FIRMWARE_NEEDED = {
   'boss-gt1000': ['Firmware Encrypted', 'Built from Roland\'s MIDI document. Its own program is encrypted.'],
   'boss-gt1000core': ['Firmware Encrypted', 'Built from Roland\'s MIDI document. Its own program is encrypted.'],
   'roland-fantom-6': ['Firmware Encrypted', 'Built from Roland\'s MIDI document and the readable half of its update. The program that answers MIDI is encrypted.'],
+  'boss-sl2': ['Firmware Needed', 'Built from the address map of Boss\'s own editor program. Its firmware is not published.'],
   'boss-vg800': ['Firmware Encrypted', 'Built from Roland\'s MIDI document. Its own program is encrypted.'],
   'behringer-rev2496': ['Firmware Encrypted', 'Built from Behringer\'s MIDI document and manual. Its own program is encrypted.'],
   'radikal-accelerator': ['Firmware Encrypted', 'Built from the maker\'s manual and matrix sheet. Its own program is encrypted.'],
@@ -3229,6 +3266,7 @@ export const FIRMWARE_NEEDED = {
   'udo-super-gemini': ['Firmware Encrypted', 'Built from UDO\'s owner\'s manual and its own patch files. Its own program is encrypted.'],
   'udo-super-8': ['Firmware Encrypted', 'Built from UDO\'s owner\'s manual and its own patch files. Its own program is encrypted.'],
   'korg-kaoss-pad-kp3': ['Firmware Needed', 'Built from Korg\'s MIDI implementation and effect list. Its own program was not found.'],
+  'arturia-matrixbrute': ['Firmware Encrypted', 'Built from Arturia\'s manual. Its own program is scrambled.'],
 };
 /** The on-hold tag of a device ({ tag, line }), or null. */
 export const firmwareHold = (id) => (FIRMWARE_NEEDED[id] ? { tag: FIRMWARE_NEEDED[id][0], line: FIRMWARE_NEEDED[id][1] } : null);

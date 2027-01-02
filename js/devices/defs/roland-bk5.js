@@ -12,7 +12,7 @@ import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, clamp, tidy, nearestName } from './translate-helpers.js';
 import * as D from './roland-bk5-data.js';
 import { listPage } from './roland-bk5-page.js';
-import { bk5Remote, describeBk5 } from './roland-arranger-remote.js';
+import { bk5Remote, describeBk5, isScale } from './roland-arranger-remote.js';
 
 const ID = 'roland-bk5', N = 'BK-5', { PARTS, byKey } = D, get = (d, key) => readParam(d, byKey.get(key)), put = (d, key, v) => writeParam(d, byKey.get(key), v);
 
@@ -79,11 +79,11 @@ const performanceObject = {
 // ------------------------------------------------------------------ messages by name
 const LIVE = new Map(PARTS.map((p) => [p.ch, p])), STYLE = new Map(D.STYLEPARTS.map(([t, ch], i) => [ch, [t, i]])), EFFECT = { 2: 'multi effect', 4: 'chorus', 6: 'reverb' };
 const CCS = { 0: 'bank', 5: 'portamento time', 7: 'volume', 10: 'pan', 16: 'C1', 32: 'bank LSB', 71: 'resonance', 72: 'release', 73: 'attack', 74: 'cutoff', 75: 'decay', 76: 'vibrato rate', 77: 'vibrato depth', 78: 'vibrato delay', 91: 'reverb', 93: 'chorus', 126: 'mono', 127: 'poly' }, RPNS = ['bender range', 'fine tune', 'coarse tune'];
-const isOwn = (b) => b?.[0] === 0xf0 && b[1] === 0x41 && b[2] === 0x10 && b[3] === 0 && b[4] === 0 && b[5] === 0x54, isRpn = (b) => b.length === 13 && b[1] === 0x65 && b[2] === 0 && b[3] === 0x64;
+const isEngine = (b) => b?.[0] === 0xf0 && b[1] === 0x41 && b[2] === 0x10 && b[3] === 0 && b[4] === 0 && b[5] === 0x54, isOwn = (b) => isEngine(b) || isScale(b), isRpn = (b) => b.length === 13 && b[1] === 0x65 && b[2] === 0 && b[3] === 0x64;
 function describe(b) {
   if (!b?.length) return null;
-  if (isOwn(b)) { return `${N} ${b[7] === 0x18 && b[9] < 8 ? EFFECT[b[9] & 14] ?? 'sound engine' : 'sound engine'}`; }
-  if (b[0] >= 0xf0) return null; const own = describeBk5(b); if (own) return `${N} ${own}`; const kind = b[0] & 0xf0, s = STYLE.get(b[0] & 15); if (kind === 0xb0 && b[1] === 7 && s) return `${N} ${s[0]} volume ${b[2]}`; const p = LIVE.get(b[0] & 15); if (!p) return null;
+  if (isEngine(b)) { return `${N} ${b[7] === 0x18 && b[9] < 8 ? EFFECT[b[9] & 14] ?? 'sound engine' : 'sound engine'}`; }
+  const own = describeBk5(b); if (own) return `${N} ${own}`; if (b[0] >= 0xf0) return null; const kind = b[0] & 0xf0, s = STYLE.get(b[0] & 15); if (kind === 0xb0 && b[1] === 7 && s) return `${N} ${s[0]} volume ${b[2]}`; const p = LIVE.get(b[0] & 15); if (!p) return null;
   if (kind === 0xb0 && isRpn(b)) return `${N} ${p.label} ${RPNS[b[4]] ?? 'tuning'}`; if (kind === 0xb0 && CCS[b[1]]) return `${N} ${p.label} ${CCS[b[1]]} ${b[2]}`; return kind === 0xc0 ? `${N} ${p.label} program ${b[1] + 1}` : null;
 }
 
@@ -104,7 +104,7 @@ export function simulate() {
     if (block === 1) d[0x157] = d[0x159]; else if (block === 3) d[0xfe] = d[0x100] === 1 ? 4 + d[0x102] : Math.max(0, D.REVENGINE.indexOf(d[0x100]));
   };
   return { state: st, handle(b) {
-    if (isOwn(b)) { engine(Uint8Array.from(b)); return []; } if (b[0] >= 0xf0) return b[0] === 0xf0 ? [] : null; const kind = b[0] & 0xf0, s = STYLE.get(b[0] & 15); if (s) { if (kind === 0xb0 && b[1] === 7) st.data[8 + s[1]] = b[2]; return null; }
+    if (isEngine(b)) { engine(Uint8Array.from(b)); return []; } if (b[0] >= 0xf0) return b[0] === 0xf0 ? [] : null; const kind = b[0] & 0xf0, s = STYLE.get(b[0] & 15); if (s) { if (kind === 0xb0 && b[1] === 7) st.data[8 + s[1]] = b[2]; return null; }
     const p = LIVE.get(b[0] & 15); if (!p) return null; if (kind === 0xb0) for (let i = 1; i + 1 < b.length; i += 2) control(p, b[i], b[i + 1]);
     if (kind === 0xc0) { const [hi, lo] = st.bank[p.ch] ?? [0, 0], i = p.tone, d = st.data; if (D.known(hi, lo, b[1])) { d[i] = hi | (p.n === 7 ? d[i] & 128 : 0); d[i + 1] = lo; d[i + 2] = b[1]; d[0x338] = (d[0x338] & ~(1 << p.n)) | (hi === 111 ? 1 << p.n : 0); } }
     return null;
@@ -114,8 +114,8 @@ export function simulate() {
 export default {
   id: ID, name: N, defaultChannel: PARTS[0].ch, // Upper 1
   unitSetup: [{ name: 'MIDI channels', value: 'the channels from the factory', required: true, need: 'tones, levels and effects from here.', where: 'MENU, MIDI, Edit Tone Parts', more: 'Upper 1 = 4, Upper 2 = 6, Lower = 11, Melody Intelligence = 15. MIDI Set, Key/Rhythm gives the factory channels back.' },
-    { name: 'Performance PC Rx, Rhythm PC Rx, Rhythm Volume Rx', value: 'On', need: 'the page Remote.', where: 'MENU, MIDI, Edit System, Basic and Rhythm' }],
-  coverage: 'Edits all of a Performance: keyboard parts with equalizers, rhythm and arranger, Melody Intelligence, 84 multi effects, reverb and chorus, pedals and switches. Opens, changes and saves the Performance Lists of the unit (.UPS). Tones, levels, tuning and effects sound at once by MIDI, and the page Remote chooses rhythms, their sections and performances; the editor reads nothing back. From its own OS 1.05 in an emulator, the page Remote from the Owner\'s Manual: no unit was connected.',
+    { name: 'Rx of Basic and Rhythm', value: 'On', need: 'the page Remote and the switches of the rhythm parts.', where: 'MENU, MIDI, Edit System, Basic; MENU, MIDI, Edit System, Rhythm', more: 'Both are off from the factory. Channels from the factory: Basic 13, Rhythm 10. Rhythm volume also needs Rhythm Volume Rx = On.' }],
+  coverage: 'Edits all of a Performance: keyboard parts with equalizers, rhythm and arranger, Melody Intelligence, 84 multi effects, reverb and chorus, pedals and switches. Opens, changes and saves the Performance Lists of the unit (.UPS). Tones, levels, tuning and effects sound at once by MIDI, and the page Remote chooses rhythms, their sections and performances, switches parts and tunes the scale; the editor reads nothing back. From its own OS 1.05 in an emulator: no unit was connected.',
   minGap: 4, link: ({ output = '' } = {}) => ({ key: 'midi', label: `MIDI ("${output}")`, short: 'MIDI', can: ['sysex', 'cc', 'nrpn', 'pc', 'notes', 'bend'], note: `The ${N} answers no request: the editor sends, nothing comes back. Performances go in and out as files.` }),
   linkNeeds: { reply: `an answer, which the ${N} does not give` }, ports: { output: /\bBK-?5\b/i }, sds: false, simulate, describe, isOwn, recognise: () => false,
   libraryItems: (msgs) => msgs.map((m, i) => ({ key: String(i), label: describe(m) ?? `Message ${i + 1}`, object: null, name: '', msgs: [m] })),

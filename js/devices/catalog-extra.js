@@ -31,6 +31,7 @@ export const CATALOG_FIXES = {
   'roland-dj70': { cpu: ['80C196KB'] }, 'roland-dj70mk2': { cpu: ['80C196KB'] }, // docs/devices/roland-dj70.md
   'roland-s50': { cpu: ['8095'] }, // docs/devices/roland-s50.md
   'roland-s550': { cpu: ['8095'] }, // docs/devices/roland-s550.md
+  'roland-s760': { cpu: ['80C196KB'] }, // docs/devices/roland-s760.md
   'roland-sp700': { cpu: ['80C196KB'] }, // docs/devices/roland-sp700.md
   'roland-ms1': { cpu: ['H8/300H'] }, // docs/devices/roland-ms1.md
   'roland-vp9000': { cpu: ['SH-2'] }, // docs/devices/roland-vp9000.md
@@ -52,6 +53,7 @@ export const CATALOG_FIXES = {
   'yamaha-hs8': { model: 'Electone HS-4 to HS-8', cpu: ['Mitsubishi 740'] }, // an FM organ, one program for HS-4, 5, 6, 7 and 8 (the detected H8 was a chance find): docs/devices/yamaha-hs8.md
   'kawai-k3': { model: 'K3/K3m', cpu: ['8051'] },
   'kawai-k11': { cpu: ['TMP90C051F (TLCS-90)'] },
+  'kawai-ksp10': { cpu: ['TMP96C141 (TLCS-900)'] }, // docs/devices/kawai-ksp10.md
   'kawai-gmega': { cpu: ['TMP90C051F (TLCS-90)'] },
   'kawai-k4': { model: 'K4', cpu: ['uPD78310'] },
   'kawai-k5': { model: 'K5/K5m', cpu: ['V40 (uPD70208)'] },
@@ -944,6 +946,11 @@ export const CATALOG_EXTRA = [
     id: 'korg-m3', maker: 'Korg', model: 'M3', type: 'syn', midi: 'Y', sysex: '42', // docs/devices/korg-m3.md
     cpu: ['ARM (big-endian)'], archives: ['korg/M3/M3XP_V205.zip', 'korg/M3/M3XP_V200.zip', 'korg/M3/EXB-RADIAS_V200.zip'], evidence: { added: 'by hand, 2026-12-25' }, strings: [],
   },
+  // From its MIDI implementation; its system is encrypted (docs/devices/korg-kronos.md).
+  {
+    id: 'korg-kronos', maker: 'Korg', model: 'KRONOS', type: 'syn', midi: 'Y', sysex: '42',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; MIDI implementation 1.27' }, strings: [],
+  },
   // The X5D and X5 keyboards: the X5DR's ROM (OS 1.2) runs in all of them and asks its board which it is (docs/devices/korg-x5dr.md).
   {
     id: 'korg-x5d', maker: 'Korg', model: 'X5D', type: 'syn', midi: 'Y', sysex: '42',
@@ -1404,6 +1411,8 @@ export const CATALOG_EXTRA = [
   // From their MIDI Implementation (docs/devices/casio-ct-s500.md).
   { id: 'casio-ct-s500', maker: 'Casio', model: 'CT-S500', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
   { id: 'casio-ct-s1000v', maker: 'Casio', model: 'CT-S1000V', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29; from documents' }, strings: [] },
+  // From its MIDI Implementation (docs/devices/casio-mz-x500.md).
+  { id: 'casio-mz-x500', maker: 'Casio', model: 'MZ-X300 / MZ-X500', type: 'arr', midi: 'Y', sysex: '44', cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-30; from documents' }, strings: [] },
   // From its MIDI Implementation and tutorial (docs/devices/casio-px-5s.md).
   {
     id: 'casio-px-5s', maker: 'Casio', model: 'Privia PX-5S', type: 'pno', midi: 'Y', sysex: '44',
@@ -1512,6 +1521,11 @@ export const CATALOG_EXTRA = [
     id: 'boss-katana', maker: 'Boss', model: 'Katana', type: 'gtr', midi: 'Y', sysex: '41',
     cpu: ['Cortex-M4'], archives: ['Boss/Katana/katana_sys_v400.zip'], evidence: { added: 'by hand, 2026-12-25; docs/devices/boss-katana.md' }, strings: [],
   },
+  // From the page scripts of BOSS TONE STUDIO for SL-2 (docs/devices/boss-sl2.md).
+  {
+    id: 'boss-sl2', maker: 'Boss', model: 'SL-2', type: 'fx', midi: 'Y', sysex: '41',
+    cpu: [], archives: [], evidence: { added: 'by hand, 2027-01-01; address map of BOSS TONE STUDIO for SL-2 1.0.0' }, strings: [],
+  },
   // One OS for both (docs/devices/boss-dd500.md, boss-ve500.md).
   {
     id: 'boss-dd500', maker: 'Boss', model: 'DD-500', type: 'fx', midi: 'Y', sysex: '41',
@@ -1541,6 +1555,8 @@ export const CATALOG_EXTRA = [
     id: 'boss-rc50', maker: 'Boss', model: 'RC-50', type: 'fx', midi: 'Y', sysex: '',
     cpu: ['V850'], archives: ['Boss/RC-50/RC50_v101.zip'], evidence: { added: 'by hand, 2026-12-25; docs/devices/boss-rc50.md' }, strings: [],
   },
+  // The 45000: a looper with four tracks and a mix down on an SD card (docs/devices/electro-harmonix-45000.md).
+  { id: 'electro-harmonix-45000', maker: 'Electro-Harmonix', model: '45000', type: 'fx', midi: 'Y', sysex: '', cpu: ['Blackfin'], archives: ['Electro-Harmonix/45000/45000-update-24.zip'], evidence: { added: 'by hand, 2027-01-01; docs/devices/electro-harmonix-45000.md' }, strings: [] },
   // The SY-200: the SY-300's small brother, Program Change and Control Change only (docs/devices/boss-sy200.md).
   {
     id: 'boss-sy200', maker: 'Boss', model: 'SY-200', type: 'syn', midi: 'Y', sysex: '41',
@@ -1893,6 +1909,11 @@ export const CATALOG_EXTRA = [
     id: 'arturia-drumbrute', maker: 'Arturia', model: 'DrumBrute', type: 'drm', midi: 'Y', sysex: '00 20 6B',
     cpu: ['ARM'], archives: ['Arturia/DrumBrute'], evidence: { added: 'by hand, 2026-12-26; from its update 1.2.1 run in an emulator' }, strings: [],
   },
+  // From the maker's manual 2.0; the update is scrambled (docs/devices/arturia-matrixbrute.md).
+  {
+    id: 'arturia-matrixbrute', maker: 'Arturia', model: 'MatrixBrute', type: 'syn', midi: 'Y', sysex: '',
+    cpu: [], archives: ['Arturia/MatrixBrute'], evidence: { added: 'by hand, 2027-01-01; from its manual' }, strings: [],
+  },
   // The MiniBrute 2 and 2S, program 1.0.18 (docs/devices/arturia-minibrute-2.md).
   {
     id: 'arturia-minibrute-2', maker: 'Arturia', model: 'MiniBrute 2', type: 'syn', midi: 'Y', sysex: '00 20 6B',
@@ -2012,6 +2033,12 @@ export const CATALOG_EXTRA = [
   { id: 'clavia-nordpiano5', maker: 'Clavia', model: 'Nord Piano 5', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Piano/Update Nord Piano 5 OS v1.34.zip'], evidence: { added: 'by hand, 2026-12-30; from the OS 1.34 update' }, strings: [] },
   // The Nord Organ 3: control changes and program files (docs/devices/clavia-nordorgan3.md).
   { id: 'clavia-nordorgan3', maker: 'Clavia', model: 'Nord Organ 3', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Update Nord Organ3 OS v1.00.zip'], evidence: { added: 'by hand, 2026-12-30; from the OS 1.00 update' }, strings: [] },
+  // The Nord Grand 2: control changes, NRPNs and program files (docs/devices/clavia-nordgrand2.md).
+  { id: 'clavia-nordgrand2', maker: 'Clavia', model: 'Nord Grand 2', type: 'pno', midi: 'Y', sysex: '', cpu: ['ARM926'], archives: ['Clavia/Update Nord Grand 2 OS v1.22.zip'], evidence: { added: 'by hand, 2026-12-30; from the OS 1.22 update' }, strings: [] },
+  // The Nord Piano, Piano 2 and Piano 3: one module (docs/devices/clavia-nordpiano123.md).
+  { id: 'clavia-nordpiano', maker: 'Clavia', model: 'Nord Piano', type: 'pno', midi: 'Y', sysex: '33', cpu: ['MCF5407'], archives: ['Clavia/Piano/Update Nord Piano OS v1.50.zip'], evidence: { added: 'by hand, 2027-01-01; from the OS 1.50 update' }, strings: [] },
+  { id: 'clavia-nordpiano2', maker: 'Clavia', model: 'Nord Piano 2', type: 'pno', midi: 'Y', sysex: '33', cpu: ['MCF5407'], archives: ['Clavia/Piano/Update Nord Piano 2 OS v1.22.zip'], evidence: { added: 'by hand, 2027-01-01; from the OS 1.22 update' }, strings: [] },
+  { id: 'clavia-nordpiano3', maker: 'Clavia', model: 'Nord Piano 3', type: 'pno', midi: 'Y', sysex: '33', cpu: ['MCF5407'], archives: ['Clavia/Piano/Update Nord Piano 3 OS v2.04.zip'], evidence: { added: 'by hand, 2027-01-01; from the OS 2.04 update' }, strings: [] },
   // The Deluge with the community firmware c1.3.0, run in an emulator (docs/devices/synthstrom-deluge.md).
   {
     id: 'synthstrom-deluge', maker: 'Synthstrom', model: 'Deluge', type: 'drm', midi: 'Y', sysex: '00 21 7B',
@@ -3034,6 +3061,11 @@ export const CATALOG_EXTRA = [
     id: 'headrush-looperboard', maker: 'Headrush', model: 'Looperboard', type: 'fx', midi: 'Y', sysex: '',
     cpu: [], archives: [], evidence: { added: 'by hand, 2026-12-29, from documents; docs/devices/headrush.md' }, strings: [],
   },
+  // Read from its program 10.01, which is packed in seven bits and not encrypted (docs/devices/fractal-ax8.md).
+  {
+    id: 'fractal-ax8', maker: 'Fractal Audio', model: 'AX8', type: 'fx', midi: 'Y', sysex: '00 01 74',
+    cpu: [], archives: ['Fractal Audio/AX8'], evidence: { added: 'by hand, 2027-01-01, from its program; docs/devices/fractal-ax8.md' }, strings: [],
+  },
   // Amp and effects units; the maker documents scenes, blocks and names only (docs/devices/fractal-axe-fx-iii.md).
   {
     id: 'fractal-axe-fx-iii', maker: 'Fractal Audio', model: 'Axe-Fx III', type: 'fx', midi: 'Y', sysex: '00 01 74',
@@ -3116,6 +3148,62 @@ export const CATALOG_EXTRA = [
   {
     id: 'tchelicon-voicetone-correct-xt', maker: 'TC-Helicon', model: 'VoiceTone Correct XT', type: 'voc', midi: 'Y', sysex: '00 01 38',
     cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-voicetone-correct-xt.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-voicetone-c1', maker: 'TC-Helicon', model: 'VoiceTone C1', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-voicetone-d1', maker: 'TC-Helicon', model: 'VoiceTone D1', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-voicetone-e1', maker: 'TC-Helicon', model: 'VoiceTone E1', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-voicetone-h1', maker: 'TC-Helicon', model: 'VoiceTone H1', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-voicetone-r1', maker: 'TC-Helicon', model: 'VoiceTone R1', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-voicetone-t1', maker: 'TC-Helicon', model: 'VoiceTone T1', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-voicetone-x1', maker: 'TC-Helicon', model: 'VoiceTone X1', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-harmony-singer', maker: 'TC-Helicon', model: 'VoiceTone Harmony Singer', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-harmony-singer-2', maker: 'TC-Helicon', model: 'Harmony Singer 2', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-mic-mechanic', maker: 'TC-Helicon', model: 'VoiceTone Mic Mechanic', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-mic-mechanic-2', maker: 'TC-Helicon', model: 'Mic Mechanic 2', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-duplicator', maker: 'TC-Helicon', model: 'Duplicator', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-critical-mass', maker: 'TC-Helicon', model: 'Critical Mass', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
+  },
+  {
+    id: 'tchelicon-talkbox-synth', maker: 'TC-Helicon', model: 'Talkbox Synth', type: 'voc', midi: 'Y', sysex: '00 01 38',
+    cpu: ['DSP563xx'], archives: ['TC-Helicon/tc-helicon_firmware_updates_201909.zip'], evidence: { added: 'by hand, 2026-12-30; docs/devices/tchelicon-singles.md' }, strings: [],
   },
   {
     id: 'tchelicon-voicetone-harmony-gxt', maker: 'TC-Helicon', model: 'VoiceTone Harmony-G XT', type: 'voc', midi: 'Y', sysex: '00 01 38',

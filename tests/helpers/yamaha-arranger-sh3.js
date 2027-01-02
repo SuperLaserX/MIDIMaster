@@ -12,14 +12,14 @@ const same = (a, b, what) => { const i = Array.from(a).findIndex((x, k) => x !==
 /** facts: { identity: its answer, blocks: how many insertion blocks, held: how many it answers for (the ones past blocks take no part), types: how many effect types the four kinds of blocks have together, harmonies: how many harmony types,
  *  unlike: { page: the labels that XG On leaves as the panel has them }, leds: the number of the lamp of Right 1, Right 2, Left (null: a part that is always on; no list: a unit without lamps, see at.parts),
  *  at: where the program keeps what the messages set: { organ, tempo (microseconds), chord, pitch, pitchPart, harmony, octave, parts: [addresses] (127 for a part that is on), section: the number of the section that plays, depths: { label: address } },
- *  organSwap: true for a program that keeps the attack mode before the response, eqTaken: true for one that takes its master EQ, kits: two kits whose notes start with other values, kitStays: true for one whose kits all start alike,
+ *  setting: the routine (id, what) that gives a setting or its text, organSwap: true for a program that keeps the attack mode before the response, eqTaken: true for one that takes its master EQ, kits: two kits whose notes start with other values, kitStays: true for one whose kits all start alike,
  *  styles: the routines that find the file of a style number: { set (record, number), find (drive, record, path), end (record, result), path (record, path), buf: the record, dev: where the address of the drive is },
  *  screen: the tables of its microphone page: { text: the routine (format, value) that writes a value, names: the names of the settings with their formats, harmony: the routine (MSB, LSB) that finds the settings of a harmony type, records: the settings of the effect types, list: [address, how many, size, place of the MSB] of the vocal effects, table: which record each has, effects: the same list of all the other effects; the records of its five uses follow it } } */
 export function arrangerTests(def, unit, facts, part) {
   const E = SH4?.UNITS[unit] ? SH4 : SH3, opt = { skip: E?.haveArranger(unit) ? false : 'the flash image is not here' }, X = def._test.X, name = def._test.name ?? unit;
   const obj = (k) => def.objects.find((o) => o.key === k), ctx = { deviceId: 0, channel: 0, names: {}, data: {} };
   let u = null;
-  /** part: which groups of the tests, of 'settings effects panel', so that the files of a slow unit run side by side; none: all of them. */
+  /** part: which groups of the tests, of 'settings effects panel setup', so that the files of a slow unit run side by side; none: all of them. */
   const group = (name) => (!part || part.split(' ').includes(name) ? test : () => {}), settingsTest = group('settings'), effectsTest = group('effects'); if (part && !facts.screen) throw new Error('only the late units have parts');
   const ask = (a) => { u.sent.length = 0; u.midiIn.push(0xf0, 0x43, 0x20, 0x4c, ...a, 0xf7); u.run(6e6, () => u.sent.at(-1) === 0xf7); const r = E.messages(u.sent).find((m) => m[2] === 0); return r ? r.slice(9, -2) : null; };
   /** One boot serves every test; each starts with XG On. */
@@ -154,8 +154,8 @@ export function arrangerTests(def, unit, facts, part) {
     assert.deepEqual([...unlike], []); assert.ok(count > 200, String(count));
   });
 
-  if (part && !part.split(' ').includes('panel')) return;
-  test(`${unit}: the program takes the messages of the pages Organ Flutes and Panel`, opt, () => {
+  const panelTest = group('panel'), setupTest = group('setup');
+  panelTest(`${unit}: the program takes the messages of the pages Organ Flutes and Panel`, opt, () => {
     const { send } = open(), at = (a, n = 1) => Array.from({ length: n }, (_, i) => u.r8(a + i)), F = facts.at;
     const set = (k, label, v, d = obj(k).init()) => { const p = obj(k).params.find((x) => x.label === label); assert.ok(p, label); writeParam(d, p, v); send(p.send ? p.send(v, ctx, d) : obj(k).sendParam(p, v, d, ctx), 150); };
     const organ = obj('voices').params.filter((p) => p.section === 'c0' && p.organ !== undefined);
@@ -177,7 +177,7 @@ export function arrangerTests(def, unit, facts, part) {
   });
   // ---- a unit whose voices and styles are here plays a style
   const notes = () => { const out = []; let st = 0, d = []; for (const b of u.sent) { if (b >= 0xf8) continue; if (b & 0x80) { st = b; d = []; continue; } d.push(b); if (d.length === ((st & 0xe0) === 0xc0 ? 1 : 2)) { if ((st & 0xf0) === 0x90 && d[1]) out.push(`${st & 15}/${d[0]}`); d = []; } } return out; };
-  if (facts.at.section) test(`${unit}: a style plays the sections of the page Panel, at its tempo and chord`, opt, () => {
+  if (facts.at.section) panelTest(`${unit}: a style plays the sections of the page Panel, at its tempo and chord`, opt, () => {
     const { send } = open(), panel = obj('panel'), P = (label) => panel.params.find((p) => p.label === label), own7e = (label, v, ms) => { const p = P(label), d = panel.init(); writeParam(d, p, v); send(p.send(v, ctx, d), ms); };
     const NUMBER = (v) => (v < 4 ? 8 + v : v < 12 ? v - 8 : v < 24 ? v - 12 : v === 24 ? 16 : v - 20), heard = new Map(); // the program's own numbers: Main 0-3, Fill In 4-7, Intro 8-A, Ending C-E, Break 10h
     own7e('Chord Root', 0x31, 50);
@@ -190,7 +190,37 @@ export function arrangerTests(def, unit, facts, part) {
     own7e('Tempo', 120, 50);
   });
 
-  if (facts.styles) test(`${unit}: the list of styles is the one of the program, and the message selects one`, opt, () => {
+  /** The program's routine for a setting (id, 0 = its value, 7 = the text of its value), called between two of its instructions. */
+  const call = (id, op, w = op ? -1 : 0) => { const c = u.cpu, k = Object.entries(c).filter(([, v]) => typeof v !== 'object' && typeof v !== 'function').map(([n, v]) => [n, v]), r = c.r.slice(), end = 0x8c00fff0; c.r[15] -= 0x400; c.r[4] = id; c.r[5] = op; c.r[6] = op ? -1 : 0; c.r[7] = w; c.pr = end | 0; c.pc = facts.setting | 0; c.sleeping = false; c.sr |= 0x10000000; let n = 0; while ((c.pc >>> 0) !== end && n++ < 400000) c.step(); assert.ok(n < 400000); const v = c.r[0]; for (const [q, x] of k) c[q] = x; c.r.set(r); return v; };
+  const text = (id) => { let s = ''; for (let p = call(id, 7) >>> 0; s.length < 40; p++) { const x = u.rd(p, 1) & 255; if (!x) break; s += String.fromCharCode(x); } return s; };
+  if (facts.setting) setupTest(`${unit}: Harmony/Echo, every setting with the unit's own texts`, opt, () => {
+    const { send } = open(), P = (key) => obj('panel').params.find((x) => x.key === key); const d = obj('panel').init();
+    const put = (key, v) => { P(key).set ? P(key).set(d, v) : writeParam(d, P(key), v); send(P(key).send(v, ctx, d), 120); };
+    put('heon', 127); assert.equal(call(0xf04, 0), 127); put('heon', 0); assert.equal(call(0xf04, 0), 0);
+    for (const [i, name] of P('hetype').options) { put('hetype', i); assert.equal(text(0xf0b), name); const s = P('hespeed').dynamic(d).options ?? []; assert.equal(s.length, i > 13 ? 4 : 0); for (const [v, t] of s) { put('hespeed', v); assert.equal(text(0xf07), t, `${name} ${t}`); assert.equal(text(0xf0b), name); } }
+    put('hetype', 0); for (const [v, t] of P('heassign').options) { put('heassign', v); assert.equal(text(0xf08), t); } for (const v of [127, 0]) { put('hechordOnly', v); assert.equal(call(0xf09, 0), v); }
+    for (const v of [0, 33, 127]) { put('hevolume', v); assert.equal(call(0xf06, 0), v); put('hetouch', 127 - v); assert.equal(call(0xf0a, 0), 127 - v); }
+  });
+
+  if (facts.styleChannels) setupTest(`${unit}: split points, tap, style channels, pads, speaker and Master Compressor, with the unit's own values and texts`, opt, () => {
+    const { send } = open(), P = (key) => obj('panel').params.find((x) => x.key === key), d = obj('panel').init(), put = (key, v) => { writeParam(d, P(key), v); send(P(key).send(v, ctx, d), 200); }, flat = (t) => t.replace(/[^\x20-\x7e]/g, 'b');
+    const bytes = (at, n) => Array.from({ length: n }, (_, i) => u.rd(at + i, 1) & 255), check = (key, id, vals) => { for (const v of vals) { put(key, v); assert.equal(call(id, 0), v, `${key} ${v}`); assert.equal(flat(text(id)), formatParam(P(key), v), key); } };
+    check('splitLeft', 0xe, [60, 44, 80]); check('splitStyle', 0xd, [55, 90, 46]); assert.equal(call(0xe, 0), readParam(d, P('splitLeft'))); put('splitLeft', 40); assert.equal(call(0xd, 0), 40); put('splitLeft', 54);
+    for (const [v, t] of P('tapSound').options) { put('tapSound', v); assert.equal(call(0xf25, 0), v); assert.equal(text(0xf25), t); } for (const v of [0, 127, 50]) { put('tapVelocity', v); assert.equal(call(0xf26, 0), v); } put('tapSound', 42);
+    for (const i of [0, 7, 3]) { put(`styleChannel${i}`, 0); assert.deepEqual(bytes(facts.styleChannels, 8), [...d.slice(54, 62)]); } for (const i of [0, 7, 3]) put(`styleChannel${i}`, 127); assert.deepEqual(bytes(facts.styleChannels, 8), Array(8).fill(127));
+    if (P('padBank')) for (const [v, t] of P('padBank').options.slice(1)) { put('padBank', v); assert.equal(call(0xfa3, 0), v - 1); assert.ok(u.text(facts.pads).startsWith(`${t.slice(4)}.`), `${t}: ${u.text(facts.pads)}`); }
+    if (!facts.comp) return;
+    const [C, D] = facts.comp, ids = { 6: C, 0: C + 1, 1: C + 2, 2: C + 3, 3: C + 4, 4: C + 5, 5: C + 6, 7: D, 8: D + 1, 9: D + 2 };
+    /** The text of any value of a setting: the routine with the value as its fourth argument. */
+    const shown = (id, v) => { let s = ''; for (let p = call(id, 7, v) >>> 0; s.length < 40; p++) { const x = u.rd(p, 1) & 255; if (!x) break; s += String.fromCharCode(x); } return s; };
+    for (const [v, t] of P('speaker').options) { put('speaker', v); assert.equal(call(0xffd, 0), v); assert.equal(text(0xffd), t); } put('speaker', 0);
+    for (const v of [127, 0, 127]) { put('comp6', v); assert.equal(call(C, 0), v); }
+    for (const n of [2, 3, 4, 5, 7, 8, 9]) { const p = P(`comp${n}`); for (const v of [p.min, p.max, 64, 60]) { put(p.key, v); assert.equal(call(ids[n], 0), v, p.label); const t = shown(ids[n], v); assert.equal(t.replace('+0', '0'), formatParam(p, v).replace('+0', '0'), p.label); } }
+    for (const [v, t] of P('comp0').options) { put('comp2', 70); put('comp0', v); assert.equal(call(ids[0], 0), v); assert.equal(shown(ids[0], v).toUpperCase(), t); for (const n of [1, 2, 3, 4, 5, 7, 8, 9]) assert.equal(call(ids[n], 0), readParam(d, P(`comp${n}`)), `${t}: ${n}`); }
+    for (const [v, t] of P('comp1').options) { put('comp1', v); assert.equal(call(ids[1], 0), v); assert.equal(shown(ids[1], v), t); } put('comp0', 0);
+  });
+
+  if (facts.styles) panelTest(`${unit}: the list of styles is the one of the program, and the message selects one`, opt, () => {
     const { send } = open(), S = facts.styles, p = obj('panel').params.find((x) => x.key === 'style'), path = S.buf + 0x60, dev = u.rd(S.dev, 4) >>> 0, was = Array.from({ length: 0x200 }, (_, i) => u.ram[(S.buf + i) & (u.ram.length - 1)]), fill = (get) => { for (let i = 0; i < 0x200; i++) u.ram[(S.buf + i) & (u.ram.length - 1)] = get(i); };
     const file = (id) => { fill(() => 0); u.call(S.set, S.buf, id); u.call(S.end, S.buf, (u.call(S.find, dev, S.buf, path) << 24) >> 24); u.call(S.path, S.buf, path); return u.text(path) ? { folder: u.text(path).split('/').slice(2).filter((x, i, a) => x && a.indexOf(x) === i).join(' / '), name: u.text(S.buf).replace(/\.[^.]*\.[^.]*$/, '') } : null; };
     const folders = obj('panel').params.find((x) => x.key === 'styleGroup').options.map(([, n]) => n), wrong = [];
@@ -200,7 +230,7 @@ export function arrangerTests(def, unit, facts, part) {
     for (const v of [3, 40, p.options.length - 3]) { const n = p.options.find(([x]) => x === v)[1].slice(4), d = obj('panel').init(), before = names()(n); p.set(d, v); send(p.send(v, ctx, d), 900); assert.ok(names()(n) > before, `${n}: its file is not in use`); }
   });
 
-  if (facts.kits || facts.kitStays) test(`${unit}: the drum setup shows the values that the unit's kits start with`, opt, async () => {
+  if (facts.kits || facts.kitStays) panelTest(`${unit}: the drum setup shows the values that the unit's kits start with`, opt, async () => {
     const { send, read } = open(), kit = async ([m, p]) => { send([0xb9, 0, m, 0x20, 0, 0xc9, p], 300); return read('drums'); };
     if (facts.kitStays) { const first = await read('drums'); same(first, obj('drums').init(), 'drums'); same(await kit([127, 24]), first, 'another kit'); return; }
     const [a, b] = [await kit(facts.kits[0]), await kit(facts.kits[1])]; assert.ok(a.filter((x, i) => x !== b[i]).length > 8);

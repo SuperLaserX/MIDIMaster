@@ -19,7 +19,8 @@ const isScale = (labels) => labels.length === 12 && new Set(labels.map((l) => { 
 const MOST_COLUMNS = 10;
 
 const shapeOf = (name) => (noteOf(name) ? 'note' : /\d/.test(name) ? String(name).replace(/\d+/g, '#') : null);
-const plural = (word) => (!/[a-z]{2}$/.test(word) ? null : /s$/.test(word) ? word : /[^aeiou]y$/.test(word) ? `${word.slice(0, -1)}ies` : `${word}s`);
+/** A word that ends in one s is most often a plural already ("Notes 1"): only "Bus" is not. */
+const plural = (word) => (!/[a-z]{2}$/.test(word) ? null : /(ch|sh|ss|x|\bbus)$/i.test(word) ? `${word}es` : /s$/.test(word) ? word : /[^aeiou]y$/.test(word) ? `${word.slice(0, -1)}ies` : `${word}s`);
 /** The words that every row ends with ("1 Play Loop", "2 Play Loop"). */
 function commonEnd(rest) {
   const words = rest.map((r) => r.split(' ')), least = Math.min(...words.map((w) => w.length)) - 1;

@@ -1,4 +1,4 @@
-// What the editors of the Boss DD-500 and VE-500 share: settings from the units' own tables (boss-dd500-data.js, boss-ve500-data.js,
+// What the editors of the Boss DD-500, VE-500 and SL-2 share: settings from the units' own tables (boss-dd500-data.js, boss-ve500-data.js,
 // written by tools/boss/dd500/gen.py), messages, assigns, complete dump and demo unit. docs/devices/boss-dd500.md, boss-ve500.md.
 
 import { rq1, dt1, dt1Chunks, parseDt1, intToAddr, addrToInt, readBlock } from '../../core/midi/roland.js';
@@ -95,10 +95,12 @@ export function setName(d, name) { const s = String(name ?? ''); for (let i = 0;
 const FOLLOW = [0x7f, 0, 0, 1];
 /**
  * spaces: what lies where: [{ key, object, L, shift, step, count, label(i), memory(i): kept in flash and slow to write, name: starts with a name }]
- * number: { address, digits }: the playing memory; demo(space, i) -> bytes; selected(st, n): the demo unit's part of a selection
+ * number: { address, digits, select(n) -> [address, bytes] if the unit is told at another place }: the playing memory
+ * demo(space, i) -> bytes; selected(st, n): the demo unit's part of a selection; command(st, address, bytes) -> messages: what it does with an
+ * address that holds no data; byBlock: one request for each block, never one over several
  */
-export function unit({ id, name: UNIT, MODEL, family, spaces, number, demo, selected }) {
-  const first = (s) => s.L.parts[0].address + (s.shift ?? 0), CHUNK = 240;
+export function unit({ id, name: UNIT, MODEL, family, spaces, number, demo, selected, command = () => [], byBlock = false }) {
+  const first = (s) => s.L.parts[0].address + (s.shift ?? 0), CHUNK = 240, CMD = 3 + MODEL.length, addressIn = (raw, k = 0) => Array.from(raw.slice(CMD + 1 + 4 * k, CMD + 5 + 4 * k));
   /** What an address holds: { space, i, key, object, move, offset, left, label }; null: nothing of the unit's. */
   function place(a) {
     for (const s of spaces) {
@@ -111,7 +113,7 @@ export function unit({ id, name: UNIT, MODEL, family, spaces, number, demo, sele
   const own = (raw) => { const p = parseDt1(raw, MODEL); return p?.ok ? { ...p, at: place(addrToInt(p.addr)) } : null; };
   const messages = (L, data, dev, move = L.move()) => L.parts.flatMap((b) => dt1Chunks(MODEL, dev, intToAddr(b.address + move), Array.from(data.slice(b.offset, b.offset + b.size)), CHUNK));
   /** One request per stretch of blocks: the unit sends each block of it. */
-  const spans = (L, move = 0) => { const out = []; for (const p of L.parts) { const last = out.at(-1), a = p.address + move; if (last && a >> 14 === last.end >> 14 || last && a - last.end < A(0, 1)) { last.end = a + p.size; } else out.push({ at: a, end: a + p.size }); } return out; };
+  const spans = (L, move = 0) => { const out = []; for (const p of L.parts) { const last = out.at(-1), a = p.address + move; if (!byBlock && last && (a >> 14 === last.end >> 14 || a - last.end < A(0, 1))) { last.end = a + p.size; } else out.push({ at: a, end: a + p.size }); } return out; };
   const requests = (L, move = 0) => (ctx) => spans(L, move).map((s) => rq1(MODEL, ctx.deviceId, intToAddr(s.at), s.end - s.at));
   /** Puts the bytes of a message into an object's data (and their places into `have`); false: none of it is there. */
   function put(L, p, d, move, have) {
@@ -144,7 +146,7 @@ export function unit({ id, name: UNIT, MODEL, family, spaces, number, demo, sele
 
   // ---- the memory being played
   const digits = (n) => range(number.digits).map((i) => (n >> (4 * (number.digits - 1 - i))) & 15);
-  const choose = (dev, n) => dt1(MODEL, dev, intToAddr(number.address), digits(n));
+  const choose = (dev, n) => { const [at, data] = number.select?.(n) ?? [number.address, digits(n)]; return dt1(MODEL, dev, intToAddr(at), data); };
   const playing = async (api) => (await readBlock(api.g.client, MODEL, api.ctx.deviceId, intToAddr(number.address), number.digits)).reduce((a, b) => a * 16 + b, 0);
   /** Selects a memory and waits until the unit says it is playing it. */
   async function select(api, n, label) {
@@ -179,15 +181,15 @@ export function unit({ id, name: UNIT, MODEL, family, spaces, number, demo, sele
     }
     return [...items.values()];
   }
-  const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x41 && MODEL.every((b, i) => raw[3 + i] === b) && (raw[7] === 0x11 || raw[7] === 0x12), hex = (l) => Array.from(l, (x) => x.toString(16).padStart(2, '0')).join(' ');
+  const isOwn = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x41 && MODEL.every((b, i) => raw[3 + i] === b) && (raw[CMD] === 0x11 || raw[CMD] === 0x12), hex = (l) => Array.from(l, (x) => x.toString(16).padStart(2, '0')).join(' ');
   function describe(raw) {
     if (!isOwn(raw)) return null;
-    const addr = Array.from(raw.slice(8, 12)), what = place(addrToInt(addr))?.label ?? `data at ${hex(addr)}`;
-    if (raw[7] === 0x11) return `${UNIT} request ${what}`;
+    const addr = addressIn(raw), what = place(addrToInt(addr))?.label ?? `data at ${hex(addr)}`;
+    if (raw[CMD] === 0x11) return `${UNIT} request ${what}`;
     const p = parseDt1(raw, MODEL); return p?.ok ? `${UNIT} ${what}, ${p.data.length} bytes` : `${UNIT} message with a wrong checksum`;
   }
   /** The last message of a write into a memory. */
-  const ends = (b) => { const p = b[0] === 0xf0 && b[1] === 0x41 && b[7] === 0x12 ? own(U8(b)) : null; return !!p?.at?.space.memory?.(p.at.i) && p.at.offset + p.data.length === p.at.space.L.size; };
+  const ends = (b) => { const p = b[0] === 0xf0 && b[1] === 0x41 && b[CMD] === 0x12 ? own(U8(b)) : null; return !!p?.at?.space.memory?.(p.at.i) && p.at.offset + p.data.length === p.at.space.L.size; };
 
   // ---- demo unit
   function simulate() {
@@ -199,12 +201,12 @@ export function unit({ id, name: UNIT, MODEL, family, spaces, number, demo, sele
         if (d[0] !== 0xf0) return [];
         if (d[1] === 0x7e && d[3] === 6 && d[4] === 1) return [U8([0xf0, 0x7e, 0x10, 6, 2, 0x41, ...family, 0, 0, 0, 0, 0, 0, 0xf7])];
         if (!isOwn(d) || (d[2] !== 0x10 && d[2] !== 0x7f)) return [];
-        if (d[7] === 0x11) {
-          const a = addrToInt(Array.from(d.slice(8, 12))), end = a + addrToInt(Array.from(d.slice(12, 16))), out = [];
+        if (d[CMD] === 0x11) {
+          const a = addrToInt(addressIn(d)), end = a + addrToInt(addressIn(d, 1)), out = [];
           for (let x = a; x < end;) { const p = place(x); if (!p) { x = (Math.floor(x / 128) + 1) * 128; continue; } const n = Math.min(CHUNK, p.left, end - x); out.push(U8(dt1(MODEL, d[2], intToAddr(x), Array.from(at(p.space, p.i).slice(p.offset, p.offset + n))))); x += n; }
           return out;
         }
-        const p = own(d); if (!p?.at) return [];
+        const p = own(d); if (!p) return []; if (!p.at) return command(st, addrToInt(p.addr), Array.from(p.data)).map((m) => U8(m));
         put(p.at.space.L, p, at(p.at.space, p.at.i), p.at.move);
         if (addrToInt(p.addr) === number.address) selected(st, p.data.reduce((a, b) => a * 16 + b, 0));
         return [];
@@ -213,7 +215,7 @@ export function unit({ id, name: UNIT, MODEL, family, spaces, number, demo, sele
   }
   const def = {
     identity: { family, model: [0, 0] }, sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0x10 }, keyboard: false, minGap: 20, gapAfter: (b) => (ends(b) ? 500 : 0),
-    describe, libraryItems, simulate, isOwn, recognise: (raw) => !!own(raw)?.at, isRequest: (raw) => isOwn(raw) && raw[7] === 0x11,
+    describe, libraryItems, simulate, isOwn, recognise: (raw) => !!own(raw)?.at, isRequest: (raw) => isOwn(raw) && raw[CMD] === 0x11,
   };
   return { def, place, own, messages, requests, read, receive, fromSyx, toSyx, select, choose, playing, actions, step };
 }

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { simulate } from '../js/devices/defs/roland-bk5.js';
+import def, { simulate } from '../js/devices/defs/roland-bk5.js';
 import * as D from '../js/devices/defs/roland-bk5-data.js';
 import { readParam, writeParam, formatParam } from '../js/core/model/memmap.js';
 import { mixed } from './helpers/roland-bk5.js';
@@ -42,4 +42,19 @@ test('the tones have the names that the unit shows', { skip }, () => {
 test('a whole message with a wrong header or sum changes nothing', { skip }, () => {
   const b = tool.ui(), p = D.byKey.get('mfxDry'), msg = (v) => p.send(v, {}, D.initPerformance())[0], send = (m) => { b.tx([...m], 3e7); b.capture(); return b.record()[p.offset]; };
   assert.equal(send(msg(41)), 41); for (const [what, m] of wrongHeaders(msg(82), [0, 0, 0x54])) assert.equal(send(m), 41, what); assert.equal(send(msg(82)), 82);
+});
+
+// The page Remote. Rx of the channels Basic and Rhythm is switched on with the buttons of the unit, as the page Connect asks for it
+const remote = def.objects.find((o) => o.key === 'remote'), P = (k) => remote.params.find((p) => p.key === k), texts = (b) => { const o = {}; for (const [x, y, t] of b.text()) (o[y] ??= [])[x < 90 ? 0 : 1] = t.trim(); return Object.fromEntries(Object.values(o)); };
+const receive = (b, page, rx, more = '') => { b.ops(`6 +10 0 +5 0 +${page} 0`); b.text(); b.ops(`+${rx} 0 +1 0 ${more}`); b.text(); b.ops('+1 -1'); const o = texts(b); assert.equal(o.Rx, 'On'); b.ops('1 1 1 1 1'); b.go(6e7); b.text(); return o; };
+test('part switches and performances by MIDI on the Basic channel', { skip }, () => {
+  const b = tool.ui(), d = remote.init(), send = (k, v) => { writeParam(d, P(k), v); P(k).send(v, {}, d).forEach((m) => b.tx(m, 4e7)); }; const own = b.record(); send('sw10', 0); assert.equal(diff(b.record(), own), '', 'Rx is off from the factory'); assert.equal(receive(b, 1, 4)['Rx Channel'], String(readParam(d, P('bch')))); const before = b.record();
+  const MARK = { 10: [0x56, 7], 13: [0x57, 7], 11: [0x59, 7], 26: [0x5d, 7], '1a': [0x5e, 7], '1b': [0x5f, 7], '1c': [0x60, 7], '1d': [0x61, 7], '1e': [0x62, 7], '1f': [0x63, 7], 18: [0x64, 7], 19: [0x65, 7], 20: [0x5e, 3], 21: [0x5f, 4], 22: [0x61, 4], 23: [0x5e, 4], 24: [0x60, 4] };
+  for (const [n, [o, bit]] of Object.entries(MARK)) { const want = before.slice(); want[o] |= 1 << bit; send(`sw${n}`, 0); assert.equal(diff(b.record(), want), '', `${n} off`); send(`sw${n}`, 1); assert.equal(diff(b.record(), before), '', `${n} on`); }
+  const F = 're/roland/arr/bk5fs/MASSIST.__Music Assistant.UPS', LIST = fs.existsSync(F) ? D.readFile(new Uint8Array(fs.readFileSync(F))) : null; b.ops('0'); b.go(3e8); for (const n of [3, 0, 40]) { send('perf', n); b.go(5e8); const r = b.record(); if (LIST) assert.deepEqual([...r.subarray(0x77, 0x83)], [...LIST[n].subarray(0x77, 0x83)], `performance ${n + 1}`); }
+});
+test('rhythms, sections and rhythm volume on the Rhythm channel, scale tune in the sound engine', { skip }, () => {
+  const b = tool.ui(), d = remote.init(), c = b.cpu, last = 0x0cada906, send = (k, v, after = 6e7) => { writeParam(d, P(k), v); b.tx(P(k).send(v, {}, d).flat(), after); }; assert.equal(receive(b, 2, 2, '+2 0 +1 0')['Rx Channel'], String(readParam(d, P('rch')))); // last: program number taken last
+  for (const [i, n] of P('section').options) { send('section', i); assert.equal(c.r8(last), P('section').send(i, {}, d)[0][1], n); } send('rvol', 33); assert.deepEqual([...b.record().subarray(8, 16)], Array(8).fill(33)); // Rhythm Volume Rx on
+  const AT = [0x0ce8de4d, 0x0ce8df7d, 0x0ce8e275]; for (let i = 0; i < 12; i++) writeParam(d, P(`sc${i}`), 7 * i - 40); P('sc0').send(0, {}, d).forEach((m) => b.tx(m, 4e7)); for (const a of AT) assert.deepEqual(Array.from({ length: 12 }, (_, i) => c.r8(a + i) - 64), Array.from({ length: 12 }, (_, i) => 7 * i - 40));
 });

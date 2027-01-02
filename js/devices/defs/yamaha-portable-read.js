@@ -6,7 +6,7 @@ const nibbles = (v, n) => Array.from({ length: n }, (_, i) => (v >>> (4 * (n - 1
 /** first: a read that goes before, so that the start of the next one gets the nibble 9 (isAnswer). voices: 2 bytes for each channel, the number of its sound; parts: the effect types, then blocks of 32 parts, the first 16 are the MIDI channels. */
 export const SPECS = {
   'PSR-280': { voices: 0x42d59c, parts: 0x42d5fc, settings: [0x42d590, 0x42d7c7], first: [0x42d500, 0x42d697], panel: [] },
-  'PSR-350': { voices: 0x41f368, parts: 0x41f3c8, settings: [0x41f368, 0x41f643], sound: true, gate: [0x4222fe, 0x4222fe], panel: [[0x4222fe, 0x4222fe], [0x421046, 0x421055], [0x421bd2, 0x421bd2]] },
+  'PSR-350': { voices: 0x41f368, parts: 0x41f3c8, settings: [0x41f368, 0x41f643], sound: true, gate: [0x4222fe, 0x4222fe], panel: [[0x4222fe, 0x4222fe], [0x421046, 0x421055], [0x421bd2, 0x421bd2], [0x4211fc, 0x421204]] },
 };
 /** The question for start to end (both included). The PSR-280 has no place for bits 4 to 7 of the start. */
 export const ask = (name, [start, end]) => { const a = nibbles(start, 6); return name === 'PSR-280' ? [0xf0, 0x43, 0x73, 0x6e, 0x12, 0, ...a.slice(0, 4), a[5], 0, 0, ...nibbles(end, 6), 0, 0, 0xf7] : [0xf0, 0x43, 0x73, 1, 0x0e, ...bytes8(start), ...bytes8(end), 0xf7]; };
@@ -65,33 +65,45 @@ export function memory(name, numbers, list, effectRows) {
 }
 
 // ------------------------------------------------------------------ PSR-350: the page Panel
-export const GATE_ON = 0x7f, NOT_READ = 0xff, AT = { gate: 0, style: 1, section: 2, volume: 3, mute: 4, size: 5 };
+export const GATE_ON = 0x7f, NOT_READ = 0xff, NO_CHORD = 0x22, AT = { gate: 0, style: 1, section: 2, volume: 3, mute: 4, acmp: 5, root: 6, type: 7, bass: 8, size: 9 };
+// The first 35 names are Yamaha's standard list, the others say their notes. The notes of all are in the program at 6359EH.
+const CHORDS = 'Maj Maj6 Maj7 Maj7(#11) Maj(9) Maj7(9) Maj6(9) aug min min6 min7 min7b5 min(9) min7(9) min7(11) minMaj7 minMaj7(9) dim dim7 7th 7sus4 7b5 7(9) 7(#11) 7(13) 7(b9) 7(b13) 7(#9) Maj7aug 7aug 1+8 1+5 sus4 1+2+5 cancel Maj7b5 Majb5 minMaj7b5 1+b2+b3 1+b2+b5 1+b2+5 1+b2+b7 1+2+3'.split(' '), NOTES = 'C C# D Eb E F F# G Ab A Bb B'.split(' ');
+/** r, t: root and type; b: the bass note. A root above 0FH would go to the style engine as a raw command; 31H, 0 is the only one used: the accompaniment on (last byte but one 7FH) or off (0). */
+const chord = (r, t, b) => [0xf0, 0x43, 0x7e, 2, r, t, b, 0x7f, 0xf7], isChord = (raw) => raw[2] === 0x7e && raw[3] === 2 && raw.length === 9 && raw[7] === 0x7f && ((raw[4] < 12 && raw[5] < CHORDS.length && raw[6] < 12) || (raw[4] === 0x31 && raw[5] === 0 && (raw[6] === 0 || raw[6] === 0x7f)));
+/** What the unit then keeps, 4211FCH to 421204H: root, type, bass, ..., the accompaniment. */
+export const applyChord = (u, raw) => { if (raw[4] === 0x31) { u.acmp = raw[6]; if (!raw[6]) u.chord = [0, NO_CHORD, 0]; } else if (u.acmp) u.chord = [...raw.slice(4, 7)]; };
 export const DANGER = 'Hold all four keys. Without the C#3 the unit starts its test program, which has a "Factory" item: switch it off at once and press nothing.';
 const SAVE_FIRST = 'First save your songs and registrations on a disk with SAVE on the unit.', KEYS = 'Then hold C#2, F2, G#2 and C#3, and switch the unit on (C3 is the middle C).';
 /** [value sent, name on the unit, the section that is then current in its memory] */
 const SECTIONS = [[0, 'INTRO', 8], [8, 'MAIN A', 0], [9, 'MAIN B', 5], [0x18, 'FILL A~B', 2], [0x19, 'FILL B~A', 6], [0x20, 'ENDING', 9]];
 const own = (...b) => [0xf0, 0x43, 0x73, 1, 0x11, ...b, 0xf7];
-export const isPanel = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x43 && raw.at(-1) === 0xf7 && ((raw[2] === 0x73 && raw[3] === 0x57 && raw.length === 10 && raw[8] < 106) || (raw[2] === 0x7e && raw[3] === 0 && raw.length === 7 && SECTIONS.some(([v]) => v === raw[4]))
+export const isPanel = (raw) => raw?.[0] === 0xf0 && raw[1] === 0x43 && raw.at(-1) === 0xf7 && (isChord(raw) || (raw[2] === 0x73 && raw[3] === 0x57 && raw.length === 10 && raw[8] < 106) || (raw[2] === 0x7e && raw[3] === 0 && raw.length === 7 && SECTIONS.some(([v]) => v === raw[4]))
   || (raw[2] === 0x73 && raw[3] === 1 && raw[4] === 0x11 && raw.length === 9 && ((raw[5] < 16 && raw[6] === 0x19) || (raw[5] >= 8 && raw[5] < 16 && raw[6] === 0x61))));
 export function panelObject(styles) {
-  const name = 'PSR-350', list = styles.split('|').map((t, i) => [i, `${i + 1} ${t}`]), off = (d) => d[AT.gate] !== GATE_ON, hide = (d) => (off(d) ? { hidden: true } : {});
+  const name = 'PSR-350', list = styles.split('|').map((t, i) => [i, `${i + 1} ${t}`]), off = (d) => d[AT.gate] !== GATE_ON, hide = (d) => (off(d) ? { hidden: true } : {}), quiet = (d) => (off(d) || !d[AT.acmp] ? { hidden: true } : {});
+  const sendChord = (_v, _c, d) => { if (!d || off(d) || !d[AT.acmp]) return []; const r = d[AT.root], b = d[AT.bass]; return r > 11 ? chord(0, NO_CHORD, 0) : chord(r, d[AT.type], b > 11 ? r : b); };
   const p = (key, label, group, send, o) => ({ key, label, group, offset: AT[key], min: 0, max: 127, dynamic: hide, send: (v, c, d) => (d && off(d) ? [] : send(v)), ...o });
   const params = [
     { key: 'gate', label: 'Style messages', group: 'Switch-on setting', offset: AT.gate, readOnly: true, control: 'list', options: [[NOT_READ, 'Not read'], [GATE_ON, 'Available'], [0, 'Not available']] },
     p('style', 'Style', 'Style', (v) => [0xf0, 0x43, 0x73, 0x57, 0, 0, 0, 0, v, 0xf7], { options: list, control: 'list' }),
     p('section', 'Section', 'Style', (v) => [0xf0, 0x43, 0x7e, 0, v, 0x7f, 0xf7], { options: SECTIONS.map(([v, t]) => [v, t]), control: 'list', help: 'The unit goes on to a MAIN section by itself after an INTRO or a FILL.' }),
     p('volume', 'Accompaniment Volume', 'Style', (v) => own(0, 0x19, v), {}),
+    p('acmp', 'Accompaniment', 'Chord', null, { options: [[0, 'Off'], [0x7f, 'On']], control: 'switch', help: 'Off: only the rhythm plays. The light on the unit does not change.', send: (v, _c, d) => { if (d && off(d)) return []; if (d && !v) { d[AT.root] = NOTES.length; d[AT.type] = 0; d[AT.bass] = NOTES.length; } return chord(0x31, 0, v ? 0x7f : 0); } }),
+    p('root', 'Chord Root', 'Chord', null, { options: [...NOTES.map((t, i) => [i, t]), [NOTES.length, 'None']], dynamic: quiet, send: sendChord, help: 'A chord on the keys and STOP on the unit replace it.' }),
+    p('type', 'Chord Type', 'Chord', null, { options: CHORDS.map((t, i) => [i, t]).filter(([i]) => i !== NO_CHORD), dynamic: quiet, send: sendChord }),
+    p('bass', 'Chord Bass', 'Chord', null, { options: [[NOTES.length, 'As the root'], ...NOTES.map((t, i) => [i, t])], dynamic: quiet, send: sendChord }),
     ...Array.from({ length: 8 }, (_, i) => ({ ...p(`part${i}`, `Channel ${i + 9}`, 'Accompaniment parts', (v) => own(8 + i, 0x61, v ? 0 : 1), { options: [[0, 'Off'], [1, 'On']], control: 'switch' }), offset: AT.mute, get: (d) => (d[AT.mute] >> i) & 1, set: (d, v) => { d[AT.mute] = (d[AT.mute] & ~(1 << i)) | (v ? 1 << i : 0); } })),
   ];
   const status = (d) => (d[AT.gate] === GATE_ON ? 'The unit takes the messages of this page until it is switched off.' : `${d[AT.gate] === NOT_READ ? 'Use Get to read the unit.' : 'Not available: the unit ignores the messages of this page.'} ${SAVE_FIRST} ${KEYS} ${DANGER}`);
   return {
     key: 'panel', page: 'Panel', icon: '▦', label: 'Panel', size: AT.size, cols: 3, params, mainlib: false, generator: false, name: () => '',
-    init: () => { const d = new Uint8Array(AT.size); d[AT.gate] = NOT_READ; d[AT.section] = 9; d[AT.volume] = 100; d[AT.mute] = 0xff; return d; },
+    init: () => { const d = new Uint8Array(AT.size); d[AT.gate] = NOT_READ; d[AT.section] = 9; d[AT.volume] = 100; d[AT.mute] = 0xff; d[AT.root] = d[AT.bass] = NOTES.length; return d; },
     note: 'The style and its accompaniment. START and STOP stay on the unit.',
     groupInfo: { 'Switch-on setting': { note: status } },
     fetch: async (api) => {
-      const [gate, state, volume] = SPECS[name].panel, d = api.obj.init(); d[AT.gate] = (await read(api, name, gate))(gate[0]) === GATE_ON ? GATE_ON : 0; if (off(d)) return d;
+      const [gate, state, volume, chords] = SPECS[name].panel, d = api.obj.init(); d[AT.gate] = (await read(api, name, gate))(gate[0]) === GATE_ON ? GATE_ON : 0; if (off(d)) return d;
       const at = await read(api, name, state); d[AT.mute] = at(0x421046); d[AT.style] = Math.min(105, at(0x421055)); d[AT.section] = SECTIONS.find(([, , n]) => n === at(0x421051))?.[0] ?? 9; d[AT.volume] = Math.min(127, (await read(api, name, volume))(volume[0]));
+      const c = await read(api, name, chords), [r, t, b] = [0, 1, 2].map((i) => c(chords[0] + i)); d[AT.acmp] = c(chords[1]) ? 0x7f : 0; if (d[AT.acmp] && r < 12 && t < CHORDS.length && t !== NO_CHORD) { d[AT.root] = r; d[AT.type] = t; if (b < 12 && b !== r) d[AT.bass] = b; }
       return d;
     },
   };
@@ -100,5 +112,5 @@ export const panelSetup = [
   { name: 'Style messages', value: 'available', where: 'Hold all four keys C#2, F2, G#2 and C#3, and switch the unit on', need: 'the page Panel.', more: 'C3 is the middle C. The next switch-on without these keys turns the messages off again.' },
   { name: 'Test program', value: 'not started', where: 'Without the C#3 it starts, with a "Factory" item: switch it off at once, press nothing', need: 'keeping your data. First save songs and registrations on a disk (SAVE).' },
 ];
-export const describePanel = (raw, styles) => (!isPanel(raw) ? null : raw[3] === 0x57 ? `PSR-350 Style: ${raw[8] + 1} ${styles.split('|')[raw[8]]}` : raw[2] === 0x7e ? `PSR-350 Section: ${SECTIONS.find(([v]) => v === raw[4])[1]}` : raw[6] === 0x19 ? `PSR-350 Accompaniment Volume: ${raw[7]}` : `PSR-350 accompaniment, channel ${raw[5] + 1}: ${raw[7] ? 'off' : 'on'}`);
-export const _test = { VOLUME, SEND, EFFECT_AT, KIND, PART, SECTIONS };
+export const describePanel = (raw, styles) => (!isPanel(raw) ? null : isChord(raw) ? (raw[4] === 0x31 ? `PSR-350 Accompaniment: ${raw[6] ? 'on' : 'off'}` : raw[5] === NO_CHORD ? 'PSR-350 Chord: none' : `PSR-350 Chord: ${NOTES[raw[4]]} ${CHORDS[raw[5]]}${raw[6] === raw[4] ? '' : ` / ${NOTES[raw[6]]}`}`) : raw[3] === 0x57 ? `PSR-350 Style: ${raw[8] + 1} ${styles.split('|')[raw[8]]}` : raw[2] === 0x7e ? `PSR-350 Section: ${SECTIONS.find(([v]) => v === raw[4])[1]}` : raw[6] === 0x19 ? `PSR-350 Accompaniment Volume: ${raw[7]}` : `PSR-350 accompaniment, channel ${raw[5] + 1}: ${raw[7] ? 'off' : 'on'}`);
+export const _test = { VOLUME, SEND, EFFECT_AT, KIND, PART, SECTIONS, CHORDS, chord };

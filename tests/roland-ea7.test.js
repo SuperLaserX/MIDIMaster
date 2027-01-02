@@ -63,6 +63,11 @@ test('scale tune: the messages of the MIDI Implementation, for the parts and key
   put(d, 'scOn1', 0); assert.equal(P('scOn1').send(0, {}, d)[0][9], 64); put(d, 'scu1', 0); assert.deepEqual(P('scu1').send(0, {}, d)[0].slice(8, 20), Array(12).fill(64)); assert.deepEqual(P('scVal0').send(0, {}, d), []); assert.match(def.describe(P('scu1').send(0, {}, d)[0]), /Upper 1 scale/);
 });
 
-test('the page Remote: part switches on the Basic channel, nothing before it is set', () => {
-  const r = def.objects.find((x) => x.key === 'remote'), d = r.init(), up = r.params[1]; for (const x of r.params) assert.deepEqual(x.send(1, {}, d), []); writeParam(d, r.params[0], 13); assert.deepEqual(up.send(0, {}, d), [[0xbc, 0x63, 0x4f, 0x62, 0x10, 6, 0, 0x63, 0x7f, 0x62, 0x7f]]); assert.equal(def.describe(up.send(1, {}, d)[0]), 'E-A7 Upper 1 on'); assert.equal(new Set(r.params.map((x) => x.key)).size, r.params.length);
+test('the page Remote: styles, User Programs and part switches, nothing when the channel is not set', () => {
+  const r = def.objects.find((x) => x.key === 'remote'), d = r.init(), p = (k) => r.params.find((x) => x.key === k); assert.equal(d.length, r.size); assert.equal(new Set(r.params.map((x) => x.key)).size, r.params.length);
+  assert.deepEqual(p('sw10').send(0, {}, d), [[0xbc, 0x63, 0x4f, 0x62, 0x10, 6, 0, 0x63, 0x7f, 0x62, 0x7f]]); assert.equal(def.describe(p('sw10').send(1, {}, d)[0]), 'E-A7 Upper 1 on');
+  const style = p('rstyle').options.find(([, n]) => n === '0012 Flood Pop')[0]; writeParam(d, p('rstyle'), style); writeParam(d, p('rsection'), p('rsection').options.find(([, n]) => n === 'Variation 3')[0]); assert.deepEqual(p('rstyle').send(0, {}, d), [[0xb9, 0, 6], [0xb9, 32, 1], [0xc9, 8]]); assert.deepEqual(p('rsection').send(0, {}, d), [[0xc9, 8]]);
+  writeParam(d, p('rupg'), 3); assert.deepEqual(p('rupg').send(3, {}, d), [[0xbc, 0, 122], [0xbc, 32, 0], [0xcc, 3]]); assert.equal(def.describe([0xbc, 0, 122]), 'E-A7 User Program bank');
+  writeParam(d, p('bch'), 0); writeParam(d, p('sch'), 0); for (const x of r.params) assert.deepEqual(x.send(1, {}, d), [], x.key);
+  const on = D.byKey.get('s2on'); assert.deepEqual(on.send(0, {}, D.initProgram()), [[0xbc, 0x63, 0x4f, 0x62, 0x1c, 6, 0, 0x63, 0x7f, 0x62, 0x7f]]);
 });

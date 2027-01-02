@@ -5,10 +5,14 @@ import { zipBytes } from '../../core/disk/zipwrite.js';
 import { PICK, khz } from '../../core/sample/keep.js';
 import { writeWav } from '../../core/wav.js';
 import { toHfe } from '../../core/disk/hfe.js';
-import { openDisks, toFiles, fromFiles, SIDECAR, HD, DD, LAYOUTS } from './roland-dj70-disk.js';
-import { nameOf, rateOf, loopOf, wordsOf, pointOf } from './roland-dj70-data.js';
+import * as DJ70_DISK from './roland-dj70-disk.js';
+import * as DJ70 from './roland-dj70-data.js';
 
 const LIMIT = 64 * 1024 * 1024, count = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`, bare = (t) => t.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
+const { SIDECAR, HD, DD, LAYOUTS } = DJ70_DISK;
+/** The page of a unit. disk: diskKit of roland-dj70-disk.js, D: its records, load: where the unit loads a disk. */
+export function diskPage({ disk = DJ70_DISK, D = DJ70, load = 'Disk, Load AB' } = {}) {
+const { openDisks, toFiles, fromFiles } = disk, { nameOf, rateOf, loopOf, wordsOf, pointOf } = D;
 /** What is open: { name, d (openDisks), own (the demo's), changed, made, ignored }. Kept while the unit's pages are open. */
 const open = new WeakMap();
 async function demoDisk() {
@@ -47,8 +51,10 @@ function view(root, g) {
   root.append(
     h('div.card.col', h('div.card-title', h('h2', 'Disk image')), buttons,
       shortNote(`This page works with files on the computer. It sends nothing to the unit. Edit the WAV files in any sample editor and keep their names. Unchanged files make the same disk again, byte for byte. All other settings stay as they are, in ${SIDECAR}.`),
-      shortNote('The disks are PC disks: a USB floppy drive can read and write them with a program for raw images. A new volume has a patch for each sound; performance 1 plays the first 16 on MIDI channels 1 to 16. Load it with Disk, Load AB.')),
+      shortNote(`The disks are PC disks: a USB floppy drive can read and write them with a program for raw images. A new volume has a patch for each sound; performance 1 plays the first 16 on MIDI channels 1 to 16. Load it with ${load}.`)),
     h('div.card.col', content));
   draw(); if (g.demo && !now()) demoDisk().then((d) => { if (!now()) { open.set(g, { name: 'Demo disk', d, own: true }); draw(); } });
 }
-export const diskSamples = { key: 'disksamples', label: 'Disk samples', icon: '⇪', view };
+return { key: 'disksamples', label: 'Disk samples', icon: '⇪', view };
+}
+export const diskSamples = diskPage();

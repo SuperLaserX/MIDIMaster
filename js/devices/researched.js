@@ -1,7 +1,7 @@
-// Generated 2026-12-30 by `node tools/firmware/midi_devices_report.mjs` from tools/firmware/midi_devices.json. Do not edit.
+// Generated 2027-01-02 by `node tools/firmware/midi_devices_report.mjs` from tools/firmware/midi_devices.json. Do not edit.
 // Every MIDI device researched for MIDIMaster (intdocs/MIDI_DEVICE_LIST.md), for the front page (js/shell/home.js).
 
-export const RESEARCHED_DATE = '2026-12-30';
+export const RESEARCHED_DATE = '2027-01-02';
 
 /** [id, maker, model, firmware in the collection (1) or still wanted (0), app catalog ids it stands for, type (wks: a workstation; else the catalog's types)] */
 export const RESEARCHED = [
@@ -117,7 +117,7 @@ export const RESEARCHED = [
   ["art-sge-mach-ii","ART","SGE Mach II",1,["art-sge-mach2"],"gtr"],
   ["arturia-astrolab","Arturia","AstroLab",1,[],"syn"],
   ["arturia-drumbrute","Arturia","DrumBrute",1,["arturia-drumbrute"],"drm"],
-  ["arturia-matrixbrute","Arturia","MatrixBrute",1,[],"syn"],
+  ["arturia-matrixbrute","Arturia","MatrixBrute",1,["arturia-matrixbrute"],"syn"],
   ["arturia-microbrute","Arturia","MicroBrute",1,[],"syn"],
   ["arturia-microfreak","Arturia","MicroFreak",1,["arturia-microfreak"],"syn"],
   ["arturia-minibrute","Arturia","MiniBrute",0,[],"syn"],
@@ -209,6 +209,7 @@ export const RESEARCHED = [
   ["boss-rv-70","Boss","RV-70",0,["boss-rv70"],"fx"],
   ["boss-se-50","Boss","SE-50",0,["boss-se-50"],"fx"],
   ["boss-se-70","Boss","SE-70",1,["boss-se70"],"fx"],
+  ["boss-sl-2","Boss","SL-2",0,["boss-sl2"],"fx"],
   ["boss-sp-202","Boss","SP-202",0,[],"smp"],
   ["boss-sx-700","Boss","SX-700",1,["boss-sx700"],"fx"],
   ["boss-sy-200","Boss","SY-200",1,["boss-sy200"],"gtr"],
@@ -242,7 +243,7 @@ export const RESEARCHED = [
   ["casio-ht-6000","Casio","HT-6000",1,["casio-ht6000"],"syn"],
   ["casio-mt-540","Casio","MT-540",1,["casio-mt540"],"arr"],
   ["casio-mz-series","Casio","MZ series",1,["casio-mz-2000"],"arr"],
-  ["casio-mz-x500","Casio","MZ-X500",1,[],"arr"],
+  ["casio-mz-x500","Casio","MZ-X500",1,["casio-mz-x500"],"arr"],
   ["casio-pg-380","Casio","PG-380",0,[],"gtr"],
   ["casio-privia-px-5s","Casio","Privia PX-5S",1,["casio-px-5s"],"pno"],
   ["casio-privia-px-s3000","Casio","Privia PX-S3000",0,[],"pno"],
@@ -270,7 +271,7 @@ export const RESEARCHED = [
   ["clavia-nord-electro-6","Clavia","Nord Electro 6",1,["clavia-nordelectro6"],"pno"],
   ["clavia-nord-electro-7","Clavia","Nord Electro 7",1,["clavia-nordelectro7"],"pno"],
   ["clavia-nord-grand","Clavia","Nord Grand",1,["clavia-nordgrand"],"pno"],
-  ["clavia-nord-grand-2","Clavia","Nord Grand 2",1,[],"pno"],
+  ["clavia-nord-grand-2","Clavia","Nord Grand 2",1,["clavia-nordgrand2"],"pno"],
   ["clavia-nord-lead","Clavia","Nord Lead",1,["clavia-nordlead1"],"syn"],
   ["clavia-nord-lead-2","Clavia","Nord Lead 2",1,["clavia-nordlead2"],"syn"],
   ["clavia-nord-lead-2x","Clavia","Nord Lead 2X",1,["clavia-nordlead2x"],"syn"],
@@ -280,9 +281,9 @@ export const RESEARCHED = [
   ["clavia-nord-modular","Clavia","Nord Modular",1,["clavia-micromodular","clavia-nordmodular"],"syn"],
   ["clavia-nord-modular-g2","Clavia","Nord Modular G2",1,["clavia-nord-modular-g2"],"syn"],
   ["clavia-nord-organ-3","Clavia","Nord Organ 3",1,["clavia-nordorgan3"],"pno"],
-  ["clavia-nord-piano","Clavia","Nord Piano",1,[],"pno"],
-  ["clavia-nord-piano-2","Clavia","Nord Piano 2",1,[],"pno"],
-  ["clavia-nord-piano-3","Clavia","Nord Piano 3",1,[],"pno"],
+  ["clavia-nord-piano","Clavia","Nord Piano",1,["clavia-nordpiano"],"pno"],
+  ["clavia-nord-piano-2","Clavia","Nord Piano 2",1,["clavia-nordpiano2"],"pno"],
+  ["clavia-nord-piano-3","Clavia","Nord Piano 3",1,["clavia-nordpiano3"],"pno"],
   ["clavia-nord-piano-4","Clavia","Nord Piano 4",1,["clavia-nordpiano4"],"pno"],
   ["clavia-nord-piano-5","Clavia","Nord Piano 5",1,["clavia-nordpiano5"],"pno"],
   ["clavia-nord-stage","Clavia","Nord Stage",1,["clavia-nordstage","clavia-nordstageex"],"pno"],
@@ -397,7 +398,7 @@ export const RESEARCHED = [
   ["e-mu-xl-7","E-mu","XL-7",1,["emu-xl7"],"syn"],
   ["e-mu-xtreme-lead-1","E-mu","Xtreme Lead-1",1,["emu-xtremelead1","emu-xtremelead1-128"],"syn"],
   ["edirol-dv-7pr","Edirol","DV-7PR",0,[],"oth"],
-  ["electro-harmonix-45000","Electro-Harmonix","45000",1,[],"fx"],
+  ["electro-harmonix-45000","Electro-Harmonix","45000",1,["electro-harmonix-45000"],"fx"],
   ["elektron-analog-four","Elektron","Analog Four",1,[],"syn"],
   ["elektron-analog-heat","Elektron","Analog Heat",1,["elektron-analog-heat"],"fx"],
   ["elektron-analog-rytm","Elektron","Analog Rytm",1,[],"drm"],
@@ -472,7 +473,7 @@ export const RESEARCHED = [
   ["fender-g-dec","Fender","G-DEC",0,[],"gtr"],
   ["fender-mustang","Fender","Mustang",0,[],"gtr"],
   ["fender-tone-master-pro","Fender","Tone Master Pro",0,[],"gtr"],
-  ["fractal-audio-ax8","Fractal Audio","AX8",1,[],"gtr"],
+  ["fractal-audio-ax8","Fractal Audio","AX8",1,["fractal-ax8"],"gtr"],
   ["fractal-audio-axe-fx","Fractal Audio","Axe-Fx",0,[],"gtr"],
   ["fractal-audio-axe-fx-ii","Fractal Audio","Axe-Fx II",1,[],"gtr"],
   ["fractal-audio-axe-fx-iii","Fractal Audio","Axe-Fx III",1,["fractal-axe-fx-iii"],"gtr"],
@@ -605,7 +606,7 @@ export const RESEARCHED = [
   ["korg-kingkorg","Korg","Kingkorg",1,["korg-kingkorg","korg-kingkorg-neo"],"syn"],
   ["korg-kr-55","Korg","KR-55",1,["korg-kr55"],"drm"],
   ["korg-krome","Korg","Krome",1,["korg-krome"],"wks"],
-  ["korg-kronos","Korg","Kronos",1,[],"wks"],
+  ["korg-kronos","Korg","Kronos",1,["korg-kronos"],"wks"],
   ["korg-m1","Korg","M1",1,["korg-m1"],"wks"],
   ["korg-m1r","Korg","M1R",1,["korg-m1r"],"syn"],
   ["korg-m3","Korg","M3",1,["korg-m3"],"wks"],
@@ -1290,6 +1291,7 @@ export const RESEARCHED = [
   ["tc-helicon-voicelive-play","TC-Helicon","VoiceLive Play",1,["tchelicon-play-acoustic","tchelicon-play-electric","tchelicon-voicelive-play","tchelicon-voicelive-play-gtx"],"voc"],
   ["tc-helicon-voiceprism","TC-Helicon","VoicePrism",0,[],"voc"],
   ["tc-helicon-voiceprism-plus","TC-Helicon","VoicePrism Plus",1,["tchelicon-voiceprism"],"voc"],
+  ["tc-helicon-voicetone-singles","TC-Helicon","VoiceTone C1",0,["tchelicon-critical-mass","tchelicon-duplicator","tchelicon-harmony-singer","tchelicon-harmony-singer-2","tchelicon-mic-mechanic","tchelicon-mic-mechanic-2","tchelicon-talkbox-synth","tchelicon-voicetone-c1","tchelicon-voicetone-d1","tchelicon-voicetone-e1","tchelicon-voicetone-h1","tchelicon-voicetone-r1","tchelicon-voicetone-t1","tchelicon-voicetone-x1"],"voc"],
   ["tc-helicon-voiceworks","TC-Helicon","VoiceWorks",0,["tchelicon-voiceworks"],"voc"],
   ["technics-kn-800","Technics","KN-800",0,[],"arr"],
   ["technics-kn-2000","Technics","KN-2000",0,[],"arr"],

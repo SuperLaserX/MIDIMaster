@@ -24,3 +24,10 @@ test('a counted DO inside DO FOREVER ends after its count, and the outer loop go
 test('a DO with count 0 inside DO FOREVER is passed over and keeps the outer flag', opts, () => {
   const c = load({ 0x100: [0x000203, 0x000105, 0x060080, 0x000104, 0, 0, 0] }); c.step(); c.step(); assert.equal(c.pc, 0x105); assert.equal(c.sr & 0x18000, 0x18000); assert.equal(c.sp, 2);
 });
+test('a long interrupt starts with the scaling mode off, and rti brings it back; a fast one leaves it', opts, () => {
+  // vector 0x30: jsr 0x200, there an rti. Vector 0x40: two words without a jump
+  const c = load({ 0x100: [0, 0, 0, 0], 0x30: [0x0d0200, 0], 0x40: [0, 0], 0x200: [0x000004] }); c.vba = 0; c.sr = 0xc00c00;
+  c.pending.push({ vector: 0x30, level: 2 }); c.step(); assert.equal(c.pc, 0x200); assert.equal(c.sr & 0xc00, 0); assert.equal(c.sr & 0x300, 0x300);
+  c.step(); assert.equal(c.pc, 0x100); assert.equal(c.sr, 0xc00c00);
+  c.pending.push({ vector: 0x40, level: 2 }); c.step(); assert.equal(c.pc, 0x100); assert.equal(c.sr & 0xc00, 0xc00);
+});

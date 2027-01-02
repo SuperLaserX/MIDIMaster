@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { simulate } from '../js/devices/defs/roland-ea7.js';
+import def, { simulate } from '../js/devices/defs/roland-ea7.js';
+import { scaleMessage } from '../js/devices/defs/roland-arranger-remote.js';
 import * as D from '../js/devices/defs/roland-ea7-data.js';
 import { readParam, writeParam, formatParam, paramRange } from '../js/core/model/memmap.js';
 import { rq1, dt1 } from '../js/core/midi/roland.js';
@@ -71,4 +72,32 @@ test('the tones have the names that the unit shows', { skip }, () => {
   const step = all ? 10 : 97, listed = D.FLAT.map((t, i) => [t, i]).filter(([t]) => t[5]), pick = listed.filter((_t, i) => i % step === 3), parts = D.PARTS.slice(0, 4); let n = 0;
   for (let i = 0; i < pick.length; i += 4) { const b = start(), d = D.initProgram(); pick.slice(i, i + 4).forEach(([, k], j) => writeParam(d, D.byKey.get(`${parts[j].key}tone`), k)); b.load(d, 'X'); b.ops(HOME); b.go(1e8); const t = new Map(b.letters(1).filter((q) => q[1] === 72).map((q) => [q[2], q[3].trim()])); pick.slice(i, i + 4).forEach(([[name, hi, lo, pc, , no]], j) => { n++; assert.equal(t.get(57 + 22 * j), name.trim()); const same = D.FLAT.filter((q) => q[5] && q[1] === hi && q[2] === lo && q[3] === pc).map((q) => q[5]); assert.ok(same.includes(Number(t.get(50 + 22 * j))), `${no} ${name}: ${t.get(50 + 22 * j)}`); }); } // some tones are in two groups
   assert.ok(n > 12);
+});
+
+// The page Remote: Rx of the channels Basic and Style is switched on with the buttons of the unit, as the page Connect asks for it
+const receive = (b, page, more = '') => { b.ops(`MENU LCD_R_R5 LCD_R_R4 ${page} LCD_R_R1 LCD_R_INC ${more} ${HOME} LCD_R_EXIT`); b.letters(1); };
+const remote = def.objects.find((o) => o.key === 'remote'), P = (k) => remote.params.find((p) => p.key === k), LIST = 're/roland/arr/ea7fs/00/My UPSs/My UPS 000.UPS';
+test('the channels from the factory are those of the page Remote', { skip }, () => {
+  const b = start(), d = remote.init(); for (const [page, k] of [['LCD_R_R1', 'bch'], ['LCD_R_L2', 'sch']]) { const o = pairs(at(b, `MENU LCD_R_R5 LCD_R_R4 ${page}`)); assert.equal(o['Rx Channel'], String(readParam(d, P(k))), page); assert.equal(o.Rx, 'Off'); b.ops(`${HOME} LCD_R_EXIT`); }
+});
+test('part switches: each one moves its own mark in the User Program, and only with Rx on', { skip }, () => {
+  const b = start(), d = remote.init(), keys = remote.params.filter((p) => /^sw/.test(p.key)), before = b.record(); const send = (p, v) => p.send(v, {}, d).forEach((m) => b.tx(m, 4e7)); send(P('sw10'), 0); assert.equal(diff(b.record(), before), ''); receive(b, 'LCD_R_R1');
+  const MARK = { 10: [0x56, 7], 13: [0x57, 7], 25: [0x58, 7], 11: [0x59, 7], 26: [0x5d, 7], '1a': [0x5e, 7], '1b': [0x5f, 7], '1c': [0x60, 7], '1d': [0x61, 7], '1e': [0x62, 7], '1f': [0x63, 7], 18: [0x64, 7], 19: [0x65, 7], 20: [0x5e, 3], 21: [0x5f, 4], 22: [0x61, 4], 23: [0x5e, 4], 24: [0x60, 4] }; assert.equal(keys.length, 18);
+  for (const p of keys) { const [o, bit] = MARK[p.key.slice(2)], want = before.slice(); want[o] |= 1 << bit; send(p, 0); assert.equal(diff(b.record(), want), '', `${p.label} off`); send(p, 1); assert.equal(diff(b.record(), before), '', `${p.label} on`); }
+  for (const i of [0, 1, 2, 3, 4, 5, 6, 7]) { const p = D.byKey.get(`s${i}on`); p.send(0).forEach((m) => b.tx(m, 4e7)); assert.equal(readParam(b.record(), p), 0, p.key); p.send(1).forEach((m) => b.tx(m, 4e7)); assert.equal(readParam(b.record(), p), 1, p.key); }
+});
+test('styles and sections by MIDI: number, name and section of the unit', { skip }, () => {
+  const b = start(), d = remote.init(), type = 0x0cf46a45, last = 0x0d1e1321; receive(b, 'LCD_R_L2', 'LCD_R_R3 LCD_R_INC'); // number of the section in its kind, program number taken last
+  // the update holds 295 of the 695 style files; two of them (305, 322) the unit loads neither by MIDI nor with a User Program
+  const DIR = 're/roland/arr/ea7fs/02/STYLE', files = new Set(fs.existsSync(DIR) ? fs.readdirSync(DIR) : []), styles = P('rstyle').options, here = styles.filter(([i, n]) => files.has(`${n.slice(5)}.STL`) && i !== 305 && i !== 322).map(([i]) => i), pick = all ? here : here.filter((_, k) => k % 40 === 7);
+  for (const i of pick) { writeParam(d, P('rstyle'), i); b.tx(P('rstyle').send(i, {}, d).flat(), 1e8); const r = b.record(); assert.equal(r[0xa7] * 256 + r[0xa8], i); assert.equal(`${String(i + 1).padStart(4, '0')} ${String.fromCharCode(...r.subarray(0x400, 0x400 + 40)).split('\0')[0].split(/[\\/]/).at(-1).replace(/\.STL$/i, '').trim()}`, styles[i][1]); }
+  const before = b.record(); for (const [i, n] of P('rsection').options) { writeParam(d, P('rsection'), i); const m = P('rsection').send(i, {}, d); b.tx(m.flat(), 5e7); assert.equal(b.cpu.r8(last), m[0][1], n); if (/^(Intro|Ending|Variation)/.test(n)) assert.equal(b.cpu.r8(type), +n.slice(-1) - 1, n); }
+  assert.equal(diff(b.record(), before, (k) => k === 0xa9 || k === 0xaa), '', 'a section changes its own two bytes only'); P('rvol').send(44, {}, d).forEach((m) => b.tx(m, 5e7)); assert.deepEqual([...b.record().subarray(8, 16)], Array(8).fill(44));
+});
+test('User Programs by MIDI: the number in the open list', { skip: skip || (fs.existsSync(LIST) ? false : 'no list') }, () => {
+  const b = start(), d = remote.init(), list = D.readFile(new Uint8Array(fs.readFileSync(LIST))); receive(b, 'LCD_R_R1');
+  for (const n of [0, 3, list.length - 1]) { writeParam(d, P('rupg'), n); b.tx(P('rupg').send(n, {}, d).flat(), 3e8); assert.deepEqual([...b.record().subarray(0x77, 0x8f)], [...list[n].subarray(0x77, 0x8f)], `program ${n + 1}`); }
+});
+test('scale tune by MIDI reaches the sound engine: 12 values of each keyboard part', { skip }, () => {
+  const b = start(), c = b.cpu, AT = [0x0d644fb9, 0x0d6450e9, 0x0d645511, 0x0d6453e1]; for (let i = 0; i < 4; i++) { const v = Array.from({ length: 12 }, (_, k) => (17 + 9 * k + 5 * i) & 127); b.tx(scaleMessage(i, v), 6e7); assert.deepEqual(v.map((_, k) => c.r8(AT[i] + k)), v, `part ${i}`); }
 });

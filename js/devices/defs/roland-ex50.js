@@ -1,5 +1,5 @@
 // Roland E-X50 (2020), OS 1.09: arranger keyboard. Its 16 MIDI parts (the sounds that another keyboard or a sequencer plays on it), with the
-// system settings, the reverb and chorus types and the drum instruments of part 10. Read from the unit's own OS and run in an emulator
+// system settings, reverb, chorus and equalizer, the drum instruments of part 10 and the effects of the microphone. Read from the unit's own OS and run in an emulator
 // (tools/roland/arr/ex50.py); no unit was connected. docs/devices/roland-ex50.md
 //
 // The unit answers no request by MIDI and has no message for its panel sounds, styles or songs.
@@ -8,6 +8,7 @@ import { toBase64, fromBase64 } from '../../core/mainlib/format.js';
 import { readParam, writeParam } from '../../core/model/memmap.js';
 import { hashBytes, clamp, tidy, nearestName } from './translate-helpers.js';
 import * as D from './roland-ex50-data.js';
+import { MIC_SIZE } from './roland-ex50-fx.js';
 
 const ID = 'roland-ex50', N = 'E-X50', { PARTS, byKey } = D, get = (d, key) => readParam(d, byKey.get(key)), put = (d, key, v) => writeParam(d, byKey.get(key), v);
 
@@ -18,7 +19,7 @@ function toCommon(d, name = `${N} Setup`) {
   return {
     model: COMMON_MODEL, kind: 'performance', name, keyMode: 'multi',
     parts: PARTS.map(({ n, key: s }) => { const o = D.at(n); return { on: true, channel: n, name: D.toneName(d, n), wave: `rom:${D.toneName(d, n)}`, ...(d[o + 3] ? { rhythm: true } : {}), program: d[o + 2], bank: d[o] * 128 + d[o + 1], level: unit(d[o + 4]), pan: bipolar(d[o + 5]), transpose: get(d, `${s}coarse`), low: 0, high: 127 }; }),
-    effects: { reverb: { type: optionName('reverb', d[6]), level: 1 }, chorus: { type: optionName('chorus', d[9]), level: 1 } },
+    effects: { reverb: { type: optionName('reverb', d[6]), level: unit(d[8]) }, chorus: { type: optionName('chorus', d[9]), level: unit(d[11]) } },
     extra: { family: ID, model: ID, setup: toBase64(d), match: hashBytes(d) },
   };
 }
@@ -26,7 +27,7 @@ function toCommon(d, name = `${N} Setup`) {
 function toneFor(want, drums) { const w = String(want ?? '').replace(/^(rom|sample):/, ''); if (!w) return -1; const pool = NAMES.map((n, i) => [n, i]).filter(([, i]) => !!D.FLAT[i][5] === !!drums), i = nearestName(INWARD[w] ?? w, pool.map(([n]) => n)); return i < 0 ? -1 : pool[i][1]; }
 function fromCommon(c, base) {
   const d = Uint8Array.from(base?.length === D.SIZE ? base : D.init()), r = emptyReport();
-  if (c.extra?.family === ID && c.extra.setup) { const b = fromBase64(c.extra.setup); if (b.length === D.SIZE) { d.set(b); r.mapped.push('the whole setup'); return { data: d, report: r }; } }
+  if (c.extra?.family === ID && c.extra.setup) { const b = fromBase64(c.extra.setup); if (b.length === D.SIZE) { d.set(D.updated(b)); r.mapped.push('the whole setup'); return { data: d, report: r }; } }
   const single = c.kind !== 'performance' && !c.parts, source = single ? [{ wave: c.osc?.find((o) => o && o.on !== false)?.wave, name: c.name, level: c.amp?.level, transpose: 12 * (typeof c.voice?.octave === 'number' ? c.voice.octave : 0), rhythm: c.kind === 'rhythm' }] : (c.parts ?? []).filter((p) => p && p.on !== false);
   // drums go to part 10 first, the other sounds to the first free part
   const free = new Set(PARTS.map((p) => p.n)), left = [];
@@ -87,6 +88,12 @@ const drumsObject = {
   actions: [RESET], sendAll: { memory: false, label: 'Send all', title: 'Sends the values of all 64 keys. The unit keeps them until it is switched off or gets a new kit', build: D.drumMessages }, toCommon: drumsToCommon, fromCommon: drumsFromCommon,
 };
 
+const micObject = {
+  key: 'mic', page: 'Microphone', icon: '◉', label: 'Microphone', mainlib: false, size: MIC_SIZE, cols: 3, init: D.micInit, params: D.MIC, sections: [{ key: 'mic', label: 'Microphone' }], name: () => 'Microphone',
+  note: `The effects of the microphone input. The menu of the ${N} does not show what was sent. The ${N} cannot send its settings: the page starts with the values of a new unit.`,
+  sendAll: { memory: false, label: 'Send all', title: 'Sends all microphone settings. The unit keeps them until it is switched off', build: D.micMessages },
+};
+
 // ------------------------------------------------------------------ messages by name
 const CCS = { 0: 'bank', 5: 'portamento time', 6: 'value', 7: 'volume', 10: 'pan', 32: 'bank LSB', 65: 'portamento', 71: 'resonance', 72: 'release', 73: 'attack', 74: 'cutoff', 75: 'decay', 76: 'vibrato rate', 77: 'vibrato depth', 78: 'vibrato delay', 91: 'reverb', 93: 'chorus', 98: 'NRPN', 99: 'NRPN', 100: 'RPN', 101: 'RPN' };
 function describe(b) {
@@ -99,9 +106,9 @@ export function simulate() { const state = D.memory(); return { state, handle(b)
 
 export default {
   id: ID, name: N, defaultChannel: 0,
-  coverage: 'Edits the 16 MIDI parts: 719 tones and drum kits and 69 more that the unit does not list, levels, tone edit, tuning, controllers, scale tune, reverb and chorus types, and the drum instruments of part 10. Not covered: panel sounds, styles, songs. They have no MIDI messages. The unit cannot send its settings: keep yours as files or in the Head Library. From its own OS 1.09 in an emulator: no unit was connected.',
+  coverage: 'Edits the 16 MIDI parts: 719 tones and drum kits and 69 more that the unit does not list, levels, tone edit, tuning, controllers, scale tune, reverb, chorus, equalizer, the drum instruments of part 10 and the microphone effects. Not covered: panel sounds, styles, songs. They have no MIDI messages. The unit cannot send its settings: keep yours as files or in the Head Library. From its own OS 1.09 in an emulator: no unit was connected.',
   minGap: 4, link: ({ output = '' } = {}) => ({ key: 'midi', label: `MIDI ("${output}")`, short: 'MIDI', can: ['sysex', 'cc', 'nrpn', 'pc', 'notes', 'bend'], note: `The ${N} answers no request: the editor sends, nothing comes back.` }),
   linkNeeds: { reply: `an answer, which the ${N} does not give` }, identity: false, ports: { output: /\bE-?X50\b/i }, sds: false, simulate, describe, isOwn: D.isFx, recognise: () => false,
   libraryItems: (msgs) => msgs.map((m, i) => ({ key: String(i), label: describe(m) ?? `Message ${i + 1}`, object: null, name: '', msgs: [m] })),
-  status: (g) => { follow(g); return []; }, objects: [setupObject, drumsObject], midiNotes: [`The ${N} answers no request by MIDI.`, 'Each part has its own MIDI channel, 1 to 16. Part 10 has the drums.'], _test: { toneFor, follow },
+  status: (g) => { follow(g); return []; }, objects: [setupObject, drumsObject, micObject], midiNotes: [`The ${N} answers no request by MIDI.`, 'Each part has its own MIDI channel, 1 to 16. Part 10 has the drums.'], _test: { toneFor, follow },
 };

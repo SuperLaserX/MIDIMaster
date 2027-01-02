@@ -55,10 +55,13 @@ test('translators: exact in the family; a sound goes to Upper 1, a split perform
   const two = o.fromCommon({ kind: 'performance', name: 'Split', splitPoint: 60, parts: [{ on: true, name: 'NaturalPiano', low: 60, high: 127 }, { on: true, name: 'Ac.Bass', low: 0, high: 59 }], tempo: 98 }, o.init()); assert.match(shown('u1tone', two.data), /NaturalPiano/); assert.deepEqual([get(two.data, 'kbMode'), get(two.data, 'split'), get(two.data, 'lwon'), get(two.data, 'tempo'), D.nameOf(two.data)], [2, 36, 1, 98, 'Split']);
 });
 
-test('the page Remote: nothing before a channel is set; rhythm, section and performance as in the manual', () => {
-  const r = def.objects.find((x) => x.key === 'remote'), d = r.init(), p = (k) => r.params.find((x) => x.key === k); for (const x of r.params) assert.deepEqual(x.send(readParam(d, x), {}, d), [], x.key); assert.ok(p('rhythm').dynamic(d).hidden);
-  writeParam(d, p('rch'), 10); writeParam(d, p('bch'), 13); assert.deepEqual([p('rhythm').options.length, p('rhythm').options[0]], [305, [0, '001 Flood Pop']]); assert.deepEqual(p('rhythm').send(0, {}, d), [[0xb9, 0, 6], [0xb9, 32, 1], [0xc9, 0]]);
+test('the page Remote: rhythm, section, performance, switches and scale tune; nothing when a channel is not set', () => {
+  const r = def.objects.find((x) => x.key === 'remote'), d = r.init(), p = (k) => r.params.find((x) => x.key === k); assert.equal(d.length, r.size); assert.equal(new Set(r.params.map((x) => x.key)).size, r.params.length);
+  assert.deepEqual([readParam(d, p('rch')), readParam(d, p('bch'))], [10, 13]); assert.deepEqual([p('rhythm').options.length, p('rhythm').options[0]], [305, [0, '001 Flood Pop']]); assert.deepEqual(p('rhythm').send(0, {}, d), [[0xb9, 0, 6], [0xb9, 32, 1], [0xc9, 0]]);
   writeParam(d, p('section'), 2); assert.deepEqual(p('section').send(2, {}, d), [[0xc9, 64]]); assert.deepEqual(p('rvol').send(90, {}, d), [[0xb9, 7, 90]]); writeParam(d, p('perf'), 1023); assert.deepEqual(p('perf').send(1023, {}, d), [[0xbc, 0, 122], [0xbc, 32, 7], [0xcc, 127]]); assert.match(def.describe([0xbc, 0, 122]), /performance/);
+  assert.equal(p('sw25'), undefined); assert.deepEqual(p('sw26').send(0, {}, d), [[0xbc, 0x63, 0x4f, 0x62, 0x26, 6, 0, 0x63, 0x7f, 0x62, 0x7f]]); assert.equal(def.describe(p('sw26').send(0, {}, d)[0]), 'BK-5 Melody Intelligence off');
+  writeParam(d, p('sc1'), -10); const m = p('sc1').send(-10, {}, d); assert.deepEqual(m.map((q) => q[6]), [0x14, 0x16, 0x1a]); assert.deepEqual([m[0][8], m[0][9]], [64, 54]); assert.equal(def.describe(m[2]), 'BK-5 Lower scale tune');
+  writeParam(d, p('rch'), 0); writeParam(d, p('bch'), 0); for (const x of r.params) if (!/^sc/.test(x.key)) assert.deepEqual(x.send(1, {}, d), [], x.key); assert.ok(p('rhythm').dynamic(d).hidden);
 });
 
 test('the numbers of the tones are those of the tone list in the manual', () => {

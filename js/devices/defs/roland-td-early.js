@@ -4,6 +4,7 @@
 // The units have no edit buffer: every message changes the memory. `live` remembers what the unit has of the object read or stored last, and a change goes out
 // only while the page shows that object.
 //   const U = tdEditor({ M, dev: (ctx) => device byte, WHERE: { key: (n) => text }, gap: ms after a message, nameOf(data) })
+// panel (roland-td7-panel.js): what the unit sent from its panel, in place of an answer that does not come.
 import { writeParam } from '../../core/model/memmap.js';
 import { byteName } from '../generic/namefield.js';
 import { upTo } from './roland-td-early-model.js';
@@ -12,7 +13,7 @@ const same = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => 
 const redraw = (g, ...keys) => keys.forEach((k) => { g.emit?.('names', k); g.emit?.('badge', k); });
 const cap = (t) => t[0].toUpperCase() + t.slice(1), many = (w) => (/ch$/.test(w) ? `${w}es` : `${w}s`);
 
-export function tdEditor({ M, dev, WHERE, named = {} }) {
+export function tdEditor({ M, dev, WHERE, named = {}, panel = null }) {
   const { name: UNIT, objects: O } = M, states = new WeakMap(), bytes = (r) => Uint8Array.from(r.raw ?? r);
   /** live: { key: { n, d } } as the unit has them; names: { key: Map }; setup: the setup as read or sent. */
   function stateOf(x) {
@@ -24,6 +25,11 @@ export function tdEditor({ M, dev, WHERE, named = {} }) {
   // -------------------------------------------------------------- reading
   /** The request for the whole object where the manual has one, then the blocks that did not come, one by one. */
   async function readObject(g, key, n) {
+    if (!panel) return askObject(g, key, n);
+    const known = panel.before(g, key, n); if (known) return known;
+    try { const d = await askObject(g, key, n); panel.answered(g); return d; } catch (err) { return panel.instead(g, key, n, err); }
+  }
+  async function askObject(g, key, n) {
     const got = [], id = `${key} ${n}`, now = () => M.gather(got).get(id), all = M.bulkRequest(dev(g.ctx), key, n);
     const take = (raw) => { const m = bytes(raw), p = M.parse(m); if (p?.key !== key || p.n !== n) return false; got.push(m); return true; };
     if (all) {
@@ -46,6 +52,20 @@ export function tdEditor({ M, dev, WHERE, named = {} }) {
   }
   /** The name of a kit or chain: the first bytes of its first block. */
   async function readName(g, key, n, length) {
+    if (!panel) return askName(g, key, n, length);
+    const from = (d) => { note(stateOf(g), key, n, d); return named[key](d) || '(no name)'; }, known = panel.before(g, key, n); if (known) return from(known);
+    try { const name = await askName(g, key, n, length); panel.answered(g); return name; } catch (err) { return from(panel.instead(g, key, n, err)); }
+  }
+  /** An object that came without a request: its name into the list, itself into its page if the page shows what the unit had. */
+  function seen(g, key, n, d) {
+    const st = stateOf(g), L = st.live[key]; note(st, key, n, d);
+    if (named[key]) g.setSlotName?.(key, 0, n, named[key](d) || '(no name)');
+    if (O[key].count === 1) { if (key === 'setup') st.setup = d.slice(); g.setObjectData?.(key, d, { fromUnit: true }); return; }
+    if (L?.n !== n) return;
+    const shown = same(g.objectData?.[key], L.d); L.d = d.slice(); if (shown) g.setObjectData?.(key, d, { fromUnit: true });
+    redraw(g, key);
+  }
+  async function askName(g, key, n, length) {
     const [[a]] = O[key].blocks(n), r = await g.client.request(M.ask(dev(g.ctx), [...a, 0], length), { match: (_m, raw) => { const p = M.parse(bytes(raw)); return p?.key === key && p.n === n && p.at === 0; }, timeout: 2000 });
     const p = M.parse(bytes(r)), d = new Uint8Array(O[key].size); d.set(p.data); note(stateOf(g), key, n, d);
     return named[key](d) || '(no name)';
@@ -117,8 +137,9 @@ export function tdEditor({ M, dev, WHERE, named = {} }) {
       const p = M.parse(b); return p ? `${UNIT} ${place(p.key, p.n)}` : isOpaque(b) ? `${UNIT} ${opaque.label}` : `${UNIT} data (not in its manual, or damaged)`;
     };
     const libraryItems = (msgs) => {
-      const items = [], raws = msgs.map(bytes);
-      for (const o of M.gather(raws).values()) if (o.whole) items.push({ key: `${o.key}${o.n}`, label: cap(place(o.key, o.n)), name: named[o.key] ? named[o.key](o.data) || '(no name)' : '', object: o.key, data: o.data, msgs: raws.filter((m) => { const p = M.parse(m); return p?.key === o.key && p.n === o.n; }) });
+      const items = [], raws = msgs.map(bytes), of = new Map();
+      for (const m of raws) { const p = M.parse(m), id = p && `${p.key} ${p.n}`; if (p) { if (!of.has(id)) of.set(id, []); of.get(id).push(m); } }
+      for (const o of M.gather(raws).values()) if (o.whole) items.push({ key: `${o.key}${o.n}`, label: cap(place(o.key, o.n)), name: named[o.key] ? named[o.key](o.data) || '(no name)' : '', object: o.key, data: o.data, msgs: of.get(`${o.key} ${o.n}`) });
       const rest = raws.filter(isOpaque); if (rest.length && opaque.end(M.bodyOf(rest.at(-1)))) items.push({ key: 'opaque', label: cap(opaque.label), name: '', object: null, data: rest[0], msgs: rest });
       return items;
     };
@@ -163,7 +184,7 @@ export function tdEditor({ M, dev, WHERE, named = {} }) {
       },
     };
   }
-  return { stateOf, readObject, open, memoryObject, setupObject, nameSlots, nameField, library, step, simulator, place };
+  return { stateOf, readObject, seen, open, memoryObject, setupObject, nameSlots, nameField, library, step, simulator, place };
 }
 
 /** The table of a kit's sounds or notes. sounds: [{ label, at }]; columns: [[key, label]...]. */

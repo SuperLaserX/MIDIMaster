@@ -70,5 +70,11 @@ test('psr350: the page Panel: the keys at switch-on, every style, sections, volu
   for (const [v] of P('section').options) { put('style', 7, 200); put('section', v, 300); const r = await read(); assert.equal(P('section').get(r), v); assert.equal(P('style').get(r), 7); }
   for (const v of [0, 37, 127]) { put('volume', v); assert.equal(P('volume').get(await read()), v); }
   for (let i = 0; i < 8; i++) { put(`part${i}`, 0); let r = await read(); for (let k = 0; k < 8; k++) assert.equal(P(`part${k}`).get(r), k === i ? 0 : 1); put(`part${i}`, 1); r = await read(); assert.equal(P(`part${i}`).get(r), 1); }
+  // the chord: the notes that the parts of channels 11 to 16 play on the external clock
+  m[0x4222f8] = 1; const clocks = (n) => { u.midiOut = []; for (let i = 0; i < n; i++) { u.midiIn.push(0xf8); u.ms(5); } const s = new Set(); let st = 0, e = []; for (const x of u.midiOut) { if (x >= 0xf8) continue; if (x & 0x80) { st = x; e = []; continue; } e.push(x); if (e.length === 2) { if ((st & 0xf0) === 0x90 && (st & 15) > 9 && e[1]) s.add(e[0] % 12); e = []; } } return [...s].sort((a, b) => a - b); };
+  put('style', 0, 250); put('section', 8, 200); assert.equal(P('acmp').get(d = await read()), 0); u.midiIn.push(0xfa); assert.deepEqual(clocks(48), [], 'only the rhythm'); put('acmp', 0x7f); put('root', 0);
+  for (const [t] of P('type').options) { put('type', t); let n = clocks(48); for (let i = 0; i < 8 && t !== 30 && !n.some((x) => x); i++) n = clocks(48); const table = 0x6359e + 6 * t, own = [...m.slice(table + 1, table + 1 + m[table])].map((x) => x % 12); assert.ok(n.some((x) => x) === (t !== 30) && n.every((x) => x === 0 || own.includes(x)), `${t}: ${n} of ${own}`); }
+  put('type', 8); put('root', 7); assert.deepEqual(clocks(96), [2, 7, 10]); put('type', 0); put('bass', 11); assert.deepEqual(clocks(96), [2, 7, 11]); d = await read(); assert.deepEqual(['acmp', 'root', 'type', 'bass'].map((k) => P(k).get(d)), [0x7f, 7, 0, 11]);
+  put('root', 12); assert.equal(P('root').get(d = await read()), 12); put('root', 4); put('acmp', 0); assert.deepEqual(clocks(48), []); d = await read(); assert.deepEqual([P('acmp').get(d), P('root').get(d)], [0, 12]);
   alive(u);
 });

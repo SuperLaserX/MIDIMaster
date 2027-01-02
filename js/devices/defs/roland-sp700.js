@@ -1,4 +1,5 @@
-// Roland SP-700 (1995), OS 1.12: a sample player with 32 parts, the DJ-70's records and outputs with an equalizer. Read from its own
+// Roland SP-700 (1995), OS 1.12: a sample player with 32 parts, the DJ-70's records and outputs with an equalizer. makeDef() makes the
+// S-760 too, the sampler with the same memory and messages (roland-s760.js). Read from its own
 // program, which was run in an emulator (tools/roland/sp700); no unit was connected. docs/devices/roland-sp700.md.
 //
 //   F0 41 dev 34 11 / 12 a a a a ...   RQ1 / DT1; dev = Device ID less 1. Bytes go as two nibbles: addresses and sizes are 2 x the place.
@@ -14,16 +15,17 @@ import { rq1, dt1, intToAddr, addrToInt, checksum } from '../../core/midi/roland
 import { isEmpty, nameOf, partOf, putName, putPart, range } from './roland-dj70-data.js';
 import { cap, dataOf as anyData, gather, memoryPages, nibbles, putMsgs, same, samplePage, setKeysOf, stateOf, translators } from './roland-dj70-common.js';
 import { simulateDumps } from './roland-dj70-wav.js';
-import * as D from './roland-sp700-data.js';
+import * as SP700 from './roland-sp700-data.js';
 import * as L from './roland-sp700-lists.js';
 
-const { REGION, MAIN, PERF, PARTS, PERFS, PATCHES, PARTIALS, SAMPLES, TEMPLATES, NAMELEN, TNAME, KIT } = D;
-const MODEL = [0x34], id = 'roland-sp700', model = 'SP-700', FAMILY = 'roland-sp700', PAGE = 'its page MIDI Volume Dump', WHERE = 'System, MIDI, then MIDI Volume Dump';
+const MODEL = [0x34], FAMILY = 'roland-sp700';
 const devOf = (ctx) => (ctx?.deviceId ?? 0) & 31;
+/** The definition of a unit. D: its memory; page, where: the unit's page with Exclusive RX; sysDump: { regions: names of those that only its own dump sends, view } (roland-s760-lists.js). */
+export function makeDef({ id, model, D, page: PAGE, where: WHERE, controlWhere, panel, coverage, midiNotes, perByte = 0.00128, segments = 908, sysDump = null, pages: more = [] }) {
+const { REGION, MAIN, PERF, PARTS, PERFS, PATCHES, PARTIALS, SAMPLES, TEMPLATES, NAMELEN, TNAME, KIT } = D;
 const M = {
-  id, model, family: FAMILY, kit: KIT, rest: 20, answer: 3000, perByte: 0.00128, lag: 0.05, names: true, words: 4194304 * 4, segments: 908, chunk: { patch: 32, partial: 64, sample: 128, template: TEMPLATES },
-  panel: 'Set Exclusive RX to On and Device ID to 1 on its page MIDI Sample Dump.',
-  coverage: 'Edits every performance with its 32 parts and equalizer, every patch, partial and sample setting, the templates, and its volume IDs, quick load lists and mark sets. Samples as WAV files, both ways, over MIDI. Checked with its own OS 1.12 in an emulator, not on hardware.',
+  id, model, family: FAMILY, kit: KIT, rest: 20, answer: 3000, perByte, lag: 0.05, names: true, words: 4194304 * 4, segments, chunk: { patch: 32, partial: 64, sample: 128, template: TEMPLATES },
+  panel, coverage,
 };
 
 // ------------------------------------------------------------------ messages and the memory map
@@ -39,12 +41,14 @@ const piecesOf = (key, i, d) => { const t = TWO[key]; return t ? [[mapAt(key, i)
 const objectMsgs = (dev, key, i, d) => piecesOf(key, i, d).flatMap(([at, x]) => put(dev, at, x));
 const SIZES = { perf: PERF, patch: D.PATCH, partial: D.PARTIAL, sample: D.SAMPLE, template: D.TEMPLATE }, COUNTS = { perf: PERFS, patch: PATCHES, partial: PARTIALS, sample: SAMPLES, template: TEMPLATES };
 const WHAT = { perf: 'performance', patch: 'patch', partial: 'partial', sample: 'sample', template: 'template' }, PLURAL = { perf: 'Performances', patch: 'Patches', partial: 'Partials', sample: 'Samples', template: 'Templates' };
-const LISTS = { marks: 'Mark sets', quick: 'Quick load lists', ids: 'Volume IDs', preset: 'Preset templates' }, INIT = { perf: () => D.initPerf(), patch: () => D.initPatch(), partial: () => D.initPartial(), sample: () => D.initSample(), template: () => D.initTemplate() };
+const LISTS = { marks: 'Mark sets', quick: 'Quick load lists', ids: 'Volume IDs', preset: 'Preset templates', ...sysDump?.labels }, INIT = { perf: () => D.initPerf(), patch: () => D.initPatch(), partial: () => D.initPartial(), sample: () => D.initSample(), template: () => D.initTemplate() };
 
 const settle = async (api) => { await api.g.client?.drain?.(); };
 const bytesIn = (msgs) => msgs.reduce((n, m) => n + (dataOf(m)?.data.length ?? 0), 0);
+const K = sysDump && sysDump.keeper({ model, REGION, dataOf, keys: Object.keys(REGION).filter((k) => !SIZES[k] && !['volume', 'ext'].includes(k)) });
 /** size bytes of its memory from `at`. */
 async function read(api, at, size, progress = null) {
+  const own = K && placeOf(at); if (own && K.keys.includes(own.key)) return K.read(api.g, own.key, at - REGION[own.key].at, size);
   for (let again = 0; ; again++) {
     await settle(api); const got = []; let refused = false;
     try { await api.g.client.request(ask(devOf(api.ctx ?? api.g), at, size), { collect: (_m, raw) => { if (isRefusal(raw)) { refused = true; return true; } const x = dataOf(raw); if (!x || x.at < at || x.at >= at + size) return false; got.push(raw); progress?.(Math.min(1, (128 * got.length) / size)); return true; }, complete: () => refused || bytesIn(got) >= size, quiet: 800, timeout: M.answer }); } catch (e) { if (e?.cancelled || (!got.length && again)) throw e?.cancelled ? e : new Error(`The ${model} does not answer. Set Exclusive RX to On and Device ID to ${devOf(api.ctx ?? api.g) + 1}, on ${PAGE}.`); }
@@ -58,12 +62,15 @@ const R = {
 };
 
 // ------------------------------------------------------------------ demo mode: answers as its program does
-export function simulator(dev = 0) {
+function simulator(dev = 0) {
   const mem = new Map(Object.entries(REGION).map(([k, r]) => [k, new Uint8Array(r.size * r.count)])), set = (key, i, d) => { const t = TWO[key]; if (!t) mem.get(key).set(d, i * REGION[key].size); else { mem.get(t[0]).set(d.subarray(0, t[1]), i * REGION[t[0]].size); mem.get(t[2]).set(d.subarray(t[1]), i * REGION[t[2]].size); } };
   for (const i of range(PERFS)) set('perf', i, D.initPerf(null)); for (const i of range(PATCHES)) set('patch', i, D.initPatch(null, i)); for (const i of range(PARTIALS)) set('partial', i, D.initPartial(null)); for (const i of range(TEMPLATES)) set('template', i, D.initTemplate(null));
-  for (const i of range(SAMPLES)) { const d = D.initSample(null); d.fill(0, 0x2a, 0x2c); set('sample', i, d); } mem.get('volume').set(putName(new Uint8Array(NAMELEN), 'DEMO VOLUME')); mem.set('marks', L.EMPTY_MARKS.slice()); mem.set('quick', L.EMPTY_QUICK.slice()); mem.set('ids', L.withIds(new Uint8Array(REGION.ids.size), ['BAS', 'DRM', 'KEY', 'MY '])); mem.get('ids').set([0x42, 0x41, 0x53], L.COUNT + 1);
-  const chars = (t) => Array.from(t, (c) => c.charCodeAt(0)); [['BAS:Demo B', ' 12.5'], ['   :Demo A', '  4.0']].forEach(([n, t], i) => mem.get('quick').set([...chars(n.padEnd(16)), ...chars(t), i], i * L.ENTRY)); mem.get('marks').set([...chars('[Patch Common      ]'), 0], 0); mem.get('marks').set(chars('PchCom1'), L.MARKS * L.TITLE); mem.get('marks').set([0, 0], L.WHERE);
+  for (const i of range(SAMPLES)) { const d = D.initSample(null); d.fill(0, 0x2a, 0x2c); set('sample', i, d); } mem.get('volume').set(putName(new Uint8Array(NAMELEN), 'DEMO VOLUME')); lists();
+  function lists() {
+  if (sysDump) mem.set('marks', sysDump.demoMarks()); else mem.set('marks', L.EMPTY_MARKS.slice()); mem.set('quick', L.EMPTY_QUICK.slice()); mem.set('ids', L.withIds(new Uint8Array(REGION.ids.size), ['BAS', 'DRM', 'KEY', 'MY '])); mem.get('ids').set([0x42, 0x41, 0x53], L.COUNT + 1);
+  const chars = (t) => Array.from(t, (c) => c.charCodeAt(0)); [['BAS:Demo B', ' 12.5'], ['   :Demo A', '  4.0']].forEach(([n, t], i) => mem.get('quick').set([...chars(n.padEnd(16)), ...chars(t), i], i * L.ENTRY)); if (!sysDump) { mem.get('marks').set([...chars('[Patch Common      ]'), 0], 0); mem.get('marks').set(chars('PchCom1'), L.MARKS * L.TITLE); mem.get('marks').set([0, 0], L.WHERE); }
   for (const i of range(TEMPLATES)) mem.get('preset').set(D.initTemplate().subarray(TNAME), i * D.TDATA);
+  }
   const words = [12000, 9000, 6000], tones = ['DEMO STRING', 'DEMO BELL', 'DEMO HIT'].map((n, i) => ({ d: D.initSample(n, words[i], { seg: [0, 3, 5][i], loop: i < 2 ? { start: [8000, 6000][i], end: [11199, 8399][i] } : null }), values: Uint16Array.from({ length: 13824 }, (_, k) => (k < words[i] ? 32768 + Math.round([9000, 14000, 9000][i] * Math.exp(-k / [90000, 4000, 900][i]) * [Math.sin((2 * Math.PI * k) / 100) + 0.5 * Math.sin((4 * Math.PI * k) / 100) + 0.3 * Math.sin((6 * Math.PI * k) / 100), Math.sin((2 * Math.PI * k) / 100), Math.sin(k * k * 7.77)][i]) : 32768)) }));
   tones.forEach((t, i) => { set('sample', i, t.d); const d = D.initPartial(nameOf(t.d)); d[0x10] = i; d[0x11] = 0; d[0x4b] = i ? 255 : 0; d[0x4c] = i ? 127 : 90; set('partial', i, d); const p = D.initPatch(nameOf(t.d), i); p.fill(i, 0x20, 0x78); set('patch', i, p); });
   const perf = D.initPerf('DEMO'); for (let i = 0; i < 3; i++) perf[0x10 + i] = i; set('perf', 0, perf);
@@ -75,7 +82,7 @@ export function simulator(dev = 0) {
       if (b[0] === 0xf0 && b[1] === 0x7e) return dumps.handle(b); if (!isUnit(b) || b[2] !== dev) return []; const x = dataOf(b);
       if (b[4] === 0x12) { x?.data.forEach((v, i) => at(x.at + i, (m, o) => { m[o] = v; })); return []; }
       const a = addrToInt(Array.from(b.slice(5, 9))), n = addrToInt(Array.from(b.slice(9, 13))), out = []; if ((a | n) & 1) return [];
-      for (let i = 0; i < n / 2; i += 128) { const l = range(Math.min(128, n / 2 - i), (k) => at(a / 2 + i + k, (m, o) => m[o])); if (l.includes(null)) break; out.push(Uint8Array.from(dt1(MODEL, dev, intToAddr(a + 2 * i), Array.from(nibbles(Uint8Array.from(l)))))); } return out;
+      for (let i = 0; i < n / 2; i += 128) { const l = range(Math.min(128, n / 2 - i), (k) => at(a / 2 + i + k, (m, o) => (K?.keys.includes(placeOf(a / 2 + i + k).key) ? 0 : m[o]))); if (l.includes(null)) break; out.push(Uint8Array.from(dt1(MODEL, dev, intToAddr(a + 2 * i), Array.from(nibbles(Uint8Array.from(l)))))); } return out;
     },
   };
 }
@@ -116,9 +123,10 @@ async function makeTemplate(api) {
   const l = await readTemplates(api), f = await api.form('Make template', [{ key: 'i', label: 'Template', type: 'select', value: (l.find((x) => x.empty) ?? l[0]).value, options: l }, { key: 'name', label: 'Name', type: 'text', value: nameOf(api.data).slice(-12).trim(), maxLength: 12 }], 'Store', 'This replaces the template selected.'); if (!f) return;
   const i = Number(f.i), name = String(f.name).slice(0, 12), d = D.templateOf(api.data, name || 'TEMPLATE'); cur.template = i; await api.send(whole(api.ctx, 'template', i, d)); api.g.objectData.template = d; api.g.setSlotName?.('template', 0, i, D.TNAMES.nameOf(d)); api.toast?.(`Template ${i + 1} stored.`, 'good');
 }
-const template = templates.stored('template', { page: 'Template', icon: '◈', label: 'Template', params: D.TEMPLATE_PARAMS, sections: sound, groupInfo: ENVELOPES, mainlib: false, generator: false, note: 'The ten templates of <User Set>. A template puts these settings into a partial. The unit forgets them when it is switched off: use its page System Load/Save, or a complete dump here.' });
+const template = templates.stored('template', { page: 'Template', icon: '◈', label: 'Template', params: D.TEMPLATE_PARAMS, sections: sound, groupInfo: ENVELOPES, mainlib: false, generator: false, note: 'The ten templates of <User Set>. A template puts these settings into a partial. The unit forgets them when it is switched off: use its page System Load/Save, or a complete dump here.', ...(sysDump ? { note: `The ten templates of the unit for its partials. ${sysDump.note}` } : {}) });
 template.slots.scanBank = async (api, _b, onName) => { (await readTemplates(api)).forEach((x, i) => onName(i, x.empty ? '' : x.label.slice(x.label.indexOf(':') + 2))); };
-template.slots.note = 'Templates are part of the system settings: System Load/Save on the unit keeps them.';
+if (sysDump) delete template.slots.stored;
+template.slots.note = sysDump ? sysDump.note : 'Templates are part of the system settings: System Load/Save on the unit keeps them.';
 const sample = samplePage({ M, R, cur, pages, kit: KIT, params: D.SAMPLE_PARAMS, objectMsgs });
 const volume = {
   key: 'volume', page: 'Volume', icon: '⚙', label: 'Volume', size: NAMELEN, init: () => putName(new Uint8Array(NAMELEN), 'NEW VOLUME'), params: [], cols: 1, name: nameOf, nameField: nameField('volume'), mainlib: false, sendParam: changed('volume'),
@@ -126,7 +134,7 @@ const volume = {
   sendAll: { label: 'Send', title: 'Send the name', memory: true, build: (d, ctx) => whole(ctx, 'volume', 0, d) }, toSyx: (d, ctx) => objectMsgs(devOf(ctx), 'volume', 0, d), fromSyx: (msgs) => gather(msgs.filter(dataOf))(0, NAMELEN), note: 'The volume is everything in the current volume memory. Disks are saved under this name.',
 };
 
-const lists = L.listsPage({ read, put: (ctx, at, d) => put(devOf(ctx), at, d), model });
+const lists = (sysDump ?? L).listsPage({ read, put: (ctx, at, d) => put(devOf(ctx), at, d), model, K, REGION });
 
 // ------------------------------------------------------------------ lists of messages: the library, dumps
 function itemsOf(msgs, ctx) {
@@ -142,19 +150,27 @@ const step = (key, entry, i, n, name = entry) => { const r = REGION[key], at = r
   label: n === r.count ? name : `${name} ${i + 1} to ${i + n}`, entry, group: entry, index: i, bytes: (ctx) => ask(devOf(ctx), at, size), accept: (b) => { const x = dataOf(b); return !!x && x.at >= at && x.at < end; }, expect: (got) => bytesIn(got) >= size, timeout: M.answer, quiet: 800, retry: 2, gap: M.rest, seconds: size * M.perByte + M.lag }; };
 const steps = (key, entry, per, name) => range(Math.ceil(REGION[key].count / per), (k) => step(key, entry, k * per, Math.min(per, REGION[key].count - k * per), name)), SYSTEM = 'Templates and lists';
 const TEXTS = { volume: () => 'volume name', ext: (i) => `performance ${i + 1}, second part`, tname: (i) => `name of template ${i + 1}`, tdata: (i) => `template ${i + 1}`, preset: () => 'preset templates', marks: () => 'mark sets', quick: () => 'quick load lists', ids: () => 'volume IDs' };
-const describe = (b) => { if (isRefusal(b)) return `${model}: message refused`; if (!isUnit(b)) return null; const p = placeOf(addrToInt(Array.from(b.slice(5, 9))) / 2); return p ? `${model}: ${b[4] === 0x11 ? 'ask for ' : ''}${TEXTS[p.key]?.(p.i) ?? `${WHAT[p.key]} ${p.i + 1}`}` : `${model}: unknown address`; };
+const describe = (b) => { if (isRefusal(b)) return `${model}: message refused`; if (!isUnit(b)) return null; const p = placeOf(addrToInt(Array.from(b.slice(5, 9))) / 2); return p ? `${model}: ${b[4] === 0x11 ? 'ask for ' : ''}${TEXTS[p.key]?.(p.i) ?? LISTS[p.key]?.toLowerCase() ?? `${WHAT[p.key]} ${p.i + 1}`}` : `${model}: unknown address`; };
 
 const def = {
   coverage: M.coverage, sysex: { manufacturer: [0x41], model: MODEL, deviceIdDefault: 0 }, identity: false, sds: false, minGap: M.rest,
   unitSetup: [
     { name: 'Exclusive RX', value: 'On', required: true, need: 'everything this editor reads and sends. It is Off as delivered.', where: WHERE }, { name: 'Device ID', value: '1', required: true, need: 'everything this editor reads and sends.', where: WHERE, more: 'The number less 1 is the SysEx device ID on this page: 0 for 1.' },
-    { name: 'Control Channel', value: '1', need: 'Play on the Performance page.', where: 'System, MIDI', more: 'Program changes on channel 1 then select performances. Parts on channel 1 no longer get program changes.' },
+    { name: 'Control Channel', value: '1', need: 'Play on the Performance page.', where: controlWhere, more: 'Program changes on channel 1 then select performances. Parts on channel 1 no longer get program changes.' },
   ],
   recognise: (b) => { const x = dataOf(b); return !!x && !!placeOf(x.at); }, isOwn: (b) => isUnit(b) || isRefusal(b), refusal: (b) => (isRefusal(b) ? 'Exclusive RX is Off, or the message was damaged' : null), isRequest: (b) => isUnit(b) && b[4] === 0x11, describe, simulate: () => simulator(), libraryItems: itemsOf,
   sendQuestion: (msgs) => (msgs.map(dataOf).filter(Boolean).some((x) => placeOf(x.at)?.key === 'sample') ? 'These messages hold the settings of samples, with their places in memory. They fit only the samples they were read with. Send them anyway?' : null),
-  fullDump: [step('volume', 'Volume name', 0, 1), step('perf', 'Performances', 0, PERFS), step('ext', 'Performances', 0, PERFS, 'Performances, second part'), ...steps('patch', 'Patches', 32), ...steps('partial', 'Partials', 64), ...steps('sample', 'Sample settings', 128), ...Object.entries(LISTS).map(([k, t]) => step(k, SYSTEM, 0, REGION[k].count, t)), step('tname', SYSTEM, 0, TEMPLATES, 'Names of the user templates'), step('tdata', SYSTEM, 0, TEMPLATES, 'User templates')],
-  objects: [perf, patch, partial, sample, template, volume], pages: [lists.page],
-  midiNotes: ['Notes, velocity, pitch bend, modulation, hold, volume, pan, aftertouch and one more controller, on the channels of the parts.', 'A program change on the channel of a part puts the patch with that program number into it; on the Control Channel it selects a performance.', 'Samples go in and out as MIDI sample dumps, 16 bits.', 'Set on the unit only: the System pages, EQ On and its mode, controllers of the equalizer, and disks. Mark sets, and new entries of the quick load lists.'],
+  fullDump: [step('volume', 'Volume name', 0, 1), step('perf', 'Performances', 0, PERFS), step('ext', 'Performances', 0, PERFS, 'Performances, second part'), ...steps('patch', 'Patches', 32), ...steps('partial', 'Partials', 64), ...steps('sample', 'Sample settings', 128), ...(!sysDump ? [...Object.entries(LISTS).map(([k, t]) => step(k, SYSTEM, 0, REGION[k].count, t)), step('tname', SYSTEM, 0, TEMPLATES, 'Names of the user templates'), step('tdata', SYSTEM, 0, TEMPLATES, 'User templates')] : [])],
+  objects: [perf, patch, partial, sample, template, volume], pages: [lists.page, ...more], ...(K ? { opened: K.opened, fullDumpNote: sysDump.note } : {}),
+  midiNotes,
 };
-def._test = { lists, cur, R, stateOf, M, itemsOf, D };
-export default def;
+def._test = { lists, K, cur, R, stateOf, M, itemsOf, D };
+return def;
+}
+
+export default makeDef({
+  id: 'roland-sp700', model: 'SP-700', D: SP700, page: 'its page MIDI Volume Dump', where: 'System, MIDI, then MIDI Volume Dump', controlWhere: 'System, MIDI',
+  panel: 'Set Exclusive RX to On and Device ID to 1 on its page MIDI Sample Dump.',
+  coverage: 'Edits every performance with its 32 parts and equalizer, every patch, partial and sample setting, the templates, and its volume IDs, quick load lists and mark sets. Samples as WAV files, both ways, over MIDI. Checked with its own OS 1.12 in an emulator, not on hardware.',
+  midiNotes: ['Notes, velocity, pitch bend, modulation, hold, volume, pan, aftertouch and one more controller, on the channels of the parts.', 'A program change on the channel of a part puts the patch with that program number into it; on the Control Channel it selects a performance.', 'Samples go in and out as MIDI sample dumps, 16 bits.', 'Set on the unit only: the System pages, EQ On and its mode, controllers of the equalizer, and disks. Mark sets, and new entries of the quick load lists.'],
+});

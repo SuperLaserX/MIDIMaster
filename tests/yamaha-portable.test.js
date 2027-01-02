@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as BULK from '../js/devices/defs/yamaha-psr280-bulk.js';
 import psr280, { _test as U280 } from '../js/devices/defs/yamaha-psr280.js';
 import psr350, { _test as U350 } from '../js/devices/defs/yamaha-psr350.js';
 import psr230, { _test as U230 } from '../js/devices/defs/yamaha-psr230.js';
@@ -78,4 +79,24 @@ test('PSR-350: the page Panel, with and without the setting at switch-on', async
   assert.deepEqual([u.style, u.accVolume, u.mute], [95, 37, 0xfb]); assert.deepEqual(await panel.fetch(apiOf(sim, panel)), d); assert.equal(psr350.describe(bytes('f0 43 73 57 00 00 00 00 5f f7')), 'PSR-350 Style: 96 GtrWaltz');
   u.gate = 0; const none = await panel.fetch(apiOf(sim, panel, d)); for (const p of panel.params.slice(1)) { assert.deepEqual(p.dynamic(none), { hidden: true }); assert.deepEqual(p.send(1, ctx, none), []); }
   assert.equal(P('gate').options.find(([v]) => v === P('gate').get(none))[1], 'Not available'); assert.ok(note(none).startsWith('Not available') && note(none).endsWith(DANGER)); for (const x of panelSetup) assert.ok(psr350.unitSetup.includes(x)); assert.equal(psr280.objects.length, 2);
+});
+
+test('PSR-350: the chord and the accompaniment switch; a root that would be a raw command stays here', async () => {
+  const panel = psr350.objects[2], sim = psr350.simulate(), P = (k) => ((p) => ({ get: (x) => x[p.offset], set: (x, v) => { x[p.offset] = v; }, ...p }))(param(panel, k)); let d = panel.init();
+  const put = (k, v) => { const p = P(k); p.set(d, v); const m = p.send(v, ctx, d); if (m.length) sim.handle(Uint8Array.from(m)); return hex(m); }, read = async () => { d = await panel.fetch(apiOf(sim, panel)); return ['acmp', 'root', 'type', 'bass'].map((k) => P(k).get(d)); };
+  assert.equal(put('acmp', 0x7f), '', 'not before the unit was read'); assert.deepEqual(await read(), [0, 12, 0, 12]); assert.deepEqual(P('root').dynamic(d), { hidden: true }); assert.equal(put('root', 3), '');
+  await read(); assert.equal(put('acmp', 0x7f), 'f0 43 7e 02 31 00 7f 7f f7'); assert.deepEqual(P('root').dynamic(d), {}); assert.equal(put('root', 2), 'f0 43 7e 02 02 00 02 7f f7'); assert.equal(put('type', 8), 'f0 43 7e 02 02 08 02 7f f7'); assert.equal(put('bass', 9), 'f0 43 7e 02 02 08 09 7f f7'); assert.deepEqual(await read(), [0x7f, 2, 8, 9]);
+  assert.equal(put('root', 12), 'f0 43 7e 02 00 22 00 7f f7'); assert.deepEqual(await read(), [0x7f, 12, 0, 12]); put('root', 5); assert.equal(put('acmp', 0), 'f0 43 7e 02 31 00 00 7f f7'); assert.equal(P('root').get(d), 12); assert.deepEqual(await read(), [0, 12, 0, 12]);
+  for (const s of ['f0 43 7e 02 31 01 7f 7f f7', 'f0 43 7e 02 10 00 05 7f f7', 'f0 43 7e 02 51 04 00 7f f7', 'f0 43 7e 02 02 2b 02 7f f7', 'f0 43 7e 02 02 08 0c 7f f7']) { assert.ok(psr350.neverSend(bytes(s)), s); assert.ok(psr350.skipOnSend(bytes(s)), s); }
+  assert.equal(psr350.describe(bytes('f0 43 7e 02 02 08 09 7f f7')), 'PSR-350 Chord: D min / A'); assert.match(psr350.describe(bytes('f0 43 7e 02 31 00 00 7f f7')), /Accompaniment: off/); assert.equal(psr350.panelDump, undefined);
+});
+
+test('PSR-280: the Bulk Dump is kept, split, and sent back only whole', () => {
+  const dump = BULK.build((kind, i) => (kind * 31 + i * 7) & 255), songs = dump.slice(0, 39), regs = dump.slice(39), cut = [...songs.slice(0, 20), ...songs.slice(21)], last = (l) => l.at(-1);
+  assert.equal(dump.length, 41); assert.deepEqual([dump[0].length, dump[37].length, dump[38].length, dump[39].length], [2063, 751, 14, 319]); assert.equal(hex(dump[0].slice(0, 13)), 'f0 43 73 6e 06 0a 10 00 10 00 00 00 00'); assert.equal(hex(dump[37].slice(0, 13)), 'f0 43 73 6e 06 0a 05 60 05 5b 04 50 00'); assert.equal(hex(last(dump)), 'f0 43 73 6e 06 09 00 01 00 01 7f 7f 7f f7');
+  assert.ok(psr280.panelDump.expect(dump)); for (const part of [songs, regs, cut, dump.slice(1), dump.slice(0, -1)]) assert.ok(!psr280.panelDump.expect(part));
+  assert.deepEqual(psr280.libraryItems(dump).map((x) => [x.key, x.msgs.length]), [['songs', 39], ['registrations', 2]]);
+  for (const m of dump) { assert.equal(psr280.skipOnSend(m), null); assert.ok(psr280.neverSend(m), 'not from the console'); } for (const at of [13, 500, 2060]) { const bad = Uint8Array.from(dump[4]); bad[at] ^= 1; assert.match(psr280.skipOnSend(bad), /damaged/); } assert.match(psr280.skipOnSend(dump[4].filter((_, i) => i !== 900)), /damaged/); const other = Uint8Array.from(dump[0]); other[3] = 0x73; assert.ok(psr280.skipOnSend(other), 'of a PSR-350');
+  assert.deepEqual(psr280.tidySend(dump), dump); assert.deepEqual(psr280.tidySend([...regs, ...songs]), dump, 'the order of the unit'); assert.deepEqual(psr280.tidySend(cut), []); assert.deepEqual(psr280.tidySend([...cut, ...regs]), regs); assert.deepEqual(psr280.tidySend(songs.slice(0, -1)), []); assert.deepEqual(psr280.tidySend([songs[1], songs[0], ...songs.slice(2)]), []); assert.deepEqual(psr280.tidySend([T.GM_ON]), [T.GM_ON]);
+  assert.match(psr280.sendQuestion(dump).text, /user songs and all registrations/); assert.match(psr280.sendQuestion(regs).text, /replaces all registrations/); assert.equal(psr280.sendQuestion([T.GM_ON]), null); assert.match(psr280.describe(dump[2]), /User songs: block 3 of 38/);
 });

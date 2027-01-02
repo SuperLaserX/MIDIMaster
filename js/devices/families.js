@@ -115,7 +115,7 @@ const BY_SYNTHESIS = [
   [/^elektron-sidstation$/, 'digital'],
   [/^behringer-ub-xa$/, 'analog'],
   [/^behringer-pro-800$/, 'analog'],
-  [/^arturia-(polybrute|minibrute)/, 'analog'],
+  [/^arturia-(polybrute|minibrute|matrixbrute)/, 'analog'],
   [/^polyend-synth$/, 'digital'], // ten engines of different kinds
   [/^melbourne-instruments-nina$/, 'analog'], // two analog oscillators and a digital one, analog filter
   [/^nonlinear-labs-c15$/, 'digital'], // two sine oscillators with phase modulation, shapers, comb and state variable filter
